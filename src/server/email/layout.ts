@@ -14,6 +14,9 @@ import { newsletterBlocksText, type NewsletterBlock, type NewsletterRun } from "
  * pure white; the button is a VML roundrect in Outlook (mso) and a padded link elsewhere.
  */
 
+/** Wraps text-only HTML so Gmail's dark mode keeps its colours (see the .y-gs/.y-gd rules). */
+const keep = (html: string) => (html.trim() ? `<div class="y-gs"><div class="y-gd">${html}</div></div>` : "")
+
 export type Fact = { label: string; value: string }
 export type ReceiptLine = { title: string; variant?: string; qty: number; price?: string; image?: string | null }
 export type ReceiptGroup = { brand: string; eta?: string; lines: ReceiptLine[]; more?: number; shipping?: string; subtotal?: string }
@@ -224,6 +227,10 @@ table,td{mso-table-lspace:0;mso-table-rspace:0}
 img{-ms-interpolation-mode:bicubic;border:0;outline:none;text-decoration:none}
 a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}
 u + .body a{color:inherit}
+/* Gmail (iOS/Android) dark mode recolours text even on a dark design: the yellow turns dull and the
+   off-white greys. Two black blend layers undo that recolouring; text only, never images. */
+u + .body .y-gs{background:#000;mix-blend-mode:screen}
+u + .body .y-gd{background:#000;mix-blend-mode:difference}
 @media (prefers-color-scheme:dark){.y-bg{background-color:${C.obsidian}!important}.y-card{background-color:${C.card}!important}.y-btn{background-color:${C.acid}!important}.y-btn-text{color:${C.obsidian}!important}}
 [data-ogsc] .y-btn-text{color:${C.obsidian}!important}
 [data-ogsb] .y-btn{background-color:${C.acid}!important}
@@ -249,12 +256,12 @@ u + .body a{color:inherit}
 <a href="${esc(f.origin)}" target="_blank" style="text-decoration:none"><img src="${esc(logo)}" width="120" height="47" alt="Yard" style="display:block;width:120px;height:47px;border:0;color:${C.acid};font-family:${DISPLAY};font-size:24px;font-weight:800;font-style:italic"></a>
 </td></tr>
 <tr><td class="y-card y-cardpad" bgcolor="${C.card}" style="${bg(C.card)}border:1px solid ${C.line};border-radius:18px;padding:40px 40px 36px">
-${c.eyebrow ? `<div style="font-family:${BODY};font-size:12px;line-height:16px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:${C.acid};padding-bottom:14px">${esc(c.eyebrow)}</div>` : ""}
-<h1 class="y-h1" style="margin:0 0 22px;font-family:${DISPLAY};font-size:44px;line-height:42px;font-weight:800;font-stretch:62%;letter-spacing:-.005em;text-transform:uppercase;color:${C.ink}">${esc(c.heading)}</h1>
+${keep(`${c.eyebrow ? `<div style="font-family:${BODY};font-size:12px;line-height:16px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:${C.acid};padding-bottom:14px">${esc(c.eyebrow)}</div>` : ""}
+<h1 class="y-h1" style="margin:0 0 22px;font-family:${DISPLAY};font-size:44px;line-height:42px;font-weight:800;font-stretch:62%;letter-spacing:-.005em;text-transform:uppercase;color:${C.ink}">${esc(c.heading)}</h1>`)}
 ${c.hero ? (c.hero.size === "product" ? `<img src="${esc(c.hero.src)}" width="240" alt="${esc(c.hero.alt)}" style="display:block;width:240px;max-width:100%;height:auto;border:0;border-radius:12px;margin:0 0 24px;${bg(C.elevated)}">` : `<img src="${esc(c.hero.src)}" width="518" alt="${esc(c.hero.alt)}" style="display:block;width:100%;max-width:518px;height:auto;border:0;border-radius:12px;margin:0 0 24px;${bg(C.elevated)}">`) : ""}
-${c.greeting ? p(c.greeting, true) : ""}
+${keep(`${c.greeting ? p(c.greeting, true) : ""}
 ${c.paragraphs.map((t, i) => p(t, !c.greeting && i === 0)).join("\n")}
-${c.blocks?.length ? blocksHtml(c.blocks, !c.greeting && !c.paragraphs.length) : ""}
+${c.blocks?.length ? blocksHtml(c.blocks, !c.greeting && !c.paragraphs.length) : ""}`)}
 ${c.facts?.length ? factsTable(c.facts) : ""}
 ${c.receipt ? receiptBlock(c.receipt) : ""}
 ${c.steps?.steps.length ? stepsBlock(c.steps) : ""}
@@ -265,7 +272,7 @@ ${c.action && c.showUrl ? `<p style="margin:14px 0 0;font-family:${BODY};font-si
 </td></tr>
 <tr><td class="y-pad" style="padding:26px 8px 12px;font-family:${BODY};font-size:12px;line-height:19px;color:${C.muted}">
 <div style="width:28px;height:3px;line-height:3px;font-size:0;${bg(C.acid)}border-radius:2px;margin:0 0 18px">&nbsp;</div>
-${footerLines}
+${keep(footerLines)}
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->
