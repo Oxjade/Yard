@@ -36,12 +36,20 @@ export async function commissionBpsFor(tx: Executor, brandId: string): Promise<n
  * A captured payment for one brand order. Commission (site config, 5%, or the brand's override)
  * goes to platform_commission; the brand's net is split between brand_pending and brand_reserve
  * by tier. Provider clearing is debited with the gross. Idempotent per (paymentId, orderId).
+ * The shopper charges on the order (src/lib/charges.ts) are Yard's, never the brand's: VAT goes to
+ * vat_payable (owed to the tax authority) and the buyer service fee to platform_service_fees.
  */
-export async function postPaymentCaptured(tx: Tx, input: { paymentId: string; orderId: string; brandId: string; currency: string; grossMinor: number; courierShippingMinor?: number }): Promise<void> {
+export async function postPaymentCaptured(
+  tx: Tx,
+  input: { paymentId: string; orderId: string; brandId: string; currency: string; grossMinor: number; courierShippingMinor?: number; vatMinor?: number; serviceFeeMinor?: number },
+): Promise<void> {
   assertCurrency(input.currency)
   if (!isMinor(input.grossMinor) || input.grossMinor <= 0) throw new LedgerError("grossMinor must be a positive integer")
   const courier = input.courierShippingMinor ?? 0
   if (!isMinor(courier) || courier < 0 || courier > input.grossMinor) throw new LedgerError("courierShippingMinor must be an integer between 0 and the gross")
+  const vat = input.vatMinor ?? 0
+  const fee = input.serviceFeeMinor ?? 0
+  if (!isMinor(vat) || vat < 0 || !isMinor(fee) || fee < 0 || courier + vat + fee > input.grossMinor) throw new LedgerError("vatMinor and serviceFeeMinor must be non-negative integers that fit in the gross")
   const [already] = await tx.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, input.orderId))
   if (already) {
     if (already.paymentId !== input.paymentId) {
@@ -57,9 +65,9 @@ export async function postPaymentCaptured(tx: Tx, input: { paymentId: string; or
   const commissionBps = await commissionBpsFor(tx, input.brandId)
   const tier = await brandTier(tx, input.brandId)
   const reserveBps = ledgerConfig.reserves[tier].bps
-  // A live courier rate (docs/SHIPPING.md) is Yard's: it goes to shipping_collected, never to the
-  // brand, and commission is taken on the brand's part only.
-  const brandGross = input.grossMinor - courier
+  // A live courier rate (docs/SHIPPING.md), VAT and the service fee are Yard's: they never reach
+  // the brand, and commission is taken on the brand's part only (its items and own shipping).
+  const brandGross = input.grossMinor - courier - vat - fee
   const commission = Math.min(brandGross, bpsOf(brandGross, commissionBps))
   const net = brandGross - commission
   const reserve = Math.min(net, bpsOf(net, reserveBps))
@@ -72,6 +80,8 @@ export async function postPaymentCaptured(tx: Tx, input: { paymentId: string; or
     { account: brandAccount(input.brandId, "brand_pending", c), direction: "credit", amount: pending },
     { account: brandAccount(input.brandId, "brand_reserve", c), direction: "credit", amount: reserve },
     { account: platformAccount("shipping_collected", c), direction: "credit", amount: courier },
+    { account: platformAccount("vat_payable", c), direction: "credit", amount: vat },
+    { account: platformAccount("platform_service_fees", c), direction: "credit", amount: fee },
   ]
   const res = await post(tx, {
     kind: "payment_captured",
@@ -97,6 +107,8 @@ export async function postPaymentCaptured(tx: Tx, input: { paymentId: string; or
     pendingMinor: pending,
     reserveMinor: reserve,
     courierShippingMinor: courier,
+    vatMinor: vat,
+    serviceFeeMinor: fee,
   })
 }
 
@@ -105,8 +117,10 @@ export async function postPaymentCaptured(tx: Tx, input: { paymentId: string; or
  * refund); the brand's share is taken from the order's pending amount, then its reserve, then the
  * brand's available balance (which may go negative and nets against future sales). Never over-
  * refunds: a refund past the captured gross throws. Idempotent per refundId.
+ * `vatMinor`: the VAT part of a partial refund (ORDERS works it out: the VAT on the refunded
+ * items), taken from vat_payable. A full refund returns all of the VAT and the service fee.
  */
-export async function postRefund(tx: Tx, input: { refundId: string; orderId: string; brandId: string; currency: string; amountMinor: number }): Promise<void> {
+export async function postRefund(tx: Tx, input: { refundId: string; orderId: string; brandId: string; currency: string; amountMinor: number; vatMinor?: number }): Promise<void> {
   assertCurrency(input.currency)
   if (!isMinor(input.amountMinor) || input.amountMinor <= 0) throw new LedgerError("amountMinor must be a positive integer")
   const [om] = await tx.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, input.orderId)).for("update")
@@ -123,12 +137,15 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
   if (input.amountMinor > remaining) throw new LedgerError(`refund ${input.amountMinor} exceeds the refundable ${remaining}`)
   const full = input.amountMinor === remaining
   // Courier shipping (Yard's) comes back last: a refund takes the brand's part first, and only what
-  // is left over comes out of shipping_collected (a full refund returns the shipping too).
-  const split = splitRefund(om, input.amountMinor)
+  // is left over comes out of shipping_collected (a full refund returns the shipping too). The VAT
+  // part of a partial refund comes from vat_payable; the service fee only goes back on a full refund.
+  const split = splitRefund(om, input.amountMinor, input.vatMinor ?? 0)
   const brandAmount = split.brandMinor
   const shippingBack = split.shippingMinor
+  const vatBack = split.vatMinor
+  const feeBack = split.serviceFeeMinor
   const commissionLeft = om.commissionMinor - om.commissionRefundedMinor
-  const brandGross = om.grossMinor - om.courierShippingMinor
+  const brandGross = om.grossMinor - om.courierShippingMinor - om.vatMinor - om.serviceFeeMinor
   const commissionBack = split.brandFull ? commissionLeft : brandGross > 0 ? Math.min(commissionLeft, Math.round((brandAmount * om.commissionMinor) / brandGross)) : 0
   const brandShare = brandAmount - commissionBack
   const fromPending = Math.min(om.pendingMinor, brandShare)
@@ -151,6 +168,8 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
       { account: brandAccount(om.brandId, "brand_reserve", c), direction: "debit", amount: fromReserve },
       { account: brandAccount(om.brandId, "brand_available", c), direction: "debit", amount: fromAvailable },
       { account: platformAccount("shipping_collected", c), direction: "debit", amount: shippingBack },
+      { account: platformAccount("vat_payable", c), direction: "debit", amount: vatBack },
+      { account: platformAccount("platform_service_fees", c), direction: "debit", amount: feeBack },
       { account: platformAccount("provider_clearing", c), direction: "credit", amount: input.amountMinor },
     ],
   })
@@ -159,6 +178,8 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
     .set({
       refundedMinor: om.refundedMinor + input.amountMinor,
       courierShippingRefundedMinor: om.courierShippingRefundedMinor + shippingBack,
+      vatRefundedMinor: om.vatRefundedMinor + vatBack,
+      serviceFeeRefundedMinor: om.serviceFeeRefundedMinor + feeBack,
       commissionRefundedMinor: om.commissionRefundedMinor + commissionBack,
       pendingMinor: om.pendingMinor - fromPending,
       reserveMinor: om.reserveMinor - fromReserve,
@@ -167,15 +188,48 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
     .where(eq(ledgerOrderMoney.orderId, om.orderId))
 }
 
-/** How a refund splits between the brand's part of the order and Yard's courier shipping (brand first). */
-export function splitRefund(om: { grossMinor: number; refundedMinor: number; courierShippingMinor: number; courierShippingRefundedMinor: number }, amountMinor: number) {
-  const brandGross = om.grossMinor - om.courierShippingMinor
-  const brandRefunded = om.refundedMinor - om.courierShippingRefundedMinor
+type RefundableOrderMoney = {
+  grossMinor: number
+  refundedMinor: number
+  courierShippingMinor: number
+  courierShippingRefundedMinor: number
+  vatMinor?: number
+  vatRefundedMinor?: number
+  serviceFeeMinor?: number
+  serviceFeeRefundedMinor?: number
+}
+
+/**
+ * How a refund splits between the brand's part of the order and Yard's money on it: courier
+ * shipping, VAT and the service fee. Everything that's left (a full refund) returns all of it.
+ * Otherwise: the given VAT part (`vatMinor`, the VAT on the refunded items) first, then the brand's
+ * part, then courier shipping, then any VAT left, then the service fee (only reached by a partial
+ * refund bigger than the brand's part and the shipping together).
+ */
+export function splitRefund(om: RefundableOrderMoney, amountMinor: number, vatMinor = 0) {
+  const vat = om.vatMinor ?? 0
+  const fee = om.serviceFeeMinor ?? 0
+  const vatLeft = vat - (om.vatRefundedMinor ?? 0)
+  const feeLeft = fee - (om.serviceFeeRefundedMinor ?? 0)
+  const shippingLeft = om.courierShippingMinor - om.courierShippingRefundedMinor
+  const brandGross = om.grossMinor - om.courierShippingMinor - vat - fee
+  const brandRefunded = om.refundedMinor - om.courierShippingRefundedMinor - (om.vatRefundedMinor ?? 0) - (om.serviceFeeRefundedMinor ?? 0)
   const brandLeft = Math.max(0, brandGross - brandRefunded)
-  const brandMinor = Math.min(amountMinor, brandLeft)
-  const shippingMinor = amountMinor - brandMinor
-  if (shippingMinor > om.courierShippingMinor - om.courierShippingRefundedMinor) throw new LedgerError("refund exceeds what's left of the order")
-  return { brandMinor, shippingMinor, brandFull: brandMinor === brandLeft }
+  const allLeft = brandLeft + shippingLeft + vatLeft + feeLeft
+  if (amountMinor > allLeft) throw new LedgerError("refund exceeds what's left of the order")
+  if (amountMinor === allLeft) return { brandMinor: brandLeft, shippingMinor: shippingLeft, vatMinor: vatLeft, serviceFeeMinor: feeLeft, brandFull: true }
+  let rest = amountMinor
+  const take = (most: number) => {
+    const n = Math.max(0, Math.min(rest, most))
+    rest -= n
+    return n
+  }
+  const vatFirst = take(Math.min(vatMinor, vatLeft))
+  const brandMinor = take(brandLeft)
+  const shippingMinor = take(shippingLeft)
+  const vatMore = take(vatLeft - vatFirst)
+  const serviceFeeMinor = take(feeLeft)
+  return { brandMinor, shippingMinor, vatMinor: vatFirst + vatMore, serviceFeeMinor, brandFull: brandMinor === brandLeft }
 }
 
 /**

@@ -200,7 +200,7 @@ async function main(ship, bachs) {
   const subtotal = g1.subtotal.amount
   const r1 = await post("/api/checkout", { idempotencyKey: `${TAG}_main`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: pick.service, option: pick.key }], expectedTotalMinor: subtotal + pick.price.amount, paymentMethod: "card" }, { jar: ADA })
   const co = r1.body
-  check("checkout: 201, shipping is exactly the courier price shown", r1.status === 201 && co?.shippingMinor === pick.price.amount && co?.totalMinor === subtotal + pick.price.amount, brief(r1))
+  check("checkout: 201, shipping is exactly the courier price shown", r1.status === 201 && co?.shippingMinor === pick.price.amount && co?.totalMinor === subtotal + pick.price.amount + co.serviceFeeMinor + co.vatMinor, brief(r1))
   check("checkout: the held price was charged (no new rates call)", ship.state.requests.filter((r) => r.path === "/v1/shipping/fetch_rates").length === ratesAtCheckout)
   const stale = await post("/api/checkout", { idempotencyKey: `${TAG}_stale`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: "standard", option: "c:nope:nope" }], paymentMethod: "card" }, { jar: ADA })
   check("checkout: a courier option that's no longer offered → 409 'choose again'", stale.status === 409, brief(stale))

@@ -24,8 +24,11 @@ export const LEDGER_OWNER_KINDS = ["brand", "platform"] as const
  * courier_wallet: Yard's prepaid wallet at the courier aggregator (asset, debit-normal). Top-ups
  * happen outside Yard, so its balance here is minus the total spent; the real balance is read from
  * the provider (Admin › Delivery).
+ * Shopper charges (src/lib/charges.ts), Yard's and never a brand's:
+ * vat_payable: VAT collected on Nigerian orders, owed to the tax authority (liability, credit-normal).
+ * platform_service_fees: the buyer service fee (revenue, credit-normal).
  */
-export const LEDGER_ACCOUNT_KINDS = ["brand_pending", "brand_available", "brand_reserve", "brand_payout_hold", "platform_commission", "platform_adjustments", "provider_clearing", "shipping_collected", "shipping_spent", "courier_wallet"] as const
+export const LEDGER_ACCOUNT_KINDS = ["brand_pending", "brand_available", "brand_reserve", "brand_payout_hold", "platform_commission", "platform_adjustments", "provider_clearing", "shipping_collected", "shipping_spent", "courier_wallet", "vat_payable", "platform_service_fees"] as const
 export const LEDGER_TX_KINDS = [
   "payment_captured",
   "refund",
@@ -148,6 +151,12 @@ export const ledgerOrderMoney = pgTable(
     courierShippingMinor: bigint("courier_shipping_minor", { mode: "number" }).notNull().default(0),
     /** The part of courierShippingMinor refunded so far. */
     courierShippingRefundedMinor: bigint("courier_shipping_refunded_minor", { mode: "number" }).notNull().default(0),
+    /** VAT the shopper paid on this order (vat_payable; never the brand's), and the part refunded so far. */
+    vatMinor: bigint("vat_minor", { mode: "number" }).notNull().default(0),
+    vatRefundedMinor: bigint("vat_refunded_minor", { mode: "number" }).notNull().default(0),
+    /** Yard's buyer service fee on this order (platform_service_fees), and the part refunded so far. */
+    serviceFeeMinor: bigint("service_fee_minor", { mode: "number" }).notNull().default(0),
+    serviceFeeRefundedMinor: bigint("service_fee_refunded_minor", { mode: "number" }).notNull().default(0),
     status: text("status").notNull().default("captured"),
     capturedAt: tz("captured_at").notNull().defaultNow(),
     completedAt: tz("completed_at"),
@@ -164,6 +173,7 @@ export const ledgerOrderMoney = pgTable(
     oneOf("ledger_order_money_tier_ck", "tier", BRAND_TIERS),
     check("ledger_order_money_amounts_ck", raw("gross_minor > 0 and commission_minor >= 0 and pending_minor >= 0 and reserve_minor >= 0 and refunded_minor between 0 and gross_minor")),
     check("ledger_order_money_courier_ck", raw("courier_shipping_minor >= 0 and courier_shipping_minor <= gross_minor and courier_shipping_refunded_minor between 0 and courier_shipping_minor")),
+    check("ledger_order_money_charges_ck", raw("vat_minor >= 0 and service_fee_minor >= 0 and courier_shipping_minor + vat_minor + service_fee_minor <= gross_minor and vat_refunded_minor between 0 and vat_minor and service_fee_refunded_minor between 0 and service_fee_minor")),
   ],
 )
 

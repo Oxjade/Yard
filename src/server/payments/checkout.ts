@@ -19,7 +19,8 @@ import { ADMIN_FINANCE_ROLES } from "@/lib/permissions"
 import { accountRefusalReason, PAUSED_PREFIX } from "./refusal"
 import { createOrdersFromCheckout, markCheckoutPaymentFailed } from "../orders"
 import { sha256hex } from "../security/crypto"
-import { chargeCurrencies, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_MESSAGE, paymentsConfig } from "./config"
+import { computeCharges, splitProRata } from "@/lib/charges"
+import { chargeCurrencies, chargesConfig, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_MESSAGE, paymentsConfig } from "./config"
 import { recordProviderEvent, processEvent } from "./events"
 import { bachsCorridorsFor } from "./bachs-core"
 import { getProvider, ProviderError } from "./providers"
@@ -136,6 +137,11 @@ export type CheckoutView = {
   currency: string
   subtotalMinor: number
   shippingMinor: number
+  /** VAT (Nigeria-delivered NGN orders) and Yard's buyer service fee, for the whole checkout. */
+  vatMinor: number
+  vatRateBps: number
+  serviceFeeMinor: number
+  /** subtotal + shipping + VAT + service fee: what the provider charges. */
   totalMinor: number
   orderIds: string[]
   groups: unknown
@@ -174,6 +180,9 @@ function toView(c: CheckoutRow, p: PaymentRow | null): CheckoutView {
     currency: c.currency,
     subtotalMinor: c.subtotalMinor,
     shippingMinor: c.shippingMinor,
+    vatMinor: c.vatMinor,
+    vatRateBps: c.vatRateBps,
+    serviceFeeMinor: c.serviceFeeMinor,
     totalMinor: c.totalMinor,
     orderIds: c.orderIds,
     groups: c.groups,
@@ -312,7 +321,16 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   )
   const subtotalMinor = priced.reduce((s, g) => s + g.subtotalMinor, 0)
   const shippingMinor = priced.reduce((s, g) => s + g.shippingMinor, 0)
-  const totalMinor = subtotalMinor + shippingMinor
+  // VAT and Yard's buyer service fee (src/lib/charges.ts): one fee per checkout, VAT only for
+  // delivery in Nigeria in NGN, on items + fee (delivery is pass-through, never in the VAT base).
+  // Each is split across the brand orders by items subtotal, so the parts add up exactly.
+  const charges = computeCharges({ itemsMinor: subtotalMinor, deliveryMinor: shippingMinor, currency, country: to, config: chargesConfig() })
+  const weights = priced.map((g) => g.subtotalMinor)
+  const feeParts = splitProRata(charges.serviceFeeMinor, weights)
+  const vatParts = splitProRata(charges.vatMinor, weights)
+  const groupsWithCharges = priced.map((g, i) => ({ ...g, serviceFeeMinor: feeParts[i], vatMinor: vatParts[i], vatRateBps: vatParts[i] ? charges.vatRateBps : 0, totalMinor: g.totalMinor + feeParts[i] + vatParts[i] }))
+  const totalMinor = charges.totalMinor
+  if (groupsWithCharges.reduce((s, g) => s + g.totalMinor, 0) !== totalMinor) throw new Error("checkout charges don't add up across brand orders")
   if (totalMinor <= 0) throw rule("There's nothing to pay for in this cart.")
   if (body.expectedTotalMinor !== undefined && body.expectedTotalMinor !== totalMinor) {
     throw new HttpError(409, "conflict", "Prices or delivery changed since you last looked. Check the new total and try again.", { expectedTotalMinor: String(totalMinor) })
@@ -338,9 +356,12 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
         currency,
         subtotalMinor,
         shippingMinor,
+        vatMinor: charges.vatMinor,
+        vatRateBps: charges.vatRateBps,
+        serviceFeeMinor: charges.serviceFeeMinor,
         totalMinor,
         holdKey: checkoutId,
-        groups: priced,
+        groups: groupsWithCharges,
         shipTo: body.shipTo,
         cartId,
         expiresAt: new Date(now + cfg.holdMinutes * 60_000),
@@ -372,7 +393,7 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       checkoutId,
       customerId: actor.userId,
       currency,
-      groups: priced.map(({ brandName: _n, ...g }) => g),
+      groups: groupsWithCharges.map(({ brandName: _n, ...g }) => g),
       shipTo: body.shipTo,
     })
     const [c] = await tx.update(checkouts).set({ orderIds: orders.orderIds, reference: orders.reference, updatedAt: new Date() }).where(eq(checkouts.id, checkoutId)).returning()

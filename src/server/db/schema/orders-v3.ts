@@ -208,6 +208,8 @@ export const orderRefunds = pgTable(
     kind: text("kind").notNull(),
     status: text("status").notNull().default("pending"),
     amountMinor: integer("amount_minor").notNull(),
+    /** The part of amountMinor that is VAT going back (a partial refund's VAT on the refunded items); the ledger takes it from vat_payable. */
+    vatMinor: integer("vat_minor").notNull().default(0),
     currency: text("currency").notNull(),
     reason: text("reason").notNull(),
     /** Unique per order: a retried request returns the same refund. */
@@ -230,6 +232,7 @@ export const orderRefunds = pgTable(
     oneOf("order_refunds_status_ck", "status", REFUND_STATES),
     oneOf("order_refunds_by_ck", "requested_by_kind", ORDER_ACTOR_KINDS),
     check("order_refunds_amount_ck", raw("amount_minor > 0")),
+    check("order_refunds_vat_ck", raw("vat_minor between 0 and amount_minor")),
   ],
 )
 

@@ -674,8 +674,15 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
   **Cancelled** `fulfilment=cancelled`; **Returns** `returns=open`. Also `payment=pending|paid|failed|partially_refunded|refunded`
   and `q` (order reference contains). Page with `before=<nextCursor>`; `limit` 1–100 (30).
 - `OrderSummaryDto`: `{ id, reference, groupReference, checkoutId, brand: { id, name, handle }, customerName,
-  shipToPreview: { city, country }, placedAt, currency, subtotalMinor, shippingMinor, totalMinor, refundedMinor,
+  shipToPreview: { city, country }, placedAt, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, refundedMinor,
   itemCount, previewItems: [{ productId, variantId, name, qty, unitMinor }], states: { merchant, payment, fulfilment, return, dispute }, service }`.
+  Order money: `totalMinor = subtotalMinor + shippingMinor + serviceFeeMinor + vatMinor`. `serviceFeeMinor` is
+  this order's share of Yard's buyer service fee and `vatMinor` its share of the VAT (`vatRateBps` 750 = 7.5%;
+  only orders delivered in Nigeria and charged in NGN; 0 on orders placed before these charges). Both are paid by
+  the shopper and kept by Yard: **never part of the brand's earnings**. Show them in Studio as "Service fee" and
+  "VAT (7.5%)", "paid by the customer to Yard, not part of your earnings", or leave them out; the shopper sees them
+  as lines above the total. The rates come from `GET /api/checkout/options` → `charges: { vatRateBps, buyerFeeBps,
+  buyerFeeMinMinor, buyerFeeMaxMinor }` (min/max in NGN kobo); docs/DEPLOY.md › Checkout charges has the rules.
   `states.merchant` is the one status to show: `pending_payment | paid | processing | shipped | delivered | cancelled | refund_requested | refunded`.
 - `OrderDetailDto` = the summary plus `{ lines: [{ id, variantId, productId, title, qty, unitMinor, returnedQty, restockedQty,
   variantLabel, image: { src, alt, width, height } }], shipTo (full address object), paidAt, cancelledAt, cancelReason,

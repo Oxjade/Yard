@@ -17,6 +17,7 @@ import { useShippingQuote } from "@/components/market/delivery/use-shipping-quot
 import { Bone } from "@/components/feedback/skeletons"
 import { countries } from "@/config/markets"
 import { priceCart } from "@/lib/cart"
+import { vatLabel, vatNote } from "@/lib/charges"
 import { productById, productStock, variantById, variantLabel } from "@/lib/data/products"
 import { duration, ease } from "@/lib/motion"
 import { useCart } from "@/lib/stores/cart"
@@ -24,6 +25,7 @@ import { useSaved } from "@/lib/stores/saved"
 import { useSession } from "@/lib/stores/session"
 import type { Product } from "@/lib/data/types"
 import { Notice } from "./fields"
+import { useCharges } from "./payment-options"
 import { BagSkeleton } from "./skeletons"
 import { useStoresReady } from "./use-stores-ready"
 
@@ -42,7 +44,8 @@ export function BagView() {
   // Shipping comes only from the server's quote (§6.5): a Bone while it loads, "Shipping not
   // included" when it couldn't load.
   const quote = useShippingQuote(lines, shipTo, shipToCity, currency, { enabled: ready })
-  const bag = useMemo(() => priceCart(lines, shipTo, currency, quote.quotes), [lines, shipTo, currency, quote.quotes])
+  const charges = useCharges()
+  const bag = useMemo(() => priceCart(lines, shipTo, currency, quote.quotes, undefined, charges), [lines, shipTo, currency, quote.quotes, charges])
   const quoteFailed = !quote.isLoading && !!quote.error
 
   const saved = useMemo(() => {
@@ -184,8 +187,26 @@ export function BagView() {
                   </ul>
                 )}
               </div>
+              {bag.serviceFee > 0 ? (
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="text-ink-2">Service fee</dt>
+                  <dd>
+                    <Price amount={bag.serviceFee} currency={currency} />
+                  </dd>
+                </div>
+              ) : null}
+              {bag.vatRateBps > 0 ? (
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="text-ink-2">{vatLabel(bag.vatRateBps)}</dt>
+                  <dd>
+                    <Price amount={bag.vat} currency={currency} />
+                  </dd>
+                </div>
+              ) : null}
             </dl>
-            <p className="mt-4 text-xs text-ink-3">Taxes aren&apos;t calculated in this build. Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees.</p>
+            <p className="mt-4 text-xs text-ink-3">
+              {vatNote(bag.vatRateBps > 0, bag.vatConfiguredBps) ? `${vatNote(bag.vatRateBps > 0, bag.vatConfiguredBps)} ` : ""}Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees.
+            </p>
             <div className="mt-5 flex items-baseline justify-between gap-4 border-t border-line-soft pt-5">
               <span className="text-base text-ink">{bag.total === null ? "Subtotal" : "Total"}</span>
               <Price amount={bag.total ?? bag.subtotal} currency={currency} size="lg" />

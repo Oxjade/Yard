@@ -25,6 +25,12 @@ export function money(amountMinor: number, currency: string) {
 export type IssueRefundInput = {
   orderRefId: string
   amountMinor: number
+  /**
+   * The part of amountMinor that is VAT (a partial refund's VAT on the refunded items, see
+   * vatForPartialRefund). The ledger takes it from vat_payable instead of the brand. A refund of
+   * everything left returns all of the VAT and the service fee whatever this says.
+   */
+  vatMinor?: number
   reason: string
   kind: (typeof REFUND_KINDS)[number]
   /** Unique per order: the same key returns the same refund (no second request to the provider). */
@@ -69,6 +75,8 @@ export async function issueRefund(tx: Tx, input: IssueRefundInput): Promise<{ re
   // pay the shopper twice. Only the provider's own settlement of the dispute is recorded.
   if (state.disputeStatus === "open" && !input.providerTaken) throw conflict(DISPUTE_OPEN_REFUND)
   if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) throw rule("A refund must be more than zero.")
+  const vatMinor = input.vatMinor ?? 0
+  if (!Number.isInteger(vatMinor) || vatMinor < 0 || vatMinor > input.amountMinor) throw rule("A refund's VAT can't be more than the refund.")
   if (!CAPTURED.has(state.paymentStatus)) {
     throw rule(state.paymentStatus === "refunded" ? "This order has already been refunded in full." : "This order has no captured payment, so there is nothing to refund.")
   }
@@ -90,6 +98,7 @@ export async function issueRefund(tx: Tx, input: IssueRefundInput): Promise<{ re
       kind: input.kind,
       status: "pending",
       amountMinor: input.amountMinor,
+      vatMinor,
       currency: state.currency,
       reason: input.reason.slice(0, 200),
       idempotencyKey: input.idempotencyKey,
@@ -141,7 +150,7 @@ async function setMerchantStatusForPending(tx: Tx, order: OrderRefRow) {
 /** Marks a refund succeeded, posts it to the ledger once, and moves the order's payment state. */
 async function settleRefund(tx: Tx, refund: RefundRow, order: OrderRefRow, state: OrderStateRow, actor: OrderActor): Promise<RefundRow> {
   if (refund.status === "succeeded" && refund.ledgerPostedAt) return refund
-  await postRefund(tx, { refundId: refund.paymentRefundId ?? refund.id, orderId: order.id, brandId: order.brandId, currency: refund.currency, amountMinor: refund.amountMinor })
+  await postRefund(tx, { refundId: refund.paymentRefundId ?? refund.id, orderId: order.id, brandId: order.brandId, currency: refund.currency, amountMinor: refund.amountMinor, vatMinor: refund.vatMinor })
   const now = new Date()
   const [settled] = await tx.update(orderRefunds).set({ status: "succeeded", settledAt: now, ledgerPostedAt: now }).where(eq(orderRefunds.id, refund.id)).returning()
   const refunded = Math.min(state.totalMinor, state.refundedMinor + refund.amountMinor)

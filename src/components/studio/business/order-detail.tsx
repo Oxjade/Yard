@@ -14,6 +14,7 @@ import { site } from "@/config/site"
 import { brandById } from "@/lib/data/brands"
 import type { Brand, MerchantOrder } from "@/lib/data/types"
 import { formatMoney } from "@/lib/money"
+import { vatLabel } from "@/lib/charges"
 import { spring } from "@/lib/motion"
 import { studioSeedOrders, useStudio } from "@/lib/stores/studio"
 import { cn } from "@/lib/utils"
@@ -514,6 +515,9 @@ export function ItemsPanel({ order: o, cur }: { order: MerchantOrder; cur: Brand
         <div className="flex justify-between gap-4"><dt className="text-ink-2">Subtotal</dt><dd className="text-ink tabular">{formatMoney(o.subtotal, cur)}</dd></div>
         <div className="flex justify-between gap-4"><dt className="text-ink-2">Shipping ({o.shippingMethod.toLowerCase().includes("international") ? "international" : "domestic"})</dt><dd className="text-ink tabular">{formatMoney(o.shipping, cur)}</dd></div>
         {o.tax ? <div className="flex justify-between gap-4"><dt className="text-ink-2">Tax</dt><dd className="text-ink tabular">{formatMoney(o.tax, cur)}</dd></div> : null}
+        {o.serviceFee ? <div className="flex justify-between gap-4"><dt className="text-ink-2">Service fee</dt><dd className="text-ink-2 tabular">{formatMoney(o.serviceFee, cur)}</dd></div> : null}
+        {o.vat ? <div className="flex justify-between gap-4"><dt className="text-ink-2">{vatLabel(o.vatRateBps ?? 0)}</dt><dd className="text-ink-2 tabular">{formatMoney(o.vat, cur)}</dd></div> : null}
+        {o.serviceFee || o.vat ? <p className="text-xs text-ink-3">{o.serviceFee && o.vat ? "The service fee and VAT are" : o.vat ? "VAT is" : "The service fee is"} paid by the customer to Yard, not part of your earnings.</p> : null}
         {/* "Paid" only once the payment provider has taken the money; until then it's what the customer owes. */}
         <div className="flex justify-between gap-4 border-t border-line-soft pt-2"><dt className="text-ink">{moneyTaken(o) ? "Customer paid" : "Order total"}</dt><dd className="font-medium text-ink tabular">{formatMoney(o.total, cur)}</dd></div>
       </dl>

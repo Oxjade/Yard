@@ -338,7 +338,7 @@ async function main() {
   {
     const d = await shopperOrder(S1, O1.orderId)
     check("shopper detail: own order 200 with payment paid / fulfilment unfulfilled / return none / dispute none", d?.states?.payment === "paid" && d.states.fulfilment === "unfulfilled" && d.states.return === "none" && d.states.dispute === "none" && d.states.merchant === "paid", d?.states)
-    check("shopper detail: lines from checkout (2×S + 1×M at 10,000) and totals add up", d?.lines?.length === 2 && d.lines.find((l) => l.variantId === vS)?.qty === 2 && d.lines.every((l) => l.unitMinor === 10_000) && d.subtotalMinor === 30_000 && d.totalMinor === d.subtotalMinor + d.shippingMinor, { lines: d?.lines, sub: d?.subtotalMinor, ship: d?.shippingMinor, total: d?.totalMinor })
+    check("shopper detail: lines from checkout (2×S + 1×M at 10,000) and totals add up", d?.lines?.length === 2 && d.lines.find((l) => l.variantId === vS)?.qty === 2 && d.lines.every((l) => l.unitMinor === 10_000) && d.subtotalMinor === 30_000 && d.totalMinor === d.subtotalMinor + d.shippingMinor + d.serviceFeeMinor + d.vatMinor, { lines: d?.lines, sub: d?.subtotalMinor, ship: d?.shippingMinor, total: d?.totalMinor })
     check("shopper detail: actions — can cancel, can't return yet, no window", d?.actions?.canCancel === true && d.actions.canRequestReturn === false && d.actions.returnWindowEndsAt === null, d?.actions)
     check("shopper detail: refundableMinor = total, paidAt set, checkoutId set", d?.refundableMinor === d?.totalMinor && !!d?.paidAt && d?.checkoutId === O1.checkout.id, { r: d?.refundableMinor, paidAt: d?.paidAt, co: d?.checkoutId })
     check("shopper detail: timeline has order.placed then payment.captured (ids/amounts only)", d?.timeline?.[0]?.kind === "order.placed" && d.timeline.some((e) => e.kind === "payment.captured"), d?.timeline?.map((e) => e.kind))
@@ -630,11 +630,15 @@ async function main() {
     check("receive: viewer → 403, another brand → 404", (await REC({ idempotencyKey: key("rcv") }, VIEWER)).status === 403 && (await REC({ idempotencyKey: key("rcv") }, MINJI)).status === 404)
     check("receive: missing key → 400", (await REC({}, KEMI)).status === 400)
     const sBefore = await stockOf(vS)
-    const tooMuch = await REC({ amountMinor: 10_001, idempotencyKey: key("rcv") }, KEMI)
-    check("receive: refund above the returned items' value → 422", tooMuch.status === 422, brief(tooMuch))
+    // A partial return refunds the items plus the VAT on them (src/lib/charges.ts vatForPartialRefund); the service fee stays.
+    const om = await studioOrder(TOBI, O.orderId)
+    const vatBack = om?.vatMinor ? Math.floor((om.vatMinor * 10_000 * 2 + (om.subtotalMinor + om.serviceFeeMinor)) / (2 * (om.subtotalMinor + om.serviceFeeMinor))) : 0
+    const returnRefund = 10_000 + vatBack
+    const tooMuch = await REC({ amountMinor: returnRefund + 1, idempotencyKey: key("rcv") }, KEMI)
+    check("receive: refund above the returned items' value (and their VAT) → 422", tooMuch.status === 422, brief(tooMuch))
     const rec = await REC({ idempotencyKey: key("rcv") }, KEMI)
     const dr = rec.body?.order
-    check("receive: → received; refund of the returned item (10,000) succeeded", rec.status === 200 && rec.body.status === "received" && dr?.refunds?.length === 1 && dr.refunds[0].kind === "return" && dr.refunds[0].amountMinor === 10_000 && dr.refunds[0].status === "succeeded", brief(rec).slice(0, 240))
+    check(`receive: → received; refund of the returned item (10,000 + ${vatBack} VAT) succeeded`, rec.status === 200 && rec.body.status === "received" && dr?.refunds?.length === 1 && dr.refunds[0].kind === "return" && dr.refunds[0].amountMinor === returnRefund && dr.refunds[0].status === "succeeded", brief(rec).slice(0, 240))
     check("receive: restocked 1 and line shows returnedQty 1 / restockedQty 1", (await stockOf(vS)) === sBefore + 1 && dr?.lines?.find((l) => l.variantId === vS)?.returnedQty === 1 && dr.lines.find((l) => l.variantId === vS).restockedQty === 1, { stock: await stockOf(vS), sBefore, lines: dr?.lines })
     check("receive: payment partially_refunded, merchant back to delivered, return state received", dr?.states?.payment === "partially_refunded" && dr.states.return === "received" && dr.states.merchant === "delivered", dr?.states)
     const rec2 = await REC({ idempotencyKey: key("rcv") }, KEMI)

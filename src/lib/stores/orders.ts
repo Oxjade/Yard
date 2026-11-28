@@ -12,6 +12,7 @@ import type { QuoteGroupDto } from "@/lib/api/contracts/shipping"
 import { brandById } from "@/lib/data/brands"
 import { convert, formatMoney } from "@/lib/money"
 import { priceCart, type ShippingService } from "@/lib/cart"
+import type { ChargesConfig } from "@/lib/charges"
 import { afterIdentityChange } from "@/lib/session/identity"
 import { sampleDataOff } from "@/lib/sample-switch"
 import { DEMO_SHOPPER } from "./session"
@@ -49,6 +50,8 @@ export type CheckoutInput = {
   shipping: Record<string, string>
   /** The server's quote per brand (its signed token goes with the order). */
   quotes: Record<string, QuoteGroupDto>
+  /** The VAT rate and buyer service fee the server charges (GET /api/checkout/options), so the expected total matches. */
+  charges?: ChargesConfig
   paymentMethod: "card" | "bank_transfer" | "ussd" | "mobile_money"
   /** What the receipt says about payment: words only. Card details are typed on Paystack's page, never here. */
   payment: { label: string; holder?: string }
@@ -169,6 +172,9 @@ export async function loadServerCheckout(checkoutId: string, opts: { verify?: bo
       subtotal: d.subtotalMinor,
       shipping: d.shippingMinor,
       tax: 0,
+      serviceFee: d.serviceFeeMinor ?? 0,
+      vat: d.vatMinor ?? 0,
+      vatRateBps: d.vatRateBps ?? 0,
       total: d.totalMinor,
       commission: 0,
       placedAt: d.placedAt,
@@ -243,7 +249,7 @@ export const useOrders = create<OrdersState>()(
       placeCheckout: async (input) => {
         const existing = get().processedKeys[input.idempotencyKey]
         if (existing) return { groupId: existing, duplicate: true, authorizationUrl: null }
-        const bag = priceCart(input.lines, input.shipTo, input.currency, input.quotes, (b) => input.shipping[b])
+        const bag = priceCart(input.lines, input.shipTo, input.currency, input.quotes, (b) => input.shipping[b], input.charges)
         const blocked = bag.groups.find((g) => !g.quote || !g.option)
         if (blocked) throw new CheckoutError("blocked", blocked.reason ? `${blocked.reason.replace(/\.$/, "")} for ${blocked.brand.name}. Nothing was placed.` : `Shipping for ${blocked.brand.name} isn't ready. Nothing was placed.`)
         const body: StartCheckoutRequest = {
@@ -322,6 +328,9 @@ export const useOrders = create<OrdersState>()(
             subtotal: summary.subtotalMinor,
             shipping: summary.shippingMinor,
             tax: 0,
+            serviceFee: summary.serviceFeeMinor ?? 0,
+            vat: summary.vatMinor ?? 0,
+            vatRateBps: summary.vatRateBps ?? 0,
             total: summary.totalMinor,
             commission: Math.round(summary.subtotalMinor * 0.05),
             placedAt: summary.placedAt,

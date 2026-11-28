@@ -126,6 +126,40 @@ It lists every problem at once and exits 1, or prints `configuration OK: product
 imports TypeScript sources through the `@/` alias, which a release can't load without the dev
 tooling). A release built before the tools were bundled has no `tools/`; deploy a newer build first.
 
+## Checkout charges: VAT and the service fee
+
+On top of the pieces and their delivery, every checkout charges the shopper Yard's **service fee**
+and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (whole numbers; blank
+= the default; a bad value is listed by the checker and stops a production boot):
+
+| Variable | Default | |
+|---|---|---|
+| `YARD_VAT_RATE_BPS` | `750` | VAT in basis points (7.5%, Nigeria's standard rate). `0` = no VAT. |
+| `YARD_BUYER_FEE_BPS` | `200` | Service fee, basis points of the items subtotal (2%). `0` = no fee. |
+| `YARD_BUYER_FEE_MIN_MINOR` | `10000` | Smallest fee, NGN kobo (₦100). |
+| `YARD_BUYER_FEE_MAX_MINOR` | `250000` | Largest fee, NGN kobo (₦2,500). |
+
+- **Service fee**: one per checkout (not per brand), the bps of the items subtotal after discounts,
+  clamped to the min/max. A checkout in another currency converts the min/max from NGN with the
+  site's exchange rates.
+- **VAT**: only when the delivery country is Nigeria (NG) **and** the checkout charges in NGN. The
+  VAT base is the items subtotal **plus the service fee**; delivery (a brand's rates, a courier's
+  price, or ₦0 for store pickup) is a pass-through charge and is not in the base.
+- Each line is rounded half up once, in integer minor units. The provider (Paystack or Bachs) is
+  asked for exactly items + delivery + service fee + VAT; the server re-prices at checkout and
+  refuses a total the browser didn't show. The fee and VAT are split across the checkout's brand
+  orders by items subtotal (largest remainder, so the parts add up to the kobo).
+- **Not brand earnings.** The ledger books VAT to `vat_payable` (a liability Yard remits) and the
+  fee to `platform_service_fees` (Yard's revenue). Commission and the brand's share are worked out
+  on the brand's part of the order only, as before. Admin › Finance shows both balances.
+- **Refunds**: a full refund or a cancellation returns the VAT and the fee too. A partial refund (a
+  return of some pieces) returns the pieces plus the VAT on them; the service fee is kept.
+- Worked example, Lagos, NGN: ₦25,000 piece + ₦3,000 delivery → service fee ₦500 (2%), VAT
+  ₦1,912.50 (7.5% of ₦25,500), total ₦30,412.50.
+
+The values reach the bag and checkout through `GET /api/checkout/options` (`charges`), so a change
+applies after a restart with no new build. Orders placed before the change keep what they charged.
+
 ## Bot protection: Cloudflare Turnstile (optional)
 
 Sign-up, password reset, magic-link requests and brand applications always use a honeypot, a minimum

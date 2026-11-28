@@ -1,4 +1,5 @@
 import "server-only"
+import type { ChargesConfig } from "@/lib/charges"
 import { getEnv } from "../env"
 import { BACHS_CURRENCIES, type BachsCurrency } from "./bachs-core"
 
@@ -145,4 +146,13 @@ export function paymentsStartupLine(): string {
     case "live":
       return bachs ? "[yard] payments: bachs (live)" : "[yard] payments: paystack (live)"
   }
+}
+
+/**
+ * VAT and the buyer service fee (src/lib/charges.ts, YARD_VAT_RATE_BPS / YARD_BUYER_FEE_*): the
+ * server charges with it, and GET /api/checkout/options hands it to the bag and checkout so they
+ * show (and expect) the same numbers.
+ */
+export function chargesConfig(): ChargesConfig {
+  return getEnv().charges
 }

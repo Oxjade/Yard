@@ -264,6 +264,9 @@ export async function financeOverview() {
         /** Courier shipping (Yard's, docs/SHIPPING.md): what shoppers paid, and what the courier wallet spent. */
         shippingCollectedMinor: p("shipping_collected"),
         shippingSpentMinor: p("shipping_spent"),
+        /** Shopper charges (Yard's, src/lib/charges.ts): VAT owed to the tax authority, and the buyer service fee. */
+        vatPayableMinor: p("vat_payable"),
+        serviceFeesMinor: p("platform_service_fees"),
         brandPendingMinor: l("brand_pending"),
         brandAvailableMinor: l("brand_available"),
         brandReserveMinor: l("brand_reserve"),

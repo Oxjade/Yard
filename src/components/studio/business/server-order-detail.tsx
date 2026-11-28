@@ -114,7 +114,11 @@ function toMerchantOrder(d: StudioOrderDto, origin: CountryCode | null): Merchan
     lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor })),
     subtotal: d.subtotalMinor,
     shipping: d.shippingMinor,
-    tax: Math.max(0, d.totalMinor - d.subtotalMinor - d.shippingMinor),
+    tax: 0,
+    // Paid by the customer to Yard (src/lib/charges.ts), never the brand's earnings: shown as such.
+    serviceFee: d.serviceFeeMinor ?? 0,
+    vat: d.vatMinor ?? 0,
+    vatRateBps: d.vatRateBps ?? 0,
     total: d.totalMinor,
     commission: 0,
     placedAt: d.placedAt,

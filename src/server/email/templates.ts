@@ -188,7 +188,7 @@ function parseReceipt(x: Vars): Receipt | null {
     groups.push({ brand, eta: str(gg.eta), shipping: str(gg.shipping), lines, ...(more ? { more } : {}) })
   }
   if (!groups.length) return null
-  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), shipping: str(r.shipping), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
+  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), shipping: str(r.shipping), serviceFee: str(r.serviceFee), vat: str(r.vat), vatLabel: str(r.vatLabel)?.slice(0, 40), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
 }
 
 export const templates = {

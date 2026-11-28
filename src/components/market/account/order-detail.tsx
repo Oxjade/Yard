@@ -16,6 +16,7 @@ import { productById } from "@/lib/data/products"
 import { useOrders } from "@/lib/stores/orders"
 import { cn } from "@/lib/utils"
 import { daysSince, formatDay, formatOrderMoney } from "./format"
+import { vatLabel } from "@/lib/charges"
 import { isSampleCheckout, OrderStatusBadge, OrderStepper, SampleChip, TrackingLink, orderStatusNote, returnOutcome, trackingUrl } from "./order-status"
 import { ReturnDialog } from "./return-dialog"
 import { OrderDelivery } from "@/components/market/delivery/order-delivery"
@@ -281,6 +282,18 @@ export function OrderDetail({ id }: { id: string }) {
                 <dt>Shipping</dt>
                 <dd className="text-ink tabular">{order.shipping === 0 ? "Free" : formatOrderMoney(order.shipping, order.currency)}</dd>
               </div>
+              {order.serviceFee ? (
+                <div className="flex justify-between gap-4 text-ink-2">
+                  <dt>Service fee</dt>
+                  <dd className="text-ink tabular">{formatOrderMoney(order.serviceFee, order.currency)}</dd>
+                </div>
+              ) : null}
+              {order.vat ? (
+                <div className="flex justify-between gap-4 text-ink-2">
+                  <dt>{vatLabel(order.vatRateBps ?? 0)}</dt>
+                  <dd className="text-ink tabular">{formatOrderMoney(order.vat, order.currency)}</dd>
+                </div>
+              ) : null}
               {order.tax ? (
                 <div className="flex justify-between gap-4 text-ink-2">
                   <dt>Taxes and duties</dt>

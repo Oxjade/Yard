@@ -1,3 +1,4 @@
+import type { ChargesConfig } from "@/lib/charges"
 export type StartCheckoutRequest = {
   idempotencyKey: string
   currency: string
@@ -25,6 +26,10 @@ export type CheckoutStartResponse = {
   currency: string
   subtotalMinor: number
   shippingMinor: number
+  /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers). */
+  vatMinor?: number
+  vatRateBps?: number
+  serviceFeeMinor?: number
   totalMinor: number
   orderIds: string[]
   groups: unknown
@@ -60,6 +65,10 @@ export type CheckoutOrderSummary = {
   currency: string
   subtotalMinor: number
   shippingMinor: number
+  /** This order's share of the checkout's VAT and buyer service fee (Yard's, not the brand's). */
+  vatMinor?: number
+  vatRateBps?: number
+  serviceFeeMinor?: number
   totalMinor: number
   refundedMinor: number
   itemCount: number
@@ -70,4 +79,5 @@ export type CheckoutOrderSummary = {
 export type CheckoutOrdersPage = { items: CheckoutOrderSummary[]; nextCursor: string | null }
 /** GET /api/checkout/options: how this deployment takes payments. */
 /** `provider`: whose hosted page takes the payment (absent from an older server: treat as Paystack). */
-export type CheckoutOptions = { mode: "off" | "stub" | "test" | "live"; provider?: "paystack" | "bachs" | "stub" | "off"; currencies: string[] }
+/** `charges`: VAT and the buyer service fee the server charges (src/lib/charges.ts); absent from an older server. */
+export type CheckoutOptions = { mode: "off" | "stub" | "test" | "live"; provider?: "paystack" | "bachs" | "stub" | "off"; currencies: string[]; charges?: ChargesConfig }

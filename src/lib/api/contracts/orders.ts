@@ -11,6 +11,14 @@ export type OrderSummaryDto = {
   currency: string
   subtotalMinor: number
   shippingMinor: number
+  /**
+   * The shopper's VAT and Yard's buyer service fee on this order (src/lib/charges.ts). Paid by the
+   * shopper and kept by Yard (VAT is remitted): never part of the brand's earnings. 0 on older orders.
+   */
+  vatMinor: number
+  vatRateBps: number
+  serviceFeeMinor: number
+  /** subtotal + shipping + VAT + service fee. */
   totalMinor: number
   refundedMinor: number
   itemCount: number

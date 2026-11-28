@@ -2,6 +2,7 @@
 
 import type { CurrencyCode } from "@/config/markets"
 import { api } from "@/lib/api/client"
+import { DEFAULT_CHARGES, type ChargesConfig } from "@/lib/charges"
 import type { CheckoutOptions } from "@/lib/api/contracts/checkout"
 import { useApi } from "@/lib/api/use-api"
 
@@ -31,10 +32,18 @@ export const providerDisplayName = (p: PaymentProviderId) => (p === "bachs" ? "B
  * live-safe answer; the server refuses any other currency anyway. `ready` is true once the request
  * has settled (loaded or failed).
  */
-export function useCheckoutOptions(): { mode: CheckoutOptions["mode"] | null; provider: PaymentProviderId; providerName: string; currencies: readonly CurrencyCode[]; ready: boolean } {
+export function useCheckoutOptions(): { mode: CheckoutOptions["mode"] | null; provider: PaymentProviderId; providerName: string; currencies: readonly CurrencyCode[]; charges: ChargesConfig; ready: boolean } {
   const q = useOptions()
   const data = q.error ? undefined : q.data
   const currencies = data?.currencies?.length ? (data.currencies as CurrencyCode[]) : SAFE_CURRENCIES
   const provider: PaymentProviderId = data?.provider === "bachs" ? "bachs" : "paystack"
-  return { mode: data?.mode ?? null, provider, providerName: providerDisplayName(provider), currencies, ready: !!data || !!q.error }
+  return { mode: data?.mode ?? null, provider, providerName: providerDisplayName(provider), currencies, charges: data?.charges ?? DEFAULT_CHARGES, ready: !!data || !!q.error }
+}
+
+/**
+ * The VAT rate and buyer service fee the server charges (GET /api/checkout/options `charges`).
+ * Yard's defaults until it loads; the server re-prices at checkout and refuses a total that differs.
+ */
+export function useCharges(): ChargesConfig {
+  return useCheckoutOptions().charges
 }

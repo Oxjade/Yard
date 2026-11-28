@@ -6,6 +6,7 @@ import path from "node:path"
 import { z } from "zod"
 import { googleVerificationFile, indexNowKey, siteVerificationWarnings, verificationTokens } from "../lib/seo/site-verification"
 import { yardSocials, yardSocialWarnings, type YardSocial } from "../lib/socials"
+import { chargesConfigFrom, type ChargesConfig } from "../lib/charges"
 import { seedDemoFrom } from "./demo-switch"
 import { courierConfigProblems } from "./shipping/providers/courier-config"
 import { log } from "./log"
@@ -57,6 +58,13 @@ export type Env = {
    */
   payments: "off" | "stub" | "paystack" | "bachs"
   /**
+   * What the shopper pays on top of items and delivery (src/lib/charges.ts, docs/APP.md):
+   * YARD_VAT_RATE_BPS (default 750 = 7.5%, Nigeria-delivered NGN orders only; 0 = off),
+   * YARD_BUYER_FEE_BPS (default 200 = 2% of the items; 0 = off), YARD_BUYER_FEE_MIN_MINOR /
+   * YARD_BUYER_FEE_MAX_MINOR (NGN minor units, default 10000 = ₦100 / 250000 = ₦2,500).
+   */
+  charges: ChargesConfig
+  /**
    * Search engines (docs/SEO-AI.md). Optional; a malformed value is warned about and ignored, never
    * fatal. The meta tokens are also read by the root layout, at build time (see the docs).
    * - GOOGLE_SITE_VERIFICATION / BING_SITE_VERIFICATION: meta-tag tokens, comma separated.
@@ -94,6 +102,10 @@ const raw = z.object({
   YARD_PG_POOL_MAX: z.string().optional(),
   YARD_ENV_NAME: z.string().optional(),
   YARD_PAYMENTS: z.string().optional(),
+  YARD_VAT_RATE_BPS: z.string().optional(),
+  YARD_BUYER_FEE_BPS: z.string().optional(),
+  YARD_BUYER_FEE_MIN_MINOR: z.string().optional(),
+  YARD_BUYER_FEE_MAX_MINOR: z.string().optional(),
   YARD_ALLOW_PGLITE_PRODUCTION: z.string().optional(),
   YARD_ALLOW_HTTP: z.string().optional(),
   PAYSTACK_SECRET_KEY: z.string().optional(),
@@ -290,6 +302,11 @@ function parse(): Env {
   // setting is fatal in production like the payment keys, and turns couriers off elsewhere.
   problems.push(...courierConfigProblems(process.env, { dev, allowHttp: on(e.YARD_ALLOW_HTTP) }))
 
+  // VAT and the buyer service fee (src/lib/charges.ts): a bad value is fatal in production like the
+  // payment keys (it changes what shoppers are charged); elsewhere the default is used.
+  const charges = chargesConfigFrom(e)
+  problems.push(...charges.problems)
+
   // Search engines: optional, so a typo is a warning (the site keeps running), never a boot failure.
   for (const w of siteVerificationWarnings(e)) log.once(`env:seo:${w}`, "warn", `[yard] ${w}.`)
   // Yard's own social profiles (YARD_SOCIAL_*): a malformed URL hides that icon, with a warning.
@@ -348,6 +365,7 @@ function parse(): Env {
     pgPoolMax,
     envName,
     payments,
+    charges: charges.config,
     seo: {
       googleVerification: verificationTokens(e.GOOGLE_SITE_VERIFICATION),
       bingVerification: verificationTokens(e.BING_SITE_VERIFICATION),

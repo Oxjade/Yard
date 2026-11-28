@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { RollNumber } from "@/components/ui/roll-number"
 import { canTakeFocus, useFocusReturn } from "@/components/ui/dialog"
 import { priceCart } from "@/lib/cart"
+import { vatLabel, vatNote } from "@/lib/charges"
 import { formatMoney } from "@/lib/money"
 import { useCart } from "@/lib/stores/cart"
 import { useSession } from "@/lib/stores/session"
@@ -18,6 +19,7 @@ import { BagGroups } from "./bag-contents"
 import { bagCount } from "./bag-count"
 import { BrandDeliveryList, ShippingAmount } from "./delivery/delivery-bits"
 import { useShippingQuote } from "./delivery/use-shipping-quote"
+import { useCharges } from "./checkout/payment-options"
 
 /**
  * The Cart button that can take focus right now: the header's on desktop, the home bar's on phones
@@ -46,7 +48,8 @@ export function BagDrawer() {
   const requireAuth = useSession((s) => s.requireAuth)
   // The quote loads only while the drawer is open; shipping comes from it alone (§6.5).
   const quote = useShippingQuote(lines, shipTo, shipToCity, currency, { enabled: isOpen })
-  const bag = priceCart(lines, shipTo, currency, quote.quotes)
+  const charges = useCharges()
+  const bag = priceCart(lines, shipTo, currency, quote.quotes, undefined, charges)
   const quoteFailed = !quote.isLoading && !!quote.error
   const count = bagCount(lines)
   const drag = useDragControls()
@@ -168,6 +171,18 @@ export function BagDrawer() {
                             <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout ? "At checkout" : null} />
                           </dd>
                         </div>
+                        {bag.serviceFee > 0 ? (
+                          <div className="flex items-center justify-between gap-3 text-ink-2">
+                            <dt>Service fee</dt>
+                            <dd className="tabular text-ink">{formatMoney(bag.serviceFee, currency)}</dd>
+                          </div>
+                        ) : null}
+                        {bag.vatRateBps > 0 ? (
+                          <div className="flex items-center justify-between gap-3 text-ink-2">
+                            <dt>{vatLabel(bag.vatRateBps)}</dt>
+                            <dd className="tabular text-ink">{formatMoney(bag.vat, currency)}</dd>
+                          </div>
+                        ) : null}
                         {bag.total !== null ? (
                           <div className="flex items-center justify-between gap-3 border-t border-white/8 pt-1.5 text-ink">
                             <dt>Total</dt>
@@ -179,7 +194,8 @@ export function BagDrawer() {
                         ) : null}
                       </dl>
                       <p className="mt-2 text-xs text-ink-3">
-                        {quoteFailed ? "Shipping is calculated at checkout. " : ""}Taxes aren&apos;t calculated in this build; import duties, if any, are collected by the courier.
+                        {quoteFailed ? "Shipping is calculated at checkout. " : ""}
+                        {vatNote(bag.vatRateBps > 0, bag.vatConfiguredBps) ? `${vatNote(bag.vatRateBps > 0, bag.vatConfiguredBps)} ` : ""}Import duties, if any, are collected by the courier.
                       </p>
                       <div className="mt-4 grid gap-2">
                         {bag.notForSaleBlock ? (

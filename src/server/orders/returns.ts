@@ -8,7 +8,8 @@ import { conflict, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { restockLines } from "./cancel"
 import type { returnReceiveBody } from "./contracts"
-import { addEvent, announce, committedRefunds, emailCustomer, linesOf, orderUrl, lockOrder, setMerchantStatus, syncFulfilment, SYSTEM, updateState, type OrderActor } from "./core"
+import { vatForPartialRefund } from "@/lib/charges"
+import { addEvent, announce, committedRefunds, committedVatRefunds, emailCustomer, linesOf, orderUrl, lockOrder, setMerchantStatus, syncFulfilment, SYSTEM, updateState, type OrderActor } from "./core"
 import { DISPUTE_OPEN_REFUND, issueRefund, money } from "./refunds"
 import { emailBrandOwners } from "./brand-email"
 
@@ -199,13 +200,19 @@ export async function receiveReturn(tx: Tx, input: { orderRefId: string; returnI
   const committed = await committedRefunds(tx, order.id)
   const after = lines.map((l) => ({ qty: l.qty, returned: l.returnedQty + (qtyByLine.get(l.id) ?? 0) }))
   const everything = after.every((l) => l.returned >= l.qty)
-  const computed = Math.min(everything && committed === 0 ? state.totalMinor : itemsMinor, state.totalMinor - committed)
+  // Everything back, nothing refunded yet: the whole total (shipping, VAT and service fee too).
+  // Otherwise the returned items plus the VAT on them; the service fee isn't refunded on a partial.
+  const full = everything && committed === 0
+  const itemsVat = full ? 0 : vatForPartialRefund(order, itemsMinor, await committedVatRefunds(tx, order.id))
+  const computed = Math.min(full ? state.totalMinor : itemsMinor + itemsVat, state.totalMinor - committed)
   if (input.amountMinor !== undefined && input.amountMinor > computed) throw rule(`The refund for this return can be at most ${money(computed, state.currency)}.`)
   const amount = input.amountMinor ?? computed
+  // A lower amount than computed carries the VAT in the same proportion.
+  const vatMinor = full || computed <= 0 ? 0 : Math.min(itemsVat, amount === computed ? itemsVat : Number((BigInt(itemsVat) * BigInt(amount) * BigInt(2) + BigInt(computed)) / (BigInt(2) * BigInt(computed))))
 
   let refundId: string | null = null
   if (input.refund && amount > 0 && CAPTURED.has(state.paymentStatus)) {
-    const res = await issueRefund(tx, { orderRefId: order.id, amountMinor: amount, reason: "Return received", kind: "return", returnId: r.id, idempotencyKey: `return:${r.id}`, actor: input.actor })
+    const res = await issueRefund(tx, { orderRefId: order.id, amountMinor: amount, reason: "Return received", kind: "return", returnId: r.id, vatMinor, idempotencyKey: `return:${r.id}`, actor: input.actor })
     refundId = res.refund.id
   }
   await tx

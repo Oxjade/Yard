@@ -78,6 +78,9 @@ export function ReceiptTicket({
   const unpaid = !sample && !paid && !paymentFailed && notPaid
   const line = sample ? receiptLine.sample : paymentFailed ? "Payment wasn’t completed — nothing was charged." : unpaid ? receiptLine.notPaid : paid ? receiptLine.paid : snap?.status === "pending" ? receiptLine.confirming : receiptLine.awaiting
   const notCharged = !sample && !paid
+  // Yard's service fee and VAT inside the total (src/lib/charges.ts), when the orders carry them.
+  const fee = orders.reduce((s, o) => s + (o.serviceFee ?? 0), 0)
+  const vat = orders.reduce((s, o) => s + (o.vat ?? 0), 0)
   return (
     <motion.section
       aria-labelledby="receipt-title"
@@ -114,6 +117,11 @@ export function ReceiptTicket({
             {/* "Total", never "Paid" or "charged": only a provider-confirmed live checkout says more. */}
             <dt className={label}>{paid && !sample ? payment.label : "Total"}</dt>
             <dd className="mt-1 text-[15px] font-medium tabular">{formatOrderMoney(group.total, group.currency)}</dd>
+            {fee || vat ? (
+              <dd className="mt-0.5 text-[11px] text-[#4a4a4a] tabular">
+                Incl. {[fee ? `${formatOrderMoney(fee, group.currency)} service fee` : null, vat ? `${formatOrderMoney(vat, group.currency)} VAT` : null].filter(Boolean).join(", ")}
+              </dd>
+            ) : null}
           </div>
           <div className="col-span-2">
             <dt className={label}>Date &amp; time</dt>

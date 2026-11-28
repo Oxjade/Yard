@@ -41,10 +41,11 @@ export async function studioOverview(brandId: string, currency: string, days: 7 
         // Sums are bigint: sum() over an int column is bigint, and a brand's NGN sales in kobo pass
         // the int range (~₦21.47M) quickly. Read back as Number (exact up to 2^53).
         orders: sql<number>`count(*) filter (where ${orderRefs.placedAt} >= ${from})::int`,
-        grossMinor: sql<number>`coalesce(sum(${orderRefs.totalMinor}) filter (where ${orderRefs.placedAt} >= ${from}), 0)::bigint`.mapWith(Number),
+        // The brand's gross: the order total less Yard's VAT and service fee (src/lib/charges.ts), which aren't the brand's sales.
+        grossMinor: sql<number>`coalesce(sum(${orderRefs.totalMinor} - ${orderRefs.vatMinor} - ${orderRefs.serviceFeeMinor}) filter (where ${orderRefs.placedAt} >= ${from}), 0)::bigint`.mapWith(Number),
         refundedMinor: sql<number>`coalesce(sum(${orderStates.refundedMinor}) filter (where ${orderRefs.placedAt} >= ${from}), 0)::bigint`.mapWith(Number),
         prevOrders: sql<number>`count(*) filter (where ${orderRefs.placedAt} < ${from})::int`,
-        prevGrossMinor: sql<number>`coalesce(sum(${orderRefs.totalMinor}) filter (where ${orderRefs.placedAt} < ${from}), 0)::bigint`.mapWith(Number),
+        prevGrossMinor: sql<number>`coalesce(sum(${orderRefs.totalMinor} - ${orderRefs.vatMinor} - ${orderRefs.serviceFeeMinor}) filter (where ${orderRefs.placedAt} < ${from}), 0)::bigint`.mapWith(Number),
         prevRefundedMinor: sql<number>`coalesce(sum(${orderStates.refundedMinor}) filter (where ${orderRefs.placedAt} < ${from}), 0)::bigint`.mapWith(Number),
       })
       .from(orderRefs)

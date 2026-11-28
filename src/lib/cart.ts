@@ -1,5 +1,6 @@
 import type { CountryCode, CurrencyCode } from "@/config/markets"
 import type { EstimateDto, QuoteGroupDto, QuoteOptionDto } from "@/lib/api/contracts/shipping"
+import { computeCharges, DEFAULT_CHARGES, type ChargesConfig } from "@/lib/charges"
 import { brandById } from "@/lib/data/brands"
 import { availableStock, variantById } from "@/lib/data/products"
 import { convert } from "@/lib/money"
@@ -12,6 +13,11 @@ import type { Brand, Product, Variant } from "@/lib/data/types"
  * quote (POST /api/shipping/quote, through useShippingQuote): without one, a group's shipping is
  * unknown (`quote: null`), and callers show a Bone while the quote loads or "Shipping is
  * calculated at checkout" when it couldn't load, never a number of their own (§6.5).
+ *
+ * VAT and Yard's buyer service fee (src/lib/charges.ts) are priced with the same function the
+ * server charges with, from the server's config (GET /api/checkout/options `charges`): the fee on
+ * the items, VAT on items + fee for delivery in Nigeria in NGN (`shipTo` is the delivery country
+ * the bag prices for; checkout's address decides in the end).
  */
 
 export type PricedLine = {
@@ -77,7 +83,7 @@ export function optionFor(options: QuoteOptionDto[] | null | undefined, choice?:
   return picked ?? available.find((o) => o.service === "standard") ?? available.find((o) => o.service !== "pickup") ?? null
 }
 
-export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: CurrencyCode, quotes?: Record<string, QuoteGroupDto> | null, chosen?: (brandId: string) => string | undefined) {
+export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: CurrencyCode, quotes?: Record<string, QuoteGroupDto> | null, chosen?: (brandId: string) => string | undefined, chargesConfig: ChargesConfig = DEFAULT_CHARGES) {
   const groups = new Map<string, BrandGroup>()
   for (const line of lines) {
     const hit = variantById.get(line.variantId)
@@ -126,14 +132,25 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
   const shipping = known ? selling.reduce((s, g) => s + (g.option?.price.amount ?? 0), 0) : null
   const notForSale = list.flatMap((g) => g.lines.filter((l) => l.notForSale))
   const count = lines.reduce((n, l) => n + l.quantity, 0)
+  // Delivery is pass-through: it isn't in the VAT base, so VAT and the fee are known before shipping is.
+  const charges = computeCharges({ itemsMinor: subtotal, deliveryMinor: shipping ?? 0, currency, country: shipTo, config: chargesConfig })
   return {
     groups: list,
     subtotal,
+    /** Yard's buyer service fee on the items (0 when off or the bag is empty). */
+    serviceFee: charges.serviceFeeMinor,
+    /** VAT on items + service fee, for delivery in Nigeria in NGN (0 elsewhere or when off). */
+    vat: charges.vatMinor,
+    /** The VAT rate applied (bps), 0 when no VAT applies to this destination and currency. */
+    vatRateBps: charges.vatRateBps,
+    /** The VAT rate configured (bps): "VAT (7.5%)" in the bag even before the address is in. */
+    vatConfiguredBps: chargesConfig.vatRateBps,
     /** Null until every brand has a quote with an available option. */
     shipping,
     /** A brand's parcel is priced by its courier at checkout, once the address is in (shipping stays null). */
     shippingAtCheckout: selling.some((g) => !!g.quote?.courierPending && !g.unavailable),
-    total: shipping === null ? null : subtotal + shipping,
+    /** Items + delivery + service fee + VAT: what checkout charges. Null until shipping is known. */
+    total: shipping === null ? null : charges.totalMinor,
     count,
     /** Brands that don't ship to this destination. */
     blocked: list.filter((g) => g.quote && g.unavailable),

@@ -7,6 +7,7 @@ import { useSearchParams } from "next/navigation"
 import { CircleNotchIcon as Loader2, StackIcon as PackageSearch } from "@phosphor-icons/react"
 import { isSampleCheckout, OrderStatusBadge, orderStatusNote } from "@/components/market/account/order-status"
 import { formatOrderMoney } from "@/components/market/account/format"
+import { vatLabel } from "@/lib/charges"
 import { BrandMark } from "@/components/market/brand-mark"
 import { usePageSampleDataState } from "@/components/sample/sample-data-context"
 import { SectionHeader } from "@/components/market/section-header"
@@ -490,6 +491,18 @@ function BrandOrderCard({ order }: { order: MerchantOrder }) {
             {method === "pickup" ? order.shippingMethod : shippingMethodLabel[method]}, {order.shipping === 0 ? "free" : formatOrderMoney(order.shipping, order.currency)}
           </dd>
         </div>
+        {order.serviceFee ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-ink-2">Service fee</dt>
+            <dd className="text-right text-ink tabular">{formatOrderMoney(order.serviceFee, order.currency)}</dd>
+          </div>
+        ) : null}
+        {order.vat ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-ink-2">{vatLabel(order.vatRateBps ?? 0)}</dt>
+            <dd className="text-right text-ink tabular">{formatOrderMoney(order.vat, order.currency)}</dd>
+          </div>
+        ) : null}
         {expecting.has(order.status) ? (
           <div className="flex items-baseline justify-between gap-4">
             <dt className="text-ink-2">{method === "pickup" ? "Estimated ready" : "Estimated arrival"}</dt>

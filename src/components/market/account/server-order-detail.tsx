@@ -12,6 +12,7 @@ import { ApiError, api } from "@/lib/api/client"
 import type { OrderDetailDto } from "@/lib/api/contracts/orders"
 import type { MerchantOrderStatus } from "@/lib/data/types"
 import { formatDay, formatOrderMoney } from "./format"
+import { vatLabel } from "@/lib/charges"
 import { OrderStatusBadge } from "./order-status"
 import { AccountSkeleton } from "./skeletons"
 import { YouNav } from "./you-nav"
@@ -176,6 +177,8 @@ export function ServerOrderDetail({ id }: { id: string }) {
             <dl className="mt-4 grid gap-2 text-sm">
               <div className="flex justify-between gap-4 text-ink-2"><dt>Subtotal</dt><dd className="text-ink tabular">{formatOrderMoney(order.subtotalMinor, order.currency as CurrencyCode)}</dd></div>
               <div className="flex justify-between gap-4 text-ink-2"><dt>Shipping</dt><dd className="text-ink tabular">{order.shippingMinor ? formatOrderMoney(order.shippingMinor, order.currency as CurrencyCode) : "Free"}</dd></div>
+              {order.serviceFeeMinor ? <div className="flex justify-between gap-4 text-ink-2"><dt>Service fee</dt><dd className="text-ink tabular">{formatOrderMoney(order.serviceFeeMinor, order.currency as CurrencyCode)}</dd></div> : null}
+              {order.vatMinor ? <div className="flex justify-between gap-4 text-ink-2"><dt>{vatLabel(order.vatRateBps)}</dt><dd className="text-ink tabular">{formatOrderMoney(order.vatMinor, order.currency as CurrencyCode)}</dd></div> : null}
               <div className="mt-2 flex justify-between gap-4 border-t border-line-soft pt-3 text-base"><dt>Total</dt><dd className="tabular">{formatOrderMoney(order.totalMinor, order.currency as CurrencyCode)}</dd></div>
             </dl>
             <p className="mt-3 text-xs leading-relaxed text-ink-3">{order.states.payment === "failed" ? "Payment didn’t go through; nothing was charged." : order.states.payment === "pending" ? "Payment confirmation is pending." : `Payment status: ${order.states.payment.replace(/_/g, " ")}.`}</p>

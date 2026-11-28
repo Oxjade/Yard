@@ -274,6 +274,13 @@
       "when": 1795561272874,
       "tag": "0038_live_activity_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1795878883293,
+      "tag": "0039_shopper_charges",
+      "breakpoints": true
     }
   ]
 }

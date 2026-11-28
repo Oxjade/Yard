@@ -221,6 +221,11 @@ async function complete(brand, orderId) {
 }
 const completedCount = (r) => r?.body?.result?.done?.completed ?? r?.body?.result?.completed
 const orderTotal = async (who, id) => (await get(`/api/studio/orders/${id}`, { who })).body?.order?.totalMinor
+/** Yard's shopper charges on the order (src/lib/charges.ts): VAT and the service fee, never the brand's or commissionable. */
+const orderCharges = async (who, id) => {
+  const o = (await get(`/api/studio/orders/${id}`, { who })).body?.order
+  return { vat: o?.vatMinor ?? 0, fee: o?.serviceFeeMinor ?? 0 }
+}
 
 /* ---------------- the kit ---------------- */
 
@@ -372,21 +377,25 @@ async function main() {
     const O = await buy(SHOP, [{ variantId: vS, qty: 1 }])
     const after = await balances(OWNER)
     const gross = await orderTotal(OWNER, O.orderId)
-    orders[label] = { id: O.orderId, gross, checkout: O.checkout }
+    const ch = await orderCharges(OWNER, O.orderId)
+    // Commission and the brand's share are on the brand's part: the total less VAT and the service fee.
+    const brandGross = gross - ch.vat - ch.fee
+    orders[label] = { id: O.orderId, gross, brandGross, checkout: O.checkout }
     const by = await txLines(ADM1, (e) => e.orderId === O.orderId && e.kind === "payment_captured")
     const lines = [...by.values()].flat()
-    const commission = bps(gross, commissionBps)
-    const net = gross - commission
+    const commission = bps(brandGross, commissionBps)
+    const net = brandGross - commission
     const reserve = Math.min(net, bps(net, reserveBps))
     const pending = net - reserve
     check(`capture ${label}: paid order → exactly one payment_captured transaction`, O.checkout?.status === "paid" && by.size === 1, { status: O.checkout?.status, txs: by.size })
     check(`capture ${label}: provider clearing debited with the gross (${gross})`, leg(lines, "provider_clearing", "debit") === gross, lines)
-    check(`capture ${label}: commission = ${commissionBps} bps of gross, rounded half up (${commission})`, leg(lines, "platform_commission", "credit") === commission, { gross, got: leg(lines, "platform_commission", "credit"), want: commission })
+    check(`capture ${label}: commission = ${commissionBps} bps of the brand's gross, rounded half up (${commission})`, leg(lines, "platform_commission", "credit") === commission, { gross, brandGross, got: leg(lines, "platform_commission", "credit"), want: commission })
+    check(`capture ${label}: VAT (${ch.vat}) to vat_payable and the service fee (${ch.fee}) to platform_service_fees`, leg(lines, "vat_payable", "credit") === ch.vat && leg(lines, "platform_service_fees", "credit") === ch.fee, { vat: leg(lines, "vat_payable", "credit"), fee: leg(lines, "platform_service_fees", "credit"), want: ch })
     check(`capture ${label}: tier ${tier} → reserve ${reserveBps} bps of net (${reserve}), pending the rest (${pending})`, leg(lines, "brand_reserve", "credit") === reserve && leg(lines, "brand_pending", "credit") === pending, { reserve: leg(lines, "brand_reserve", "credit"), pending: leg(lines, "brand_pending", "credit"), want: { reserve, pending } })
     check(`capture ${label}: the transaction balances (debits = credits)`, balanced(by) && sumDir(lines, "debit") === gross, { d: sumDir(lines, "debit"), c: sumDir(lines, "credit") })
     const d = delta(before, after)
     check(`capture ${label}: balances endpoint moved pending +${pending}, reserve +${reserve}, available 0`, d.pending === pending && d.reserve === reserve && d.available === 0 && d.inPayout === 0, d)
-    return { gross, commission, reserve, pending }
+    return { gross, brandGross, commission, reserve, pending }
   }
   const capNew = await captureCase("O1 (new)", "new", 1000, 500)
   check("brand settings: switch to standard tier", (await SET({ tierOverride: "standard" })).status === 200)
@@ -421,7 +430,7 @@ async function main() {
     const after = await balances(OWNER)
     const by = await txLines(ADM1, (e) => e.orderId === O.id && e.kind === "refund")
     const lines = [...by.values()].flat()
-    const back = Math.round((amt * capStd.commission) / capStd.gross)
+    const back = Math.round((amt * capStd.commission) / capStd.brandGross)
     check("refund partial: one refund transaction posted", r.status === 201 && by.size === 1, `${brief(r).slice(0, 160)} txs=${by.size}`)
     check(`refund partial: clearing credited ${amt}, commission back ${back}, pending debited ${amt - back}`, leg(lines, "provider_clearing", "credit") === amt && leg(lines, "platform_commission", "debit") === back && leg(lines, "brand_pending", "debit") === amt - back, lines.map((l) => [l.account, l.direction, l.amountMinor]))
     check("refund partial: balanced, and the balances endpoint shows pending −brand share", balanced(by) && delta(before, after).pending === -(amt - back) && delta(before, after).reserve === 0, delta(before, after))
@@ -451,7 +460,7 @@ async function main() {
     const a = await balances(OWNER)
     const by = await txLines(ADM1, (e) => e.orderId === O2.id && e.kind === "order_completed")
     const lines = [...by.values()].flat()
-    const pendingLeft = capStd.pending - (5_000 - Math.round((5_000 * capStd.commission) / capStd.gross))
+    const pendingLeft = capStd.pending - (5_000 - Math.round((5_000 * capStd.commission) / capStd.brandGross))
     check("completion O2: the completion job posted one order_completed transaction", c.status === 200 && completedCount(c) === 1 && by.size === 1, `${brief(c).slice(0, 200)} txs=${by.size}`)
     check(`completion O2: pending → available by what's left of the order (${pendingLeft}); reserve stays`, leg(lines, "brand_pending", "debit") === pendingLeft && leg(lines, "brand_available", "credit") === pendingLeft && delta(b, a).pending === -pendingLeft && delta(b, a).available === pendingLeft && delta(b, a).reserve === 0, { lines: lines.map((l) => [l.account, l.direction, l.amountMinor]), d: delta(b, a) })
     const again = await devJob("hourly", [O2.id])
@@ -476,7 +485,7 @@ async function main() {
 
     // A refund after completion comes out of available.
     const amt = 1_000
-    const back = Math.round((amt * capTr.commission) / capTr.gross)
+    const back = Math.round((amt * capTr.commission) / capTr.brandGross)
     await reauth(OWNER, "brand") // brand refunds need a recent re-auth
     const b5 = await balances(OWNER)
     const rf = await post(`/api/studio/orders/${O3.id}/refunds`, { amountMinor: amt, reason: "kit refund after completion", idempotencyKey: key("rf") }, { who: OWNER })
@@ -829,8 +838,9 @@ async function main() {
     const ov = await get("/api/admin/finance/overview", { who: ADM2 })
     const g = ov.body?.currencies?.find((c) => c.currency === CUR)
     const lhs = g ? g.providerClearingMinor : NaN
-    const rhs = g ? g.commissionMinor + g.adjustmentsMinor + g.brandPendingMinor + g.brandAvailableMinor + g.brandReserveMinor + g.brandInPayoutMinor : NaN
-    check("invariant: overview — provider clearing (debit) = commission + adjustments + all brand balances (credit), per currency", ov.status === 200 && lhs === rhs, { g, lhs, rhs })
+    // Yard's own money at the provider too: courier shipping, VAT payable and service fees.
+    const rhs = g ? g.commissionMinor + g.adjustmentsMinor + g.brandPendingMinor + g.brandAvailableMinor + g.brandReserveMinor + g.brandInPayoutMinor + (g.shippingCollectedMinor ?? 0) + (g.vatPayableMinor ?? 0) + (g.serviceFeesMinor ?? 0) : NaN
+    check("invariant: overview — provider clearing (debit) = commission + adjustments + all brand balances + shipping, VAT and service fees (credit), per currency", ov.status === 200 && lhs === rhs, { g, lhs, rhs })
     check("overview: payout queue counts are integers", Array.isArray(ov.body?.payoutQueue) && ov.body.payoutQueue.every((q) => Number.isInteger(q.n) && Number.isInteger(q.total)))
   }
 

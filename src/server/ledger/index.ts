@@ -8,9 +8,9 @@ import { runReconciliation } from "./reconcile"
  * LEDGER contract (backend v3): the double-entry ledger, balances, payouts and reconciliation.
  *
  * Contract postings (take the caller's transaction, idempotent):
- *   postPaymentCaptured(tx, { paymentId, orderId, brandId, currency, grossMinor, courierShippingMinor? })
+ *   postPaymentCaptured(tx, { paymentId, orderId, brandId, currency, grossMinor, courierShippingMinor?, vatMinor?, serviceFeeMinor? })
  *   postCourierBooked(tx, { shipmentId, orderId, brandId, currency, costMinor })   (docs/SHIPPING.md)
- *   postRefund(tx, { refundId, orderId, brandId, currency, amountMinor })
+ *   postRefund(tx, { refundId, orderId, brandId, currency, amountMinor, vatMinor? })
  *   postOrderCompleted(tx, { orderId, brandId })
  * Provider outcome handler for CHECKOUT's webhook:
  *   handleTransferEvent(tx, evt)

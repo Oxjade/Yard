@@ -319,6 +319,14 @@ export type MerchantOrder = {
   subtotal: number
   shipping: number
   tax: number
+  /**
+   * Yard's buyer service fee and VAT on this order (src/lib/charges.ts; VAT only for delivery in
+   * Nigeria). Paid by the shopper, kept by Yard (VAT is remitted), never the brand's earnings.
+   * Absent on sample orders and orders placed before these charges.
+   */
+  serviceFee?: number
+  vat?: number
+  vatRateBps?: number
   total: number
   commission: number
   placedAt: string

@@ -29,6 +29,14 @@ export type CheckoutGroupInput = {
   shippingMinor: number
   shippingService: string
   subtotalMinor: number
+  /**
+   * This order's share of the checkout's shopper charges (src/lib/charges.ts): VAT (rate in bps)
+   * and Yard's buyer service fee. Yard's money, never the brand's. Absent = 0.
+   */
+  vatMinor?: number
+  vatRateBps?: number
+  serviceFeeMinor?: number
+  /** subtotal + shipping + VAT + service fee. */
   totalMinor: number
   /** A live courier rate the shopper chose (docs/SHIPPING.md): kept on the order for "Book pickup" and the ledger. */
   courier?: CourierChoice
@@ -65,7 +73,7 @@ const isMinor = (n: unknown) => typeof n === "number" && Number.isInteger(n) && 
  * ORDERS contract: one order_ref (+ order_states, order_lines, first delivery estimate) per brand
  * group, all under one order group and reference. Idempotent per checkout: a second call for the
  * same checkoutId returns the orders the first one made. Totals are checked, never trusted:
- * subtotal = Σ qty × unit, total = subtotal + shipping.
+ * subtotal = Σ qty × unit, total = subtotal + shipping + VAT + service fee.
  */
 export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput): Promise<{ orderIds: string[]; reference: string }> {
   assertAmbientTx("createOrdersFromCheckout")
@@ -94,7 +102,10 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
       variants.add(l.variantId)
     }
     const subtotal = g.lines.reduce((s, l) => s + l.qty * l.unitMinor, 0)
-    if (!isMinor(g.shippingMinor) || subtotal !== g.subtotalMinor || g.subtotalMinor + g.shippingMinor !== g.totalMinor) throw rule(`Checkout group ${i + 1}'s totals don't add up.`)
+    const vat = g.vatMinor ?? 0
+    const fee = g.serviceFeeMinor ?? 0
+    if (!isMinor(vat) || !isMinor(fee) || !isMinor(g.vatRateBps ?? 0) || (vat > 0 && !g.vatRateBps)) throw rule(`Checkout group ${i + 1} has an invalid VAT or service fee.`)
+    if (!isMinor(g.shippingMinor) || subtotal !== g.subtotalMinor || g.subtotalMinor + g.shippingMinor + vat + fee !== g.totalMinor) throw rule(`Checkout group ${i + 1}'s totals don't add up.`)
     if (g.courier && (g.courier.currency !== input.currency || g.courier.amountMinor !== g.shippingMinor)) throw rule(`Checkout group ${i + 1}'s courier price doesn't match its shipping.`)
   }
 
@@ -121,6 +132,9 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
         currency: input.currency,
         subtotalMinor: g.subtotalMinor,
         shippingMinor: g.shippingMinor,
+        vatMinor: g.vatMinor ?? 0,
+        vatRateBps: g.vatMinor ? (g.vatRateBps ?? 0) : 0,
+        serviceFeeMinor: g.serviceFeeMinor ?? 0,
         totalMinor: g.totalMinor,
         items,
         shipToCountry: shipTo.country,
@@ -307,9 +321,9 @@ export async function markCheckoutPaymentFailed(tx: Tx, input: { checkoutId: str
 export async function getOrderForMoney(
   tx: Tx,
   orderId: string,
-): Promise<{ orderId: string; brandId: string; customerId: string; currency: string; totalMinor: number; paymentId: string | null; status: string; courierShippingMinor: number } | null> {
+): Promise<{ orderId: string; brandId: string; customerId: string; currency: string; totalMinor: number; paymentId: string | null; status: string; courierShippingMinor: number; vatMinor: number; serviceFeeMinor: number } | null> {
   const [row] = await tx
-    .select({ orderId: orderRefs.id, brandId: orderRefs.brandId, customerId: orderRefs.customerId, currency: orderRefs.currency, totalMinor: orderRefs.totalMinor, shippingMinor: orderRefs.shippingMinor, quoted: orderRefs.quoted, merchant: orderRefs.status, paymentId: orderStates.paymentId, payment: orderStates.paymentStatus })
+    .select({ orderId: orderRefs.id, brandId: orderRefs.brandId, customerId: orderRefs.customerId, currency: orderRefs.currency, totalMinor: orderRefs.totalMinor, shippingMinor: orderRefs.shippingMinor, vatMinor: orderRefs.vatMinor, serviceFeeMinor: orderRefs.serviceFeeMinor, quoted: orderRefs.quoted, merchant: orderRefs.status, paymentId: orderStates.paymentId, payment: orderStates.paymentStatus })
     .from(orderRefs)
     .leftJoin(orderStates, eq(orderStates.orderRefId, orderRefs.id))
     .where(eq(orderRefs.id, orderId))
@@ -320,6 +334,7 @@ export async function getOrderForMoney(
   // A live courier rate is Yard's money (docs/SHIPPING.md): the ledger keeps it out of the brand's share.
   const courier = (row.quoted as { courier?: CourierChoice } | null)?.courier
   const courierShippingMinor = courier && courier.currency === row.currency ? Math.min(row.shippingMinor, row.totalMinor) : 0
-  return { orderId: row.orderId, brandId: row.brandId, customerId: row.customerId, currency: row.currency, totalMinor: row.totalMinor, paymentId: row.paymentId ?? null, status, courierShippingMinor }
+  // VAT and the buyer service fee are Yard's too (vat_payable, platform_service_fees), never the brand's.
+  return { orderId: row.orderId, brandId: row.brandId, customerId: row.customerId, currency: row.currency, totalMinor: row.totalMinor, paymentId: row.paymentId ?? null, status, courierShippingMinor, vatMinor: row.vatMinor, serviceFeeMinor: row.serviceFeeMinor }
 }
 

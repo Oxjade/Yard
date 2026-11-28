@@ -9,14 +9,19 @@ import { BrandMark } from "@/components/market/brand-mark"
 import { Price } from "@/components/market/price"
 import { countries, shippingZone, type CountryCode, type CurrencyCode } from "@/config/markets"
 import { variantLabel } from "@/lib/data/products"
+import { vatLabel, vatNote } from "@/lib/charges"
 import { cn } from "@/lib/utils"
 import type { BrandGroup } from "@/lib/cart"
 import { ArrivalChip, ShippingAmount, type QuoteState } from "@/components/market/delivery/delivery-bits"
 import { Bone } from "@/components/feedback/skeletons"
 import { chosenOption, shippingMethodLabel, type ShippingChoice } from "./shipping"
 
-/** Shipping and total are null until every brand has a quote (§6.5): never a number of our own. */
-export type CheckoutTotals = { subtotal: number; shipping: number | null; total: number | null; count: number }
+/**
+ * Shipping and total are null until every brand has a quote (§6.5): never a number of our own.
+ * The service fee and VAT (src/lib/charges.ts) don't depend on delivery, so they are always known;
+ * `vatRateBps` is 0 when no VAT applies to this delivery country and currency.
+ */
+export type CheckoutTotals = { subtotal: number; shipping: number | null; serviceFee: number; vat: number; vatRateBps: number; vatConfiguredBps: number; total: number | null; count: number }
 
 type SummaryProps = {
   groups: BrandGroup[]
@@ -111,16 +116,29 @@ function SummaryTotals({ groups, totals, currency, shipTo, quote }: Pick<Summary
             <ShippingAmount amount={totals.shipping} currency={currency} state={quote} unavailable={groups.some((g) => g.quote && g.unavailable)} pending={groups.some((g) => g.quote?.courierPending && !g.unavailable) ? "After your address" : null} />
           </dd>
         </div>
-        <div className="flex items-baseline justify-between gap-4">
-          <dt className="text-ink-2">Taxes</dt>
-          <dd className="text-sm">Not calculated in this build</dd>
-        </div>
+        {totals.serviceFee > 0 ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-ink-2">Service fee</dt>
+            <dd>
+              <Price amount={totals.serviceFee} currency={currency} />
+            </dd>
+          </div>
+        ) : null}
+        {totals.vatRateBps > 0 ? (
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-ink-2">{vatLabel(totals.vatRateBps)}</dt>
+            <dd>
+              <Price amount={totals.vat} currency={currency} />
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-line-soft pt-4">
         <span className="text-base text-ink">{totals.total === null ? "Subtotal" : "Total"}</span>
         <Price amount={totals.total ?? totals.subtotal} currency={currency} size="lg" />
       </div>
       <p className="mt-3 text-xs leading-relaxed text-ink-3">
+        {vatNote(totals.vatRateBps > 0, totals.vatConfiguredBps) ? `${vatNote(totals.vatRateBps > 0, totals.vatConfiguredBps)} ` : ""}
         {crossBorder
           ? `Import duties for parcels crossing into ${countries[shipTo].name}, if any, are collected by the courier on delivery.`
           : "Every parcel ships within the country, so nothing more is due on delivery."}

@@ -1,5 +1,6 @@
 import "server-only"
 import { asc, desc, inArray } from "drizzle-orm"
+import { vatLabel } from "@/lib/charges"
 import { formatShortRange } from "@/lib/shipping/format"
 import type { Tx } from "../db"
 import { deliveryEstimates } from "../db/schema"
@@ -86,8 +87,12 @@ export async function receiptItemsJson(tx: Tx, orders: OrderRefRow[], shipTo: Or
     const subtotal = orders.reduce((s, o) => s + o.subtotalMinor, 0)
     const shipping = orders.reduce((s, o) => s + o.shippingMinor, 0)
     const total = orders.reduce((s, o) => s + o.totalMinor, 0)
+    // Yard's buyer service fee and VAT (src/lib/charges.ts): one line each, left out when 0.
+    const serviceFee = orders.reduce((s, o) => s + o.serviceFeeMinor, 0)
+    const vat = orders.reduce((s, o) => s + o.vatMinor, 0)
+    const vatRateBps = orders.find((o) => o.vatMinor > 0)?.vatRateBps ?? 0
     const placed = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(orders[0].placedAt ?? new Date())
-    const json = JSON.stringify({ placed, groups, subtotal: money(subtotal, currency), shipping: shipping > 0 ? money(shipping, currency) : "Free", total: money(total, currency), shipTo: shipToLine(shipTo) || undefined })
+    const json = JSON.stringify({ placed, groups, subtotal: money(subtotal, currency), shipping: shipping > 0 ? money(shipping, currency) : "Free", ...(serviceFee > 0 ? { serviceFee: money(serviceFee, currency) } : {}), ...(vat > 0 ? { vat: money(vat, currency), vatLabel: vatLabel(vatRateBps) } : {}), total: money(total, currency), shipTo: shipToLine(shipTo) || undefined })
     return json.length <= 12_000 ? json : ""
   } catch {
     return ""

@@ -205,6 +205,15 @@ export async function committedRefunds(tx: Executor, orderRefId: string) {
   return Number(r?.total ?? 0)
 }
 
+/** The VAT part of the refunds that count against the cap (pending + succeeded). */
+export async function committedVatRefunds(tx: Executor, orderRefId: string) {
+  const [r] = await tx
+    .select({ total: sql<number>`coalesce(sum(${orderRefunds.vatMinor}), 0)::int` })
+    .from(orderRefunds)
+    .where(and(eq(orderRefunds.orderRefId, orderRefId), inArray(orderRefunds.status, ["pending", "succeeded"])))
+  return Number(r?.total ?? 0)
+}
+
 /** The customer's email for transactional mail (ENGAGEMENT's outbox does the sending). */
 export async function customerEmail(tx: Tx, customerId: string) {
   const u = await tx.query.users.findFirst({ where: (x, { eq }) => eq(x.id, customerId), columns: { email: true, name: true } })

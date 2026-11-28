@@ -1,3 +1,4 @@
+import { vatForPartialRefund } from "@/lib/charges"
 import { site } from "@/config/site"
 import type { CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
@@ -46,7 +47,7 @@ export function payoutBlockedReason(input: {
  * the refund in the order currency. Returning everything refunds what was paid, shipping
  * included; returning part refunds those items. Commission comes back on the returned items.
  */
-export function returnRefund(o: Pick<MerchantOrder, "lines" | "total" | "commission" | "subtotal">, variantIds?: string[]) {
+export function returnRefund(o: Pick<MerchantOrder, "lines" | "total" | "commission" | "subtotal" | "vat" | "serviceFee">, variantIds?: string[]) {
   const named = variantIds?.length ? o.lines.filter((l) => variantIds.includes(l.variantId)) : []
   const lines = named.length ? named : o.lines
   const partial = lines.length < o.lines.length
@@ -58,8 +59,8 @@ export function returnRefund(o: Pick<MerchantOrder, "lines" | "total" | "commiss
     /** Pieces coming back (quantities, not lines), as the order's item count reads. */
     units: lines.reduce((s, l) => s + l.quantity, 0),
     partial,
-    /** What the shopper gets back. */
-    amount: partial ? itemsSubtotal : o.total,
+    /** What the shopper gets back: the items and the VAT on them (no service fee), or the whole total. */
+    amount: partial ? itemsSubtotal + vatForPartialRefund({ subtotalMinor: o.subtotal, serviceFeeMinor: o.serviceFee ?? 0, vatMinor: o.vat ?? 0 }, itemsSubtotal) : o.total,
     itemsSubtotal,
     commissionBack: partial ? Math.round(itemsSubtotal * COMMISSION_RATE) : commission,
   }

@@ -160,7 +160,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   const removeLine = useCart((s) => s.remove)
   const syncCart = useCart((s) => s.syncFromServer)
   const reduceMotion = useReducedMotion()
-  const { mode: paymentsMode, provider: payProvider, providerName, currencies: chargeable, ready: optionsReady } = useCheckoutOptions()
+  const { mode: paymentsMode, provider: payProvider, providerName, currencies: chargeable, charges, ready: optionsReady } = useCheckoutOptions()
   // No payment provider yet (YARD_PAYMENTS=off): everything up to Review works and is saved, but
   // Place order stays off; the server refuses with the same words if it's reached anyway.
   const paymentsClosed = paymentsMode === "off"
@@ -222,8 +222,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   )
   const quote = useShippingQuote(lines, country, quoteCity, currency, { address: quoteAddress })
   const methodFor = (brandId: string): ShippingChoice => shipping[brandId] ?? "standard"
-  const bag = useMemo(() => priceCart(lines, country, currency, quote.quotes, (b) => shipping[b]), [lines, country, currency, quote.quotes, shipping])
-  const totals: CheckoutTotals = { subtotal: bag.subtotal, shipping: bag.shipping, total: bag.total, count: bagCount(lines) }
+  const bag = useMemo(() => priceCart(lines, country, currency, quote.quotes, (b) => shipping[b], charges), [lines, country, currency, quote.quotes, shipping, charges])
+  const totals: CheckoutTotals = { subtotal: bag.subtotal, shipping: bag.shipping, serviceFee: bag.serviceFee, vat: bag.vat, vatRateBps: bag.vatRateBps, vatConfiguredBps: bag.vatConfiguredBps, total: bag.total, count: bagCount(lines) }
   const quoteFailed = !quote.isLoading && !!quote.error && !quote.quotes
   const shippingBlock = bag.notForSaleBlock
     ? bag.notForSaleBlock
@@ -352,6 +352,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
         },
         shipping: Object.fromEntries(bag.groups.map((g) => [g.brand.id, g.option ? (g.option.key ?? g.option.service) : methodFor(g.brand.id)])),
         quotes: quote.quotes ?? {},
+        charges,
         paymentMethod: method,
         payment: { label: paymentSummary(method, country), holder: contact.name.trim() },
       })

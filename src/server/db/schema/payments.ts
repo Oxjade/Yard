@@ -73,6 +73,10 @@ export const checkouts = pgTable(
     currency: text("currency").notNull(),
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull(),
     shippingMinor: bigint("shipping_minor", { mode: "number" }).notNull(),
+    /** VAT and Yard's buyer service fee for the whole checkout (src/lib/charges.ts); 0 on older checkouts. */
+    vatMinor: bigint("vat_minor", { mode: "number" }).notNull().default(0),
+    vatRateBps: integer("vat_rate_bps").notNull().default(0),
+    serviceFeeMinor: bigint("service_fee_minor", { mode: "number" }).notNull().default(0),
     totalMinor: bigint("total_minor", { mode: "number" }).notNull(),
     holdKey: text("hold_key").notNull(),
     reference: text("reference"),
@@ -91,7 +95,7 @@ export const checkouts = pgTable(
     index("checkouts_customer_ix").on(t.customerId, t.createdAt),
     index("checkouts_status_exp_ix").on(t.status, t.expiresAt),
     oneOf("checkouts_status_ck", "status", CHECKOUT_STATUSES),
-    check("checkouts_amounts_ck", raw("subtotal_minor >= 0 and shipping_minor >= 0 and total_minor = subtotal_minor + shipping_minor")),
+    check("checkouts_amounts_ck", raw("subtotal_minor >= 0 and shipping_minor >= 0 and vat_minor >= 0 and service_fee_minor >= 0 and total_minor = subtotal_minor + shipping_minor + vat_minor + service_fee_minor")),
   ],
 )
 

@@ -43,6 +43,22 @@ function check(name, ok, detail = "") {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+/**
+ * Yard's shopper charges with the default config (src/lib/charges.ts, docs/DEPLOY.md › Checkout
+ * charges): a 2% service fee on the items (₦100–₦2,500) and, delivered in Nigeria in NGN, 7.5% VAT
+ * on items + fee. Delivery is not in the VAT base. Half up, integer kobo.
+ */
+const halfUp = (amount, bps) => Math.floor((amount * bps + 5000) / 10_000)
+const ngCharges = (items) => {
+  const fee = items > 0 ? Math.min(250_000, Math.max(10_000, halfUp(items, 200))) : 0
+  return { fee, vat: halfUp(items + fee, 750) }
+}
+const chargedTotal = (items, delivery) => {
+  const c = ngCharges(items)
+  return items + delivery + c.fee + c.vat
+}
+
+
 /* ---------------- HTTP ---------------- */
 
 const mergeCookies = (prev, res) => {
@@ -395,7 +411,7 @@ async function main() {
   let S1total
   {
     const q = await pickService(S1)
-    S1total = q.subtotalMinor + q.shippingMinor
+    S1total = chargedTotal(q.subtotalMinor, q.shippingMinor)
     check("checkout: cart subtotal for S1 is 3×20000 + 25000", q.subtotalMinor === 85_000, JSON.stringify(q.view?.groups))
     const ver = await productVersion()
     const up = await patch(`/api/studio/catalog/products/${P.id}`, { priceMinor: 21_000, expectedVersion: ver }, { jar: OWNER })
@@ -403,7 +419,7 @@ async function main() {
     const q2 = await pickService(S1)
     check("reprice: the cart picks up the new catalog price", q2.subtotalMinor === 3 * 21_000 + 25_000, JSON.stringify(q2.view?.groups))
     const stale = await post("/api/checkout", body("stale", { expectedTotalMinor: S1total }), { jar: S1 })
-    const newTotal = q2.subtotalMinor + q2.shippingMinor
+    const newTotal = chargedTotal(q2.subtotalMinor, q2.shippingMinor)
     check("checkout: expectedTotalMinor mismatch is 409 with the new total", stale.status === 409 && fields(stale).expectedTotalMinor === String(newTotal), brief(stale))
     S1total = newTotal
     // Nothing was created by the refused attempt: the same key is free for the right total.
@@ -457,7 +473,7 @@ async function main() {
     check("checkout: start → 201 pending_payment", r1.status === 201 && r1.body?.status === "pending_payment" && r1.body.totalMinor === S1total, brief(r1))
     if (r1.status !== 201) throw new Error("checkout start failed; later checks depend on it")
     const co = r1.body
-    check("checkout: totals add up (subtotal + shipping = total)", co.subtotalMinor + co.shippingMinor === co.totalMinor && co.subtotalMinor === 3 * 21_000 + 25_000)
+    check("checkout: totals add up (subtotal + shipping + service fee + VAT = total)", co.subtotalMinor + co.shippingMinor + co.serviceFeeMinor + co.vatMinor === co.totalMinor && co.subtotalMinor === 3 * 21_000 + 25_000 && co.serviceFeeMinor === ngCharges(co.subtotalMinor).fee && co.vatMinor === ngCharges(co.subtotalMinor).vat && co.vatRateBps === 750, JSON.stringify(co).slice(0, 300))
     check("checkout: one order per brand, with a reference", co.orderIds.length === 1 && typeof co.reference === "string" && co.reference.length > 0, JSON.stringify(co).slice(0, 300))
     check("checkout: payment row is the stub, initialized, same amount", co.payment?.provider === "stub" && co.payment.status === "initialized" && co.payment.stub === true)
     const vS1 = await studioVariant("S")

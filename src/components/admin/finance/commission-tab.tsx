@@ -107,7 +107,7 @@ export function CommissionTab() {
 
   return (
     <div className="grid gap-3">
-      <Panel title="Commission earned" description={`Net commission in USD after refunds, ${spec.window}. Shipping and tax pass through to brands.`} className="rounded-[20px]">
+      <Panel title="Commission earned" description={`Net commission in USD after refunds, ${spec.window}. VAT and the buyer service fee never count toward commission: they are booked separately (VAT payable, service fees).`} className="rounded-[20px]">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
             {hydrated ? (

@@ -46,6 +46,16 @@ export const orderRefs = pgTable(
     currency: text("currency").notNull(),
     subtotalMinor: integer("subtotal_minor").notNull(),
     shippingMinor: integer("shipping_minor").notNull(),
+    /**
+     * Shopper charges on top of items and delivery (src/lib/charges.ts): this order's share of the
+     * checkout's VAT and buyer service fee. Yard's money, never the brand's (the ledger books them
+     * to vat_payable and platform_service_fees). total = subtotal + shipping + VAT + service fee.
+     * 0 on orders placed before these charges existed.
+     */
+    vatMinor: integer("vat_minor").notNull().default(0),
+    /** The VAT rate applied, in basis points (750 = 7.5%); 0 when no VAT applied. */
+    vatRateBps: integer("vat_rate_bps").notNull().default(0),
+    serviceFeeMinor: integer("service_fee_minor").notNull().default(0),
     totalMinor: integer("total_minor").notNull(),
     items: jsonb("items").$type<OrderRefItem[]>().notNull(),
     shipToCountry: text("ship_to_country").notNull(),
