@@ -18,8 +18,8 @@ import type { QuoteOption } from "./providers/types"
  * Live courier rates for one brand group (docs/SHIPPING.md). Offered only when a courier
  * aggregator is connected, the brand has a verified pickup address, it ships from a country the
  * provider serves, the checkout charges in the provider's currency (NGN) and the shopper's full
- * address is known. Anything going wrong returns no courier options: the brand's own rates stand,
- * so checkout never breaks. Prices are held for YARD_COURIER_QUOTE_MINUTES (courier_quotes), so
+ * address is known. Anything going wrong returns no courier options, and the brand's fixed parcel
+ * rates are never offered in their place (courierDelivery: store pickup only, with the reason). Prices are held for YARD_COURIER_QUOTE_MINUTES (courier_quotes), so
  * the price shown is the price charged.
  */
 
@@ -151,7 +151,7 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
       })),
     }
   } catch (e) {
-    log.warn(`[yard] couriers: no live rates for ${input.s.brand.id}, using the brand's own rates: ${e instanceof Error ? e.message : String(e)}`)
+    log.warn(`[yard] couriers: no live rates for ${input.s.brand.id}, offering store pickup only: ${e instanceof Error ? e.message : String(e)}`)
     await noteCourierFailure(provider.id, "quote_failed", e, { brandId: input.s.brand.id })
     return { options: [], atCheckout: true }
   }

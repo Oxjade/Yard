@@ -160,6 +160,8 @@ export const quoteGroupDto = z.object({
   quoteToken: z.string(),
   /** This brand ships with a live courier: its prices appear once the delivery address is in (checkout). */
   courierAtCheckout: z.boolean().optional(),
+  /** Its parcel delivery is priced by the courier at checkout (no address yet): show "At checkout", not a number. */
+  courierPending: z.boolean().optional(),
 })
 export type QuoteGroupDto = z.infer<typeof quoteGroupDto>
 

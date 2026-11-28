@@ -66,9 +66,10 @@ export type QuoteState = { isLoading: boolean; error: unknown; retry: () => void
 
 /**
  * The shipping amount for a total: a Bone while the quote loads, "Free" or the amount once it
- * has, and "Shipping not included" after a failure (never "Calculating shipping" after one).
+ * has, `pending` ("At checkout") while a courier brand waits for the address, and "Shipping not
+ * included" after a failure (never "Calculating shipping" after one).
  */
-export function ShippingAmount({ amount, currency, state, className, unavailable }: { amount: number | null; currency: CurrencyCode; state: QuoteState; className?: string; unavailable?: boolean }) {
+export function ShippingAmount({ amount, currency, state, className, unavailable, pending }: { amount: number | null; currency: CurrencyCode; state: QuoteState; className?: string; unavailable?: boolean; pending?: string | null }) {
   if (amount !== null) return amount === 0 ? <span className={cn("text-sm", className)}>Free</span> : <Price amount={amount} currency={currency} className={className} />
   if (state.isLoading)
     return (
@@ -78,6 +79,7 @@ export function ShippingAmount({ amount, currency, state, className, unavailable
       </span>
     )
   if (unavailable) return <span className={cn("text-sm text-ink-2", className)}>Not available</span>
+  if (pending) return <span className={cn("text-sm text-ink-2", className)}>{pending}</span>
   return <span className={cn("text-sm text-ink-2", className)}>Shipping not included</span>
 }
 
@@ -106,6 +108,8 @@ export function BrandDeliveryList({ groups, state, className, title = "Delivery"
               ) : g.quote ? (
                 g.unavailable ? (
                   <span className="shrink-0 text-ink-2">{g.reason ?? "Doesn't ship here"}</span>
+                ) : g.quote.courierPending && !g.option ? (
+                  <span className="shrink-0 text-ink-3">Courier, priced at checkout</span>
                 ) : (
                   <ArrivalChip estimate={g.estimate} />
                 )

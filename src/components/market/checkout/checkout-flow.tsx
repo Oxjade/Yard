@@ -232,7 +232,9 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
     : quoteFailed
       ? "Couldn't calculate shipping. Retry to continue."
       : bag.blocked.length
-        ? `${bag.blocked[0].brand.name} doesn't ship to ${countries[country].name}. Remove its pieces or change the delivery country.`
+        ? bag.blocked[0].quote?.courierAtCheckout
+          ? `${bag.blocked[0].brand.name} ships by courier. ${bag.blocked[0].reason ?? "Its courier price isn't ready yet."}`
+          : `${bag.blocked[0].brand.name} doesn't ship to ${countries[country].name}. Remove its pieces or change the delivery country.`
         : bag.shipping === null
           ? "Shipping isn't ready for every brand yet."
           : null

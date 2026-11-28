@@ -42,7 +42,10 @@ export type BrandGroup = {
   /** The quote says nothing ships to this destination ("Doesn't ship to Japan"). */
   unavailable: boolean
   reason?: string
-  /** The option the bag prices by default (standard, else the first available parcel option). */
+  /**
+   * The option the bag prices by default (standard, else the first available parcel option; store
+   * pickup when a courier brand's parcel couldn't be priced for the address).
+   */
   option: QuoteOptionDto | null
   /** That option's estimate. */
   estimate: EstimateDto | null
@@ -104,7 +107,8 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
       g.options = q.options.filter((o) => o.available)
       g.unavailable = q.unavailable
       g.reason = q.reason
-      g.option = optionFor(q.options, chosen?.(g.brand.id))
+      // A courier brand with no courier price for this address offers store pickup alone: that's the option.
+      g.option = optionFor(q.options, chosen?.(g.brand.id)) ?? (q.courierAtCheckout && !q.courierPending ? (g.options.find((o) => o.service === "pickup") ?? null) : null)
       g.estimate = g.option?.estimate ?? null
       g.shippingKnown = !!g.option
       g.shipping = g.option?.price.amount ?? 0
@@ -127,6 +131,8 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     subtotal,
     /** Null until every brand has a quote with an available option. */
     shipping,
+    /** A brand's parcel is priced by its courier at checkout, once the address is in (shipping stays null). */
+    shippingAtCheckout: selling.some((g) => !!g.quote?.courierPending && !g.unavailable),
     total: shipping === null ? null : subtotal + shipping,
     count,
     /** Brands that don't ship to this destination. */

@@ -72,6 +72,8 @@ function SummaryLines({ groups, currency, methodFor, quote }: Pick<SummaryProps,
                 <span>{option ? (option.service === "pickup" ? option.label : option.courier ? `${option.label} courier` : `${shippingMethodLabel[option.service]} shipping`) : "Shipping"}</span>
                 {option ? (
                   money(option.price.amount, currency, "text-xs text-ink-2")
+                ) : g.quote?.courierPending && !g.unavailable ? (
+                  <span>After your address</span>
                 ) : g.quote ? (
                   <span>Not available</span>
                 ) : quote.isLoading ? (
@@ -106,7 +108,7 @@ function SummaryTotals({ groups, totals, currency, shipTo, quote }: Pick<Summary
             Shipping, {groups.length} {groups.length === 1 ? "brand" : "brands"}
           </dt>
           <dd>
-            <ShippingAmount amount={totals.shipping} currency={currency} state={quote} unavailable={groups.some((g) => g.quote && g.unavailable)} />
+            <ShippingAmount amount={totals.shipping} currency={currency} state={quote} unavailable={groups.some((g) => g.quote && g.unavailable)} pending={groups.some((g) => g.quote?.courierPending && !g.unavailable) ? "After your address" : null} />
           </dd>
         </div>
         <div className="flex items-baseline justify-between gap-4">

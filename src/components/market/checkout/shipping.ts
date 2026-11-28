@@ -49,9 +49,9 @@ export function arrivalRange(estimate: Pick<EstimateDto, "arrivalFrom" | "arriva
   return short ? formatShortRange(estimate.arrivalFrom, estimate.arrivalTo) : formatRange(estimate.arrivalFrom, estimate.arrivalTo)
 }
 
-/** The option a review row shows for a brand: the chosen one when offered, else the default. */
+/** The option a review row shows for a brand: the chosen one when offered, else the default (the bag's, which may be store pickup). */
 export function chosenOption(group: BrandGroup, choice: ShippingChoice) {
-  return optionFor(group.options, choice)
+  return optionFor(group.options, choice) ?? group.option
 }
 
 /** How an option is named: the courier (live rates), the pickup point, else Standard / Express. */

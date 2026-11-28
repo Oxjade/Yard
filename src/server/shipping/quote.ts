@@ -16,7 +16,7 @@ import { badRequest, notConfigured, notFound } from "../http/errors"
 import { hmacB64url, safeEqual } from "../security/crypto"
 import { keys } from "../security/keys"
 import { holidaysFor, loadBrandShipping, toRef, type BrandShipping } from "./profile"
-import { mergeCourierOptions } from "./courier-core"
+import { courierDelivery } from "./courier-core"
 import { courierOptionsFor, type ShopperAddress } from "./courier-quote"
 import { getProvider, zoneFor, type QuoteOption } from "./providers"
 
@@ -95,6 +95,8 @@ export type BrandQuote = {
   cutoffAt: string | null
   /** The brand ships with a live courier, priced once the full address is known. */
   courierAtCheckout: boolean
+  /** Its parcel delivery waits for the courier's price at checkout (no address yet): not a number, and not unavailable. */
+  courierPending: boolean
   /** Server-side details of each courier option, by option key (the quote id never reaches the browser). */
   courier: Map<string, NonNullable<QuoteOption["courier"]>>
 }
@@ -103,7 +105,7 @@ export type BrandQuote = {
  * Prices and estimates one brand's lines to a destination: the provider's options (brand
  * currency), converted to the shopper's currency, each with an estimate from the engine.
  */
-export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null }): Promise<BrandQuote> {
+export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null; estimateOnly?: boolean }): Promise<BrandQuote> {
   const s = await loadBrandShipping(input.brandId)
   if (!s) throw notConfigured("Delivery estimates aren't set up for this brand yet.")
   if (!brandListed(s.brand)) throw notFound()
@@ -119,8 +121,11 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
     subtotal: { amount: subtotalBrand, currency: brandCur },
     lines: input.lines.map((l) => ({ productId: l.product.id, qty: l.qty })),
   })
-  // Live courier rates (docs/SHIPPING.md) replace the brand's own parcel rates when there are any;
-  // its store pickup stays. No courier answer (off, no address yet, provider down): manual rates.
+  // A brand that ships by courier (docs/SHIPPING.md) is priced by the courier, never by its own
+  // parcel rates: live rates replace them and its store pickup stays; before the address is known
+  // the parcel is priced at checkout; no rates for an address leave store pickup only. Couriers
+  // off, or a brand not courier-ready: its own rates. A product page's estimate (`estimateOnly`,
+  // nothing is charged from it) keeps reading the brand's own rates until there's an address.
   const zone = zoneFor(s.zones, input.to)
   const std = zone?.methods.find((m) => m.service === "standard")
   const live = input.lines.length
@@ -133,7 +138,8 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
         fallbackTransit: std ? [std.transitMin, Math.max(std.transitMin, std.transitMax)] : [1, 3],
       })
     : { options: [], atCheckout: false }
-  const raw: QuoteOption[] = mergeCourierOptions(manual, live.options)
+  const delivery = input.estimateOnly && !input.address ? { options: manual, pending: false, reason: undefined } : courierDelivery(manual, live, !!input.address)
+  const raw: QuoteOption[] = delivery.options
   const courier = new Map(live.options.filter((o) => o.courier && o.key).map((o) => [o.key!, o.courier!]))
   const calendars = await calendarsFor(s, input.to)
   const handling = groupHandling([s.profile.handlingMin, s.profile.handlingMax], input.lines.map((l) => ({ processingDays: l.product.processingDays })))
@@ -175,16 +181,18 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
   const available = options.filter((o) => o.available)
   const today = dateIn(s.profile.timeZone, input.now)
   const beforeCutoff = isBusinessDay(today, calendars.H) && localHHMM(input.now, s.profile.timeZone) < s.profile.cutoffLocal
+  const unavailable = available.length === 0 && !delivery.pending
   return {
     s,
     handling,
     options,
-    unavailable: available.length === 0,
-    reason: available.length ? undefined : (options[0]?.reason ?? `Doesn't ship to ${countries[input.to].name}`),
+    unavailable,
+    reason: delivery.reason ?? (unavailable ? (options[0]?.reason ?? `Doesn't ship to ${countries[input.to].name}`) : undefined),
     subtotal: { amount: subtotalIn(input.lines, input.currency), currency: input.currency },
     calendars,
     cutoffAt: beforeCutoff ? new Date(zonedTimeToUtc(today, s.profile.cutoffLocal, s.profile.timeZone)).toISOString() : null,
     courierAtCheckout: live.atCheckout,
+    courierPending: delivery.pending,
     courier,
   }
 }
@@ -227,7 +235,7 @@ export async function productEstimate(q: { product: string; to: string; city?: s
     const r = Date.parse(q.release)
     if (Number.isFinite(r) && r > now && r < now + 90 * 86_400_000) releaseAtMs = r
   }
-  const quote = await quoteBrand({ brandId: p.brandId, lines: [{ product: p, variantId: p.variants[0]?.id ?? "", qty: q.qty ?? 1 }], to: q.to, city: q.city, currency, now, releaseAtMs })
+  const quote = await quoteBrand({ brandId: p.brandId, lines: [{ product: p, variantId: p.variants[0]?.id ?? "", qty: q.qty ?? 1 }], to: q.to, city: q.city, currency, now, releaseAtMs, estimateOnly: true })
   return {
     brand: brandDto(quote.s),
     handling: quote.handling,
@@ -321,6 +329,7 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
       unavailable: q.unavailable,
       reason: q.reason,
       ...(q.courierAtCheckout ? { courierAtCheckout: true } : {}),
+      ...(q.courierPending ? { courierPending: true } : {}),
       quoteToken: signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub: q.subtotal.amount, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o: prices, exp }),
     })
   }

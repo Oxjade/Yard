@@ -226,9 +226,17 @@ export function ShippingStep({
               )
             ) : g.unavailable || !option ? (
               <div role="alert" className="mt-4 grid gap-3 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink">
-                <p>
-                  {g.brand.name} doesn&apos;t ship to {countries[country].name}. Remove its pieces or change the delivery country.
-                </p>
+                {g.quote.courierAtCheckout ? (
+                  // Ships by courier: never a fixed price in place of the courier's.
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {g.quote.courierPending ? `${g.brand.name} ships by courier, priced once your address is in.` : `${g.brand.name} ships by courier. ${g.reason ?? ""}`}
+                    <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
+                  </p>
+                ) : (
+                  <p>
+                    {g.brand.name} doesn&apos;t ship to {countries[country].name}. Remove its pieces or change the delivery country.
+                  </p>
+                )}
                 <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => onRemoveBrand(g.brand.id)}>
                   Remove {g.brand.name}&apos;s pieces
                 </Button>
@@ -256,6 +264,13 @@ export function ShippingStep({
                 })}
               </OptionGroup>
             )}
+            {g.quote?.courierAtCheckout && g.reason && !g.unavailable && option ? (
+              <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-ink-2">
+                <Truck className="size-3.5 shrink-0" aria-hidden />
+                <span className="min-w-0">{g.reason} Store pickup is still available.</span>
+                <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
+              </p>
+            ) : null}
             {g.quote && option && !g.freeShipping && g.toFreeShipping > 0 && option.service === "standard" ? (
               <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-2">
                 <Truck className="mt-0.5 size-3.5 shrink-0" aria-hidden />

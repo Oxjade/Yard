@@ -135,3 +135,21 @@ export function mergeCourierOptions<T extends { service: string; available: bool
   if (!live.length) return manual
   return [...live, ...manual.filter((o) => o.service === "pickup" && o.available)]
 }
+
+/** Why a courier brand's parcel can't be placed: the courier gave no price for the shopper's address. */
+export const COURIER_UNPRICED = "We couldn't get a courier price for this address right now. Check the address or try again in a moment."
+
+/**
+ * What a brand group offers, given its live courier answer. A brand that ships by courier
+ * (`live.atCheckout`) is never priced by its own fixed parcel rates: with courier rates, those
+ * replace them (mergeCourierOptions); before the address is known (the cart) only its store
+ * pickup is offered and the parcel is `pending`, priced at checkout; with an address but no rates
+ * (the provider failed or had none), only store pickup, and `reason` says why the parcel can't be
+ * placed. A brand that doesn't ship by courier (couriers off, not courier-ready) keeps its own
+ * options, unchanged.
+ */
+export function courierDelivery<T extends { service: string; available: boolean }>(manual: T[], live: { options: T[]; atCheckout: boolean }, hasAddress: boolean): { options: T[]; pending: boolean; reason?: string } {
+  if (!live.atCheckout || live.options.length) return { options: mergeCourierOptions(manual, live.options), pending: false }
+  const pickup = manual.filter((o) => o.service === "pickup" && o.available)
+  return hasAddress ? { options: pickup, pending: false, reason: COURIER_UNPRICED } : { options: pickup, pending: true }
+}

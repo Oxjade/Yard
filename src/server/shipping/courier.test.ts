@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 import { optionFor } from "../../lib/cart"
-import { absorbDecision, bookRefusal, courierOptionKey, eventForCourierStatus, mergeCourierOptions, pickupDateFor, shipmentStateFor, tokenUsable } from "./courier-core"
+import { absorbDecision, bookRefusal, COURIER_UNPRICED, courierDelivery, courierOptionKey, eventForCourierStatus, mergeCourierOptions, pickupDateFor, shipmentStateFor, tokenUsable } from "./courier-core"
 import { readCourierConfig } from "./providers/courier-config"
 import { CourierError } from "./providers/courier-types"
 import {
@@ -285,6 +285,38 @@ if (!CHILD) {
       assert.equal(optionFor(opts, "c:dhl:dhl")?.key, "c:kwik:kwik", "the cheapest courier when the chosen one is gone")
       assert.equal(optionFor(opts, "express")?.key, "c:kwik:kwik", "a manual service the courier replaced falls back too")
       assert.equal(optionFor(manual.map((o) => ({ ...o, methodId: o.key, price: { amount: 1, currency: "NGN" }, free: false, transit: [1, 2] as [number, number], providerId: "manual", guaranteed: false as const })) as Parameters<typeof optionFor>[0], "express")?.key, "express")
+    })
+    it("a courier brand with rates: courier options and store pickup only", () => {
+      const r = courierDelivery(manual, { options: live, atCheckout: true }, true)
+      assert.deepEqual(r.options.map((o) => o.key), ["c:kwik:kwik", "c:gigl:gigl", "pickup"])
+      assert.equal(r.pending, false)
+      assert.equal(r.reason, undefined)
+    })
+    it("a courier brand before the address (the cart): never its fixed parcel rates, store pickup stays, priced at checkout", () => {
+      const r = courierDelivery(manual, { options: [], atCheckout: true }, false)
+      assert.deepEqual(r.options.map((o) => o.key), ["pickup"])
+      assert.equal(r.pending, true)
+      assert.equal(r.reason, undefined)
+      assert.deepEqual(courierDelivery(manual.slice(0, 2), { options: [], atCheckout: true }, false), { options: [], pending: true })
+    })
+    it("a courier brand with an address but no rates: store pickup only, never the fixed rates, and why", () => {
+      const r = courierDelivery(manual, { options: [], atCheckout: true }, true)
+      assert.deepEqual(r.options.map((o) => o.key), ["pickup"])
+      assert.equal(r.pending, false)
+      assert.equal(r.reason, COURIER_UNPRICED)
+      const none = courierDelivery(manual.slice(0, 2), { options: [], atCheckout: true }, true)
+      assert.deepEqual(none.options, [])
+      assert.equal(none.reason, COURIER_UNPRICED)
+      const closed = courierDelivery([...manual.slice(0, 2), { ...manual[2], available: false }], { options: [], atCheckout: true }, true)
+      assert.deepEqual(closed.options, [], "an unavailable pickup isn't offered either")
+    })
+    it("a brand that doesn't ship by courier (off, not courier-ready): its own rates, unchanged", () => {
+      for (const hasAddress of [false, true]) {
+        const r = courierDelivery(manual, { options: [], atCheckout: false }, hasAddress)
+        assert.equal(r.options, manual)
+        assert.equal(r.pending, false)
+        assert.equal(r.reason, undefined)
+      }
     })
   })
 

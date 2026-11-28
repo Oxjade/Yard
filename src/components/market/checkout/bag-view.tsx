@@ -134,7 +134,7 @@ export function BagView() {
                 <div className="flex min-h-5 items-center justify-between gap-4">
                   <dt className="text-ink-2">Shipping, {plural(brandCount, "brand")}</dt>
                   <dd>
-                    <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} />
+                    <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout ? "At checkout" : null} />
                   </dd>
                 </div>
                 {quoteFailed ? (
@@ -149,7 +149,7 @@ export function BagView() {
                         <span className="flex items-baseline justify-between gap-3">
                           <span className="truncate">
                             {g.brand.name}
-                            {g.option ? `, ${g.option.service === "express" ? "express" : "standard"}` : ""}
+                            {g.option ? `, ${g.option.service === "express" ? "express" : "standard"}` : g.quote?.courierPending && !g.unavailable ? ", courier" : ""}
                           </span>
                           {g.notForSale ? (
                             <span className="shrink-0">Not selling yet</span>
@@ -160,6 +160,8 @@ export function BagView() {
                               <span>Free</span>
                             ) : g.option ? (
                               <Price amount={g.option.price.amount} currency={currency} className="text-xs text-ink-2" />
+                            ) : g.quote.courierPending ? (
+                              <span className="shrink-0">At checkout</span>
                             ) : null
                           ) : (
                             <Bone className="h-3.5 w-12" />
@@ -171,7 +173,7 @@ export function BagView() {
                           ) : (
                             <>
                               <ArrivalChip estimate={g.estimate} className="justify-self-start" />
-                              {g.quote.courierAtCheckout ? <span className="text-ink-3">Ships by courier: the courier&apos;s price is confirmed at checkout, once your address is in.</span> : null}
+                              {g.quote.courierPending ? <span className="text-ink-3">Ships by courier: the courier prices delivery at checkout, once your address is in.</span> : null}
                             </>
                           )
                         ) : (
@@ -202,7 +204,7 @@ export function BagView() {
               </Button>
             </div>
             <ul className="mt-5 grid gap-1.5 text-xs leading-relaxed text-ink-3">
-              <li>{quoteFailed ? `Shipping to ${countries[shipTo].name} is priced at checkout.` : `Shipping priced for delivery to ${countries[shipTo].name}.`} You can change the address at checkout.</li>
+              <li>{quoteFailed || bag.shippingAtCheckout ? `Shipping to ${countries[shipTo].name} is priced at checkout.` : `Shipping priced for delivery to ${countries[shipTo].name}.`} You can change the address at checkout.</li>
               <li>
                 {minReturns === maxReturns
                   ? `Returns accepted within ${minReturns} days of delivery.`

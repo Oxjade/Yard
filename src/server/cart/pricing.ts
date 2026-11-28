@@ -157,6 +157,8 @@ export type GroupQuote = {
   options: ShippingOption[]
   /** Live courier rates by option key (checkout only; server side, never sent to the browser). */
   courier?: Record<string, CourierChoice>
+  /** Parcel delivery is priced by the courier at checkout, once the address is known. */
+  courierPending?: boolean
 }
 
 /** Quotes one brand group to a destination, prices in `currency`. A brand without shipping set up comes back unavailable. */
@@ -172,6 +174,7 @@ export async function quoteGroup(group: BrandGroup, to: CountryCode, city: strin
       reason: q.reason,
       options: q.options.map((o) => ({ service: o.service, label: o.label, available: o.available, reason: o.reason, priceMinor: o.price.amount, currency: o.price.currency, free: !!o.free, estimate: o.estimate, key: o.key ?? o.service, transit: o.transit })),
       ...(Object.keys(courier).length ? { courier } : {}),
+      ...(q.courierPending ? { courierPending: true } : {}),
     }
   } catch (e) {
     if (e instanceof HttpError && (e.status === 503 || e.status === 404)) {
