@@ -13,6 +13,7 @@ import type { AdminPermission, BrandPermission } from "@/lib/permissions"
 import { assertSameOrigin } from "./csrf"
 import { badRequest, errorBody, forbidden, HttpError, NotImplemented, rateLimited } from "./errors"
 import { pgDataException, pgTransient } from "./pg-errors"
+import { clientProtocolOf, type ClientProtocol } from "./client-protocol"
 import { clientIp, ipHash as hashIp } from "./request"
 import { record as recordMetric } from "../monitoring/metrics"
 import { recordRequest } from "../monitoring/minutes"
@@ -82,6 +83,8 @@ export type RouteContext<O> = {
   requestId: string
   /** Hex sha256 of the raw JSON body as received (app attestation binds to it), or null when the route reads no body. */
   bodySha256: string | null
+  /** The client protocol (X-Yard-Client): `legacyApp` for the shipped apps, priced without charges. */
+  client: ClientProtocol
 }
 
 type Handler<O> = (ctx: RouteContext<O>) => Promise<Response | unknown> | Response | unknown
@@ -364,7 +367,7 @@ export function route<const O extends RouteOpts>(opts: O, handler: Handler<O>) {
       const raw = (await context?.params) ?? {}
       const params = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v.join("/") : v]))
       // 8. The handler.
-      const run = async () => handler({ req, actor: actor as ActorOf<O>, query: query as QueryOf<O>, body: body as BodyOf<O>, params, ip, ipHash, requestId, bodySha256: read?.sha256 ?? null })
+      const run = async () => handler({ req, actor: actor as ActorOf<O>, query: query as QueryOf<O>, body: body as BodyOf<O>, params, ip, ipHash, requestId, bodySha256: read?.sha256 ?? null, client: clientProtocolOf(req.headers) })
       // Every Yard setup write leaves an admin-attributed row (writeAudit maps the role), written
       // inside the handler's first transaction, so the write and its audit commit together or not at all.
       const setupWrite = yardSetup && method !== "GET" && method !== "HEAD" ? yardSetup : null

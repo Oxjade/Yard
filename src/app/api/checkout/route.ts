@@ -9,13 +9,14 @@ import { startCheckout, startCheckoutBody } from "@/server/payments/checkout"
  * checkout (200) and re-tries the provider when it wasn't reached. 409 with field errors when
  * stock, prices (expectedTotalMinor) or delivery changed. The response's `payment` carries the
  * Paystack authorizationUrl / accessCode, or `stub: true` with a message when payments aren't
- * connected (nothing is charged).
+ * connected (nothing is charged). The shipped apps (X-Yard-Client: 1) are priced without the
+ * service fee and VAT (src/server/http/client-protocol.ts).
  */
 export const POST = route(
   { auth: "shopper", body: startCheckoutBody, maxBody: 8 * 1024, rate: { key: "checkout.start", limit: 10, windowSec: 60, daily: 100 } },
-  async ({ actor, body }) => {
+  async ({ actor, body, client }) => {
     await mergeAnonCart(actor.userId)
-    const r = await startCheckout(actor, body)
+    const r = await startCheckout(actor, body, client)
     return json(r.view, r.status)
   },
 )

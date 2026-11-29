@@ -4,6 +4,15 @@ The Android app (`space.yardstore.app`) talks to the same Route Handlers as the 
 use the same endpoints with `client=ios`. Every write sends `Origin: <site origin>`,
 `X-Yard-Client: 1` and `Content-Type: application/json` (src/server/http/csrf.ts).
 
+**Client protocol (`X-Yard-Client`).** The header's value is the client's protocol version
+(src/server/http/client-protocol.ts). `1` is what the shipped apps send: they predate Yard's buyer
+service fee and VAT, so a native request with `1` is priced **without** them (`POST /api/checkout`
+charges items + delivery, `GET /api/checkout/options` answers `charges` all 0), and choosing
+`standard`/`express` for a brand that delivers by courier is refused with 409 "This brand now
+prices delivery by courier — update the Yard app to order from it." An app build that shows the
+service fee and VAT (and sends them in `expectedTotalMinor`) and picks courier options by `option`
+key sends **`X-Yard-Client: 2`** on every request. The website sends `2`.
+
 ## Google / Apple / Auth0 sign-in (Custom Tab hand-off)
 
 Google refuses OAuth inside embedded WebViews, so the app signs in through a Custom Tab, whose

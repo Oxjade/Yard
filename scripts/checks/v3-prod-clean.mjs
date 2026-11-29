@@ -142,7 +142,7 @@ const mergeCookies = (prev, res) => {
 
 async function request(method, p, { body, cookie, headers, rsc } = {}) {
   const h = { ...(headers ?? {}) }
-  if (method !== "GET") Object.assign(h, { Origin: base, "X-Yard-Client": "1" })
+  if (method !== "GET") Object.assign(h, { Origin: base, "X-Yard-Client": "2" })
   if (body !== undefined) h["Content-Type"] = "application/json"
   const jar = cookie ?? anonJar
   if (jar) h.Cookie = jar

@@ -48,7 +48,7 @@ const mergeCookies = (prev, res) => {
 /** One request. 429s are waited out (Retry-After) unless noRetry; a restarting server is retried for ~2 min. */
 async function api(method, path, { who, cookie, body, headers, raw, noRetry, noOrigin } = {}) {
   const ck = who?.cookie ?? cookie
-  const h = { ...(noOrigin ? {} : { Origin: base, "X-Yard-Client": "1" }), ...(ck ? { cookie: ck } : {}), ...(headers ?? {}) }
+  const h = { ...(noOrigin ? {} : { Origin: base, "X-Yard-Client": "2" }), ...(ck ? { cookie: ck } : {}), ...(headers ?? {}) }
   let payload
   if (raw !== undefined) payload = raw
   else if (body !== undefined) {

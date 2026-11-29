@@ -49,7 +49,7 @@ const mergeCookies = (prev, res) => {
 }
 
 async function api(method, path, { cookie, body, headers, raw } = {}) {
-  const h = { Origin: base, "X-Yard-Client": "1", ...(cookie ? { cookie } : {}), ...(headers ?? {}) }
+  const h = { Origin: base, "X-Yard-Client": "2", ...(cookie ? { cookie } : {}), ...(headers ?? {}) }
   let payload
   if (raw !== undefined) payload = raw
   else if (body !== undefined) {

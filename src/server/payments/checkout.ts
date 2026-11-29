@@ -4,6 +4,7 @@ import { z } from "zod"
 import { safeId, safeLine } from "@/lib/api/contracts/common"
 import { SHIPPING_SERVICES } from "@/lib/api/contracts/enums"
 import type { ShopperActor } from "../auth/dal"
+import { chargesConfigForClient, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
 import { checkDropLimit, releaseDropClaims } from "../drops"
 import { cartLinesOf, SAMPLE_LINES_REMOVED } from "../cart"
 import { asCountry, asCurrency, groupByBrand, priceLines, quoteGroup } from "../cart/pricing"
@@ -252,7 +253,10 @@ function requestHash(body: StartCheckoutBody) {
  * shipping per brand → [tx: checkout row, drop limits, stock hold, ORDERS.createOrdersFromCheckout,
  * payment row] → provider initialise outside the transaction.
  */
-export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody): Promise<{ status: 200 | 201; view: CheckoutView }> {
+/** Legacy-app checkouts priced in this process (logged, so we can see when the old apps stop). */
+let legacyAppCheckouts = 0
+
+export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody, client: ClientProtocol): Promise<{ status: 200 | 201; view: CheckoutView }> {
   // Payments off (no provider connected): refuse before anything is read or written, so no order,
   // stock hold or payment row exists that nobody can pay for.
   assertPaymentsOpen()
@@ -304,6 +308,9 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       const q = await quoteGroup(g, to, body.shipTo.city, currency, now, address)
       const chosen = choice.get(g.brandId)!
       const service = chosen.service
+      // The shipped apps (X-Yard-Client: 1) only know standard/express/pickup: a courier brand's parcel needs an update.
+      const legacyRefusal = legacyCourierRefusal(client, q, chosen)
+      if (legacyRefusal) throw new HttpError(409, "conflict", legacyRefusal, { [`shipping.${g.brandId}`]: legacyRefusal })
       const option = q.options.find((o) => o.available && (chosen.option ? o.key === chosen.option : o.service === service))
       if (!option) throw new HttpError(409, "conflict", "A delivery option changed. Choose again.", { [`shipping.${g.brandId}`]: q.reason ?? "This delivery option isn't available to your address." })
       const subtotalMinor = g.subtotalMinor
@@ -324,7 +331,10 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // VAT and Yard's buyer service fee (src/lib/charges.ts): one fee per checkout, VAT only for
   // delivery in Nigeria in NGN, on items + fee (delivery is pass-through, never in the VAT base).
   // Each is split across the brand orders by items subtotal, so the parts add up exactly.
-  const charges = computeCharges({ itemsMinor: subtotalMinor, deliveryMinor: shippingMinor, currency, country: to, config: chargesConfig() })
+  // The shipped apps (X-Yard-Client: 1) predate the charges: they show items + delivery only, and
+  // are never charged more than that (client-protocol.ts) until the updated apps ship.
+  const charges = computeCharges({ itemsMinor: subtotalMinor, deliveryMinor: shippingMinor, currency, country: to, config: chargesConfigForClient(chargesConfig(), client) })
+  if (client.legacyApp) log.info(`[yard] checkout: legacy app (X-Yard-Client: 1) priced without service fee or VAT (${++legacyAppCheckouts} in this process)`)
   const weights = priced.map((g) => g.subtotalMinor)
   const feeParts = splitProRata(charges.serviceFeeMinor, weights)
   const vatParts = splitProRata(charges.vatMinor, weights)

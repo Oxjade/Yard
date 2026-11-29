@@ -64,7 +64,7 @@ class Jar {
 }
 
 async function api(method, path, { jar, body, raw, headers } = {}) {
-  const h = { "X-Forwarded-For": IP, Origin: base, "X-Yard-Client": "1", ...(headers ?? {}) }
+  const h = { "X-Forwarded-For": IP, Origin: base, "X-Yard-Client": "2", ...(headers ?? {}) }
   if (jar?.cookie) h.cookie = jar.cookie
   let payload
   if (raw !== undefined) payload = raw

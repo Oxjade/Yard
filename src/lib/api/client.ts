@@ -2,7 +2,8 @@ import type { z } from "zod"
 
 /**
  * The typed fetch helper every client component uses to call the v2 server (§1.9). Sends
- * credentials (same-origin), JSON and `X-Yard-Client: 1` (the CSRF header, §2.5); parses the error
+ * credentials (same-origin), JSON and `X-Yard-Client: 2` (the CSRF header, §2.5, and the client protocol: 2 = prices Yard's charges;
+ * "1" is the shipped apps', see src/server/http/client-protocol.ts); parses the error
  * wire format into an ApiError; validates responses against `schema` in development only.
  */
 export class ApiError extends Error {
@@ -53,7 +54,7 @@ export async function api<T = unknown>(path: string, init: ApiInit<T> = {}): Pro
     else init.signal.addEventListener("abort", onAbort, { once: true })
   }
   inflight.add(controller)
-  const headers: Record<string, string> = { ...init.headers, "X-Yard-Client": "1", Accept: "application/json" }
+  const headers: Record<string, string> = { ...init.headers, "X-Yard-Client": "2", Accept: "application/json" }
   if (init.body !== undefined) headers["Content-Type"] = "application/json"
   try {
     let res: Response

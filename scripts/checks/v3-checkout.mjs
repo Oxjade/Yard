@@ -83,7 +83,7 @@ class Jar {
 }
 
 async function api(method, path, { jar, cookie, body, headers, raw, noOrigin } = {}) {
-  const h = { "X-Forwarded-For": IP, ...(noOrigin ? {} : { Origin: base, "X-Yard-Client": "1" }), ...(headers ?? {}) }
+  const h = { "X-Forwarded-For": IP, ...(noOrigin ? {} : { Origin: base, "X-Yard-Client": "2" }), ...(headers ?? {}) }
   const ck = jar ? jar.cookie : cookie
   if (ck) h.cookie = ck
   let payload
@@ -304,7 +304,7 @@ async function main() {
     check("cart: adding past 20 of one piece is 422", over20.status === 422, brief(over20))
     const noOrigin = await api("POST", "/api/cart/lines", { jar: ANON, body: { variantId: V.S, qty: 1 }, noOrigin: true })
     check("cart: a write without Origin / X-Yard-Client is refused (403)", noOrigin.status === 403, brief(noOrigin))
-    const evil = await api("POST", "/api/cart/lines", { jar: ANON, body: { variantId: V.S, qty: 1 }, headers: { Origin: "https://evil.example", "X-Yard-Client": "1" }, noOrigin: true })
+    const evil = await api("POST", "/api/cart/lines", { jar: ANON, body: { variantId: V.S, qty: 1 }, headers: { Origin: "https://evil.example", "X-Yard-Client": "2" }, noOrigin: true })
     check("cart: a cross-site Origin is refused (403)", evil.status === 403, brief(evil))
 
     // PATCH / DELETE lines
