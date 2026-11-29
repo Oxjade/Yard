@@ -218,7 +218,7 @@ final class ProfilePhotoRequestTests: XCTestCase {
         XCTAssertEqual(items, [URLQueryItem(name: "as", value: "shopper")])
         XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Type"), "multipart/form-data; boundary=YardBoundary-test")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Length"), String(built.body.count))
-        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Yard-Client"), "1")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "X-Yard-Client"), "2")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Origin"), Config.origin)
         XCTAssertEqual(built.body.count, ProfilePhotoAPI.multipartBody(jpeg: jpeg, boundary: "YardBoundary-test").count)
     }

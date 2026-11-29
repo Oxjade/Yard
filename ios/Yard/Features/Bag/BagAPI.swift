@@ -4,7 +4,8 @@ import Observation
 // Bag + checkout endpoints (website: src/app/api/cart, src/app/api/checkout, src/server/payments/checkout.ts).
 //
 //   GET  /api/cart?currency=&to=&city=     → the cart, with per-brand shipping quotes (+ arrival estimates)
-//   GET  /api/checkout/options             → { mode: off|stub|test|live, provider, currencies }
+//   GET  /api/checkout/options             → { mode: off|stub|test|live, provider, currencies, charges }
+//   POST /api/shipping/quote               → per-brand quotes; with `address` (signed in) live courier rates
 //   POST /api/checkout                     → BagCheckout (201 new / 200 same idempotency key)
 //   GET  /api/checkout/{id}                → BagCheckout
 //   POST /api/checkout/{id}/verify         → BagCheckout (asks the provider; payment.providerStatus while pending)
@@ -29,23 +30,47 @@ struct BagQuoteOption: Decodable, Hashable, Sendable, Identifiable {
     let currency: String
     let free: Bool
     let estimate: BagEstimate?
+    /// What the shopper picks: the service for a brand's own rates, "c:{courier}:{service}" for a
+    /// live courier rate (absent from older answers: the service is the key then).
+    let key: String?
+    /// Business days in transit.
+    let transit: [Int]?
+    /// A live courier rate: the courier, its own ETA words and until when the price is held.
+    let courier: BagCourierInfo?
 
-    var id: String { service }
+    /// The choice id the server expects (`optionKey` on the website).
+    var optionKey: String { (key?.isEmpty == false ? key : nil) ?? service }
+    var id: String { optionKey }
+    var isCourier: Bool { courier != nil }
 
-    enum CodingKeys: String, CodingKey { case service, label, available, reason, priceMinor, currency, free, estimate }
+    /// GET /api/cart sends `priceMinor` + `currency`; POST /api/shipping/quote sends `price: { amount, currency }`.
+    private struct Price: Decodable {
+        let amount: Int
+        let currency: String
+    }
+
+    enum CodingKeys: String, CodingKey { case service, label, available, reason, priceMinor, currency, free, estimate, key, transit, courier, price }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         service = c.lenient(.service, "standard")
         label = c.lenient(.label, "Standard")
         available = c.lenient(.available, false)
         reason = c.lenientOptional(.reason)
-        priceMinor = c.lenient(.priceMinor, 0)
-        currency = c.lenient(.currency, "USD")
+        if let p = c.lenientOptional(.price, as: Price.self) {
+            priceMinor = p.amount
+            currency = p.currency
+        } else {
+            priceMinor = c.lenient(.priceMinor, 0)
+            currency = c.lenient(.currency, "USD")
+        }
         free = c.lenient(.free, false)
         estimate = c.lenientOptional(.estimate)
+        key = c.lenientOptional(.key)
+        transit = c.lenientOptional(.transit)
+        courier = c.lenientOptional(.courier)
     }
 
-    init(service: String, label: String, available: Bool = true, reason: String? = nil, priceMinor: Int, currency: String, free: Bool = false, estimate: BagEstimate? = nil) {
+    init(service: String, label: String, available: Bool = true, reason: String? = nil, priceMinor: Int, currency: String, free: Bool = false, estimate: BagEstimate? = nil, key: String? = nil, transit: [Int]? = nil, courier: BagCourierInfo? = nil) {
         self.service = service
         self.label = label
         self.available = available
@@ -54,7 +79,13 @@ struct BagQuoteOption: Decodable, Hashable, Sendable, Identifiable {
         self.currency = currency
         self.free = free
         self.estimate = estimate
+        self.key = key
+        self.transit = transit
+        self.courier = courier
     }
+
+    /// What delivery costs with this option (0 when free).
+    var chargedMinor: Int { free ? 0 : priceMinor }
 
     /// "Est. arrival 11–16 Nov", "Est. ready 11 Nov" (pickup) or nil.
     var arrivalText: String? {
@@ -65,6 +96,47 @@ struct BagQuoteOption: Decodable, Hashable, Sendable, Identifiable {
         guard let range = estimate?.rangeText else { return nil }
         return "Est. arrival \(range)"
     }
+
+    /// The second line under a courier or pickup option (the website's ShippingStep copy).
+    var detailNote: String? {
+        if service == "pickup" { return "Collect from the brand's store" }
+        guard let courier else { return nil }
+        if let eta = courier.eta, !eta.isEmpty { return "Courier: \(eta)" }
+        if let t = transit, t.count == 2 { return "Courier, \(BagQuoteOption.businessDays(t[0], t[1])) in transit" }
+        return "Courier"
+    }
+
+    /// "2 business days", "2–4 business days".
+    static func businessDays(_ low: Int, _ high: Int) -> String {
+        if low == high { return low == 1 ? "1 business day" : "\(low) business days" }
+        return "\(low)–\(high) business days"
+    }
+}
+
+/// A live courier rate's courier (QuoteOptionDto.courier).
+struct BagCourierInfo: Decodable, Hashable, Sendable {
+    let name: String
+    let image: String?
+    let eta: String?
+    let expiresAt: String?
+
+    var imageURL: URL? { Config.url(for: image) }
+
+    enum CodingKeys: String, CodingKey { case name, image, eta, expiresAt }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = c.lenient(.name, "Courier")
+        image = c.lenientOptional(.image)
+        eta = c.lenientOptional(.eta)
+        expiresAt = c.lenientOptional(.expiresAt)
+    }
+
+    init(name: String, image: String? = nil, eta: String? = nil, expiresAt: String? = nil) {
+        self.name = name
+        self.image = image
+        self.eta = eta
+        self.expiresAt = expiresAt
+    }
 }
 
 struct BagGroupQuote: Decodable, Hashable, Sendable {
@@ -73,32 +145,118 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
     let unavailable: Bool
     let reason: String?
     let options: [BagQuoteOption]
+    /// The brand ships with a live courier: its prices come once the full address is in (checkout).
+    let courierAtCheckout: Bool
+    /// Its parcel delivery is priced by the courier at checkout (no address yet): "At checkout", not a number.
+    let courierPending: Bool
 
-    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options }
+    /// The quote route sends `brand: { name }` instead of `brandName`.
+    private struct BrandRef: Decodable {
+        let name: String?
+    }
+
+    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options, courierAtCheckout, courierPending, brand }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         brandId = c.lenient(.brandId, "")
-        brandName = c.lenient(.brandName, "")
+        let direct: String = c.lenient(.brandName, "")
+        if direct.isEmpty, let ref = c.lenientOptional(.brand, as: BrandRef.self), let n = ref.name {
+            brandName = n
+        } else {
+            brandName = direct
+        }
         unavailable = c.lenient(.unavailable, false)
         reason = c.lenientOptional(.reason)
         options = c.lenient(.options, [])
+        let pending: Bool = c.lenient(.courierPending, false)
+        courierPending = pending
+        // GET /api/cart marks only `courierPending`; a pending group ships by courier too.
+        courierAtCheckout = c.lenient(.courierAtCheckout, false) || pending
     }
 
-    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption]) {
+    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption], courierAtCheckout: Bool = false, courierPending: Bool = false) {
         self.brandId = brandId
         self.brandName = brandName
         self.unavailable = unavailable
         self.reason = reason
         self.options = options
+        self.courierAtCheckout = courierAtCheckout || courierPending
+        self.courierPending = courierPending
     }
 
-    /// The option for a chosen service when offered, else standard, else the first non-pickup one
-    /// (the website's optionFor).
-    func option(for service: String?) -> BagQuoteOption? {
+    /// The option a bag or checkout prices for a brand (the website's optionFor + priceCart): the
+    /// chosen one (by key, or by service for a brand's own rates) when offered, else standard (the
+    /// cheapest courier when couriers price it), else the first parcel option; and for a courier
+    /// brand the courier couldn't price for the address, its store pickup.
+    func option(for choice: String?) -> BagQuoteOption? {
         let available = options.filter { $0.available }
-        if let service, let hit = available.first(where: { $0.service == service }) { return hit }
-        return available.first { $0.service == "standard" } ?? available.first { $0.service != "pickup" }
+        if let choice, !choice.isEmpty {
+            if let hit = available.first(where: { $0.optionKey == choice }) { return hit }
+            if let hit = available.first(where: { $0.service == choice && !$0.isCourier }) { return hit }
+        }
+        if let hit = available.first(where: { $0.service == "standard" }) ?? available.first(where: { $0.service != "pickup" }) { return hit }
+        if courierAtCheckout && !courierPending { return available.first { $0.service == "pickup" } }
+        return nil
     }
+
+    /// The parcel waits for the courier's price (no address yet) and nothing else is chosen.
+    var isPricedAtCheckout: Bool { courierPending && !unavailable }
+}
+
+// MARK: - Live courier quotes (checkout, with the address)
+
+/// POST /api/shipping/quote body (quoteBody, strict: nil optionals are left out).
+struct BagShippingQuoteBody: Encodable, Sendable {
+    struct Line: Encodable, Hashable, Sendable {
+        let productId: String
+        let variantId: String
+        let qty: Int
+    }
+
+    struct Group: Encodable, Hashable, Sendable {
+        let brandId: String
+        let lines: [Line]
+    }
+
+    /// The full delivery address: live courier rates need it. Sent exactly as Pay sends `shipTo`,
+    /// so the courier price held for this address is the one charged.
+    struct Address: Encodable, Hashable, Sendable {
+        let name: String
+        let phone: String
+        let line1: String
+        let city: String
+        let postcode: String?
+    }
+
+    let to: String
+    let city: String?
+    let currency: String
+    let groups: [Group]
+    let address: Address
+}
+
+/// POST /api/shipping/quote answer: one group per brand asked for.
+struct BagShippingQuoteResponse: Decodable, Sendable {
+    let groups: [BagGroupQuote]
+
+    enum CodingKeys: String, CodingKey { case groups }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        groups = c.lenient(.groups, [])
+    }
+}
+
+/// The checkout's live courier prices, for the brands that ship by courier, once the address is in.
+enum BagCourierState: Equatable, Sendable {
+    /// No brand in the bag ships by courier.
+    case notCourier
+    /// The address isn't complete yet: the courier prices delivery once it is.
+    case waitingForAddress
+    case loading
+    /// The quote request itself failed (network, server): say so with Retry.
+    case failed(String)
+    /// The courier answered (its options, or its reason why not, are in the group's quote).
+    case ready
 }
 
 /// Only the per-brand quotes of GET /api/cart (decoded from the same body as `Cart`).
@@ -198,20 +356,36 @@ struct BagCheckoutOptions: Decodable, Sendable {
     /// "paystack" | "bachs" | "stub" | "off".
     let provider: String
     let currencies: [String]
+    /// The VAT rate and buyer service fee the server charges (src/lib/charges.ts); an older server
+    /// sends none: the defaults.
+    let charges: ChargesConfig
 
-    enum CodingKeys: String, CodingKey { case mode, provider, currencies }
+    enum CodingKeys: String, CodingKey { case mode, provider, currencies, charges }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mode = c.lenient(.mode, "live")
         provider = c.lenient(.provider, "paystack")
         currencies = c.lenient(.currencies, ["NGN"])
+        charges = c.lenient(.charges, ChargesConfig.defaults)
     }
 
-    init(mode: String, provider: String, currencies: [String]) {
+    init(mode: String, provider: String, currencies: [String], charges: ChargesConfig = .defaults) {
         self.mode = mode
         self.provider = provider
         self.currencies = currencies
+        self.charges = charges
     }
+
+    /// The charges config for the bag (no payment state needed); the defaults when it can't load.
+    @MainActor
+    static func loadCharges() async -> ChargesConfig {
+        if let cached = cachedCharges { return cached }
+        guard let options = try? await APIClient.shared.get("/api/checkout/options", as: BagCheckoutOptions.self) else { return .defaults }
+        cachedCharges = options.charges
+        return options.charges
+    }
+
+    @MainActor private static var cachedCharges: ChargesConfig?
 
     /// The server's PAYMENTS_OFF_MESSAGE (src/server/payments/config.ts); POST /api/checkout answers
     /// 503 with the same words while payments are off.
@@ -251,12 +425,16 @@ struct BagCheckout: Decodable, Sendable {
     let currency: String
     let subtotalMinor: Int
     let shippingMinor: Int
+    /// VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers).
+    let vatMinor: Int
+    let vatRateBps: Int
+    let serviceFeeMinor: Int
     let totalMinor: Int
     let orderIds: [String]
     let failureReason: String?
     let payment: Payment?
 
-    enum CodingKeys: String, CodingKey { case id, status, currency, subtotalMinor, shippingMinor, totalMinor, orderIds, failureReason, payment }
+    enum CodingKeys: String, CodingKey { case id, status, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, failureReason, payment }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -264,6 +442,9 @@ struct BagCheckout: Decodable, Sendable {
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
         shippingMinor = c.lenient(.shippingMinor, 0)
+        vatMinor = c.lenient(.vatMinor, 0)
+        vatRateBps = c.lenient(.vatRateBps, 0)
+        serviceFeeMinor = c.lenient(.serviceFeeMinor, 0)
         totalMinor = c.lenient(.totalMinor, 0)
         orderIds = c.lenient(.orderIds, [])
         failureReason = c.lenientOptional(.failureReason)
@@ -293,6 +474,21 @@ struct BagStartCheckoutBody: Encodable, Sendable {
     struct Choice: Encodable, Sendable {
         let brandId: String
         let service: String
+        /// The chosen option's key when it isn't the service itself (a live courier rate, "c:{courier}:{service}").
+        let option: String?
+
+        init(brandId: String, service: String, option: String? = nil) {
+            self.brandId = brandId
+            self.service = service
+            self.option = option
+        }
+
+        /// The choice for an option: its service, plus its key when that differs.
+        init(brandId: String, option o: BagQuoteOption) {
+            self.brandId = brandId
+            self.service = o.service
+            self.option = o.optionKey != o.service ? o.optionKey : nil
+        }
     }
 
     var idempotencyKey: String

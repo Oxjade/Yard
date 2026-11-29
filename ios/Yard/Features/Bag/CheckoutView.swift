@@ -46,6 +46,15 @@ struct CheckoutView: View {
                 if Task.isCancelled { return }
                 await model.loadQuotes()
             }
+            .task(id: model.courierKey ?? "") {
+                // Live courier prices once the address is complete (debounced like the city), and
+                // again every 20 minutes: the server holds a quote for 30.
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                while !Task.isCancelled {
+                    await model.loadCourierQuotes()
+                    try? await Task.sleep(nanoseconds: 20 * 60 * 1_000_000_000)
+                }
+            }
             .onAppear {
                 if session.hasLoaded && !session.isSignedIn { router.present(.signIn) }
             }
@@ -141,7 +150,7 @@ struct CheckoutView: View {
                 paymentSection
                 summarySection(cart)
 
-                Text("Delivery dates are estimates, not guarantees. They skip weekends and public holidays. Taxes aren't calculated in this build; import duties, if any, are collected by the courier on delivery.")
+                Text("Delivery dates are estimates, not guarantees. They skip weekends and public holidays. Import duties, if any, are collected by the courier on delivery.")
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
             }
@@ -254,12 +263,16 @@ struct CheckoutView: View {
                 CheckoutBrandShipping(
                     brandName: model.brandName(for: group),
                     lines: cart.lines(in: group),
-                    quote: model.quotes.quote(for: group.brandId),
-                    selected: model.option(for: group.brandId)?.service,
+                    quote: model.quote(for: group.brandId),
+                    selected: model.choices[group.brandId],
                     isLoading: model.quotes.isLoading,
                     countryName: model.countryInfo.name,
-                    onSelect: { service in
-                        withAnimation(Motion.snappy) { model.choices[group.brandId] = service }
+                    courier: model.courierState(for: group.brandId),
+                    onSelect: { key in
+                        withAnimation(Motion.snappy) { model.choices[group.brandId] = key }
+                    },
+                    onRetry: {
+                        Task { @MainActor in await model.loadCourierQuotes() }
                     },
                     onRemove: { removeBrand(group, in: cart) }
                 )
@@ -332,12 +345,32 @@ struct CheckoutView: View {
                     }
                 } else if model.quotes.isLoading {
                     Skeleton(shape: .capsule).frame(width: 56, height: 14)
+                } else if model.shippingAfterAddress {
+                    Text("After your address").font(.yardCallout).foregroundStyle(Color.yard.ink2)
                 } else {
                     Text("—").font(.yardBodyEmphasis).foregroundStyle(Color.yard.ink3)
                 }
             }
+            if let charges = model.charges {
+                if charges.serviceFeeMinor > 0 {
+                    CheckoutSummaryRow(title: "Service fee") {
+                        PriceText(minor: charges.serviceFeeMinor, currency: cart.currency, font: .yardBodyEmphasis)
+                    }
+                }
+                if charges.vatRateBps > 0 {
+                    CheckoutSummaryRow(title: Charges.vatLabel(charges.vatRateBps)) {
+                        PriceText(minor: charges.vatMinor, currency: cart.currency, font: .yardBodyEmphasis)
+                    }
+                }
+                if let note = Charges.vatNote(applies: charges.vatRateBps > 0, configuredBps: model.chargesConfig.vatRateBps) {
+                    Text(note)
+                        .font(.yardCaption)
+                        .foregroundStyle(Color.yard.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Divider().overlay(Color.yard.line)
-            CheckoutSummaryRow(title: "Total", emphasized: true) {
+            CheckoutSummaryRow(title: model.totalMinor == nil ? "Subtotal" : "Total", emphasized: true) {
                 PriceText(minor: model.totalMinor ?? cart.subtotalMinor, currency: cart.currency, font: .yardNumber(22))
             }
         }
@@ -684,14 +717,17 @@ struct CheckoutOptionRow: View {
     let title: String
     let detail: String?
     var systemImage: String? = nil
+    /// A courier's logo (live courier rates).
+    var imageURL: URL? = nil
     let isSelected: Bool
     let trailing: AnyView?
     let action: () -> Void
 
-    init(title: String, detail: String?, systemImage: String? = nil, isSelected: Bool, trailing: AnyView?, action: @escaping () -> Void) {
+    init(title: String, detail: String?, systemImage: String? = nil, imageURL: URL? = nil, isSelected: Bool, trailing: AnyView?, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.systemImage = systemImage
+        self.imageURL = imageURL
         self.isSelected = isSelected
         self.trailing = trailing
         self.action = action
@@ -716,6 +752,12 @@ struct CheckoutOptionRow: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color.yard.ink)
                         .frame(width: 22)
+                }
+                if let imageURL {
+                    RemoteImage(url: imageURL, maxPixelSize: 96)
+                        .frame(width: 28, height: 28)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -744,15 +786,20 @@ struct CheckoutOptionRow: View {
     }
 }
 
-/// One brand's delivery block in the checkout.
+/// One brand's delivery block in the checkout: its options from the quote (a brand that ships by
+/// courier: the courier's options for the address, plus its store pickup), the "doesn't ship
+/// here" block, or the courier's state (waiting for the address, asking, failed with Retry).
 struct CheckoutBrandShipping: View {
     let brandName: String
     let lines: [CartLine]
     let quote: BagGroupQuote?
+    /// The chosen option key (nil: the default the quote picks).
     let selected: String?
     let isLoading: Bool
     let countryName: String
+    var courier: BagCourierState = .notCourier
     let onSelect: (String) -> Void
+    var onRetry: () -> Void = {}
     let onRemove: () -> Void
 
     var body: some View {
@@ -784,16 +831,37 @@ struct CheckoutBrandShipping: View {
                 .accessibilityHidden(true)
             }
 
-            if let quote {
+            if courier == .waitingForAddress {
+                courierNote("\(brandName) ships by courier, priced once your address is in.", retry: false)
+            } else if courier == .loading {
+                VStack(alignment: .leading, spacing: Spacing.s) {
+                    Text("Getting courier prices for your address…")
+                        .font(.yardCaption)
+                        .foregroundStyle(Color.yard.ink2)
+                    Skeleton(cornerRadius: Radius.small).frame(height: 60)
+                }
+                .accessibilityElement(children: .combine)
+            } else if case .failed(let message) = courier {
+                courierNote("Couldn't get courier prices for \(brandName). \(message)", retry: true)
+            } else if let quote {
                 if quote.unavailable || quote.option(for: selected) == nil {
                     VStack(alignment: .leading, spacing: Spacing.s) {
-                        Text("\(brandName) doesn't ship to \(countryName). Remove its pieces or change the delivery country.")
-                            .font(.yardCallout)
-                            .foregroundStyle(Color.yard.ink)
-                        if let reason = quote.reason, !reason.isEmpty {
-                            Text(reason)
-                                .font(.yardCaption)
-                                .foregroundStyle(Color.yard.ink3)
+                        if quote.courierAtCheckout {
+                            // Ships by courier: never a fixed price in place of the courier's.
+                            Text("\(brandName) ships by courier. \(quote.reason ?? "")")
+                                .font(.yardCallout)
+                                .foregroundStyle(Color.yard.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                            YardButton("Retry", style: .secondary, size: .small, fullWidth: false, action: onRetry)
+                        } else {
+                            Text("\(brandName) doesn't ship to \(countryName). Remove its pieces or change the delivery country.")
+                                .font(.yardCallout)
+                                .foregroundStyle(Color.yard.ink)
+                            if let reason = quote.reason, !reason.isEmpty {
+                                Text(reason)
+                                    .font(.yardCaption)
+                                    .foregroundStyle(Color.yard.ink3)
+                            }
                         }
                         YardButton("Remove \(brandName)'s pieces", style: .secondary, size: .small, fullWidth: false, action: onRemove)
                     }
@@ -806,12 +874,27 @@ struct CheckoutBrandShipping: View {
                         ForEach(quote.options.filter { $0.available }) { option in
                             CheckoutOptionRow(
                                 title: option.label,
-                                detail: option.arrivalText ?? "Estimated arrival unavailable",
-                                isSelected: option.service == current?.service,
+                                detail: detail(option),
+                                imageURL: option.courier?.imageURL,
+                                isSelected: option.optionKey == current?.optionKey,
                                 trailing: AnyView(price(option))
                             ) {
-                                onSelect(option.service)
+                                onSelect(option.optionKey)
                             }
+                        }
+                    }
+                    if quote.courierAtCheckout, let reason = quote.reason, !reason.isEmpty {
+                        // The courier couldn't price this address: store pickup only.
+                        HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                            Image(systemName: "truck.box")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.yard.ink2)
+                            Text("\(reason) Store pickup is still available.")
+                                .font(.yardCaption)
+                                .foregroundStyle(Color.yard.ink2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            YardButton("Retry", style: .secondary, size: .small, fullWidth: false, action: onRetry)
                         }
                     }
                 }
@@ -827,6 +910,33 @@ struct CheckoutBrandShipping: View {
                     .foregroundStyle(Color.yard.ink2)
             }
         }
+    }
+
+    /// Arrival, then the courier's own ETA or "Collect from the brand's store".
+    private func detail(_ option: BagQuoteOption) -> String {
+        let arrival = option.arrivalText ?? "Estimated arrival unavailable"
+        guard let note = option.detailNote else { return arrival }
+        return "\(arrival)\n\(note)"
+    }
+
+    private func courierNote(_ text: String, retry: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            HStack(alignment: .top, spacing: Spacing.s) {
+                Image(systemName: "truck.box")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.yard.ink2)
+                Text(text)
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if retry {
+                YardButton("Retry", style: .secondary, size: .small, fullWidth: false, action: onRetry)
+            }
+        }
+        .padding(Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
     }
 
     @ViewBuilder

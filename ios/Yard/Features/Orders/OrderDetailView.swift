@@ -360,6 +360,12 @@ struct OrderDetailView: View {
                 VStack(spacing: Spacing.s) {
                     summaryRow("Subtotal", Formatters.price(minor: order.summary.subtotalMinor, currency: currency))
                     summaryRow("Shipping", order.summary.shippingMinor > 0 ? Formatters.price(minor: order.summary.shippingMinor, currency: currency) : "Free")
+                    if order.summary.serviceFeeMinor > 0 {
+                        summaryRow("Service fee", Formatters.price(minor: order.summary.serviceFeeMinor, currency: currency))
+                    }
+                    if order.summary.vatMinor > 0 {
+                        summaryRow(Charges.vatLabel(order.summary.vatRateBps), Formatters.price(minor: order.summary.vatMinor, currency: currency))
+                    }
                     if order.summary.refundedMinor > 0 {
                         summaryRow("Refunded", "−" + Formatters.price(minor: order.summary.refundedMinor, currency: currency))
                     }

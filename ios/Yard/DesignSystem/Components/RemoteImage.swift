@@ -59,7 +59,7 @@ final class ImagePipeline: @unchecked Sendable {
         let cacheKey = key(url, maxPixelSize)
         if let hit = memory.object(forKey: cacheKey) { return hit }
         var request = URLRequest(url: url)
-        request.setValue("1", forHTTPHeaderField: "X-Yard-Client")
+        request.setValue(APIClient.clientVersion, forHTTPHeaderField: "X-Yard-Client")
         let (data, response) = try await session.data(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw URLError(.badServerResponse)

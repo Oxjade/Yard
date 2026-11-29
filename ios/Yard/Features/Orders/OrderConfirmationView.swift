@@ -294,6 +294,9 @@ struct OrderConfirmationView: View {
             .init(label: "Items", value: "\(model.itemCount)"),
             .init(label: outcome == .confirmed ? "Total charged" : "Total", value: Formatters.price(minor: checkout.totalMinor, currency: checkout.currency)),
         ]
+        // Yard's service fee and VAT inside the total, when the checkout carries them.
+        if checkout.serviceFeeMinor > 0 { items.append(.init(label: "Service fee", value: Formatters.price(minor: checkout.serviceFeeMinor, currency: checkout.currency))) }
+        if checkout.vatMinor > 0 { items.append(.init(label: Charges.vatLabel(checkout.vatRateBps), value: Formatters.price(minor: checkout.vatMinor, currency: checkout.currency))) }
         if let deliveryTo { items.append(.init(label: "Delivery to", value: deliveryTo)) }
         if let method = checkout.payment?.methodLabel, outcome == .confirmed { items.append(.init(label: "Payment", value: method)) }
 

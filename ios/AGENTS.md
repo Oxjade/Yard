@@ -71,7 +71,7 @@ Adapt layouts from the light references into Yard's look in BOTH modes; never co
 ## Data: the live API
 
 - Base URL `https://yardstore.space` (in `Core/Config.swift`, overridable for dev).
-- Every request: header `X-Yard-Client: 1`; every non-GET also `Origin: https://yardstore.space`
+- Every request: header `X-Yard-Client: 2` (`APIClient.clientVersion`; the server treats "1" as a legacy app with no fee/VAT); every non-GET also `Origin: https://yardstore.space`
   and `Content-Type: application/json` (the server's CSRF rule, `src/server/http/csrf.ts`).
 - Auth is cookie-based: the shared `URLSession` uses `HTTPCookieStorage.shared`, so the session
   cookie (`yard_s` for shoppers) is kept automatically after sign-in.

@@ -122,6 +122,12 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     let currency: String
     let subtotalMinor: Int
     let shippingMinor: Int
+    /// The shopper's VAT and Yard's buyer service fee on this order (0 on older orders). Paid by
+    /// the shopper and kept by Yard: never part of the brand's earnings.
+    let vatMinor: Int
+    let vatRateBps: Int
+    let serviceFeeMinor: Int
+    /// subtotal + shipping + VAT + service fee.
     let totalMinor: Int
     let refundedMinor: Int
     let itemCount: Int
@@ -129,7 +135,7 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     let states: OrderStates
     let service: String
 
-    init(id: String, reference: String, groupReference: String, checkoutId: String?, brand: OrderBrandRef, shipToPreview: OrderShipToPreview, placedAt: String, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, refundedMinor: Int = 0, itemCount: Int, previewItems: [OrderPreviewItem], states: OrderStates, service: String = "standard") {
+    init(id: String, reference: String, groupReference: String, checkoutId: String?, brand: OrderBrandRef, shipToPreview: OrderShipToPreview, placedAt: String, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, refundedMinor: Int = 0, itemCount: Int, previewItems: [OrderPreviewItem], states: OrderStates, service: String = "standard", vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0) {
         self.id = id
         self.reference = reference
         self.groupReference = groupReference
@@ -140,6 +146,9 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
         self.currency = currency
         self.subtotalMinor = subtotalMinor
         self.shippingMinor = shippingMinor
+        self.vatMinor = vatMinor
+        self.vatRateBps = vatRateBps
+        self.serviceFeeMinor = serviceFeeMinor
         self.totalMinor = totalMinor
         self.refundedMinor = refundedMinor
         self.itemCount = itemCount
@@ -151,6 +160,7 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, reference, groupReference, checkoutId, brand, shipToPreview, placedAt, currency
         case subtotalMinor, shippingMinor, totalMinor, refundedMinor, itemCount, previewItems, states, service
+        case vatMinor, vatRateBps, serviceFeeMinor
     }
 
     init(from decoder: Decoder) throws {
@@ -165,6 +175,9 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
         shippingMinor = c.lenient(.shippingMinor, 0)
+        vatMinor = c.lenient(.vatMinor, 0)
+        vatRateBps = c.lenient(.vatRateBps, 0)
+        serviceFeeMinor = c.lenient(.serviceFeeMinor, 0)
         totalMinor = c.lenient(.totalMinor, 0)
         refundedMinor = c.lenient(.refundedMinor, 0)
         itemCount = c.lenient(.itemCount, 0)
@@ -724,6 +737,10 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
     let currency: String
     let subtotalMinor: Int
     let shippingMinor: Int
+    /// VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts).
+    let vatMinor: Int
+    let vatRateBps: Int
+    let serviceFeeMinor: Int
     let totalMinor: Int
     let orderIds: [String]
     let createdAt: String
@@ -731,13 +748,16 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
     let failureReason: String?
     let payment: OrderCheckoutPayment?
 
-    init(id: String, status: String, reference: String?, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, orderIds: [String], createdAt: String, paidAt: String?, failureReason: String? = nil, payment: OrderCheckoutPayment?) {
+    init(id: String, status: String, reference: String?, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, orderIds: [String], createdAt: String, paidAt: String?, failureReason: String? = nil, payment: OrderCheckoutPayment?, vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0) {
         self.id = id
         self.status = status
         self.reference = reference
         self.currency = currency
         self.subtotalMinor = subtotalMinor
         self.shippingMinor = shippingMinor
+        self.vatMinor = vatMinor
+        self.vatRateBps = vatRateBps
+        self.serviceFeeMinor = serviceFeeMinor
         self.totalMinor = totalMinor
         self.orderIds = orderIds
         self.createdAt = createdAt
@@ -746,7 +766,7 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
         self.payment = payment
     }
 
-    enum CodingKeys: String, CodingKey { case id, status, reference, currency, subtotalMinor, shippingMinor, totalMinor, orderIds, createdAt, paidAt, failureReason, payment }
+    enum CodingKeys: String, CodingKey { case id, status, reference, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, createdAt, paidAt, failureReason, payment }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -756,6 +776,9 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
         shippingMinor = c.lenient(.shippingMinor, 0)
+        vatMinor = c.lenient(.vatMinor, 0)
+        vatRateBps = c.lenient(.vatRateBps, 0)
+        serviceFeeMinor = c.lenient(.serviceFeeMinor, 0)
         totalMinor = c.lenient(.totalMinor, 0)
         orderIds = c.lenient(.orderIds, [])
         createdAt = c.lenient(.createdAt, "")

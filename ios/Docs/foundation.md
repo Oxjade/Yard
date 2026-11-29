@@ -154,7 +154,7 @@ try await APIClient.shared.send(.delete, "/api/cart/lines/\(id)")      // ignore
   `makeRequest(...)` (for multipart uploads: build, then modify the body/content type and use `APIClient.shared.session`).
   You cannot call the generic methods without a result type — use `send` when you don't need the body.
 - Bodies: any `Encodable`. Use a struct for mixed-type bodies (`["a": "b"]` works only for all-String dictionaries).
-- Headers added for you: `X-Yard-Client: 1` always; `Origin` + `Content-Type: application/json` on non-GET. Cookies via `HTTPCookieStorage.shared`. 30 s timeout.
+- Headers added for you: `X-Yard-Client: 2` always (`APIClient.clientVersion`; "1" = legacy apps, which get no service fee/VAT); `Origin` + `Content-Type: application/json` on non-GET. Cookies via `HTTPCookieStorage.shared`. 30 s timeout.
 - Empty/204 bodies decode as `{}` → use `EmptyResponse` or an all-optional struct.
 - `APIError` (`status`, `code`, `message`, `fields: [String: String]`; `isUnauthorized`, `isNotFound`,
   `isConflict`, `isRateLimited`, `isCancelled`; `APIError.message(for: error)`). Show `message` as-is; map `fields` onto form fields.
