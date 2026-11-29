@@ -28,7 +28,16 @@ export type CourierChoice = {
   handlingMinor?: number
   currency: string
   eta: string | null
+  /** Which of Yard's two choices the shopper took ("standard" = cheapest, "express" = fastest). Absent on orders placed before Yard picked the courier. */
+  tier?: CourierTier
+  /**
+   * Where the provider's address validation put the shopper's address, when it said (for "how far
+   * away is your order"). Never shown as such; absent when the provider gave no coordinates.
+   */
+  receiver?: { lat: number; lng: number }
 }
+
+export type CourierTier = "standard" | "express"
 
 /** The one delivery price the shopper pays for a courier choice: the courier's price plus Yard's handling charge. */
 export const courierShopperPrice = (c: Pick<CourierChoice, "amountMinor" | "handlingMinor">) => c.amountMinor + (c.handlingMinor ?? 0)
@@ -166,3 +175,69 @@ export function courierDelivery<T extends { service: string; available: boolean 
   const pickup = manual.filter((o) => o.service === "pickup" && o.available)
   return hasAddress ? { options: pickup, pending: false, reason: COURIER_UNPRICED } : { options: pickup, pending: true }
 }
+
+/* ---------- Yard picks the courier ---------- */
+
+/** What picking reads from a rate (CourierRate has all of it). */
+export type PickableRate = { courierId: string; courierName: string; amountMinor: number; transitDays: [number, number] | null }
+
+/**
+ * YARD_COURIER_EXCLUDE: couriers Yard never offers, by id or name ("gigl, DHL Express"). Entries are
+ * matched case-insensitively against a rate's courier id and its name. Problems: entries that
+ * can't be a courier id or name (the boot check lists them).
+ */
+export function parseCourierExclude(raw: string | undefined): { list: string[]; problems: string[] } {
+  const parts = (raw ?? "")
+    .split(",")
+    .map((x) => x.trim().replace(/\s+/g, " ").toLowerCase())
+    .filter(Boolean)
+  const problems: string[] = []
+  const list: string[] = []
+  for (const p of parts) {
+    if (p.length > 80 || !/^[\p{L}\p{N}][\p{L}\p{N} ._&'()-]*$/u.test(p)) problems.push(`YARD_COURIER_EXCLUDE: "${p.slice(0, 40)}" isn't a courier id or name (letters, digits, spaces and . _ & ' ( ) - only)`)
+    else if (!list.includes(p)) list.push(p)
+  }
+  if (list.length > 50) problems.push("YARD_COURIER_EXCLUDE lists more than 50 couriers")
+  return { list: list.slice(0, 50), problems }
+}
+
+/** Whether the exclude list names this courier (by id or by name, case-insensitive). */
+export const courierExcluded = (r: Pick<PickableRate, "courierId" | "courierName">, exclude: readonly string[]) => {
+  if (!exclude.length) return false
+  const id = r.courierId.trim().toLowerCase()
+  const name = r.courierName.trim().replace(/\s+/g, " ").toLowerCase()
+  return exclude.includes(id) || exclude.includes(name)
+}
+
+/** Sorting key for speed: the slowest promised day first, then the earliest; no ETA ranks last. */
+const speedOf = (r: PickableRate): [number, number] => (r.transitDays ? [r.transitDays[1], r.transitDays[0]] : [Infinity, Infinity])
+const fasterThan = (a: PickableRate, b: PickableRate) => {
+  const [ah, al] = speedOf(a)
+  const [bh, bl] = speedOf(b)
+  return ah !== bh ? ah < bh : al < bl
+}
+const sameSpeed = (a: PickableRate, b: PickableRate) => !fasterThan(a, b) && !fasterThan(b, a)
+
+/**
+ * The (at most) two courier choices Yard offers a brand group, from every rate the provider gave:
+ *  - **standard**: the cheapest rate (a tie goes to the faster ETA, then the provider's order);
+ *  - **express**: the fastest rate by its ETA (a tie goes to the cheaper), offered only when it is
+ *    a different rate and really faster than standard (both ETAs known, express arrives sooner).
+ * Couriers on the exclude list (YARD_COURIER_EXCLUDE) are dropped first. Pure: same rates in, same
+ * picks out, so a held quote always shows the same two options.
+ */
+export function pickCourierTiers<T extends PickableRate>(rates: readonly T[], exclude: readonly string[] = []): { standard: T | null; express: T | null } {
+  const usable = rates.filter((r) => Number.isSafeInteger(r.amountMinor) && r.amountMinor > 0 && !courierExcluded(r, exclude))
+  let standard: T | null = null
+  for (const r of usable) if (!standard || r.amountMinor < standard.amountMinor || (r.amountMinor === standard.amountMinor && fasterThan(r, standard))) standard = r
+  if (!standard) return { standard: null, express: null }
+  let fastest: T | null = null
+  for (const r of usable) {
+    if (!r.transitDays) continue
+    if (!fastest || fasterThan(r, fastest) || (sameSpeed(r, fastest) && r.amountMinor < fastest.amountMinor)) fastest = r
+  }
+  const express = fastest && fastest !== standard && standard.transitDays && fasterThan(fastest, standard) ? fastest : null
+  return { standard, express }
+}
+
+export const COURIER_TIER_LABEL: Record<CourierTier, string> = { standard: "Standard", express: "Express" }

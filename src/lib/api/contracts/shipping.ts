@@ -264,6 +264,23 @@ export type ComplaintDto = z.infer<typeof complaintDto>
 export const currentEstimateDto = estimateDto.extend({ providerId: z.string(), reason: z.string().nullable(), computedAt: z.string() })
 export type CurrentEstimateDto = z.infer<typeof currentEstimateDto>
 
+export const trackingDistanceDto = z.object({
+  /** preparing: paid, not shipped yet · on_the_way: shipped / in transit · out_for_delivery. */
+  stage: z.enum(["preparing", "on_the_way", "out_for_delivery"]),
+  /** km to the shopper's address, rounded (under 10 km to 0.1, else whole km); null for "in your city" and out for delivery without a parcel position. */
+  distanceKm: z.number().nonnegative().nullable(),
+  distanceFrom: z.enum(["pickup", "parcel"]).nullable(),
+  /** One end is a neighbourhood or city centre (Yard's gazetteer), not the courier's geocoded address: say "about". */
+  approximate: z.boolean(),
+  /** Same city at city level: show "in your city", not a number. */
+  sameCity: z.boolean(),
+  /** The courier's words for where the parcel was last reported (distanceFrom "parcel"). */
+  parcelLocation: z.string().nullable(),
+  /** The website's sentence ("Your order is about 12 km away, at Ada's pickup point"). */
+  message: z.string(),
+})
+export type TrackingDistanceDto = z.infer<typeof trackingDistanceDto>
+
 export const deliveryDto = z.object({
   orderId: z.string(),
   reference: z.string(),
@@ -279,6 +296,13 @@ export const deliveryDto = z.object({
   shippedOn: date.nullable(),
   events: z.array(shipmentEventDto),
   complaint: complaintDto.nullable(),
+  /**
+   * "How far away is your order" (shopper view only; null for the brand, and whenever there's
+   * nothing honest to show: not paid, store pickup, delivered, cancelled, or no place for an end).
+   * A straight line, never a live position: `distanceFrom` "pickup" is the brand's pickup point,
+   * "parcel" where the courier last reported it. Optional so older answers still parse.
+   */
+  tracking: trackingDistanceDto.nullable().optional(),
 })
 export type DeliveryDto = z.infer<typeof deliveryDto>
 

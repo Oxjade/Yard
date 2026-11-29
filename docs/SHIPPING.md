@@ -80,9 +80,16 @@ webhook) before the live key goes on production.
 
 - **Cart**: the brand's own rates as before (the courier needs the full address), with "Ships by
   courier: the courier's price is confirmed at checkout".
-- **Checkout › Shipping** (once contact and address are in, signed in): per brand, the live courier
-  options (courier name, price, the courier's ETA words and Yard's arrival estimate), cheapest
-  first, plus the brand's store pickup if it offers one. The price is held for
+- **Checkout › Shipping** (once contact and address are in, signed in): per brand, **Yard picks the
+  courier**: at most two options, **Standard** (the cheapest rate; a tie goes to the faster ETA) and
+  **Express** (the fastest rate by its ETA; a tie goes to the cheaper), each with its price, the
+  courier's ETA words, Yard's arrival estimate and a small "via GIG Logistics" line with the
+  courier's logo, plus the brand's store pickup if it offers one. Express is left out when it is
+  the same rate as Standard, or not really faster (as fast, or either ETA unreadable). Couriers on
+  `YARD_COURIER_EXCLUDE` (ids or names) are dropped before picking. The option key stays the rate's
+  own `c:{courierId}:{serviceCode}`, so a held quote always shows the same two options, and the
+  order books exactly the courier and service the shopper paid for (`pickCourierTiers` in
+  `courier-core.ts`). The order's shipping label reads "Standard · GIG Logistics". The price is held for
   `YARD_COURIER_QUOTE_MINUTES` (30): the checkout charges exactly what was shown. After that, or if
   the option disappears, checkout answers "A delivery option changed. Choose again."
   If Shipbubble is down, answers with no couriers, or the brand isn't set up, **the brand's own
@@ -105,6 +112,24 @@ webhook) before the live key goes on production.
   delivered (the return window starts), cancelled → a delivery exception and an Admin alert. The
   shopper is notified and emailed ("shipped", "delivered"); the brand gets a notification. An hourly
   job also asks Shipbubble about booked shipments with no news for 6 hours (at most 25 a run).
+- **Order page › "How far away is your order"** (shopper, `tracking` on the delivery DTO): "Your
+  order is about 12 km away" (whole km from 10 km, one decimal below), a straight line to the
+  shopper's address, updated as the shipment moves:
+  - paid, not shipped: measured from the brand's pickup point ("…at Lagos Static's pickup point");
+  - shipped / in transit: from where the courier last reported the parcel when its tracking places
+    it ("…(last reported in Ibadan hub)"), else still from the pickup point, and the copy says so;
+  - out for delivery: "Out for delivery — on its way to you" (no pickup-point number);
+  - delivered, returned, cancelled, unpaid or store pickup: hidden.
+  Points, best first: Shipbubble's own coordinates (address validation's `latitude`/`longitude`
+  for the pickup address, stored on `courier_settings.pickup_lat/lng`, and for the shopper's
+  address, stored on `courier_quotes.receiver_lat/lng` and copied to the order's courier choice;
+  a tracking event's coordinates for the parcel), else **Yard's gazetteer**
+  (`src/lib/around/gazetteer.ts`, the neighbourhood or city the address or the courier's location
+  words name; approximate, "by city"). No paid geocoder is called. When either end is only
+  city-level and both are in the same city, it says "in your city" instead of a number. Nothing is
+  shown when Yard can't place an end (a town the gazetteer doesn't know). Code:
+  `src/server/shipping/order-distance.ts` (pure), `trackingFor` in `orders.ts`; the parcel's last
+  place is `courier_shipments.parcel_*` (webhook and hourly poll).
 - **Admin › Delivery › Couriers**: the wallet balance (read-only, refreshed at most once a minute),
   shipping collected vs spent (ledger), booked shipments with collected vs cost and any absorbed
   difference, and provider failures (rates, bookings, tracking, wallet, unknown shipments). A low
@@ -183,6 +208,7 @@ unchanged: their shipping is the brand's, as before.
 | `YARD_COURIER_WALLET_LOW` | `2000000` (₦20,000) | Kobo. Admin alert line for the wallet. |
 | `YARD_COURIER_QUOTE_MINUTES` | `30` | 5–120. How long a shopper's courier price is held. |
 | `YARD_COURIER_HANDLING_MINOR` | `10000` (₦100) | Kobo, 0–10,000,000. Yard's handling charge added to every live courier price (one delivery price). `0` turns it off. |
+| `YARD_COURIER_EXCLUDE` | | Couriers Yard never offers: comma-separated courier ids or names, case-insensitive (`gigl, DHL Express`). Up to 50; letters, digits, spaces and `. _ & ' ( ) -` only (anything else is refused at boot). Applied before Standard/Express are picked. |
 | `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` (₦100,000) | Kobo. The most the automatic wallet top-ups send from Bachs per Lagos day. The on/off switch itself is in Admin (default off). |
 
 Keys are read from the environment only, checked at boot (`src/server/shipping/providers/courier-config.ts`,
@@ -247,7 +273,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Area | Files |
 | - | - |
 | Provider interface, config, adapter | `src/server/shipping/providers/courier-types.ts`, `courier-config.ts`, `courier.ts`, `shipbubble-core.ts` (pure), `shipbubble.ts` (HTTP) |
-| Rules (pure) | `src/server/shipping/courier-core.ts` |
+| Rules (pure) | `src/server/shipping/courier-core.ts` (incl. `pickCourierTiers`, `parseCourierExclude`), `order-distance.ts` (the order page's distance) |
 | Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts`, `quote.ts` (`quoteBrand`) |
 | Pickup address | `src/server/shipping/courier-settings.ts`, `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
 | Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
@@ -257,6 +283,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Ledger | `postPaymentCaptured` (courierShippingMinor, courierHandlingMinor), `postRefund`, `postCourierBooked`, `postCourierTopup` in `src/server/ledger/postings.ts` |
 | Data | `drizzle/0036_courier_shipping.sql`: `courier_settings`, `courier_quotes`, `courier_shipments`, `courier_events`, `catalog_products.weight_grams`, ledger account and transaction kinds, `ledger_order_money.courier_shipping_*` |
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
+| Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
 | Tests and mock | `src/server/shipping/courier.test.ts`, `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 

@@ -335,7 +335,7 @@ export const useOrders = create<OrdersState>()(
             commission: Math.round(summary.subtotalMinor * 0.05),
             placedAt: summary.placedAt,
             shippingAddress: { name: input.contact.name, line1: input.address.line1, city: input.address.city, country: input.address.country, postcode: input.address.postcode, phone: input.contact.phone },
-            shippingMethod: g.option?.courier ? g.option.label : serviceLabel(service, g.option?.pickup?.area),
+            shippingMethod: g.option?.courier ? `${g.option.label} · ${g.option.courier.name}` : serviceLabel(service, g.option?.pickup?.area),
             delivery,
             timeline: [
               { at: summary.placedAt, label: "Order placed" },

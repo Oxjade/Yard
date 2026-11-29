@@ -14,6 +14,7 @@ import type { MerchantOrderStatus } from "@/lib/data/types"
 import { formatDay, formatOrderMoney } from "./format"
 import { vatLabel } from "@/lib/charges"
 import { OrderStatusBadge } from "./order-status"
+import { OrderDistance } from "@/components/market/delivery/order-delivery"
 import { AccountSkeleton } from "./skeletons"
 import { YouNav } from "./you-nav"
 
@@ -193,6 +194,7 @@ export function ServerOrderDetail({ id }: { id: string }) {
             <h2 className="text-base font-medium text-ink">Ship to</h2>
             <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-2">{[shipTo.name, address, shipTo.phone].filter((part) => typeof part === "string" && part).join("\n") || "Address unavailable"}</p>
             <p className="mt-3 text-xs text-ink-3">Shipping service: {serviceLabel(order.service)}</p>
+            {order.delivery?.tracking ? <OrderDistance orderId={order.id} initial={order.delivery.tracking} className="mt-4" /> : null}
           </section>
           <section className="rounded-lg border border-line-soft bg-card p-4 md:p-6" aria-label="Returns">
             <h2 className="text-base font-medium text-ink">Returns</h2>

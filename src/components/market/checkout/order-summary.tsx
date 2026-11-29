@@ -74,7 +74,7 @@ function SummaryLines({ groups, currency, methodFor, quote }: Pick<SummaryProps,
             </ul>
             <div className="mt-3 grid gap-1.5 border-t border-line-soft pt-2.5 text-xs text-ink-2">
               <div className="flex min-h-4 items-center justify-between gap-3">
-                <span>{option ? (option.service === "pickup" ? option.label : option.courier ? `${option.label} courier` : `${shippingMethodLabel[option.service]} shipping`) : "Shipping"}</span>
+                <span>{option ? (option.service === "pickup" ? option.label : option.courier ? `${option.label} courier, via ${option.courier.name}` : `${shippingMethodLabel[option.service]} shipping`) : "Shipping"}</span>
                 {option ? (
                   money(option.price.amount, currency, "text-xs text-ink-2")
                 ) : g.quote?.courierPending && !g.unavailable ? (

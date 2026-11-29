@@ -1,3 +1,5 @@
+import type { DeliveryDto } from "./shipping"
+
 export type OrderSummaryDto = {
   id: string
   reference: string
@@ -47,6 +49,8 @@ export type OrderDetailDto = OrderSummaryDto & {
   refunds: { id: string; kind: string; status: string; amountMinor: number; currency: string; reason: string; createdAt: string; settledAt: string | null; returnId: string | null }[]
   timeline: { id: string; kind: string; actorKind: string; at: string; data: Record<string, unknown> }[]
   actions: { canCancel: boolean; canRequestReturn: boolean; returnWindowEndsAt: string | null }
+  /** Shipping's delivery view as the viewer reads it (estimate, shipment events, complaint, and for the shopper `tracking`, the distance notice); null when it couldn't be read. */
+  delivery?: DeliveryDto | null
 }
 /** GET /api/studio/overview?days=: the Studio Overview for a real brand (server data only). */
 export type StudioOverviewDto = {

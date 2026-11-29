@@ -71,7 +71,7 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
   const line = [body.address, body.city, body.state].map((x) => x?.trim()).filter(Boolean).join(", ")
-  let verified: { code: string; formatted: string | null } | null = null
+  let verified: { code: string; formatted: string | null; lat: number | null; lng: number | null } | null = null
   let unverifiedReason: string | null = null
   if (p) {
     try {
@@ -96,6 +96,9 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     providerAddressCode: verified?.code ?? null,
     formattedAddress: verified?.formatted ?? null,
     verifiedAt: verified ? now : null,
+    // Where the provider geocoded it, when it said (the order page's "about 12 km away").
+    pickupLat: verified && verified.lat !== null && verified.lng !== null ? verified.lat : null,
+    pickupLng: verified && verified.lat !== null && verified.lng !== null ? verified.lng : null,
     parcelWeightGrams: body.parcelWeightGrams,
     parcelLengthCm: body.parcelLengthCm,
     parcelWidthCm: body.parcelWidthCm,

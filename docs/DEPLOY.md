@@ -169,6 +169,7 @@ handling); there is no extra line, and delivery stays outside the VAT base.
 | Variable | Default | |
 |---|---|---|
 | `YARD_COURIER_HANDLING_MINOR` | `10000` | Kobo (₦100). Added to each live courier price; Yard revenue (`platform_courier_handling`), never brand earnings or courier money. `0` = off. |
+| `YARD_COURIER_EXCLUDE` | (empty) | Optional. Couriers Yard never offers at checkout, comma-separated courier ids or names, case-insensitive (`gigl, DHL Express`). Yard picks Standard (cheapest) and Express (fastest) from the rest. Bad entries fail the boot check. |
 | `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` | Kobo (₦100,000). The most the automatic courier wallet top-ups send from Yard's Bachs balance per Lagos day. |
 | `YARD_COURIER_ABSORB_CAP` | `100000` | Kobo. The code default is unchanged; **the owner sets `YARD_COURIER_ABSORB_CAP=0`** in `/etc/yard.env`. |
 

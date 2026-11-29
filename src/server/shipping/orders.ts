@@ -24,6 +24,10 @@ import { zoneFor } from "./providers"
 import { brandForSale, notForSaleMessage } from "../catalog/sellable"
 import { calendarsFor, citySlugFor, staticProduct, destTimeZone, isCountry, isCurrency, lineKey, quoteBrand, resolveLines, verifyQuote, type PricedLine } from "./quote"
 import { markFor, recordScreen, screenBrandText, screensFor } from "./screen"
+import { courierSettings, courierShipments } from "../db/schema/courier"
+import { orderStates } from "../db/schema/orders-v3"
+import type { CourierChoice } from "./courier-core"
+import { exactPoint, placePoint, trackingDistance, trackingStage, type GeoPoint, type TrackingDistance } from "./order-distance"
 
 export type OrderRefRow = typeof orderRefs.$inferSelect
 type EventRow = typeof shipmentEvents.$inferSelect
@@ -390,6 +394,29 @@ export function toComplaintDto(c: ComplaintRow, view: DeliveryView = "brand", ma
   }
 }
 
+/**
+ * "Your order is about 12 km away" for the shopper (docs/SHIPPING.md › Distance): the courier's
+ * reported parcel position when there is one, else the brand's pickup point, to the shopper's
+ * address; null when there's nothing honest to say. Coordinates are the courier provider's
+ * (address validation, tracking) where it gave them, else Yard's gazetteer for the named city.
+ */
+async function trackingFor(order: OrderRefRow, events: EventRow[], s: BrandShipping | null, brandName: string): Promise<TrackingDistance | null> {
+  const d = await db()
+  const [ship] = await d.select().from(courierShipments).where(eq(courierShipments.orderRefId, order.id)).limit(1)
+  const stage = trackingStage(order, events.map((e) => e.status), ship?.providerStatus)
+  if (!stage) return null
+  const [state] = await d.select({ shipTo: orderStates.shipTo }).from(orderStates).where(eq(orderStates.orderRefId, order.id)).limit(1)
+  const t = (state?.shipTo ?? null) as Record<string, string | undefined> | null
+  const choice = (order.quoted as { courier?: CourierChoice } | null)?.courier
+  const receiver = exactPoint(choice?.receiver?.lat, choice?.receiver?.lng) ?? placePoint({ city: t?.city ?? order.shipToCity, line: [t?.line1, t?.line2].filter(Boolean).join(" "), country: t?.country ?? order.shipToCountry })
+  const [cs] = await d.select().from(courierSettings).where(eq(courierSettings.brandId, order.brandId)).limit(1)
+  const pickup: GeoPoint | null =
+    exactPoint(cs?.pickupLat, cs?.pickupLng) ?? (cs ? placePoint({ city: cs.city, line: cs.address, country: cs.country }) : null) ?? (s ? placePoint({ city: s.profile.originCity, country: s.profile.originCountry }) : null)
+  const seen = ship ? exactPoint(ship.parcelLat, ship.parcelLng) : null
+  const parcel = seen && ship ? { ...seen, precise: ship.parcelPrecise } : null
+  return trackingDistance({ stage, pickup, receiver, parcel, parcelLocation: ship?.parcelLocation ?? null, brandName })
+}
+
 export async function deliveryFor(order: OrderRefRow, view: DeliveryView): Promise<DeliveryDto> {
   const d = await db()
   const events = await eventsOf(order.id)
@@ -418,6 +445,7 @@ export async function deliveryFor(order: OrderRefRow, view: DeliveryView): Promi
     shippedOn: firstShip ? dateIn(computed.s?.profile.timeZone ?? "UTC", firstShip.occurredAt.getTime()) : null,
     events: events.map((e) => toEventDto(e, view, marks)),
     complaint: complaint ? toComplaintDto(complaint, view, marks) : null,
+    tracking: view === "shopper" && order.source !== "seed" ? await trackingFor(order, events, computed.s, brand?.name ?? "The brand").catch(() => null) : null,
   }
 }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { ChatCircleDotsIcon, CheckCircleIcon, WarningIcon } from "@phosphor-icons/react"
+import { ChatCircleDotsIcon, CheckCircleIcon, MapPinIcon, WarningIcon } from "@phosphor-icons/react"
 import { Bone } from "@/components/feedback/skeletons"
 import { Button } from "@/components/ui/button"
 import { useHydrated } from "@/hooks/use-hydrated"
@@ -134,6 +134,8 @@ export function OrderDelivery({ order, brand }: { order: MerchantOrder; brand: B
         ) : null}
       </div>
 
+      {d?.tracking && !terminal && !delivered ? <DistanceNotice t={d.tracking} /> : null}
+
       {d && d.events.length ? (
         <ol className="relative grid gap-3 border-l border-line pl-4" aria-label="Shipment updates">
           {[...d.events].reverse().map((x, i) => (
@@ -201,4 +203,44 @@ export function OrderDelivery({ order, brand }: { order: MerchantOrder; brand: B
       ) : null}
     </div>
   )
+}
+
+/**
+ * "Your order is about 12 km away": a straight line from the brand's pickup point, or from where
+ * the courier last reported the parcel, to the delivery address (never a live position, and the
+ * copy says which). Updates with the delivery (order.estimate events, the 30 s re-read).
+ */
+export function DistanceNotice({ t, className }: { t: NonNullable<DeliveryDto["tracking"]>; className?: string }) {
+  const note =
+    t.stage === "out_for_delivery"
+      ? null
+      : t.distanceFrom === "pickup"
+        ? `As the crow flies from the pickup point${t.approximate ? ", by city" : ""}. Updates when the courier reports where it is.`
+        : t.approximate
+          ? "As the crow flies, from the courier's last update (by city)."
+          : "As the crow flies, from the courier's last update."
+  return (
+    <div role="status" className={cn("flex gap-2.5 rounded-md border border-line-soft bg-surface px-3 py-2.5", className)}>
+      <MapPinIcon className="mt-0.5 size-4 shrink-0 text-violet" weight="fill" aria-hidden />
+      <div className="min-w-0">
+        <p className="text-sm text-ink">{t.message}</p>
+        {note ? <p className="mt-0.5 text-xs text-ink-3">{note}</p> : null}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The distance notice for a server order page (ServerOrderDetail), kept current: it starts from
+ * the order's own `delivery.tracking` and re-reads the delivery on every `order.estimate` event
+ * (a courier update), or every 30 s while live updates are off.
+ */
+export function OrderDistance({ orderId, initial, className }: { orderId: string; initial: DeliveryDto["tracking"]; className?: string }) {
+  const status = useRealtimeStatus()
+  const q = useApi<DeliveryDto>(deliveryKey(orderId), () => getOrderDelivery(orderId), { refreshInterval: live(status) ? undefined : 30_000, revalidateOnFocus: true })
+  useRealtimeEvent("order.estimate", (p) => {
+    if (p.orderId === orderId) void q.revalidate()
+  })
+  const t = q.data ? q.data.tracking : initial
+  return t ? <DistanceNotice t={t} className={className} /> : null
 }

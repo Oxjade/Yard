@@ -1,4 +1,4 @@
-import { bigint, boolean, check, date, index, integer, jsonb, pgTable, smallint, text, uniqueIndex } from "drizzle-orm/pg-core"
+import { bigint, boolean, check, date, doublePrecision, index, integer, jsonb, pgTable, smallint, text, uniqueIndex } from "drizzle-orm/pg-core"
 import { brands } from "./brands"
 import { oneOf, raw, tz } from "./columns"
 import { orderRefs } from "./orders"
@@ -43,6 +43,9 @@ export const courierSettings = pgTable(
     providerAddressCode: text("provider_address_code"),
     formattedAddress: text("formatted_address"),
     verifiedAt: tz("verified_at"),
+    /** Where the provider's validation geocoded the pickup address (null when it didn't say): "how far away is your order". */
+    pickupLat: doublePrecision("pickup_lat"),
+    pickupLng: doublePrecision("pickup_lng"),
     /** Packed weight per piece for products with no weight of their own, and the box size. */
     parcelWeightGrams: integer("parcel_weight_grams").notNull().default(500),
     parcelLengthCm: smallint("parcel_length_cm").notNull().default(30),
@@ -55,6 +58,7 @@ export const courierSettings = pgTable(
     check("courier_settings_weight_ck", raw("parcel_weight_grams between 10 and 70000")),
     check("courier_settings_dims_ck", raw("parcel_length_cm between 1 and 300 and parcel_width_cm between 1 and 300 and parcel_height_cm between 1 and 300")),
     check("courier_settings_country_ck", raw("country ~ '^[A-Z]{2}$'")),
+    check("courier_settings_coords_ck", raw("(pickup_lat is null) = (pickup_lng is null) and (pickup_lat is null or (pickup_lat between -90 and 90 and pickup_lng between -180 and 180))")),
     check("courier_settings_len_ck", raw("length(address) between 5 and 300 and length(contact_name) between 1 and 120 and length(phone) between 6 and 30 and length(email) between 3 and 200")),
   ],
 )
@@ -76,6 +80,9 @@ export const courierQuotes = pgTable(
     requestToken: text("request_token").notNull(),
     currency: text("currency").notNull(),
     options: jsonb("options").notNull(),
+    /** Where the provider's validation geocoded the shopper's address for this request (null when it didn't say). */
+    receiverLat: doublePrecision("receiver_lat"),
+    receiverLng: doublePrecision("receiver_lng"),
     /** The pickup date the rates were asked for (yyyy-mm-dd, Lagos). */
     pickupDate: date("pickup_date", { mode: "string" }),
     /** Until when checkout charges these prices. */
@@ -84,7 +91,12 @@ export const courierQuotes = pgTable(
     tokenExpiresAt: tz("token_expires_at").notNull(),
     createdAt: tz("created_at").notNull().defaultNow(),
   },
-  (t) => [index("courier_quotes_key_ix").on(t.cacheKey, t.expiresAt), index("courier_quotes_created_ix").on(t.createdAt), oneOf("courier_quotes_provider_ck", "provider", COURIER_PROVIDERS)],
+  (t) => [
+    index("courier_quotes_key_ix").on(t.cacheKey, t.expiresAt),
+    index("courier_quotes_created_ix").on(t.createdAt),
+    oneOf("courier_quotes_provider_ck", "provider", COURIER_PROVIDERS),
+    check("courier_quotes_coords_ck", raw("(receiver_lat is null) = (receiver_lng is null) and (receiver_lat is null or (receiver_lat between -90 and 90 and receiver_lng between -180 and 180))")),
+  ],
 )
 
 /** One courier booking per order. The unique order row is what makes "Book pickup" idempotent. */
@@ -119,6 +131,16 @@ export const courierShipments = pgTable(
     requoted: boolean("requoted").notNull().default(false),
     overCap: boolean("over_cap").notNull().default(false),
     providerStatus: text("provider_status"),
+    /**
+     * Where the courier last reported the parcel (tracking/webhook): its words, and a point for
+     * them: the provider's own coordinates (`parcel_precise`), else the city its words name, from
+     * Yard's gazetteer (approximate). Null until a report places it.
+     */
+    parcelLocation: text("parcel_location"),
+    parcelLat: doublePrecision("parcel_lat"),
+    parcelLng: doublePrecision("parcel_lng"),
+    parcelPrecise: boolean("parcel_precise").notNull().default(false),
+    parcelSeenAt: tz("parcel_seen_at"),
     error: text("error"),
     attempts: integer("attempts").notNull().default(0),
     bookedBy: text("booked_by"),
@@ -136,6 +158,7 @@ export const courierShipments = pgTable(
     oneOf("courier_shipments_provider_ck", "provider", COURIER_PROVIDERS),
     oneOf("courier_shipments_status_ck", "status", COURIER_SHIPMENT_STATES),
     check("courier_shipments_amounts_ck", raw("collected_minor >= 0 and (cost_minor is null or cost_minor >= 0)")),
+    check("courier_shipments_parcel_ck", raw("(parcel_lat is null) = (parcel_lng is null) and (parcel_lat is null or (parcel_lat between -90 and 90 and parcel_lng between -180 and 180)) and (parcel_location is null or length(parcel_location) <= 120)")),
     check("courier_shipments_error_len_ck", raw("error is null or length(error) <= 300")),
   ],
 )

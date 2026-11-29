@@ -27,7 +27,7 @@ import {
 } from "./rules"
 import { useCheckoutOptions, usePaymentsMode } from "./payment-options"
 import { Bone } from "@/components/feedback/skeletons"
-import { RetryButton } from "@/components/market/delivery/delivery-bits"
+import { CourierVia, RetryButton } from "@/components/market/delivery/delivery-bits"
 import { businessDays, formatDay } from "@/lib/shipping/format"
 import { arrivalRange, chosenOption, optionKey, optionTitle, type ShippingChoice } from "./shipping"
 
@@ -255,7 +255,8 @@ export function ShippingStep({
                       description={
                         <>
                           {o.service === "pickup" ? (o.estimate?.arrivalFrom ? `Est. ready ${formatDay(o.estimate.arrivalFrom)}` : "Ready once packed") : range ? `Est. arrival ${range}` : "Estimated arrival unavailable"}
-                          <span className="block text-ink-3">{o.service === "pickup" ? "Collect from the brand's store" : o.courier ? `Courier${o.courier.eta ? `: ${o.courier.eta}` : `, ${businessDays(o.transit)} in transit`}` : `${businessDays(o.transit)} in transit`}</span>
+                          <span className="block text-ink-3">{o.service === "pickup" ? "Collect from the brand's store" : o.courier ? (o.courier.eta ?? `${businessDays(o.transit)} in transit`) : `${businessDays(o.transit)} in transit`}</span>
+                          {o.courier ? <CourierVia name={o.courier.name} image={o.courier.image} className="mt-1" /> : null}
                         </>
                       }
                       aside={o.free ? "Free" : <Price amount={o.price.amount} currency={currency} />}

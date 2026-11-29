@@ -19,6 +19,7 @@ import { absorbDecision, bookRefusal, courierShopperPrice, eventForCourierStatus
 import { courierSettingsFor, invalidateCourierSettings, noteCourierFailure, quoteFor, storedQuote, type ShopperAddress } from "./courier-quote"
 import { fundBeforeBooking } from "./courier-topup"
 import { FUNDING_MESSAGE } from "./courier-topup-core"
+import { exactPoint, locationPoint } from "./order-distance"
 import { recordCarrierShipment } from "./orders"
 import { loadBrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
@@ -390,7 +391,16 @@ export async function applyCourierUpdate(providerId: string, u: CourierTracking,
     if (u.trackingCode && !s.trackingCode) patch.trackingCode = u.trackingCode
     if (u.trackingUrl && !s.trackingUrl) patch.trackingUrl = u.trackingUrl
     if (u.labelUrl && u.labelUrl !== s.labelUrl) patch.labelUrl = u.labelUrl
-    const changed = next !== s.status || !!step || "trackingCode" in patch || "labelUrl" in patch
+    // Where the courier last placed the parcel (the order page's distance): its own coordinates
+    // when it gives them, else the city its words name (approximate). Words that place nowhere
+    // Yard knows leave the last known point as it was.
+    if (u.location && u.location !== s.parcelLocation) {
+      const exact = exactPoint(u.locationLat, u.locationLng)
+      const named = exact ?? locationPoint(u.location, order.shipToCountry)
+      patch.parcelLocation = u.location.slice(0, 120)
+      if (named) Object.assign(patch, { parcelLat: named.lat, parcelLng: named.lng, parcelPrecise: named.precise, parcelSeenAt: u.occurredAt ? new Date(u.occurredAt) : now })
+    }
+    const changed = next !== s.status || !!step || "trackingCode" in patch || "labelUrl" in patch || "parcelLat" in patch
     if (next !== s.status) patch.status = next
     if (changed) patch.lastEventAt = now
     await tx.update(courierShipments).set(patch).where(eq(courierShipments.id, s.id))

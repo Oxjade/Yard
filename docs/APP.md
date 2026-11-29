@@ -13,6 +13,55 @@ prices delivery by courier — update the Yard app to order from it." An app bui
 service fee and VAT (and sends them in `expectedTotalMinor`) and picks courier options by `option`
 key sends **`X-Yard-Client: 2`** on every request. The website sends `2`.
 
+## Courier delivery: Standard / Express, and "how far away is your order"
+
+**Checkout options (`POST /api/shipping/quote` → `groups[].options[]`).** For a brand that ships by
+courier, Yard now picks the courier: each group has **at most two courier options** plus the
+brand's store pickup, if any (docs/SHIPPING.md):
+
+| Option | `service` | `label` | Picked as |
+|---|---|---|---|
+| Standard | `"standard"` | `"Standard"` | the cheapest rate (tie → faster ETA) |
+| Express | `"express"` | `"Express"` | the fastest rate by ETA (tie → cheaper); absent when it would be the same rate as Standard, or not really faster |
+
+Each courier option keeps `key: "c:{courierId}:{serviceCode}"` (stable for a given quote: the same
+held quote always gives the same two keys) and `courier: { name, image, eta, expiresAt }`. Show
+`label` as the title, then the arrival estimate (`estimate`), `courier.eta`, the price, and
+`courier.name` small as secondary information ("via GIG Logistics", with `courier.image` as a
+small logo when it loads). Do not show a list of couriers: there is none any more. Order with the
+option's key: `POST /api/checkout` `shipping: [{ brandId, service: <option.service>, option: <option.key> }]`
+(the key decides; the price charged is the option's `price`, courier price plus Yard's handling
+charge). A key that is no longer offered answers 409 "A delivery option changed. Choose again."
+Legacy apps (`X-Yard-Client: 1`) choosing `standard`/`express` without a courier key for a courier
+brand are still refused with 409 "This brand now prices delivery by courier — update the Yard app to
+order from it." (store pickup still works). The order's shipping label reads "Standard · GIG Logistics".
+
+**Tracking distance (`GET /api/orders/{id}/delivery` and `GET /api/orders/{id}` → `order.delivery`).**
+`DeliveryDto` gains `tracking` (shopper only; `null` for brands, and whenever there's nothing to
+show; absent from older servers, so treat a missing field as `null`):
+
+```json
+"tracking": {
+  "stage": "preparing" | "on_the_way" | "out_for_delivery",
+  "distanceKm": 12 | 4.3 | null,          // straight line to the shopper's address; < 10 km to 0.1, else whole km
+  "distanceFrom": "pickup" | "parcel" | null,
+  "approximate": true,                     // an end is a neighbourhood / city centre, not a geocoded address
+  "sameCity": false,                       // true: show "in your city", not a number (distanceKm is null)
+  "parcelLocation": "Ibadan hub" | null,   // the courier's words, when distanceFrom is "parcel"
+  "message": "Your order is about 12 km away, at Lagos Static's pickup point"
+}
+```
+
+What it says: paid but not shipped → from the brand's pickup point; shipped / in transit → from
+where the courier last reported the parcel when its tracking places it (`distanceFrom: "parcel"`),
+else still the pickup point; out for delivery → "Out for delivery — on its way to you"
+(`distanceKm` only if the courier gave a position); delivered, returned, cancelled, unpaid or store
+pickup → `tracking: null`. It is never a live GPS position: when `distanceFrom` is `"pickup"`, say so
+(the website adds "As the crow flies from the pickup point. Updates when the courier reports where
+it is."), and say "about" when `approximate`. `message` is the website's sentence; show it as is or
+build your own from the fields. It refreshes with the delivery (the `order.estimate` realtime event,
+or a re-read). The Live Activity payload is unchanged.
+
 ## Google / Apple / Auth0 sign-in (Custom Tab hand-off)
 
 Google refuses OAuth inside embedded WebViews, so the app signs in through a Custom Tab, whose

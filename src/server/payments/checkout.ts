@@ -322,7 +322,8 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
         shippingService: option.service,
         subtotalMinor,
         totalMinor: subtotalMinor + option.priceMinor,
-        ...(q.courier?.[option.key] ? { courier: q.courier[option.key], shippingLabel: option.label, transit: option.transit } : {}),
+        // Yard's pick ("Standard" / "Express") and the courier it books: the order remembers both.
+        ...(q.courier?.[option.key] ? { courier: q.courier[option.key], shippingLabel: `${option.label} · ${q.courier[option.key].name}`.slice(0, 120), transit: option.transit } : {}),
       }
     }),
   )

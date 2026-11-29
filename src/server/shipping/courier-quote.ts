@@ -8,7 +8,7 @@ import { catalogProducts } from "../db/schema/catalog"
 import { courierEvents, courierQuotes, courierSettings } from "../db/schema/courier"
 import { newId } from "../ids"
 import { log } from "../log"
-import { COURIER_PROVIDER_PREFIX, courierOptionKey, pickupDateFor, quoteCacheKey } from "./courier-core"
+import { COURIER_PROVIDER_PREFIX, COURIER_TIER_LABEL, courierOptionKey, pickCourierTiers, pickupDateFor, quoteCacheKey } from "./courier-core"
 import type { BrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
 import { CourierError, type CourierAddress, type CourierProvider, type CourierRate, type Parcel } from "./providers/courier-types"
@@ -51,19 +51,22 @@ export function courierBlocker(s: Pick<BrandShipping, "profile">, settings: Sett
 
 /* ---------- Receiver address codes (cached a day per address) ---------- */
 
-const receiverCodes = new Map<string, { code: string; at: number }>()
+type ReceiverHit = { code: string; lat: number | null; lng: number | null }
+const receiverCodes = new Map<string, ReceiverHit & { at: number }>()
 const RECEIVER_TTL = 24 * 3600_000
 
 export const oneLineAddress = (a: { line1: string; city: string; region?: string | null; postcode?: string | null }) => [a.line1, a.city, a.region, a.postcode].map((x) => x?.trim()).filter(Boolean).join(", ")
 
-async function receiverCode(p: CourierProvider, a: CourierAddress, fresh = false): Promise<string> {
+/** The provider's code for the shopper's address, and where it geocoded it (when it said). */
+async function receiverCode(p: CourierProvider, a: CourierAddress, fresh = false): Promise<ReceiverHit> {
   const key = quoteCacheKey([p.id, a.name.toLowerCase(), a.email.toLowerCase(), a.phone.replace(/\D/g, ""), a.address.toLowerCase().replace(/\s+/g, " ")])
   const hit = receiverCodes.get(key)
-  if (hit && !fresh && Date.now() - hit.at < RECEIVER_TTL) return hit.code
+  if (hit && !fresh && Date.now() - hit.at < RECEIVER_TTL) return hit
   const v = await p.validateAddress(a)
   if (receiverCodes.size > 5000) receiverCodes.clear()
-  receiverCodes.set(key, { code: v.code, at: Date.now() })
-  return v.code
+  const next = { code: v.code, lat: v.lat ?? null, lng: v.lng ?? null, at: Date.now() }
+  receiverCodes.set(key, next)
+  return next
 }
 
 /* ---------- Parcels ---------- */
@@ -134,24 +137,31 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
     const q = await quoteFor(provider, settings, input.s, input.lines, a, input.now)
     const rates = (q.options as CourierRate[]).filter((r) => r.currency === cfg.currency)
     const expiresAt = q.expiresAt.toISOString()
+    // Yard picks the courier (docs/SHIPPING.md): at most Standard (the cheapest rate) and Express
+    // (the fastest, when it's really faster), from every rate the provider gave minus the admin's
+    // exclude list. The option key stays the rate's own courier and service, so a held quote shows
+    // the same two options and booking books exactly the rate the shopper paid for.
+    const picks = pickCourierTiers(rates, cfg.exclude)
+    const tiers = (["standard", "express"] as const).flatMap((tier) => (picks[tier] ? [{ tier, r: picks[tier] }] : []))
+    const receiver = q.receiverLat !== null && q.receiverLng !== null ? { lat: q.receiverLat, lng: q.receiverLng } : null
     // The shopper sees one delivery price: the courier's price plus Yard's handling charge
     // (YARD_COURIER_HANDLING_MINOR). The courier's own price stays apart (courier.amountMinor), so
     // booking and the ledger know the courier money from Yard's charge.
     const handling = cfg.handlingMinor
     return {
       atCheckout: true,
-      options: rates.map((r) => ({
+      options: tiers.map(({ tier, r }) => ({
         methodId: `courier:${q.id}:${courierOptionKey(r.courierId, r.serviceCode)}`,
         key: courierOptionKey(r.courierId, r.serviceCode),
-        service: "standard" as const,
-        label: r.courierName,
+        service: tier,
+        label: COURIER_TIER_LABEL[tier],
         available: true,
         price: { amount: r.amountMinor + handling, currency: cfg.currency },
         free: false,
         transit: r.transitDays ?? input.fallbackTransit,
         providerId: `${COURIER_PROVIDER_PREFIX}${provider.id}`,
         guaranteed: false as const,
-        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, handlingMinor: handling, currency: cfg.currency },
+        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, handlingMinor: handling, currency: cfg.currency, tier, receiver },
       })),
     }
   } catch (e) {
@@ -167,7 +177,8 @@ export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name
 /** A fresh stored quote for the same request, else a new one from the provider (stored). */
 export async function quoteFor(provider: CourierProvider, settings: SettingsRow, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean } = {}): Promise<StoredQuote> {
   const cfg = courierConfig()
-  let receiver = await receiverCode(provider, receiverOf(a))
+  let hit = await receiverCode(provider, receiverOf(a))
+  let receiver = hit.code
   const parcel = await parcelFor(settings, lines, cfg.currency)
   const pickupDate = pickupDateFor(now, s.profile.timeZone, s.profile.handlingMin)
   const keyFor = (r: string) => quoteCacheKey([provider.id, s.brand.id, settings.providerAddressCode, r, pickupDate, parcel])
@@ -190,8 +201,9 @@ export async function quoteFor(provider: CourierProvider, settings: SettingsRow,
     // may no longer be on the account) before giving up.
     if (!(e instanceof CourierError && e.kind === "refused")) throw e
     const again = await receiverCode(provider, receiverOf(a), true)
-    if (again === receiver) throw e
-    receiver = again
+    if (again.code === receiver) throw e
+    hit = again
+    receiver = again.code
     q = await provider.quote({ senderCode: settings.providerAddressCode!, receiverCode: receiver, pickupDate, parcel })
   }
   const [row] = await d
@@ -204,6 +216,8 @@ export async function quoteFor(provider: CourierProvider, settings: SettingsRow,
       requestToken: q.requestToken,
       currency: q.currency,
       options: q.rates,
+      receiverLat: hit.lat !== null && hit.lng !== null ? hit.lat : null,
+      receiverLng: hit.lat !== null && hit.lng !== null ? hit.lng : null,
       pickupDate,
       expiresAt: new Date(now + cfg.quoteTtlMs),
       tokenExpiresAt: new Date(now + provider.tokenTtlMs),

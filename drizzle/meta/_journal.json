@@ -288,6 +288,13 @@
       "when": 1795927561512,
       "tag": "0040_courier_topups",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795940833182,
+      "tag": "0041_courier_distance",
+      "breakpoints": true
     }
   ]
 }

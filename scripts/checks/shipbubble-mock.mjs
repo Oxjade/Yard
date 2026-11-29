@@ -38,7 +38,8 @@ const hex = (n) => randomBytes(n).toString("hex")
 /** The couriers the mock prices, as the rates answer lists them. */
 const COURIERS = [
   { courier_id: "gigl", courier_name: "GIG Logistics", service_code: "gigl", base: 2500, perKg: 400, pickup_eta: "Within 24 hrs", delivery_eta: "Within 2 - 4 working days" },
-  { courier_id: "kwik", courier_name: "Kwik Delivery", service_code: "kwik", base: 1800, perKg: 650, pickup_eta: "Within 3 hrs", delivery_eta: "Within 24 hrs" },
+  // Dearer than GIG but faster: Yard offers GIG as Standard and Kwik as Express (DHL is neither).
+  { courier_id: "kwik", courier_name: "Kwik Delivery", service_code: "kwik", base: 2600, perKg: 650, pickup_eta: "Within 3 hrs", delivery_eta: "Within 24 hrs" },
   { courier_id: "dhl", courier_name: "DHL Express", service_code: "dhl", base: 9000, perKg: 1500, pickup_eta: "Within 24 hrs", delivery_eta: "Within 1 - 2 working days" },
 ]
 

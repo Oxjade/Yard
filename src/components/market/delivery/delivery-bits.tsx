@@ -1,6 +1,7 @@
 "use client"
 
 import { ArrowClockwiseIcon, ShieldWarningIcon, TruckIcon, WarningIcon } from "@phosphor-icons/react"
+import { useState } from "react"
 import { Bone } from "@/components/feedback/skeletons"
 import { Price } from "@/components/market/price"
 import type { CurrencyCode } from "@/config/markets"
@@ -8,6 +9,25 @@ import type { EstimateDto } from "@/lib/api/contracts/shipping"
 import type { BrandGroup } from "@/lib/cart"
 import { formatShortRange } from "@/lib/shipping/format"
 import { cn } from "@/lib/utils"
+
+/**
+ * "via GIG Logistics" with the courier's small logo: the courier Yard picked for a Standard or
+ * Express option (secondary to Yard's own label). The logo is the provider's image URL; a logo
+ * that doesn't load is simply left out.
+ */
+export function CourierVia({ name, image, className }: { name: string; image: string | null; className?: string }) {
+  const [broken, setBroken] = useState(false)
+  return (
+    <span className={cn("flex min-w-0 items-center gap-1.5 text-xs text-ink-3", className)}>
+      {image && !broken ? (
+        // A courier's logo from the provider (any host): a plain <img>, not next/image.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={image} alt="" width={16} height={16} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="size-4 shrink-0 rounded-sm bg-white object-contain" />
+      ) : null}
+      <span className="min-w-0 truncate">via {name}</span>
+    </span>
+  )
+}
 
 /** "Est. arrival 11–16 Nov": always worded as an estimate (§10). */
 export function ArrivalChip({ estimate, className, prefix = "Est. arrival" }: { estimate: Pick<EstimateDto, "arrivalFrom" | "arrivalTo"> | null | undefined; className?: string; prefix?: string }) {

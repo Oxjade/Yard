@@ -179,7 +179,8 @@ async function main(ship, bachs) {
   const liveQ = await post("/api/shipping/quote", quoteBody({ address: shopperAddress }), { jar: ADA })
   const g1 = liveQ.body?.groups?.[0]
   const couriers = (g1?.options ?? []).filter((o) => o.courier)
-  check("checkout quote (address in): live courier options with name, price and ETA, cheapest first", liveQ.status === 200 && couriers.length === 3 && couriers.every((o) => o.key?.startsWith("c:") && o.price.currency === "NGN" && o.price.amount > 0 && o.courier.name && o.courier.eta && o.estimate?.arrivalFrom) && couriers[0].price.amount <= couriers[1].price.amount, brief(liveQ))
+  check("checkout quote (address in): live courier options with name, price and ETA, cheapest first", liveQ.status === 200 && couriers.length === 2 && couriers.every((o) => o.key?.startsWith("c:") && o.price.currency === "NGN" && o.price.amount > 0 && o.courier.name && o.courier.eta && o.estimate?.arrivalFrom) && couriers[0].price.amount <= couriers[1].price.amount, brief(liveQ))
+  check("Yard picks the courier: Standard = the cheapest (GIG), Express = the fastest (Kwik); DHL isn't offered", couriers[0]?.service === "standard" && couriers[0].label === "Standard" && couriers[0].courier.name === "GIG Logistics" && couriers[1]?.service === "express" && couriers[1].label === "Express" && couriers[1].courier.name === "Kwik Delivery", JSON.stringify(couriers.map((o) => [o.service, o.label, o.courier?.name])))
   check("checkout quote: the brand's own standard/express rates are replaced while couriers answer", !(g1?.options ?? []).some((o) => !o.courier && (o.service === "standard" || o.service === "express")), JSON.stringify(g1?.options?.map((o) => o.key)))
   const rateCall = ship.state.requests.filter((r) => r.path === "/v1/shipping/fetch_rates").at(-1)?.body
   check("rates request: Shipbubble's fields, the product's own weight (0.45 kg × 2), fashion category", rateCall?.package_items?.[0]?.unit_weight === "0.45" && rateCall.package_items[0].quantity === "2" && rateCall.package_items[0].unit_amount === "45000.00" && rateCall.category_id === 98190590 && "reciever_address_code" in rateCall && /^\d{4}-\d{2}-\d{2}$/.test(rateCall.pickup_date), JSON.stringify(rateCall))
@@ -201,7 +202,7 @@ async function main(ship, bachs) {
   const pick = couriers.find((o) => o.courier.name === "GIG Logistics") ?? couriers[0]
   const shipTo = { name: shopperAddress.name, line1: shopperAddress.line1, city: shopperAddress.city, country: "NG", phone: shopperAddress.phone }
   const subtotal = g1.subtotal.amount
-  const r1 = await post("/api/checkout", { idempotencyKey: `${TAG}_main`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: pick.service, option: pick.key }], expectedTotalMinor: subtotal + pick.price.amount, paymentMethod: "card" }, { jar: ADA })
+  const r1 = await post("/api/checkout", { idempotencyKey: `${TAG}_main`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: pick.service, option: pick.key }], paymentMethod: "card" }, { jar: ADA })
   const co = r1.body
   check("checkout: 201, shipping is exactly the courier price shown", r1.status === 201 && co?.shippingMinor === pick.price.amount && co?.totalMinor === subtotal + pick.price.amount + co.serviceFeeMinor + co.vatMinor, brief(r1))
   check("checkout: the held price was charged (no new rates call)", ship.state.requests.filter((r) => r.path === "/v1/shipping/fetch_rates").length === ratesAtCheckout)
@@ -302,7 +303,7 @@ async function main(ship, bachs) {
   await post("/api/cart/lines", { variantId: V, qty: 1 }, { jar: ADA })
   const q2 = await post("/api/shipping/quote", { to: "NG", city: "Lagos", currency: "NGN", groups: [{ brandId: BRAND, lines: [{ productId: P.id, variantId: V, qty: 1 }] }], address: shopperAddress }, { jar: ADA })
   const opt2 = q2.body?.groups?.[0]?.options?.find((o) => o.courier?.name === pick.courier.name)
-  const r2 = await post("/api/checkout", { idempotencyKey: `${TAG}_second`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: "standard", option: opt2?.key }], expectedTotalMinor: q2.body?.groups?.[0]?.subtotal?.amount + opt2?.price?.amount, paymentMethod: "card" }, { jar: ADA })
+  const r2 = await post("/api/checkout", { idempotencyKey: `${TAG}_second`, currency: "NGN", shipTo, shipping: [{ brandId: BRAND, service: "standard", option: opt2?.key }], paymentMethod: "card" }, { jar: ADA })
   const co2 = r2.body
   const chk2 = [...bachs.state.sessions.values()].find((x) => x.reference === co2?.payment?.reference)
   const [, collected2] = bachs.pay(chk2.checkout_id, { method: "NGN_CARD" })

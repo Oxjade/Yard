@@ -8,7 +8,8 @@ import type { CourierBooking, CourierQuote, CourierRate, CourierStatus, CourierT
  * Sources (docs.shipbubble.com, read 2026-11-24; see docs/SHIPPING.md for the full list):
  * - Authentication: `Authorization: Bearer <key>`; sandbox keys start `sb_sandbox_`, live keys `sb_prod_`.
  * - Base URL: https://api.shipbubble.com/v1 for both (the key decides sandbox or live).
- * - POST /shipping/address/validate {name, email, phone, address} → data.address_code.
+ * - POST /shipping/address/validate {name, email, phone, address} → data.address_code (and, in the
+ *   documented answer, the geocoded data.latitude / data.longitude, read when present).
  * - GET  /shipping/labels/categories → data: [{category_id, category}].
  * - POST /shipping/fetch_rates {sender_address_code, reciever_address_code (sic), pickup_date,
  *   category_id, package_items, package_dimension, service_type?} → data.request_token, data.couriers[].
@@ -88,11 +89,26 @@ export class ShipbubbleParseError extends Error {
 
 export const validateAddressBody = (a: { name: string; email: string; phone: string; address: string }) => ({ name: a.name, email: a.email, phone: a.phone, address: a.address })
 
+/**
+ * A latitude/longitude pair from an answer (numbers or numeric strings; `latitude`/`longitude` or
+ * `lat`/`lng`/`lon`/`long`). Null unless both are in range and not the 0,0 "unknown" placeholder.
+ */
+export function coordsOf(o: Json | null | undefined): { lat: number; lng: number } | null {
+  if (!o) return null
+  const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN)
+  const lat = num(o.latitude ?? o.lat)
+  const lng = num(o.longitude ?? o.lng ?? o.lon ?? o.long)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
+  if (lat === 0 && lng === 0) return null
+  return { lat, lng }
+}
+
 export function parseValidatedAddress(json: unknown): ValidatedAddress {
   const d = obj(successData(json, "address validation"))
   const code = str(d?.address_code)
   if (!code) throw new ShipbubbleParseError("address validation: no address_code in the answer")
-  return { code, formatted: str(d?.formatted_address) ?? str(d?.address) }
+  const at = coordsOf(d)
+  return { code, formatted: str(d?.formatted_address) ?? str(d?.address), lat: at?.lat ?? null, lng: at?.lng ?? null }
 }
 
 /* ---------- Categories ---------- */
@@ -263,6 +279,7 @@ export function parseShipment(d: Json): CourierTracking {
   const newest = [...dated].sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0) || b.i - a.i)[0]
   const events = (Array.isArray(d.events) ? d.events : []).map(obj).filter((x): x is Json => !!x)
   const lastEvent = events[events.length - 1]
+  const seenAt = coordsOf(lastEvent)
   const at = newest?.at && Number.isFinite(Date.parse(newest.at)) ? new Date(Date.parse(newest.at)).toISOString() : null
   return {
     providerOrderId,
@@ -273,6 +290,8 @@ export function parseShipment(d: Json): CourierTracking {
     labelUrl: waybillOf(d),
     occurredAt: at,
     location: str(lastEvent?.location)?.slice(0, 120) ?? null,
+    locationLat: seenAt?.lat ?? null,
+    locationLng: seenAt?.lng ?? null,
   }
 }
 

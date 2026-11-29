@@ -20,8 +20,11 @@ export type CourierAddress = {
   country: string
 }
 
-/** The aggregator's id for a validated address (Shipbubble: address_code). */
-export type ValidatedAddress = { code: string; formatted: string | null }
+/**
+ * The aggregator's id for a validated address (Shipbubble: address_code), and where it geocoded it
+ * when the answer says (Shipbubble: latitude / longitude); null when it doesn't.
+ */
+export type ValidatedAddress = { code: string; formatted: string | null; lat: number | null; lng: number | null }
 
 export type ParcelItem = { name: string; description: string; unitWeightGrams: number; unitAmountMinor: number; quantity: number }
 
@@ -88,6 +91,9 @@ export type CourierTracking = {
   /** When the newest status happened (ISO), when the provider says. */
   occurredAt: string | null
   location: string | null
+  /** Where the parcel was last seen, when the provider gives coordinates with its newest event (else null). */
+  locationLat?: number | null
+  locationLng?: number | null
 }
 
 export type CourierWebhook = CourierTracking & { event: string | null }

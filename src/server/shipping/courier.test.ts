@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 import { optionFor } from "../../lib/cart"
-import { absorbDecision, bookRefusal, COURIER_UNPRICED, courierDelivery, courierOptionKey, eventForCourierStatus, mergeCourierOptions, pickupDateFor, shipmentStateFor, tokenUsable } from "./courier-core"
+import { absorbDecision, bookRefusal, COURIER_UNPRICED, courierDelivery, courierExcluded, courierOptionKey, eventForCourierStatus, mergeCourierOptions, parseCourierExclude, pickCourierTiers, pickupDateFor, shipmentStateFor, tokenUsable, type PickableRate } from "./courier-core"
 import { readCourierConfig } from "./providers/courier-config"
 import { CourierError } from "./providers/courier-types"
 import {
@@ -157,7 +157,13 @@ if (!CHILD) {
     })
 
     it("address validation, categories and wallet", () => {
-      assert.deepEqual(parseValidatedAddress({ status: "success", data: { address_code: 18266419, formatted_address: "12 Bode Thomas St, Surulere, Lagos, Nigeria" } }), { code: "18266419", formatted: "12 Bode Thomas St, Surulere, Lagos, Nigeria" })
+      assert.deepEqual(parseValidatedAddress({ status: "success", data: { address_code: 18266419, formatted_address: "12 Bode Thomas St, Surulere, Lagos, Nigeria" } }), { code: "18266419", formatted: "12 Bode Thomas St, Surulere, Lagos, Nigeria", lat: null, lng: null })
+      // The documented answer geocodes the address: latitude / longitude (numbers or numeric strings).
+      assert.deepEqual(parseValidatedAddress({ status: "success", data: { address_code: 1, formatted_address: "x", latitude: 6.4969, longitude: "3.3537" } }), { code: "1", formatted: "x", lat: 6.4969, lng: 3.3537 })
+      for (const bad of [{ latitude: 0, longitude: 0 }, { latitude: 91, longitude: 3 }, { latitude: "6.5", longitude: "east" }, { latitude: 6.5 }]) {
+        const v = parseValidatedAddress({ status: "success", data: { address_code: 1, ...bad } })
+        assert.deepEqual([v.lat, v.lng], [null, null], JSON.stringify(bad))
+      }
       assert.throws(() => parseValidatedAddress({ status: "success", data: {} }), /address_code/)
       assert.equal(pickCategory({ status: "success", data: [{ category_id: 74794423, category: "Hot food" }, { category_id: 98190590, category: "Fashion wears" }] }), "98190590")
       assert.equal(pickCategory({ status: "success", data: [{ category_id: 1, category: "Hot food" }] }), "1", "the first when none is fashion")
@@ -259,6 +265,57 @@ if (!CHILD) {
       assert.match(readCourierConfig({ YARD_SHIPPING_PROVIDER: "topship" }, dev).problems[0], /Topship/)
       assert.match(readCourierConfig({ YARD_SHIPPING_PROVIDER: "dhl" }, dev).problems[0], /off, shipbubble or topship/)
       assert.match(readCourierConfig({ YARD_COURIER_QUOTE_MINUTES: "500" }, dev).problems[0], /5 to 120/)
+    })
+  })
+
+  describe("Yard picks the courier: Standard (cheapest) and Express (fastest)", () => {
+    const rate = (courierId: string, amountMinor: number, transitDays: [number, number] | null, courierName = courierId.toUpperCase()): PickableRate & { id: string } => ({ id: courierId, courierId, courierName, amountMinor, transitDays })
+    const ids = (p: { standard: { courierId: string } | null; express: { courierId: string } | null }) => [p.standard?.courierId ?? null, p.express?.courierId ?? null]
+    it("standard is the cheapest rate, express the fastest", () => {
+      const rates = [rate("gigl", 354_750, [2, 4]), rate("kwik", 263_375, [1, 1]), rate("dhl", 1_200_000, [1, 2])]
+      assert.deepEqual(ids(pickCourierTiers(rates)), ["kwik", null], "the cheapest is also the fastest: one option")
+      const slowCheap = [rate("gigl", 200_000, [3, 5]), rate("kwik", 263_375, [1, 1]), rate("dhl", 1_200_000, [1, 2])]
+      assert.deepEqual(ids(pickCourierTiers(slowCheap)), ["gigl", "kwik"])
+    })
+    it("ties: the cheaper among equally fast, the faster among equally cheap", () => {
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 300_000, [2, 3]), rate("b", 300_000, [1, 2]), rate("c", 500_000, [1, 1]), rate("d", 450_000, [1, 1])])), ["b", "d"])
+      // Same price, same speed: the provider's order (first) decides, every time.
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 300_000, [2, 3]), rate("b", 300_000, [2, 3])])), ["a", null])
+      // Speed compares the latest promised day first, then the earliest.
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, [1, 5]), rate("b", 200_000, [3, 3]), rate("c", 300_000, [2, 3])])), ["a", "c"])
+    })
+    it("express is left out when it's the same rate or not really faster", () => {
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, [2, 3]), rate("b", 200_000, [2, 3])])), ["a", null], "as fast is not faster")
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, [1, 2])])), ["a", null])
+      assert.deepEqual(ids(pickCourierTiers([])), [null, null])
+    })
+    it("missing ETAs: never express; standard's unknown ETA can't be beaten honestly", () => {
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, [3, 4]), rate("b", 150_000, null)])), ["a", null])
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, null), rate("b", 150_000, [1, 1])])), ["a", null])
+      assert.deepEqual(ids(pickCourierTiers([rate("a", 100_000, null), rate("b", 100_000, [2, 3])])), ["b", null], "same price: the one with an ETA")
+    })
+    it("the exclude list drops couriers by id or name, case-insensitively, before picking", () => {
+      const rates = [rate("gigl", 200_000, [3, 5], "GIG Logistics"), rate("kwik", 263_375, [1, 1], "Kwik Delivery"), rate("dhl", 1_200_000, [1, 2], "DHL Express")]
+      assert.deepEqual(ids(pickCourierTiers(rates, parseCourierExclude("GIGL").list)), ["kwik", null])
+      assert.deepEqual(ids(pickCourierTiers(rates, parseCourierExclude(" kwik  delivery , dhl ").list)), ["gigl", null])
+      assert.deepEqual(ids(pickCourierTiers(rates, parseCourierExclude("gigl,kwik,dhl").list)), [null, null])
+      assert.equal(courierExcluded(rates[0], ["gig logistics"]), true)
+      assert.equal(courierExcluded(rates[0], ["gig"]), false, "whole ids or names only")
+    })
+    it("picking is stable: the same rates always give the same options (and option keys)", () => {
+      const rates = [rate("gigl", 200_000, [3, 5]), rate("kwik", 263_375, [1, 1])]
+      const a = pickCourierTiers(rates)
+      const b = pickCourierTiers([...rates].reverse())
+      assert.deepEqual(ids(a), ids(b))
+      assert.equal(courierOptionKey(a.standard!.courierId, "gigl"), "c:gigl:gigl")
+    })
+    it("YARD_COURIER_EXCLUDE is validated and documented in the config", () => {
+      const dev = { dev: true }
+      assert.deepEqual(readCourierConfig({}, dev).config.exclude, [])
+      assert.deepEqual(readCourierConfig({ YARD_COURIER_EXCLUDE: "GIGL, DHL Express,, gigl" }, dev).config.exclude, ["gigl", "dhl express"])
+      const bad = readCourierConfig({ YARD_COURIER_EXCLUDE: "gigl, <script>" }, dev)
+      assert.match(bad.problems.join(" "), /YARD_COURIER_EXCLUDE/)
+      assert.deepEqual(bad.config.exclude, ["gigl"])
     })
   })
 
