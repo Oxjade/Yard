@@ -97,13 +97,25 @@ struct BagQuoteOption: Decodable, Hashable, Sendable, Identifiable {
         return "Est. arrival \(range)"
     }
 
-    /// The second line under a courier or pickup option (the website's ShippingStep copy).
+    /// The option's title: Yard's own label ("Standard" / "Express" for its courier picks, the
+    /// pickup point for store pickup). The courier itself is secondary (`viaText`).
+    var title: String { label }
+
+    /// The second line under a courier or pickup option (the website's ShippingStep copy): the
+    /// courier's own ETA words (else the transit days), or "Collect from the brand's store".
     var detailNote: String? {
         if service == "pickup" { return "Collect from the brand's store" }
         guard let courier else { return nil }
-        if let eta = courier.eta, !eta.isEmpty { return "Courier: \(eta)" }
-        if let t = transit, t.count == 2 { return "Courier, \(BagQuoteOption.businessDays(t[0], t[1])) in transit" }
-        return "Courier"
+        if let eta = courier.eta?.trimmingCharacters(in: .whitespacesAndNewlines), !eta.isEmpty { return eta }
+        if let t = transit, t.count == 2 { return "\(BagQuoteOption.businessDays(t[0], t[1])) in transit" }
+        return nil
+    }
+
+    /// "via GIG Logistics": the courier Yard picked for this Standard / Express option (shown small,
+    /// with its logo when that loads). Nil for a brand's own rates and store pickup.
+    var viaText: String? {
+        guard service != "pickup", let name = courier?.name.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+        return "via \(name)"
     }
 
     /// "2 business days", "2–4 business days".

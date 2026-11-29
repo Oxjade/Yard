@@ -20,8 +20,11 @@
   Order summary (rows + Subtotal / Shipping / Service fee / VAT / Total) and a bottom **Pay** pill.
   Courier brands: "ships by courier, priced once your address is in" until contact + address pass
   the local rules; then POST /api/shipping/quote with the address (debounced, refreshed every 20 min)
-  and the courier options (courier name, logo, ETA, price incl. Yard's handling charge) replace
-  Standard/Express, store pickup stays. No courier price → store pickup chosen with the server's
+  and Yard's courier picks replace the brand's own rates: at most **Standard** and **Express**
+  (title = the option's `label`; arrival estimate + the courier's ETA; price incl. Yard's handling
+  charge; "via GIG Logistics" small with the courier's 16 pt logo, left out if it fails to load),
+  store pickup stays. Pay sends the option's `key` (it decides); 409 "A delivery option changed.
+  Choose again." → the message, a re-quote, and a stale choice falls back so the shopper picks again. No courier price → store pickup chosen with the server's
   reason + Retry, or the brand is blocked with the reason + Retry; a failed request → Retry. Signed out → sign-in
   gate + Sign in sheet. Payments off → the server's "Payments open soon…" notice, Pay disabled.
   Stub mode → notice; the checkout goes straight to the confirmation (nothing charged).

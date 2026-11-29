@@ -717,17 +717,22 @@ struct CheckoutOptionRow: View {
     let title: String
     let detail: String?
     var systemImage: String? = nil
-    /// A courier's logo (live courier rates).
+    /// A logo before the title.
     var imageURL: URL? = nil
+    /// "via GIG Logistics" under the detail (Yard's courier pick), with the courier's small logo.
+    var via: String? = nil
+    var viaImageURL: URL? = nil
     let isSelected: Bool
     let trailing: AnyView?
     let action: () -> Void
 
-    init(title: String, detail: String?, systemImage: String? = nil, imageURL: URL? = nil, isSelected: Bool, trailing: AnyView?, action: @escaping () -> Void) {
+    init(title: String, detail: String?, systemImage: String? = nil, imageURL: URL? = nil, via: String? = nil, viaImageURL: URL? = nil, isSelected: Bool, trailing: AnyView?, action: @escaping () -> Void) {
         self.title = title
         self.detail = detail
         self.systemImage = systemImage
         self.imageURL = imageURL
+        self.via = via
+        self.viaImageURL = viaImageURL
         self.isSelected = isSelected
         self.trailing = trailing
         self.action = action
@@ -769,6 +774,10 @@ struct CheckoutOptionRow: View {
                             .foregroundStyle(Color.yard.ink2)
                             .multilineTextAlignment(.leading)
                     }
+                    if let via {
+                        CourierVia(text: via, imageURL: viaImageURL)
+                            .padding(.top, 2)
+                    }
                 }
                 Spacer(minLength: Spacing.s)
                 if let trailing { trailing }
@@ -786,8 +795,45 @@ struct CheckoutOptionRow: View {
     }
 }
 
+/// "via GIG Logistics" with the courier's small logo (website: delivery-bits.tsx CourierVia). The
+/// logo shows only once it has loaded; one that fails is simply left out.
+struct CourierVia: View {
+    let text: String
+    let imageURL: URL?
+    @State private var logo: UIImage?
+
+    init(text: String, imageURL: URL?) {
+        self.text = text
+        self.imageURL = imageURL
+        self._logo = State(initialValue: imageURL.flatMap { ImagePipeline.shared.cachedImage(for: $0, maxPixelSize: 48) })
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let logo {
+                Image(uiImage: logo)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 16, height: 16)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .font(.yardCaption)
+                .foregroundStyle(Color.yard.ink3)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .task(id: imageURL) {
+            guard logo == nil, let imageURL else { return }
+            logo = try? await ImagePipeline.shared.image(for: imageURL, maxPixelSize: 48)
+        }
+    }
+}
+
 /// One brand's delivery block in the checkout: its options from the quote (a brand that ships by
-/// courier: the courier's options for the address, plus its store pickup), the "doesn't ship
+/// courier: Yard's Standard / Express picks for the address, plus its store pickup), the "doesn't ship
 /// here" block, or the courier's state (waiting for the address, asking, failed with Retry).
 struct CheckoutBrandShipping: View {
     let brandName: String
@@ -873,9 +919,10 @@ struct CheckoutBrandShipping: View {
                     VStack(spacing: Spacing.s) {
                         ForEach(quote.options.filter { $0.available }) { option in
                             CheckoutOptionRow(
-                                title: option.label,
+                                title: option.title,
                                 detail: detail(option),
-                                imageURL: option.courier?.imageURL,
+                                via: option.viaText,
+                                viaImageURL: option.courier?.imageURL,
                                 isSelected: option.optionKey == current?.optionKey,
                                 trailing: AnyView(price(option))
                             ) {

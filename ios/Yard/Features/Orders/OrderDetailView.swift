@@ -260,6 +260,10 @@ struct OrderDetailView: View {
                 .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
             }
 
+            if let distance = order.distanceNotice {
+                OrderDistanceNotice(tracking: distance)
+            }
+
             if !events.isEmpty {
                 VStack(alignment: .leading, spacing: Spacing.m) {
                     Text("Carrier updates")
@@ -718,6 +722,39 @@ struct OrderReturnSheet: View {
 }
 
 // MARK: - Skeleton
+
+/// "Your order is about 12 km away": the server's sentence, with the note that it's a straight
+/// line from the pickup point or the courier's last update, never a live position (website:
+/// order-delivery.tsx DistanceNotice). It refreshes with the order (load, pull to refresh).
+struct OrderDistanceNotice: View {
+    let tracking: OrderTrackingDistance
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.yard.violet)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tracking.message)
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note = tracking.note {
+                    Text(note)
+                        .font(.yardCaption)
+                        .foregroundStyle(Color.yard.ink3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
 
 private struct OrderDetailSkeleton: View {
     var body: some View {

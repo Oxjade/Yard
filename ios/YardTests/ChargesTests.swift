@@ -146,15 +146,16 @@ final class ChargesTests: XCTestCase {
 // MARK: - Courier quotes
 
 final class CourierQuoteTests: XCTestCase {
-    /// POST /api/shipping/quote, a courier brand with the address in: two couriers and store pickup.
+    /// POST /api/shipping/quote, a courier brand with the address in: Yard's Standard and Express
+    /// picks (each via its courier) and store pickup.
     private let courierAnswer = #"""
     { "groups": [ { "brandId": "b1", "brand": { "id": "b1", "name": "Acme Studio" }, "handling": [1, 2],
         "subtotal": { "amount": 2500000, "currency": "NGN" }, "unavailable": false, "quoteToken": "q1.x.y", "courierAtCheckout": true,
         "options": [
-          { "methodId": "c1", "service": "standard", "label": "GIG Logistics", "available": true, "price": { "amount": 310000, "currency": "NGN" },
+          { "methodId": "c1", "service": "standard", "label": "Standard", "available": true, "price": { "amount": 310000, "currency": "NGN" },
             "free": false, "transit": [1, 3], "providerId": "courier:shipbubble", "guaranteed": false, "key": "c:gig:standard",
             "courier": { "name": "GIG Logistics", "image": "https://cdn.example.com/gig.png", "eta": "Within 2 days", "expiresAt": "2026-11-29T12:00:00.000Z" } },
-          { "methodId": "c2", "service": "express", "label": "DHL", "available": true, "price": { "amount": 520000, "currency": "NGN" },
+          { "methodId": "c2", "service": "express", "label": "Express", "available": true, "price": { "amount": 520000, "currency": "NGN" },
             "free": false, "transit": [1, 1], "providerId": "courier:shipbubble", "guaranteed": false, "key": "c:dhl:express",
             "courier": { "name": "DHL", "image": null, "eta": null, "expiresAt": "2026-11-29T12:00:00.000Z" } },
           { "methodId": "p1", "service": "pickup", "label": "Acme store, Yaba", "available": true, "price": { "amount": 0, "currency": "NGN" },
@@ -172,9 +173,11 @@ final class CourierQuoteTests: XCTestCase {
         XCTAssertEqual(q.options[0].priceMinor, 310_000)
         XCTAssertEqual(q.options[0].currency, "NGN")
         XCTAssertEqual(q.options[0].courier?.name, "GIG Logistics")
-        XCTAssertEqual(q.options[0].detailNote, "Courier: Within 2 days")
-        XCTAssertEqual(q.options[1].detailNote, "Courier, 1 business day in transit")
+        XCTAssertEqual(q.options.map { $0.title }, ["Standard", "Express", "Acme store, Yaba"])
+        XCTAssertEqual(q.options[0].detailNote, "Within 2 days")
+        XCTAssertEqual(q.options[1].detailNote, "1 business day in transit")
         XCTAssertEqual(q.options[2].detailNote, "Collect from the brand's store")
+        XCTAssertEqual(q.options.map { $0.viaText }, ["via GIG Logistics", "via DHL", nil])
         // The default is standard (the cheapest courier); a key picks exactly.
         XCTAssertEqual(q.option(for: nil)?.optionKey, "c:gig:standard")
         XCTAssertEqual(q.option(for: "c:dhl:express")?.optionKey, "c:dhl:express")

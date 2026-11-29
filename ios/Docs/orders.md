@@ -26,8 +26,13 @@ Owner: orders agent. References: `06-order-confirmed-ticket.jpg`, `07-order-stat
   Status / Details:
   - Status: vertical timeline Paid → Packed → Shipped → Out for delivery → Delivered (done = filled
     with timestamp, current = pulsing dot + note, future = hollow; cancelled / returned to sender /
-    payment failed end in a red stop row), estimated arrival (or "Running late"), carrier updates
-    (shipment events), and the full order history (event labels from the website) in a disclosure.
+    payment failed end in a red stop row), estimated arrival (or "Running late"), the distance
+    notice (`order.delivery.tracking.message`, e.g. "Your order is about 12 km away, at Ada's pickup
+    point", with the website's note: "As the crow flies from the pickup point[, by city]. Updates when
+    the courier reports where it is." / "As the crow flies, from the courier's last update[ (by city)]."
+    / none when out for delivery; hidden when tracking is null or missing and once delivered,
+    cancelled or refunded; refreshed with the order on load and pull to refresh; the Live Activity
+    is unchanged), carrier updates (shipment events), and the full order history (event labels from the website) in a disclosure.
   - Details: items, summary (subtotal, shipping/Free, refunded, total, payment sentence), ship-to
     address + service, tracking number with Copy + "Track with {carrier}" (carrier URL rules from
     the site), returns (open return status / **Request a return** sheet / outcome / window note),

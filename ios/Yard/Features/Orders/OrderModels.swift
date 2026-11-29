@@ -653,16 +653,19 @@ struct OrderDelivery: Decodable, Hashable, Sendable {
     let estimate: OrderEstimate?
     let shippedOn: String?
     let events: [ShipmentEvent]
+    /// "How far away is your order" (shopper only). Null or missing (older servers) → nothing shown.
+    let tracking: OrderTrackingDistance?
 
-    init(service: String = "standard", shipTo: OrderDeliveryShipTo?, estimate: OrderEstimate?, shippedOn: String?, events: [ShipmentEvent]) {
+    init(service: String = "standard", shipTo: OrderDeliveryShipTo?, estimate: OrderEstimate?, shippedOn: String?, events: [ShipmentEvent], tracking: OrderTrackingDistance? = nil) {
         self.service = service
         self.shipTo = shipTo
         self.estimate = estimate
         self.shippedOn = shippedOn
         self.events = events
+        self.tracking = tracking
     }
 
-    enum CodingKeys: String, CodingKey { case service, shipTo, estimate, shippedOn, events }
+    enum CodingKeys: String, CodingKey { case service, shipTo, estimate, shippedOn, events, tracking }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -672,6 +675,7 @@ struct OrderDelivery: Decodable, Hashable, Sendable {
         shippedOn = c.lenientOptional(.shippedOn, as: String.self)
         let raw: [OrderLenientItem<ShipmentEvent>] = c.lenient(.events, [])
         events = raw.compactMap { $0.value }
+        tracking = c.lenientOptional(.tracking, as: OrderTrackingDistance.self)
     }
 
     func lastEvent(_ status: String) -> ShipmentEvent? {
@@ -680,6 +684,73 @@ struct OrderDelivery: Decodable, Hashable, Sendable {
 
     func firstEvent(_ statuses: Set<String>) -> ShipmentEvent? {
         events.first { statuses.contains($0.status) }
+    }
+}
+
+/// DeliveryDto.tracking (docs/APP.md "Tracking distance"): a straight line from the brand's pickup
+/// point, or from where the courier last reported the parcel, to the shopper's address. Never a
+/// live position, and the note under `message` says which (the website's DistanceNotice).
+struct OrderTrackingDistance: Decodable, Hashable, Sendable {
+    /// "preparing" | "on_the_way" | "out_for_delivery".
+    let stage: String
+    /// Km to the address (under 10 km to 0.1, else whole km); nil for "in your city".
+    let distanceKm: Double?
+    /// "pickup" | "parcel" | nil.
+    let distanceFrom: String?
+    /// An end is a neighbourhood or city centre, not a geocoded address.
+    let approximate: Bool
+    let sameCity: Bool
+    /// The courier's words for where the parcel was last reported (distanceFrom "parcel").
+    let parcelLocation: String?
+    /// The website's sentence ("Your order is about 12 km away, at Ada's pickup point").
+    let message: String
+
+    init(stage: String, distanceKm: Double? = nil, distanceFrom: String? = nil, approximate: Bool = false, sameCity: Bool = false, parcelLocation: String? = nil, message: String) {
+        self.stage = stage
+        self.distanceKm = distanceKm
+        self.distanceFrom = distanceFrom
+        self.approximate = approximate
+        self.sameCity = sameCity
+        self.parcelLocation = parcelLocation
+        self.message = message
+    }
+
+    enum CodingKeys: String, CodingKey { case stage, distanceKm, distanceFrom, approximate, sameCity, parcelLocation, message }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        stage = c.lenient(.stage, "")
+        distanceKm = c.lenientOptional(.distanceKm, as: Double.self)
+        distanceFrom = c.lenientOptional(.distanceFrom, as: String.self)
+        approximate = c.lenient(.approximate, false)
+        sameCity = c.lenient(.sameCity, false)
+        parcelLocation = c.lenientOptional(.parcelLocation, as: String.self)
+        message = c.lenient(.message, "")
+    }
+
+    /// The honesty note under the message (website: order-delivery.tsx DistanceNotice); none while
+    /// out for delivery.
+    var note: String? {
+        if stage == "out_for_delivery" { return nil }
+        if distanceFrom == "pickup" {
+            return "As the crow flies from the pickup point\(approximate ? ", by city" : ""). Updates when the courier reports where it is."
+        }
+        // The parcel's last reported place is already in `message` ("… (last reported in Ibadan hub)").
+        return approximate ? "As the crow flies, from the courier's last update (by city)." : "As the crow flies, from the courier's last update."
+    }
+}
+
+extension OrderDetail {
+    /// The distance notice to show, or nil: no tracking (or an empty message), and never once the
+    /// order is delivered, cancelled or refunded (the server sends null then too).
+    var distanceNotice: OrderTrackingDistance? {
+        guard let t = delivery?.tracking, !t.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        switch status {
+        case .delivered, .cancelled, .refunded, .refundRequested, .pendingPayment: return nil
+        default: break
+        }
+        if summary.states.fulfilment == "delivered" { return nil }
+        return t
     }
 }
 
