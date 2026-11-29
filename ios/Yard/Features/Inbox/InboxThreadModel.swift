@@ -106,6 +106,7 @@ final class InboxThreadModel {
         self.brandName = conversation.brand.name
         self.brandHandle = conversation.brand.handle
         self.brandVerified = conversation.brand.verified
+        self.brandLogoURL = conversation.brand.logoURL
         self.phase = .ready
         self.loadedBrandInfo = true
     }
@@ -308,6 +309,7 @@ final class InboxThreadModel {
         if brandName.isEmpty || !loadedBrandInfo { brandName = c.brand.name }
         if !c.brand.handle.isEmpty { brandHandle = c.brand.handle }
         brandVerified = c.brand.verified
+        if let logo = c.brand.logoURL { brandLogoURL = logo }
     }
 
     /// The brand's name, handle and logo from its public storefront (one cached GET).
@@ -318,7 +320,7 @@ final class InboxThreadModel {
             let b = try await InboxAPI.brand(idOrHandle: brandId)
             if brandName.isEmpty { brandName = b.name }
             if brandHandle == nil || brandHandle?.isEmpty == true { brandHandle = b.handle }
-            brandLogoURL = b.logoURL
+            if let logo = b.logoURL { brandLogoURL = logo }
             if conversation == nil { brandVerified = b.verified }
         } catch {
             loadedBrandInfo = false

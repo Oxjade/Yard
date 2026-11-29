@@ -465,7 +465,7 @@ struct InboxConversationRow: View {
             if c.isSupport {
                 InboxSupportMark(size: 52)
             } else {
-                BrandAvatar(name: c.brand.name, size: 52, verified: c.brand.verified)
+                BrandAvatar(name: c.brand.name, logoURL: c.brand.logoURL, size: 52, verified: c.brand.verified)
             }
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {

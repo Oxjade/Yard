@@ -57,8 +57,32 @@ struct SearchBrandHit: Decodable, Sendable, Identifiable, Hashable {
     let name: String
     let city: String?
     let country: String?
+    /// The brand's public logo (`/api/media/<id>`), or nil (null/absent) for its initials.
+    let logoSrc: String?
 
     var id: String { brandId }
+    var logoURL: URL? { Config.url(for: logoSrc) }
+
+    init(brandId: String, handle: String, name: String, city: String? = nil, country: String? = nil, logoSrc: String? = nil) {
+        self.brandId = brandId
+        self.handle = handle
+        self.name = name
+        self.city = city
+        self.country = country
+        self.logoSrc = logoSrc
+    }
+
+    enum CodingKeys: String, CodingKey { case brandId, handle, name, city, country, logoSrc }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        brandId = try c.decode(String.self, forKey: .brandId)
+        handle = try c.decode(String.self, forKey: .handle)
+        name = try c.decode(String.self, forKey: .name)
+        city = c.lenientOptional(.city)
+        country = c.lenientOptional(.country)
+        logoSrc = c.lenientOptional(.logoSrc)
+    }
 
     var locationText: String? {
         let parts: [String] = [city, country].compactMap { value in

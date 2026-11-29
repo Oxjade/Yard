@@ -50,7 +50,7 @@ final class AroundViewModel {
 
     func place(_ id: String) -> AroundPlace? { places.first { $0.id == id } }
 
-    func logoURL(for place: AroundPlace) -> URL? { logos[place.brand.id] }
+    func logoURL(for place: AroundPlace) -> URL? { place.brand.logoURL ?? logos[place.brand.id] }
 
     // MARK: Loading
 
@@ -78,11 +78,12 @@ final class AroundViewModel {
         }
     }
 
-    /// Logos for the brands on the map: the public directory, up to three pages of 60.
+    /// Logos for the brands on the map the place read sent none for (older servers): the public
+    /// directory, up to three pages of 60. Nothing is fetched when every place carries its logo.
     private func loadLogos() async {
         guard !logosLoaded, !places.isEmpty else { return }
         logosLoaded = true
-        let wanted = Set(places.map { $0.brand.id })
+        let wanted = Set(places.filter { $0.brand.logoSrc == nil }.map { $0.brand.id })
         var found: [String: URL] = [:]
         var offset: Int? = 0
         var pages = 0

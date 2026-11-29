@@ -11,17 +11,22 @@ struct InboxBrandRef: Decodable, Hashable, Sendable {
     let verified: Bool
     /// `mark.text`: the brand's 1–3 letter mark (monogram fallback).
     let markText: String?
+    /// `logoSrc`: the brand's public logo (`/api/media/<id>`), or nil (null/absent) for its initials.
+    let logoSrc: String?
 
-    init(id: String, handle: String, name: String, verified: Bool = false, markText: String? = nil) {
+    var logoURL: URL? { Config.url(for: logoSrc) }
+
+    init(id: String, handle: String, name: String, verified: Bool = false, markText: String? = nil, logoSrc: String? = nil) {
         self.id = id
         self.handle = handle
         self.name = name
         self.verified = verified
         self.markText = markText
+        self.logoSrc = logoSrc
     }
 
     private struct Mark: Decodable { let text: String? }
-    enum CodingKeys: String, CodingKey { case id, handle, name, verified, mark }
+    enum CodingKeys: String, CodingKey { case id, handle, name, verified, mark, logoSrc }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -30,6 +35,8 @@ struct InboxBrandRef: Decodable, Hashable, Sendable {
         verified = c.lenient(.verified, false)
         let mark: Mark? = c.lenientOptional(.mark)
         markText = mark?.text
+        let logo: String? = c.lenientOptional(.logoSrc)
+        logoSrc = (logo?.isEmpty ?? true) ? nil : logo
     }
 }
 

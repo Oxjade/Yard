@@ -297,7 +297,7 @@ struct OrderSummaryRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.m) {
-            BrandAvatar(name: order.brand.name, size: 44)
+            BrandAvatar(name: order.brand.name, logoURL: order.brand.logoURL, size: 44)
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text(order.brand.name)
                     .font(.yardCaption)

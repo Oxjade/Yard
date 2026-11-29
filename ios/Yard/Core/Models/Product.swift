@@ -112,8 +112,12 @@ struct BrandSummary: Decodable, Hashable, Sendable, Identifiable {
     let forSale: Bool
     /// The brand has a published storefront (its name can link to the brand profile).
     let hasStorefront: Bool
+    /// `logoSrc`: the brand's public logo (`/api/media/<id>`), or nil (null/absent) for its initials.
+    let logoSrc: String?
 
-    init(id: String, handle: String, name: String, verified: Bool = false, city: String? = nil, country: String? = nil, currency: String? = nil, foundingBadge: Bool = false, forSale: Bool = true, hasStorefront: Bool = true) {
+    var logoURL: URL? { Config.url(for: logoSrc) }
+
+    init(id: String, handle: String, name: String, verified: Bool = false, city: String? = nil, country: String? = nil, currency: String? = nil, foundingBadge: Bool = false, forSale: Bool = true, hasStorefront: Bool = true, logoSrc: String? = nil) {
         self.id = id
         self.handle = handle
         self.name = name
@@ -124,11 +128,12 @@ struct BrandSummary: Decodable, Hashable, Sendable, Identifiable {
         self.foundingBadge = foundingBadge
         self.forSale = forSale
         self.hasStorefront = hasStorefront
+        self.logoSrc = logoSrc
     }
 }
 
 extension BrandSummary {
-    enum CodingKeys: String, CodingKey { case id, handle, name, verified, city, country, currency, foundingBadge, forSale, hasStorefront }
+    enum CodingKeys: String, CodingKey { case id, handle, name, verified, city, country, currency, foundingBadge, forSale, hasStorefront, logoSrc }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -141,6 +146,7 @@ extension BrandSummary {
         foundingBadge = c.lenient(.foundingBadge, false)
         forSale = c.lenient(.forSale, true)
         hasStorefront = c.lenient(.hasStorefront, true)
+        logoSrc = c.lenientOptional(.logoSrc)
     }
 }
 

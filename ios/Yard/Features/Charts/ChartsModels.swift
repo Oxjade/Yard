@@ -148,10 +148,14 @@ struct ChartBrand: Decodable, Hashable, Sendable {
     /// The brand's first category as a label ("Streetwear"); may be empty.
     let category: String
     let cover: ChartImageRef?
+    /// `logoSrc`: the brand's public logo, shown in place of the monogram; nil (null/absent) for the monogram.
+    let logoSrc: String?
 
-    enum CodingKeys: String, CodingKey { case id, handle, name, verified, city, country, countryName, category, cover }
+    var logoURL: URL? { Config.url(for: logoSrc) }
 
-    init(id: String, handle: String, name: String, verified: Bool = false, city: String = "", country: String = "", countryName: String = "", category: String = "", cover: ChartImageRef? = nil) {
+    enum CodingKeys: String, CodingKey { case id, handle, name, verified, city, country, countryName, category, cover, logoSrc }
+
+    init(id: String, handle: String, name: String, verified: Bool = false, city: String = "", country: String = "", countryName: String = "", category: String = "", cover: ChartImageRef? = nil, logoSrc: String? = nil) {
         self.id = id
         self.handle = handle
         self.name = name
@@ -161,6 +165,7 @@ struct ChartBrand: Decodable, Hashable, Sendable {
         self.countryName = countryName
         self.category = category
         self.cover = cover
+        self.logoSrc = logoSrc
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +179,7 @@ struct ChartBrand: Decodable, Hashable, Sendable {
         countryName = c.lenient(.countryName, "")
         category = c.lenient(.category, "")
         cover = c.lenientOptional(.cover, as: ChartImageRef.self)
+        logoSrc = c.lenientOptional(.logoSrc)
     }
 
     /// "Streetwear, Lagos".

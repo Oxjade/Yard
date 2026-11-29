@@ -23,10 +23,13 @@ struct FollowedBrand: Decodable, Hashable, Sendable, Identifiable {
     let verified: Bool
     /// Public follower count (baseline + real follows).
     let followers: Int
+    /// The brand's public logo (`/api/media/<id>`), or nil (null/absent) for its initials.
+    let logoSrc: String?
 
     var id: String { brandId }
+    var logoURL: URL? { Config.url(for: logoSrc) }
 
-    enum CodingKeys: String, CodingKey { case brandId, followedAt, handle, name, city, country, verified, followers }
+    enum CodingKeys: String, CodingKey { case brandId, followedAt, handle, name, city, country, verified, followers, logoSrc }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         brandId = try c.decode(String.self, forKey: .brandId)
@@ -37,6 +40,7 @@ struct FollowedBrand: Decodable, Hashable, Sendable, Identifiable {
         country = c.lenientOptional(.country)
         verified = c.lenient(.verified, false)
         followers = c.lenient(.followers, 0)
+        logoSrc = c.lenientOptional(.logoSrc)
     }
 }
 

@@ -350,7 +350,7 @@ struct OrderConfirmationView: View {
             router.push(.order(id: order.id))
         } label: {
             HStack(alignment: .center, spacing: Spacing.m) {
-                BrandAvatar(name: order.brand.name, size: 40)
+                BrandAvatar(name: order.brand.name, logoURL: order.brand.logoURL, size: 40)
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(order.brand.name)
                         .font(.yardHeadline)

@@ -254,7 +254,7 @@ struct FollowingView: View {
         return VStack(spacing: Spacing.s) {
             NavigationLink(value: Route.brand(handle: brand.handle)) {
                 VStack(spacing: Spacing.xs) {
-                    BrandAvatar(name: brand.name, size: 64, verified: brand.verified)
+                    BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 64, verified: brand.verified)
                         .opacity(isFollowing ? 1 : 0.5)
                     Text(brand.name)
                         .font(.yardCaptionEmphasis)

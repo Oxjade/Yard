@@ -12,20 +12,26 @@ struct OrderBrandRef: Decodable, Hashable, Sendable {
     let id: String
     let name: String
     let handle: String
+    /// `logoSrc`: the brand's public logo (`/api/media/<id>`), or nil (null/absent) for its initials.
+    let logoSrc: String?
 
-    init(id: String, name: String, handle: String) {
+    var logoURL: URL? { Config.url(for: logoSrc) }
+
+    init(id: String, name: String, handle: String, logoSrc: String? = nil) {
         self.id = id
         self.name = name
         self.handle = handle
+        self.logoSrc = logoSrc
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, handle }
+    enum CodingKeys: String, CodingKey { case id, name, handle, logoSrc }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.lenient(.id, "")
         name = c.lenient(.name, "The brand")
         handle = c.lenient(.handle, "")
+        logoSrc = c.lenientOptional(.logoSrc)
     }
 }
 

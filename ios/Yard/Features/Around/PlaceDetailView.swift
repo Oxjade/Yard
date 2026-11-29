@@ -157,7 +157,7 @@ struct PlaceDetailView: View {
                     onExit(.push(.brand(handle: p.brand.handle)))
                 } label: {
                     HStack(spacing: Spacing.m) {
-                        BrandAvatar(name: p.brand.name, logoURL: logoURL, size: 48, verified: p.brand.verified)
+                        BrandAvatar(name: p.brand.name, logoURL: p.brand.logoURL ?? logoURL, size: 48, verified: p.brand.verified)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(p.brand.name)
                                 .font(.yardHeadline)
