@@ -62,7 +62,7 @@ heavy condensed capitals (`YardDisplayText`). Motion = `Motion.spring()`; haptic
 ## Data: the live API
 
 Exactly as iOS: base `https://yardstore.space` (`Config.baseUrl`; dev override = SharedPreferences
-`yard` / key `yard.baseURLOverride`), `X-Yard-Client: 1` on every request, `Origin` + JSON
+`yard` / key `yard.baseURLOverride`), `X-Yard-Client: 2` on every request (`APIClient.CLIENT_VERSION`; "1" = legacy apps, no fee/VAT), `Origin` + JSON
 `Content-Type` on non-GET (done for you by `APIClient`), cookie auth (`yard_s`, persisted across
 restarts by `PersistentCookieJar`), errors `{error:{code,message,fields}}` → `APIError` whose
 `message` you show as-is. Media paths come back relative: `Config.url(path)` (RemoteImage does it).

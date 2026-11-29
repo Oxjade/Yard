@@ -72,7 +72,7 @@ class BrandProfileModelTest {
         assertEquals("brd_1", drops.queryParameter("brandId"))
         assertEquals("50", drops.queryParameter("limit"))
         assertEquals("brd_1", t.requestsTo("/api/follows/counts").single().requestUrl!!.queryParameter("brandIds"))
-        assertEquals("1", t.requests.first().getHeader("X-Yard-Client"))
+        assertEquals("2", t.requests.first().getHeader("X-Yard-Client"))
     }
 
     @Test fun storyFallsBackToIntroThenNull() = runBlocking {

@@ -23,7 +23,25 @@ error; shipping total across brands; tablet column widths).
 ## Endpoints
 
 Same as iOS: `GET /api/cart?currency=&to=&city=` (CartStore + `BagQuoteLoader`), `PATCH`/`DELETE /api/cart/lines/{variantId}`
-(CartStore), `GET /api/checkout/options`, `POST /api/checkout`, `GET /api/checkout/{id}`, `POST /api/checkout/{id}/verify`.
+(CartStore), `GET /api/checkout/options` (incl. `charges`), `POST /api/shipping/quote` (courier brands, with the
+address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`), `GET /api/checkout/{id}`,
+`POST /api/checkout/{id}/verify`.
+
+## Charges and courier delivery (as iOS, see `ios/Docs/bag.md`)
+
+- `core/models/Charges.kt` ports `src/lib/charges.ts` (tests: `app/src/test/.../core/ChargesTest.kt`, mirroring
+  `src/lib/charges.test.ts`): 2% service fee clamped ₦100–₦2,500, VAT 7.5% on items + fee only for NG + NGN,
+  delivery outside the VAT base. Config from `GET /api/checkout/options` `charges` (defaults when absent).
+- Bag: Summary card (Subtotal, Shipping, Service fee, VAT (7.5%)) on phones, the same rows in the tablet panel;
+  "Before delivery" total (items + fee + VAT) until every brand is priced; courier brands read
+  "Courier, priced at checkout" / "At checkout".
+- Checkout: `CheckoutModel.loadCourierQuotes()` asks `POST /api/shipping/quote` with the address once contact +
+  address pass the rules (debounced 600 ms, refreshed every 20 min); courier options (name, logo, ETA, price) replace
+  Standard/Express, store pickup stays; no price → pickup with the reason + Retry, or blocked with the reason +
+  Retry; request failure → Retry. `expectedTotalMinor` = items + shipping + fee + VAT. Order detail and the
+  confirmation ticket show Service fee / VAT lines. Every request sends `X-Yard-Client: 2` (`APIClient.CLIENT_VERSION`).
+- Tests: `CheckoutModelTest` courier cases (waiting for address, the request body, courier options and keys sent at
+  Pay, address change, no price → pickup, blocked, request failure → retry, no courier brand never asks).
 
 ## Differences from iOS
 

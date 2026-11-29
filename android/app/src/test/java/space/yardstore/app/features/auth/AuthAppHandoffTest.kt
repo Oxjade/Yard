@@ -135,7 +135,7 @@ class AuthAppHandoffTest {
         assertEquals("POST", req.method)
         assertEquals("/api/auth/oauth/app-exchange", req.path)
         assertEquals("""{"code":"CODE123","verifier":"$verifier"}""", req.body.readUtf8())
-        assertEquals("1", req.getHeader("X-Yard-Client"))
+        assertEquals("2", req.getHeader("X-Yard-Client"))
         assertEquals("https://yardstore.space", req.getHeader("Origin"))
         assertTrue(req.getHeader("Content-Type")!!.startsWith("application/json"))
         assertNull(store.peek()) // a verifier is used once

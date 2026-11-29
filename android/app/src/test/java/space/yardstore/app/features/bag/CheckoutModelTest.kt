@@ -38,6 +38,7 @@ class CheckoutModelTest {
     @Volatile private var start = MockResponse().setResponseCode(201).setBody(BagFixtures.checkout("pending_payment", "https://checkout.paystack.com/abc123"))
     @Volatile private var get = MockResponse().setBody(BagFixtures.checkout("pending_payment", null))
     @Volatile private var verify = MockResponse().setBody(BagFixtures.checkout("pending_payment", null))
+    @Volatile private var shippingQuote = MockResponse().setBody(BagFixtures.COURIER_QUOTE)
 
     private val models = mutableListOf<CheckoutModel>()
 
@@ -51,6 +52,7 @@ class CheckoutModelTest {
                 val path = request.path.orEmpty().substringBefore('?')
                 return when {
                     path == "/api/checkout/options" -> options
+                    path == "/api/shipping/quote" -> shippingQuote
                     path == "/api/cart" -> cart
                     path == "/api/checkout" -> start
                     path.endsWith("/verify") -> verify
@@ -139,9 +141,12 @@ class CheckoutModelTest {
         assertEquals("NG", req.requestUrl?.queryParameter("to"))
         assertEquals(2_280_000, m.cart?.subtotalMinor)
         assertEquals(450_000, m.shippingMinor)
-        assertEquals(2_730_000, m.totalMinor)
+        // Items + delivery + 2% service fee (₦456) + 7.5% VAT on items + fee (₦1,744.20).
+        assertEquals(45_600L, m.charges?.serviceFeeMinor)
+        assertEquals(174_420L, m.charges?.vatMinor)
+        assertEquals(2_280_000 + 450_000 + 45_600 + 174_420, m.totalMinor)
         m.choose("brd_acme", "express")
-        assertEquals(3_180_000, m.totalMinor)
+        assertEquals(2_280_000 + 900_000 + 45_600 + 174_420, m.totalMinor)
         assertNull(m.shippingBlock)
         assertEquals(listOf(BagPaymentMethod.Card, BagPaymentMethod.BankTransfer, BagPaymentMethod.Ussd), m.methods)
     }
@@ -182,7 +187,7 @@ class CheckoutModelTest {
         assertTrue(body, body.contains("\"city\":\"Ikeja, Lagos\""))
         assertTrue(body, body.contains("\"phone\":\"+234 8031234567\""))
         assertTrue(body, body.contains("\"shipping\":[{\"brandId\":\"brd_acme\",\"service\":\"standard\"}]"))
-        assertTrue(body, body.contains("\"expectedTotalMinor\":2730000"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":2950020"))
         assertTrue(body, body.contains("\"paymentMethod\":\"bank_transfer\""))
         assertFalse(body, body.contains("postalCode"))
 
@@ -253,7 +258,8 @@ class CheckoutModelTest {
         val m = ready()
         val cartReads = bodiesFor("/api/cart").size
         m.pay()
-        waitFor { m.placeError != null && bodiesFor("/api/cart").size > cartReads }
+        // Wait for the re-quote to finish too, so nothing of this test resumes after it ends.
+        waitFor { m.placeError != null && bodiesFor("/api/cart").size > cartReads && !m.quotes.isLoading }
         assertEquals("Prices changed. Check your bag.", m.placeError)
     }
 
@@ -297,4 +303,107 @@ class CheckoutModelTest {
         assertEquals(BagCheckoutOptions.OFF_MESSAGE, m.placeError)
         assertTrue(bodiesFor("/api/checkout").isEmpty())
     }
+
+    // region Live courier delivery
+
+    @Test fun courierBrandWaitsForTheAddressThenOffersCouriers() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        assertEquals(listOf("brd_acme"), m.courierBrandIds)
+        assertEquals(BagCourierState.WaitingForAddress, m.courierState("brd_acme"))
+        assertNull(m.shippingMinor)
+        assertNull(m.totalMinor)
+        assertTrue(m.shippingAfterAddress)
+        assertEquals("Acme Studio ships by courier, priced once your address is in.", m.shippingBlock)
+        assertNull(m.courierRequest)
+        // Fee and VAT are known before delivery is.
+        assertEquals(45_600L, m.charges?.serviceFeeMinor)
+        assertEquals(174_420L, m.charges?.vatMinor)
+
+        m.fillNigeria()
+        assertEquals(BagCourierState.Loading, m.courierState("brd_acme"))
+        m.loadCourierQuotes()
+        val quoteBody = bodiesFor("/api/shipping/quote").single()
+        // The address goes exactly as Pay sends shipTo, so the price held is the one charged.
+        assertTrue(quoteBody, quoteBody.contains("\"address\":{\"name\":\"Ada Obi\",\"phone\":\"+234 8031234567\",\"line1\":\"12 Allen Avenue, Flat 3\",\"city\":\"Ikeja, Lagos\"}"))
+        assertTrue(quoteBody, quoteBody.contains("\"groups\":[{\"brandId\":\"brd_acme\",\"lines\":[{\"productId\":\"prd_tee\",\"variantId\":\"var_tee_m\",\"qty\":2}]}]"))
+        assertTrue(quoteBody, quoteBody.contains("\"to\":\"NG\""))
+        assertFalse(quoteBody, quoteBody.contains("postcode"))
+
+        assertEquals(BagCourierState.Ready, m.courierState("brd_acme"))
+        val q = m.quote("brd_acme")!!
+        assertEquals(listOf("c:gig:standard", "c:dhl:express", "pickup"), q.options.map { it.optionKey })
+        assertEquals(310_000, q.options[0].priceMinor)
+        assertEquals("Acme Studio", q.brandName)
+        assertEquals("Courier: Within 2 days", q.options[0].detailNote)
+        assertEquals("Courier, 1 business day in transit", q.options[1].detailNote)
+        assertEquals("c:gig:standard", m.option("brd_acme")?.optionKey)
+        assertEquals(310_000, m.shippingMinor)
+        assertEquals(2_280_000 + 310_000 + 45_600 + 174_420, m.totalMinor)
+        assertNull(m.shippingBlock)
+
+        m.choose("brd_acme", "c:dhl:express")
+        assertEquals(2_280_000 + 520_000 + 45_600 + 174_420, m.totalMinor)
+        m.pay()
+        waitFor { bodiesFor("/api/checkout").size == 1 }
+        val body = bodiesFor("/api/checkout").single()
+        assertTrue(body, body.contains("\"shipping\":[{\"brandId\":\"brd_acme\",\"service\":\"express\",\"option\":\"c:dhl:express\"}]"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":${2_280_000 + 520_000 + 45_600 + 174_420}"))
+    }
+
+    @Test fun addressChangeDropsTheOldCourierAnswer() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = ready()
+        m.loadCourierQuotes()
+        assertEquals(BagCourierState.Ready, m.courierState("brd_acme"))
+        m.line1 = "1 Broad Street"
+        assertEquals(BagCourierState.Loading, m.courierState("brd_acme"))
+        assertNull(m.shippingMinor)
+    }
+
+    @Test fun courierWithoutAPriceLeavesStorePickup() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        shippingQuote = MockResponse().setBody(BagFixtures.COURIER_FAILED)
+        val m = ready()
+        m.loadCourierQuotes()
+        assertEquals(BagCourierState.Ready, m.courierState("brd_acme"))
+        assertEquals("pickup", m.option("brd_acme")?.service)
+        assertEquals(BagFixtures.COURIER_UNPRICED, m.quote("brd_acme")?.reason)
+        assertEquals(0, m.shippingMinor)
+        assertEquals(2_280_000 + 45_600 + 174_420, m.totalMinor)
+        assertNull(m.shippingBlock)
+    }
+
+    @Test fun courierBlockedWithReason() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        shippingQuote = MockResponse().setBody(BagFixtures.COURIER_FAILED.replace("\"unavailable\":false", "\"unavailable\":true").replace("\"available\":true", "\"available\":false"))
+        val m = ready()
+        m.loadCourierQuotes()
+        assertNull(m.option("brd_acme"))
+        assertEquals("Acme Studio ships by courier. ${BagFixtures.COURIER_UNPRICED}", m.shippingBlock)
+    }
+
+    @Test fun courierRequestFailureOffersRetry() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        shippingQuote = MockResponse().setResponseCode(500).setBody("""{"error":{"code":"internal","message":"Something went wrong.","fields":{}}}""")
+        val m = ready()
+        m.loadCourierQuotes()
+        val state = m.courierState("brd_acme")
+        assertTrue(state.toString(), state is BagCourierState.Failed)
+        assertEquals("Couldn't get courier prices for Acme Studio. Retry to continue.", m.shippingBlock)
+        shippingQuote = MockResponse().setBody(BagFixtures.COURIER_QUOTE)
+        m.loadCourierQuotes()
+        assertEquals(BagCourierState.Ready, m.courierState("brd_acme"))
+    }
+
+    @Test fun noCourierBrandNeverAsks() = runTest(dispatcher) {
+        val m = ready()
+        m.loadCourierQuotes()
+        assertEquals(BagCourierState.NotCourier, m.courierState("brd_acme"))
+        assertTrue(bodiesFor("/api/shipping/quote").isEmpty())
+    }
+
+    // endregion
 }

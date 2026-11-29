@@ -86,6 +86,9 @@ import space.yardstore.app.app.Route
 import space.yardstore.app.app.tabPillScrollSensor
 import space.yardstore.app.core.Formatters
 import space.yardstore.app.core.models.Cart
+import space.yardstore.app.core.models.ChargeBreakdown
+import space.yardstore.app.core.models.Charges
+import space.yardstore.app.core.models.ChargesConfig
 import space.yardstore.app.core.models.CartLine
 import space.yardstore.app.core.stores.LocalCartStore
 import space.yardstore.app.core.stores.LocalSessionStore
@@ -152,6 +155,9 @@ fun BagView(quotes: BagQuoteLoader) {
     val scope = rememberCoroutineScope()
 
     var shipTo by rememberSaveable { mutableStateOf(BagMarkets.shipTo) }
+    // VAT and the buyer service fee the server charges (GET /api/checkout/options `charges`).
+    var charges by remember { mutableStateOf(ChargesConfig.DEFAULTS) }
+    LaunchedEffect(Unit) { charges = BagCheckoutOptions.loadCharges() }
 
     // iOS `.task { await cart.load() }` runs whenever the bag appears. Tab roots stay composed while
     // hidden on Android, so key the reload on the bag being on screen.
@@ -225,6 +231,7 @@ fun BagView(quotes: BagQuoteLoader) {
                 c = c,
                 quotes = quotes,
                 shipTo = shipTo,
+                charges = charges,
                 busyVariantIds = cart.busyVariantIds,
                 onShipTo = ::changeShipTo,
                 onRefresh = {
@@ -273,6 +280,7 @@ private fun BagList(
     c: Cart,
     quotes: BagQuoteLoader,
     shipTo: String,
+    charges: ChargesConfig,
     busyVariantIds: Set<String>,
     onShipTo: (String) -> Unit,
     onRefresh: suspend () -> Unit,
@@ -283,11 +291,15 @@ private fun BagList(
 ) {
     val window = LocalYardWindow.current
     val shipping = bagShippingTotal(c, quotes)
+    val breakdown = bagCharges(c, shipTo, shipping, charges)
+    val atCheckout = bagShippingAtCheckout(c, quotes::quote)
     val lines: @Composable (Modifier, Dp) -> Unit = { modifier, bottom ->
         BagLinesPane(
             c = c,
             quotes = quotes,
             shipTo = shipTo,
+            summary = if (window.isExpanded) null else BagSummary(shipping, breakdown, atCheckout, quotes.isLoading),
+            footnote = bagFootnote(breakdown, charges, shipTo, atCheckout),
             busyVariantIds = busyVariantIds,
             onShipTo = onShipTo,
             onRefresh = onRefresh,
@@ -308,6 +320,8 @@ private fun BagList(
                     c = c,
                     shippingMinor = shipping,
                     isQuoting = quotes.isLoading,
+                    breakdown = breakdown,
+                    atCheckout = atCheckout,
                     onCheckout = onCheckout,
                     modifier = Modifier
                         .width(bagSummaryWidth(window.width))
@@ -321,7 +335,7 @@ private fun BagList(
         Column(Modifier.fillMaxSize()) {
             // Medium: one column, capped at the reading width (the bar's content is capped too).
             AdaptiveContent(Modifier.weight(1f)) { lines(Modifier.fillMaxSize(), Spacing.l) }
-            BagBottomBar(c = c, shippingMinor = shipping, onCheckout = onCheckout)
+            BagBottomBar(c = c, shippingMinor = shipping, breakdown = breakdown, onCheckout = onCheckout)
         }
     }
 }
@@ -335,6 +349,9 @@ private fun BagLinesPane(
     c: Cart,
     quotes: BagQuoteLoader,
     shipTo: String,
+    /** The phone's Summary card (null on tablets: the side panel shows it). */
+    summary: BagSummary?,
+    footnote: String,
     busyVariantIds: Set<String>,
     onShipTo: (String) -> Unit,
     onRefresh: suspend () -> Unit,
@@ -448,12 +465,20 @@ private fun BagLinesPane(
                 }
             }
 
+            if (summary != null) {
+                item(key = "summary") {
+                    Column(
+                        Modifier.fillMaxWidth().yardCard().padding(Spacing.m),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                    ) {
+                        Text("Summary", style = YardFonts.headline, color = Color.yard.ink)
+                        BagSummaryRows(c, summary)
+                    }
+                }
+            }
+
             item(key = "taxes") {
-                Text(
-                    "Taxes aren't calculated in this build. Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees.",
-                    style = YardFonts.caption,
-                    color = Color.yard.ink3,
-                )
+                Text(footnote, style = YardFonts.caption, color = Color.yard.ink3)
             }
         }
     }
@@ -468,6 +493,8 @@ private fun BagSummaryPanel(
     c: Cart,
     shippingMinor: Int?,
     isQuoting: Boolean,
+    breakdown: ChargeBreakdown,
+    atCheckout: Boolean,
     onCheckout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -478,27 +505,17 @@ private fun BagSummaryPanel(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             Text("Order summary", style = YardFonts.title, color = Color.yard.ink)
-            CheckoutSummaryRow("Subtotal") {
-                PriceText(minor = c.subtotalMinor, currency = c.currency, style = YardFonts.bodyEmphasis)
-            }
-            CheckoutSummaryRow(if (c.groups.size == 1) "Shipping" else "Shipping, ${c.groups.size} brands") {
-                when {
-                    shippingMinor == 0 -> Text("Free", style = YardFonts.bodyEmphasis, color = Color.yard.success)
-                    shippingMinor != null -> PriceText(minor = shippingMinor, currency = c.currency, style = YardFonts.bodyEmphasis)
-                    isQuoting -> Skeleton(Modifier.size(width = 56.dp, height = 14.dp), shape = SkeletonShape.Capsule)
-                    else -> Text("—", style = YardFonts.bodyEmphasis, color = Color.yard.ink3)
-                }
-            }
+            BagSummaryRows(c, BagSummary(shippingMinor, breakdown, atCheckout, isQuoting))
             YardDivider()
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "${if (shippingMinor == null) "Subtotal" else "Total"}, ${bagPlural(c.itemCount, "item")}",
+                    "${bagTotalLabel(shippingMinor, breakdown)}, ${bagPlural(c.itemCount, "item")}",
                     style = YardFonts.caption,
                     color = Color.yard.ink2,
                 )
-                BagAnimatedPrice(minor = c.subtotalMinor + (shippingMinor ?: 0), currency = c.currency)
+                BagAnimatedPrice(minor = bagTotalMinor(c, shippingMinor, breakdown), currency = c.currency)
             }
-            if (shippingMinor == null && !isQuoting) {
+            if (shippingMinor == null && !isQuoting && !atCheckout) {
                 Text("Shipping is calculated at checkout", style = YardFonts.caption, color = Color.yard.ink3)
             }
             if (blocked) {
@@ -529,9 +546,70 @@ internal fun bagShippingTotal(c: Cart, quote: (String) -> BagGroupQuote?): Int? 
         val q = quote(g.brandId) ?: return null
         if (q.unavailable) return null
         val o = q.option(null) ?: return null
-        sum += if (o.free) 0 else o.priceMinor
+        sum += o.chargedMinor
     }
     return sum
+}
+
+/** What the bag's summary shows (shipping, the charges, a courier brand priced at checkout). */
+internal data class BagSummary(val shippingMinor: Int?, val breakdown: ChargeBreakdown, val atCheckout: Boolean, val isQuoting: Boolean)
+
+/**
+ * The bag's charges for the delivery country it prices for (the website's priceCart): the service
+ * fee on the items, VAT on items + fee for delivery in Nigeria in NGN. Delivery is pass-through,
+ * so these are known before shipping is.
+ */
+internal fun bagCharges(c: Cart, shipTo: String, shippingMinor: Int?, config: ChargesConfig): ChargeBreakdown =
+    Charges.compute(c.subtotalMinor.toLong(), (shippingMinor ?: 0).toLong(), c.currency, shipTo, config)
+
+/** A courier brand's parcel waits for the address (priced at checkout). */
+internal fun bagShippingAtCheckout(c: Cart, quote: (String) -> BagGroupQuote?): Boolean =
+    c.groups.any { quote(it.brandId)?.isPricedAtCheckout == true }
+
+/** "Total" once every brand is priced; until then "Before delivery" (items + fee + VAT), or "Subtotal" with no charges. */
+internal fun bagTotalLabel(shippingMinor: Int?, b: ChargeBreakdown): String = when {
+    shippingMinor != null -> "Total"
+    b.serviceFeeMinor + b.vatMinor > 0 -> "Before delivery"
+    else -> "Subtotal"
+}
+
+internal fun bagTotalMinor(c: Cart, shippingMinor: Int?, b: ChargeBreakdown): Int =
+    if (shippingMinor != null) b.totalMinor.toInt() else c.subtotalMinor + (b.serviceFeeMinor + b.vatMinor).toInt()
+
+/** The VAT note, where shipping is priced, duties and the estimates line. */
+internal fun bagFootnote(b: ChargeBreakdown, config: ChargesConfig, shipTo: String, atCheckout: Boolean): String {
+    val vat = Charges.vatNote(b.vatRateBps > 0, config.vatRateBps)?.let { "$it " }.orEmpty()
+    val country = BagMarkets.country(shipTo).name
+    val where = if (atCheckout) "Shipping to $country is priced at checkout." else "Shipping priced for delivery to $country."
+    return "$vat$where Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees."
+}
+
+/** Subtotal, Shipping, Service fee and VAT rows (the phone's Summary card and the tablet panel). */
+@Composable
+private fun BagSummaryRows(c: Cart, s: BagSummary) {
+    CheckoutSummaryRow("Subtotal") {
+        PriceText(minor = c.subtotalMinor, currency = c.currency, style = YardFonts.bodyEmphasis)
+    }
+    CheckoutSummaryRow(if (c.groups.size == 1) "Shipping" else "Shipping, ${c.groups.size} brands") {
+        val shipping = s.shippingMinor
+        when {
+            shipping == 0 -> Text("Free", style = YardFonts.bodyEmphasis, color = Color.yard.success)
+            shipping != null -> PriceText(minor = shipping, currency = c.currency, style = YardFonts.bodyEmphasis)
+            s.isQuoting -> Skeleton(Modifier.size(width = 56.dp, height = 14.dp), shape = SkeletonShape.Capsule)
+            s.atCheckout -> Text("At checkout", style = YardFonts.callout, color = Color.yard.ink2)
+            else -> Text("—", style = YardFonts.bodyEmphasis, color = Color.yard.ink3)
+        }
+    }
+    if (s.breakdown.serviceFeeMinor > 0) {
+        CheckoutSummaryRow("Service fee") {
+            PriceText(minor = s.breakdown.serviceFeeMinor.toInt(), currency = c.currency, style = YardFonts.bodyEmphasis)
+        }
+    }
+    if (s.breakdown.vatRateBps > 0) {
+        CheckoutSummaryRow(Charges.vatLabel(s.breakdown.vatRateBps)) {
+            PriceText(minor = s.breakdown.vatMinor.toInt(), currency = c.currency, style = YardFonts.bodyEmphasis)
+        }
+    }
 }
 
 private fun bagBrandName(lines: List<CartLine>, quote: BagGroupQuote?): String {
@@ -634,7 +712,7 @@ internal fun BagOptionsMenu(
 }
 
 @Composable
-private fun BagBottomBar(c: Cart, shippingMinor: Int?, onCheckout: () -> Unit) {
+private fun BagBottomBar(c: Cart, shippingMinor: Int?, breakdown: ChargeBreakdown, onCheckout: () -> Unit) {
     val blocked = c.lines.any { it.isUnavailable }
     val clearance = LocalTabPillClearance.current
     val line = Color.yard.line
@@ -657,12 +735,14 @@ private fun BagBottomBar(c: Cart, shippingMinor: Int?, onCheckout: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Until every brand's delivery is priced: the items plus the fee and VAT (known
+                // already), "before delivery"; then the total checkout charges.
                 Text(
-                    "${if (shippingMinor == null) "Subtotal" else "Total"}, ${bagPlural(c.itemCount, "item")}",
+                    "${bagTotalLabel(shippingMinor, breakdown)}, ${bagPlural(c.itemCount, "item")}",
                     style = YardFonts.caption,
                     color = Color.yard.ink2,
                 )
-                BagAnimatedPrice(minor = c.subtotalMinor + (shippingMinor ?: 0), currency = c.currency)
+                BagAnimatedPrice(minor = bagTotalMinor(c, shippingMinor, breakdown), currency = c.currency)
             }
             YardButton(
                 "Checkout",
@@ -836,6 +916,14 @@ fun BagGroupFooter(
             PriceText(minor = subtotalMinor, currency = currency, style = YardFonts.bodyEmphasis)
         }
         when {
+            quote != null && quote.isPricedAtCheckout && quote.option(null) == null -> {
+                // Ships by courier: the courier prices the parcel once the address is in.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Courier, priced at checkout", style = YardFonts.callout, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("At checkout", style = YardFonts.bodyEmphasis, color = Color.yard.ink)
+                }
+                Text("Ships by courier: the courier prices delivery at checkout, once your address is in.", style = YardFonts.caption, color = Color.yard.ink3)
+            }
             quote != null -> {
                 val option = quote.option(null)
                 if (quote.unavailable || option == null) {

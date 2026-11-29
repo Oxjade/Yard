@@ -104,7 +104,7 @@ class OrderModelsTest {
 
         model.loadMore() // no cursor: no request
         assertEquals(2, requests.size)
-        assertEquals("1", requests[0].getHeader("X-Yard-Client"))
+        assertEquals("2", requests[0].getHeader("X-Yard-Client"))
     }
 
     @Test fun listEmptyAndErrorStates() = runTest {

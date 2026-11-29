@@ -105,6 +105,14 @@ data class OrderSummary(
     val currency: String = "USD",
     val subtotalMinor: Int = 0,
     val shippingMinor: Int = 0,
+    /**
+     * The shopper's VAT and Yard's buyer service fee on this order (0 on older orders). Paid by the
+     * shopper and kept by Yard: never part of the brand's earnings.
+     */
+    val vatMinor: Int = 0,
+    val vatRateBps: Int = 0,
+    val serviceFeeMinor: Int = 0,
+    /** subtotal + shipping + VAT + service fee. */
     val totalMinor: Int = 0,
     val refundedMinor: Int = 0,
     val itemCount: Int = 0,
@@ -446,6 +454,10 @@ data class OrderCheckout(
     val currency: String = "USD",
     val subtotalMinor: Int = 0,
     val shippingMinor: Int = 0,
+    /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts). */
+    val vatMinor: Int = 0,
+    val vatRateBps: Int = 0,
+    val serviceFeeMinor: Int = 0,
     val totalMinor: Int = 0,
     val orderIds: List<String> = emptyList(),
     val createdAt: String = "",

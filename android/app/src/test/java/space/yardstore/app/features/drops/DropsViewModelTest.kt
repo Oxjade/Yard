@@ -53,7 +53,7 @@ class DropsViewModelTest {
         assertTrue(paths.contains("/api/drops?phase=upcoming&limit=24"))
         assertTrue(paths.contains("/api/drops?phase=ended&limit=24"))
         assertTrue(paths.contains("/api/drops/me"))
-        assertTrue(requests.all { it.getHeader("X-Yard-Client") == "1" })
+        assertTrue(requests.all { it.getHeader("X-Yard-Client") == "2" })
 
         val groups = model.groups(Instant.now())
         assertEquals(listOf("drp_live"), groups.live.map { it.id })

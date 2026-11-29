@@ -38,6 +38,44 @@ object BagFixtures {
          "issues":[],"removedSample":0,"destination":{"country":"NG","city":"Lagos"}}
     """.trimIndent()
 
+    /** One brand that ships by courier, before the address: store pickup only, parcel pending. */
+    val CART_COURIER = """
+        {"id":"cart_1","currency":"NGN","itemCount":2,"subtotalMinor":2280000,
+         "lines":[${line("var_tee_m", "prd_tee", "brd_acme", "Acme Studio", "Boxy heavyweight tee", "Size M", 2, 1140000)}],
+         "groups":[{"brandId":"brd_acme","variantIds":["var_tee_m"],"subtotalMinor":2280000,
+           "shipping":{"brandId":"brd_acme","brandName":"Acme Studio","unavailable":false,"courierPending":true,"options":[
+             {"service":"pickup","label":"Acme store, Yaba","available":true,"priceMinor":0,"currency":"NGN","free":true,"key":"pickup"}]}}],
+         "issues":[],"removedSample":0,"destination":{"country":"NG","city":"Lagos"}}
+    """.trimIndent()
+
+    /** POST /api/shipping/quote with the address: two live couriers and the store pickup. */
+    val COURIER_QUOTE = """
+        {"groups":[{"brandId":"brd_acme","brand":{"id":"brd_acme","name":"Acme Studio"},"handling":[1,2],
+          "subtotal":{"amount":2280000,"currency":"NGN"},"unavailable":false,"quoteToken":"q1.x.y","courierAtCheckout":true,
+          "options":[
+            {"methodId":"c1","service":"standard","label":"GIG Logistics","available":true,"price":{"amount":310000,"currency":"NGN"},
+             "free":false,"transit":[1,3],"providerId":"courier:shipbubble","guaranteed":false,"key":"c:gig:standard",
+             "courier":{"name":"GIG Logistics","image":"https://cdn.example.com/gig.png","eta":"Within 2 days","expiresAt":"2026-11-29T12:00:00.000Z"}},
+            {"methodId":"c2","service":"express","label":"DHL","available":true,"price":{"amount":520000,"currency":"NGN"},
+             "free":false,"transit":[1,1],"providerId":"courier:shipbubble","guaranteed":false,"key":"c:dhl:express",
+             "courier":{"name":"DHL","image":null,"eta":null,"expiresAt":"2026-11-29T12:00:00.000Z"}},
+            {"methodId":"p1","service":"pickup","label":"Acme store, Yaba","available":true,"price":{"amount":0,"currency":"NGN"},
+             "free":true,"transit":[0,0],"providerId":"manual","guaranteed":false,"key":"pickup"}]}],
+         "computedAt":"2026-11-29T11:30:00.000Z","expiresAt":"2026-11-29T12:00:00.000Z"}
+    """.trimIndent()
+
+    const val COURIER_UNPRICED = "We couldn't get a courier price for this address right now. Check the address or try again in a moment."
+
+    /** The courier had no price for the address: store pickup only, with the reason. */
+    val COURIER_FAILED = """
+        {"groups":[{"brandId":"brd_acme","brand":{"id":"brd_acme","name":"Acme Studio"},"handling":[1,2],
+          "subtotal":{"amount":2280000,"currency":"NGN"},"unavailable":false,"quoteToken":"q1.x.y","courierAtCheckout":true,
+          "reason":"$COURIER_UNPRICED",
+          "options":[{"methodId":"p1","service":"pickup","label":"Acme store, Yaba","available":true,"price":{"amount":0,"currency":"NGN"},
+             "free":true,"transit":[0,0],"providerId":"manual","guaranteed":false,"key":"pickup"}]}],
+         "computedAt":"2026-11-29T11:30:00.000Z","expiresAt":"2026-11-29T12:00:00.000Z"}
+    """.trimIndent()
+
     fun checkout(
         status: String,
         authorizationUrl: String?,

@@ -95,7 +95,7 @@ class NotificationsRemotePushTest {
         assertEquals("POST", req.method)
         assertEquals("/api/devices", req.path)
         assertEquals("""{"platform":"android","token":"fcm-token-1","appVersion":"${BuildConfig.VERSION_NAME}"}""", req.body.readUtf8())
-        assertEquals("1", req.getHeader("X-Yard-Client"))
+        assertEquals("2", req.getHeader("X-Yard-Client"))
         assertEquals("https://yardstore.space", req.getHeader("Origin"))
         assertTrue(req.getHeader("Content-Type")!!.startsWith("application/json"))
     }
@@ -107,7 +107,7 @@ class NotificationsRemotePushTest {
         assertEquals("DELETE", req.method)
         assertEquals("/api/devices", req.path)
         assertEquals("""{"token":"fcm-token-1"}""", req.body.readUtf8())
-        assertEquals("1", req.getHeader("X-Yard-Client"))
+        assertEquals("2", req.getHeader("X-Yard-Client"))
         assertEquals("https://yardstore.space", req.getHeader("Origin"))
         assertTrue(req.getHeader("Content-Type")!!.startsWith("application/json"))
     }

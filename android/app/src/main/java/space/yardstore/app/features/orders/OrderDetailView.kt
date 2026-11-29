@@ -3,6 +3,7 @@
 
 package space.yardstore.app.features.orders
 
+import space.yardstore.app.core.models.Charges
 import space.yardstore.app.designsystem.components.YardCrossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -599,6 +600,12 @@ private fun OrderDetailsTab(order: OrderDetail, isCancelling: Boolean, onCancel:
                     "Shipping",
                     if (order.summary.shippingMinor > 0) Formatters.price(order.summary.shippingMinor, currency) else "Free",
                 )
+                if (order.summary.serviceFeeMinor > 0) {
+                    OrderSummaryLine("Service fee", Formatters.price(order.summary.serviceFeeMinor, currency))
+                }
+                if (order.summary.vatMinor > 0) {
+                    OrderSummaryLine(Charges.vatLabel(order.summary.vatRateBps), Formatters.price(order.summary.vatMinor, currency))
+                }
                 if (order.summary.refundedMinor > 0) {
                     OrderSummaryLine("Refunded", "−" + Formatters.price(order.summary.refundedMinor, currency))
                 }

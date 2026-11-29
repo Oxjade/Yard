@@ -202,7 +202,7 @@ class YouPhotoTest {
         assertEquals("POST", request.method)
         assertEquals("/api/account/photo", request.url.encodedPath)
         assertEquals("shopper", request.url.queryParameter("as"))
-        assertEquals("1", request.header("X-Yard-Client"))
+        assertEquals("2", request.header("X-Yard-Client"))
         assertNotNull(request.header("Origin"))
         val body = request.body!!
         assertTrue(body.contentType().toString().startsWith("multipart/form-data; boundary="))

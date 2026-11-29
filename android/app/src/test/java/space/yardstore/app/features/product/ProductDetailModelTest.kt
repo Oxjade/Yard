@@ -140,7 +140,7 @@ class ProductDetailModelTest {
         assertTrue(paths.any { it.startsWith("/api/catalog/products?brand=brd_1&sort=new&limit=9") })
         assertTrue(paths.any { it.startsWith("/api/catalog/products?category=tops&sort=new&limit=24") })
         assertTrue(paths.any { it == "/api/shipping/estimate?product=prd_1&to=NG&cur=NGN" })
-        requests.forEach { assertEquals("1", it.getHeader("X-Yard-Client")) }
+        requests.forEach { assertEquals("2", it.getHeader("X-Yard-Client")) }
     }
 
     @Test fun notFoundPhase() = runTest {

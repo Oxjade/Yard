@@ -13,6 +13,9 @@ import kotlinx.serialization.Serializable
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.models.Cart
 import space.yardstore.app.core.models.CartGroup
+import space.yardstore.app.core.models.ChargeBreakdown
+import space.yardstore.app.core.models.Charges
+import space.yardstore.app.core.models.ChargesConfig
 import space.yardstore.app.core.models.YardJson
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
@@ -47,7 +50,10 @@ class CheckoutModel(
     var postcode by mutableStateOf("")
     var country by mutableStateOf(BagMarkets.shipTo)
         private set
-    /** brandId → chosen service ("standard" / "express" / "pickup"). */
+    /**
+     * brandId → chosen option key ("standard" / "express" / "pickup", or "c:{courier}:{service}" for
+     * a live courier rate).
+     */
     var choices by mutableStateOf<Map<String, String>>(emptyMap())
         private set
     var method by mutableStateOf(BagPaymentMethod.Card)
@@ -63,6 +69,18 @@ class CheckoutModel(
     // region Remote
 
     val quotes: BagQuoteLoader = quotes ?: BagQuoteLoader(api)
+    /**
+     * Live courier quotes (POST /api/shipping/quote with the address) for the brands that ship by
+     * courier, by brandId. They count only for [courierKey] (the address and bag they answer).
+     */
+    var courierQuotes by mutableStateOf<Map<String, BagGroupQuote>>(emptyMap())
+        private set
+    var courierLoading by mutableStateOf(false)
+        private set
+    var courierError by mutableStateOf<APIError?>(null)
+        private set
+    var courierLoadedKey by mutableStateOf<String?>(null)
+        private set
     var options by mutableStateOf<BagCheckoutOptions?>(null)
         private set
     var optionsFailed by mutableStateOf(false)
@@ -165,10 +183,41 @@ class CheckoutModel(
     /** The cart priced in the charge currency (from the quote read). */
     val cart: Cart? get() = quotes.cart
 
-    fun option(brandId: String): BagQuoteOption? = quotes.quote(brandId)?.option(choices[brandId])
+    /** VAT and the buyer service fee config the server charges with (defaults until it loads). */
+    val chargesConfig: ChargesConfig get() = options?.charges ?: ChargesConfig.DEFAULTS
 
-    fun choose(brandId: String, service: String) {
-        choices = choices + (brandId to service)
+    /** The brands whose parcel is priced by a live courier (GET /api/cart marks them pending). */
+    val courierBrandIds: List<String>
+        get() {
+            val cart = cart ?: return emptyList()
+            return cart.groups.map { it.brandId }.filter { quotes.quote(it)?.courierPending == true }
+        }
+
+    /** A brand's quote: the live courier one once it answers this address, else the cart's. */
+    fun quote(brandId: String): BagGroupQuote? {
+        val q = courierQuotes[brandId]
+        if (q != null) {
+            val key = courierKey
+            if (key != null && key == courierLoadedKey) return q
+        }
+        return quotes.quote(brandId)
+    }
+
+    fun option(brandId: String): BagQuoteOption? = quote(brandId)?.option(choices[brandId])
+
+    /** [key] is the option's key ([BagQuoteOption.optionKey]), or a service. */
+    fun choose(brandId: String, key: String) {
+        choices = choices + (brandId to key)
+    }
+
+    /** Where a courier brand's prices are (the same for every courier brand in the bag). */
+    fun courierState(brandId: String): BagCourierState {
+        if (brandId !in courierBrandIds) return BagCourierState.NotCourier
+        val key = courierKey ?: return BagCourierState.WaitingForAddress
+        if (key == courierLoadedKey && courierQuotes[brandId] != null) return BagCourierState.Ready
+        if (courierLoading) return BagCourierState.Loading
+        courierError?.let { return BagCourierState.Failed(it.message) }
+        return BagCourierState.Loading
     }
 
     /** Shipping across brands, or null until every brand has an option. */
@@ -178,19 +227,36 @@ class CheckoutModel(
             if (cart.groups.isEmpty()) return null
             var sum = 0
             for (g in cart.groups) {
-                val q = quotes.quote(g.brandId) ?: return null
+                val q = quote(g.brandId) ?: return null
                 if (q.unavailable) return null
                 val o = q.option(choices[g.brandId]) ?: return null
-                sum += if (o.free) 0 else o.priceMinor
+                sum += o.chargedMinor
             }
             return sum
         }
 
-    val totalMinor: Int?
+    /**
+     * Items, delivery (0 until known: it's pass-through, outside the VAT base), the service fee and
+     * VAT for the delivery country, priced like the server (src/lib/charges.ts).
+     */
+    val charges: ChargeBreakdown?
         get() {
             val cart = cart ?: return null
-            val shipping = shippingMinor ?: return null
-            return cart.subtotalMinor + shipping
+            return Charges.compute(cart.subtotalMinor.toLong(), (shippingMinor ?: 0).toLong(), cart.currency, country, chargesConfig)
+        }
+
+    /** Items + delivery + service fee + VAT: the `expectedTotalMinor` Pay sends. Null until shipping is known. */
+    val totalMinor: Int?
+        get() {
+            if (shippingMinor == null) return null
+            return charges?.totalMinor?.toInt()
+        }
+
+    /** Any courier brand still waiting for its price (no address yet, or the courier is answering). */
+    val shippingAfterAddress: Boolean
+        get() = courierBrandIds.any {
+            val state = courierState(it)
+            state == BagCourierState.WaitingForAddress || state == BagCourierState.Loading
         }
 
     /** Why Pay can't go yet because of shipping or the cart (the website's shippingBlock). */
@@ -201,9 +267,17 @@ class CheckoutModel(
                 return "Some pieces in your bag aren't available any more. Remove them to continue."
             }
             for (g in cart.groups) {
-                val q = quotes.quote(g.brandId) ?: return "Shipping isn't ready for every brand yet."
+                val brand = brandName(g)
+                when (courierState(g.brandId)) {
+                    BagCourierState.WaitingForAddress -> return "$brand ships by courier, priced once your address is in."
+                    BagCourierState.Loading -> return "Getting courier prices for $brand…"
+                    is BagCourierState.Failed -> return "Couldn't get courier prices for $brand. Retry to continue."
+                    BagCourierState.NotCourier, BagCourierState.Ready -> Unit
+                }
+                val q = quote(g.brandId) ?: return "Shipping isn't ready for every brand yet."
                 if (q.unavailable || q.option(choices[g.brandId]) == null) {
-                    return "${brandName(g)} doesn't ship to ${countryInfo.name}. Remove its pieces or change the delivery country."
+                    if (q.shipsByCourier) return "$brand ships by courier. ${q.reason ?: "Its courier price isn't ready yet."}"
+                    return "$brand doesn't ship to ${countryInfo.name}. Remove its pieces or change the delivery country."
                 }
             }
             return null
@@ -211,7 +285,7 @@ class CheckoutModel(
 
     fun brandName(group: CartGroup): String {
         cart?.lines(group)?.firstOrNull { !it.brandName.isNullOrEmpty() }?.brandName?.let { return it }
-        val q = quotes.quote(group.brandId)
+        val q = quote(group.brandId)
         if (q != null && q.brandName.isNotEmpty()) return q.brandName
         return "This brand"
     }
@@ -305,6 +379,107 @@ class CheckoutModel(
 
     // endregion
 
+    // region Live courier quotes
+
+    /**
+     * The delivery address as Pay sends it (`shipTo`); null until contact and address pass the local
+     * rules (with a phone: no phone, no courier rates).
+     */
+    val shipToValue: BagStartCheckoutBody.ShipTo?
+        get() = if (localErrors.isEmpty()) makeShipTo() else null
+
+    private fun makeShipTo(): BagStartCheckoutBody.ShipTo {
+        val rules = countryInfo
+        val phoneValue = BagMarkets.parsePhone(phone, rules) ?: phone.trim()
+        val street = listOf(line1, line2).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+        val pc = postcode.trim().uppercase()
+        return BagStartCheckoutBody.ShipTo(
+            name = name.trim().take(80),
+            line1 = street.take(120),
+            city = BagMarkets.cityLine(city, region).take(60),
+            postalCode = if (pc.isEmpty()) null else pc.take(20),
+            country = country,
+            phone = phoneValue.ifEmpty { null },
+        )
+    }
+
+    /** The live courier quote request for the courier brands and this address (null: nothing to ask). */
+    val courierRequest: BagShippingQuoteBody?
+        get() {
+            val cart = cart ?: return null
+            if (quotes.loadedKey == null) return null
+            val ids = courierBrandIds
+            if (ids.isEmpty()) return null
+            val shipTo = shipToValue ?: return null
+            val phone = shipTo.phone
+            if (phone == null || phone.length < 6) return null
+            val groups = cart.groups.filter { it.brandId in ids }.mapNotNull { g ->
+                val lines = cart.lines(g).mapNotNull { l ->
+                    val productId = l.productId
+                    if (productId == null || l.isUnavailable) null else BagShippingQuoteBody.Line(productId, l.variantId, l.qty.coerceIn(1, 20))
+                }
+                if (lines.isEmpty()) null else BagShippingQuoteBody.Group(g.brandId, lines)
+            }
+            if (groups.isEmpty()) return null
+            val address = BagShippingQuoteBody.Address(name = shipTo.name, phone = phone, line1 = shipTo.line1, city = shipTo.city, postcode = shipTo.postalCode)
+            return BagShippingQuoteBody(to = country, city = quoteCity, currency = chargeCurrency, groups = groups, address = address)
+        }
+
+    /** Identifies [courierRequest] (null when there's none): the courier quotes count only for it. */
+    val courierKey: String?
+        get() {
+            val body = courierRequest ?: return null
+            return runCatching { YardJson.encodeToString(BagShippingQuoteBody.serializer(), body) }.getOrNull()
+        }
+
+    /**
+     * Asks the courier for this address (POST /api/shipping/quote with `address`). Without a request
+     * (no courier brand, or the address isn't complete) the old answer is dropped.
+     */
+    suspend fun loadCourierQuotes() {
+        val body = courierRequest
+        val key = courierKey
+        if (body == null || key == null) {
+            courierQuotes = emptyMap()
+            courierLoadedKey = null
+            courierError = null
+            return
+        }
+        courierLoading = true
+        courierError = null
+        try {
+            val answer = api.post<BagShippingQuoteResponse>("/api/shipping/quote", body = body)
+            val map = answer.groups.map { it.normalized() }.associateBy { it.brandId }
+            // The address or bag changed while this was in flight: a newer request follows.
+            if (courierKey != key) return
+            courierQuotes = map
+            courierLoadedKey = key
+            // A chosen option the courier no longer offers falls back to the default (store pickup when it's all there is).
+            var next = choices
+            for ((brandId, q) in map) {
+                val picked = next[brandId] ?: continue
+                if (q.options.none { it.available && it.optionKey == picked }) next = next - brandId
+            }
+            choices = next
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: APIError) {
+            if (!e.isCancelled) courierError = e
+        } catch (e: Exception) {
+            courierError = APIError.network(e)
+        } finally {
+            courierLoading = false
+        }
+    }
+
+    /** The cart's quotes, then the courier's for the address (after a "prices changed" answer). */
+    suspend fun reloadAllQuotes() {
+        loadQuotes()
+        loadCourierQuotes()
+    }
+
+    // endregion
+
     // region Pay
 
     fun pay() {
@@ -343,20 +518,9 @@ class CheckoutModel(
         CheckoutDraft(name, phone, line1, line2, city, region, postcode, country).save()
         BagMarkets.shipToCity = city
 
-        val rules = countryInfo
-        val phoneValue = BagMarkets.parsePhone(phone, rules) ?: phone.trim()
-        val street = listOf(line1, line2).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
-        val pc = postcode.trim().uppercase()
-        val shipTo = BagStartCheckoutBody.ShipTo(
-            name = name.trim().take(80),
-            line1 = street.take(120),
-            city = BagMarkets.cityLine(city, region).take(60),
-            postalCode = if (pc.isEmpty()) null else pc.take(20),
-            country = country,
-            phone = phoneValue.ifEmpty { null },
-        )
+        val shipTo = makeShipTo()
         val shipping = cart.groups.mapNotNull { g ->
-            option(g.brandId)?.let { BagStartCheckoutBody.Choice(brandId = g.brandId, service = it.service) }
+            option(g.brandId)?.let { BagStartCheckoutBody.Choice.of(g.brandId, it) }
         }
         var body = BagStartCheckoutBody(idempotencyKey = "", currency = chargeCurrency, shipTo = shipTo, shipping = shipping)
 
@@ -400,12 +564,12 @@ class CheckoutModel(
         }
         if (e.isConflict) {
             placeError = e.message
-            viewModelScope.launch { loadQuotes() }
+            viewModelScope.launch { reloadAllQuotes() }
             return
         }
         if (e.status == 400 && e.fields.keys.any { it.startsWith("shipping.") }) {
             placeError = "Your cart changed since you last looked. Check it and place your order again."
-            viewModelScope.launch { loadQuotes() }
+            viewModelScope.launch { reloadAllQuotes() }
             return
         }
         if (e.status == 0) {

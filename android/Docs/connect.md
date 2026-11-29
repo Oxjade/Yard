@@ -27,7 +27,7 @@ sign-in back with a single-use code that the app exchanges itself. Code: `featur
 4. Exchange, from the app's own HTTP client (so the cookie lands in the app's jar):
    ```
    POST /api/auth/oauth/app-exchange
-   Origin: https://yardstore.space · X-Yard-Client: 1 · Content-Type: application/json
+   Origin: https://yardstore.space · X-Yard-Client: 2 · Content-Type: application/json
    {"code":"<code>","verifier":"<verifier>"}
    ```
    - 200 `{ "result": "signed_in", "isNew": true|false, … }` + `Set-Cookie: yard_s=…` → the app then

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import space.yardstore.app.core.models.Cart
+import space.yardstore.app.core.models.ChargesConfig
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.HTTPMethod
@@ -16,7 +17,8 @@ import kotlin.coroutines.cancellation.CancellationException
 // Mirrors BagAPI.swift.
 //
 //   GET  /api/cart?currency=&to=&city=     → the cart, with per-brand shipping quotes (+ arrival estimates)
-//   GET  /api/checkout/options             → { mode: off|stub|test|live, provider, currencies }
+//   GET  /api/checkout/options             → { mode: off|stub|test|live, provider, currencies, charges }
+//   POST /api/shipping/quote               → per-brand quotes; with `address` (signed in) live courier rates
 //   POST /api/checkout                     → BagCheckout (201 new / 200 same idempotency key)
 //   GET  /api/checkout/{id}                → BagCheckout
 //   POST /api/checkout/{id}/verify         → BagCheckout (asks the provider; payment.providerStatus while pending)
@@ -32,6 +34,19 @@ data class BagEstimate(
     val rangeText: String? get() = BagMarkets.arrivalRange(arrivalFrom, arrivalTo)
 }
 
+/** POST /api/shipping/quote sends `price: { amount, currency }` where GET /api/cart sends `priceMinor` + `currency`. */
+@Serializable
+data class BagPrice(val amount: Int = 0, val currency: String = "USD")
+
+/** A live courier rate's courier (QuoteOptionDto.courier). */
+@Serializable
+data class BagCourierInfo(
+    val name: String = "Courier",
+    val image: String? = null,
+    val eta: String? = null,
+    val expiresAt: String? = null,
+)
+
 @Serializable
 data class BagQuoteOption(
     /** "standard" | "express" | "pickup". */
@@ -43,8 +58,28 @@ data class BagQuoteOption(
     val currency: String = "USD",
     val free: Boolean = false,
     val estimate: BagEstimate? = null,
+    /**
+     * What the shopper picks: the service for a brand's own rates, "c:{courier}:{service}" for a
+     * live courier rate (absent from older answers: the service is the key then).
+     */
+    val key: String? = null,
+    /** Business days in transit. */
+    val transit: List<Int>? = null,
+    /** A live courier rate: the courier, its own ETA words and until when the price is held. */
+    val courier: BagCourierInfo? = null,
+    /** The quote route's price (see [normalized]). */
+    val price: BagPrice? = null,
 ) {
-    val id: String get() = service
+    /** The choice id the server expects (`optionKey` on the website). */
+    val optionKey: String get() = key?.takeIf { it.isNotEmpty() } ?: service
+    val id: String get() = optionKey
+    val isCourier: Boolean get() = courier != null
+
+    /** What delivery costs with this option (0 when free). */
+    val chargedMinor: Int get() = if (free) 0 else priceMinor
+
+    /** The quote route's `price` moved into `priceMinor` / `currency`. */
+    fun normalized(): BagQuoteOption = price?.let { copy(priceMinor = it.amount, currency = it.currency, price = null) } ?: this
 
     /** "Est. arrival 11–16 Nov", "Est. ready 11 Nov" (pickup) or null. */
     val arrivalText: String?
@@ -57,6 +92,25 @@ data class BagQuoteOption(
             val range = estimate?.rangeText ?: return null
             return "Est. arrival $range"
         }
+
+    /** The second line under a courier or pickup option (the website's ShippingStep copy). */
+    val detailNote: String?
+        get() {
+            if (service == "pickup") return "Collect from the brand's store"
+            val c = courier ?: return null
+            if (!c.eta.isNullOrEmpty()) return "Courier: ${c.eta}"
+            val t = transit
+            if (t != null && t.size == 2) return "Courier, ${businessDays(t[0], t[1])} in transit"
+            return "Courier"
+        }
+
+    companion object {
+        /** "2 business days", "2–4 business days". */
+        fun businessDays(low: Int, high: Int): String {
+            if (low == high) return if (low == 1) "1 business day" else "$low business days"
+            return "$low–$high business days"
+        }
+    }
 }
 
 @Serializable
@@ -66,17 +120,90 @@ data class BagGroupQuote(
     val unavailable: Boolean = false,
     val reason: String? = null,
     val options: List<BagQuoteOption> = emptyList(),
+    /** The brand ships with a live courier: its prices come once the full address is in (checkout). */
+    val courierAtCheckout: Boolean = false,
+    /** Its parcel delivery is priced by the courier at checkout (no address yet): "At checkout", not a number. */
+    val courierPending: Boolean = false,
+    /** The quote route sends `brand: { name }` instead of `brandName` (see [normalized]). */
+    val brand: BrandRef? = null,
 ) {
+    @Serializable
+    data class BrandRef(val name: String? = null)
+
+    /** Ships by courier (GET /api/cart marks only `courierPending`; a pending group ships by courier too). */
+    val shipsByCourier: Boolean get() = courierAtCheckout || courierPending
+
+    /** The parcel waits for the courier's price (no address yet). */
+    val isPricedAtCheckout: Boolean get() = courierPending && !unavailable
+
+    /** The quote route's shape moved into the cart's (brand name, option prices). */
+    fun normalized(): BagGroupQuote = copy(
+        brandName = brandName.ifEmpty { brand?.name.orEmpty() },
+        options = options.map { it.normalized() },
+        brand = null,
+    )
+
     /**
-     * The option for a chosen service when offered, else standard, else the first non-pickup one
-     * (the website's optionFor).
+     * The option a bag or checkout prices for a brand (the website's optionFor + priceCart): the
+     * chosen one (by key, or by service for a brand's own rates) when offered, else standard (the
+     * cheapest courier when couriers price it), else the first parcel option; and for a courier
+     * brand the courier couldn't price for the address, its store pickup.
      */
-    fun option(service: String?): BagQuoteOption? {
+    fun option(choice: String?): BagQuoteOption? {
         val available = options.filter { it.available }
-        if (service != null) available.firstOrNull { it.service == service }?.let { return it }
-        return available.firstOrNull { it.service == "standard" } ?: available.firstOrNull { it.service != "pickup" }
+        if (!choice.isNullOrEmpty()) {
+            available.firstOrNull { it.optionKey == choice }?.let { return it }
+            available.firstOrNull { it.service == choice && !it.isCourier }?.let { return it }
+        }
+        (available.firstOrNull { it.service == "standard" } ?: available.firstOrNull { it.service != "pickup" })?.let { return it }
+        if (shipsByCourier && !courierPending) return available.firstOrNull { it.service == "pickup" }
+        return null
     }
 }
+
+// region Live courier quotes (checkout, with the address)
+
+/** POST /api/shipping/quote body (quoteBody, strict: null optionals are left out). */
+@Serializable
+data class BagShippingQuoteBody(
+    val to: String,
+    val city: String? = null,
+    val currency: String,
+    val groups: List<Group>,
+    val address: Address,
+) {
+    @Serializable
+    data class Line(val productId: String, val variantId: String, val qty: Int)
+
+    @Serializable
+    data class Group(val brandId: String, val lines: List<Line>)
+
+    /**
+     * The full delivery address: live courier rates need it. Sent exactly as Pay sends `shipTo`, so
+     * the courier price held for this address is the one charged.
+     */
+    @Serializable
+    data class Address(val name: String, val phone: String, val line1: String, val city: String, val postcode: String? = null)
+}
+
+/** POST /api/shipping/quote answer: one group per brand asked for. */
+@Serializable
+data class BagShippingQuoteResponse(val groups: List<BagGroupQuote> = emptyList())
+
+/** The checkout's live courier prices, for the brands that ship by courier, once the address is in. */
+sealed interface BagCourierState {
+    /** No brand in the bag ships by courier. */
+    data object NotCourier : BagCourierState
+    /** The address isn't complete yet: the courier prices delivery once it is. */
+    data object WaitingForAddress : BagCourierState
+    data object Loading : BagCourierState
+    /** The quote request itself failed (network, server): say so with Retry. */
+    data class Failed(val message: String) : BagCourierState
+    /** The courier answered (its options, or its reason why not, are in the group's quote). */
+    data object Ready : BagCourierState
+}
+
+// endregion
 
 /** Only the per-brand quotes of GET /api/cart (decoded from the same body as `Cart`). */
 @Serializable
@@ -162,8 +289,24 @@ data class BagCheckoutOptions(
     /** "paystack" | "bachs" | "stub" | "off". */
     val provider: String = "paystack",
     val currencies: List<String> = listOf("NGN"),
+    /** The VAT rate and buyer service fee the server charges (src/lib/charges.ts); an older server sends none: the defaults. */
+    val charges: ChargesConfig = ChargesConfig.DEFAULTS,
 ) {
     companion object {
+        @Volatile private var cachedCharges: ChargesConfig? = null
+
+        /** The charges config for the bag (no payment state needed); the defaults when it can't load. */
+        suspend fun loadCharges(api: APIClient = APIClient.shared): ChargesConfig {
+            cachedCharges?.let { return it }
+            return try {
+                api.get<BagCheckoutOptions>("/api/checkout/options").charges.also { cachedCharges = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ChargesConfig.DEFAULTS
+            }
+        }
+
         /**
          * The server's PAYMENTS_OFF_MESSAGE (src/server/payments/config.ts); POST /api/checkout answers
          * 503 with the same words while payments are off.
@@ -181,6 +324,10 @@ data class BagCheckout(
     val currency: String = "USD",
     val subtotalMinor: Int = 0,
     val shippingMinor: Int = 0,
+    /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers). */
+    val vatMinor: Int = 0,
+    val vatRateBps: Int = 0,
+    val serviceFeeMinor: Int = 0,
     val totalMinor: Int = 0,
     val orderIds: List<String> = emptyList(),
     val failureReason: String? = null,
@@ -226,8 +373,15 @@ data class BagStartCheckoutBody(
         val phone: String? = null,
     )
 
+    /** `option`: the chosen option's key when it isn't the service itself (a live courier rate, "c:{courier}:{service}"). */
     @Serializable
-    data class Choice(val brandId: String, val service: String)
+    data class Choice(val brandId: String, val service: String, val option: String? = null) {
+        companion object {
+            /** The choice for an option: its service, plus its key when that differs. */
+            fun of(brandId: String, o: BagQuoteOption): Choice =
+                Choice(brandId = brandId, service = o.service, option = o.optionKey.takeIf { it != o.service })
+        }
+    }
 }
 
 // endregion

@@ -43,7 +43,7 @@ class AroundViewModelTest {
 
         val placesReq = server.takeRequest()
         assertEquals("/api/around/places?scope=world", placesReq.path)
-        assertEquals("1", placesReq.getHeader("X-Yard-Client"))
+        assertEquals("2", placesReq.getHeader("X-Yard-Client"))
         assertEquals("/api/catalog/brands?limit=60&offset=0", server.takeRequest().path)
 
         val store = model.place("loc_lagos_thread_ikoyi")!!

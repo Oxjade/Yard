@@ -146,7 +146,7 @@ class YouAccountTest {
         assertEquals("""{"name":"Ada N."}""", req.body.readUtf8())
         assertEquals("shopper", req.requestUrl!!.queryParameter("as"))
         assertEquals("application/json", req.getHeader("Content-Type")?.substringBefore(';'))
-        assertEquals("1", req.getHeader("X-Yard-Client"))
+        assertEquals("2", req.getHeader("X-Yard-Client"))
         assertEquals("Ada N.", m.account!!.name)
         assertNull(m.nameError)
     }

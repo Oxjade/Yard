@@ -52,8 +52,9 @@ typealias Query = List<Pair<String, String?>>
  * The one HTTP client for the Yard API. Mirrors `Core/Networking/APIClient.swift`.
  *
  * - Base URL: [Config.baseUrl]; pass paths like `"/api/catalog/products"`.
- * - Headers: `X-Yard-Client: 1` on every request; `Origin` + `Content-Type: application/json`
- *   on every non-GET (the server's CSRF rule).
+ * - Headers: `X-Yard-Client: 2` on every request ([CLIENT_VERSION]: this app prices the service
+ *   fee, VAT and live courier delivery; the server keeps apps sending `1` on the old totals);
+ *   `Origin` + `Content-Type: application/json` on every non-GET (the server's CSRF rule).
  * - Cookies: a persistent [CookieJar] ([PersistentCookieJar]), so the session cookie (`yard_s`)
  *   survives restarts.
  * - Errors: throws [APIError] (server `{error:{code,message,fields}}` decoded; show `.message`).
@@ -84,7 +85,14 @@ class APIClient(
             instance = client
         }
 
-        /** Builds the OkHttp client Yard uses: 30 s timeouts, `X-Yard-Client: 1` on every request. */
+        /**
+         * The `X-Yard-Client` value every request carries. "2" = an app that shows and pays the buyer
+         * service fee and VAT and prices courier brands by the courier (src/lib/charges.ts,
+         * docs/SHIPPING.md); requests with "1" (older apps) get no fee or VAT.
+         */
+        const val CLIENT_VERSION = "2"
+
+        /** Builds the OkHttp client Yard uses: 30 s timeouts, `X-Yard-Client: 2` on every request. */
         fun buildHttpClient(cookieJar: CookieJar): OkHttpClient = OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .connectTimeout(30, TimeUnit.SECONDS)
@@ -96,7 +104,7 @@ class APIClient(
                 if (request.header("X-Yard-Client") != null) {
                     chain.proceed(request)
                 } else {
-                    chain.proceed(request.newBuilder().header("X-Yard-Client", "1").build())
+                    chain.proceed(request.newBuilder().header("X-Yard-Client", CLIENT_VERSION).build())
                 }
             }
             .build()
@@ -213,7 +221,7 @@ class APIClient(
         }
         return Request.Builder()
             .url(buildUrl(path, query))
-            .header("X-Yard-Client", "1")
+            .header("X-Yard-Client", CLIENT_VERSION)
             .header("Accept", "application/json")
             .header("Origin", Config.origin)
             .method(method.name, builder.build())
@@ -227,7 +235,7 @@ class APIClient(
     fun makeRequest(method: HTTPMethod, path: String, query: Query = emptyList(), body: Any? = null): Request {
         val builder = Request.Builder()
             .url(buildUrl(path, query))
-            .header("X-Yard-Client", "1")
+            .header("X-Yard-Client", CLIENT_VERSION)
             .header("Accept", "application/json")
         val requestBody: RequestBody? = when {
             body != null -> encodeBody(body).toRequestBody(JSON_MEDIA)

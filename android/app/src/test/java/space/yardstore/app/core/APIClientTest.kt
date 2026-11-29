@@ -42,7 +42,7 @@ class APIClientTest {
         assertNull(page.nextOffset)
         val req = server.takeRequest()
         assertEquals("GET", req.method)
-        assertEquals("1", req.getHeader("X-Yard-Client"))
+        assertEquals("2", req.getHeader("X-Yard-Client"))
         assertNull(req.getHeader("Origin"))
         assertEquals("/api/catalog/products?q=a%2Bb%20c&ids=1&ids=2", req.path)
     }
