@@ -857,7 +857,7 @@ fun InboxConversationRow(conversation: InboxConversation, modifier: Modifier = M
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         verticalAlignment = Alignment.Top,
     ) {
-        if (c.isSupport) YardSupportMark(size = 52.dp) else BrandAvatar(name = c.brand.name, size = 52.dp, verified = c.brand.verified)
+        if (c.isSupport) YardSupportMark(size = 52.dp) else BrandAvatar(name = c.brand.name, logoUrl = c.brand.logoUrl, size = 52.dp, verified = c.brand.verified)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Text(

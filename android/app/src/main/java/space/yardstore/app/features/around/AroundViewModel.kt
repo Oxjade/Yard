@@ -58,7 +58,7 @@ class AroundViewModel(
 
     fun place(id: String): AroundPlace? = places.firstOrNull { it.id == id }
 
-    fun logoUrl(place: AroundPlace): String? = logos[place.brand.id]
+    fun logoUrl(place: AroundPlace): String? = place.brand.logoUrl ?: logos[place.brand.id]
 
     // region Loading
 
@@ -84,11 +84,14 @@ class AroundViewModel(
         }
     }
 
-    /** Logos for the brands on the map: the public directory, up to three pages of 60. */
+    /**
+     * Logos for the brands on the map the place read sent none for (older servers): the public
+     * directory, up to three pages of 60. Nothing is fetched when every place carries its logo.
+     */
     private suspend fun loadLogos() {
         if (logosLoaded || places.isEmpty()) return
         logosLoaded = true
-        val wanted = places.map { it.brand.id }.toSet()
+        val wanted = places.filter { it.brand.logoSrc == null }.map { it.brand.id }.toSet()
         val found = mutableMapOf<String, String>()
         var offset: Int? = 0
         var pages = 0

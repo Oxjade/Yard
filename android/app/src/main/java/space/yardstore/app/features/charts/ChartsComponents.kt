@@ -295,7 +295,7 @@ fun ChartsPodiumCard(
             if (imageUrl != null) {
                 RemoteImage(imageUrl, Modifier.fillMaxSize(), maxPixelSize = if (lead) 1200 else 700)
             } else {
-                BrandAvatar(entry.brand.name, size = if (lead) 72.dp else 48.dp)
+                BrandAvatar(entry.brand.name, logoUrl = entry.brand.logoUrl, size = if (lead) 72.dp else 48.dp)
             }
             // Rank tab
             RollingValue(
@@ -327,7 +327,7 @@ fun ChartsPodiumCard(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
                 if (lead) {
-                    BrandAvatar(entry.brand.name, size = 36.dp, verified = entry.drop == null && entry.brand.verified)
+                    BrandAvatar(entry.brand.name, logoUrl = entry.brand.logoUrl, size = 36.dp, verified = entry.drop == null && entry.brand.verified)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -397,7 +397,7 @@ fun ChartsRow(entry: ChartEntry, period: ChartPeriod, modifier: Modifier = Modif
         if (dropImage != null) {
             RemoteImage(dropImage, Modifier.size(44.dp).clip(YardShapes.small), maxPixelSize = 160)
         } else {
-            BrandAvatar(entry.brand.name, size = 44.dp, verified = entry.brand.verified)
+            BrandAvatar(entry.brand.name, logoUrl = entry.brand.logoUrl, size = 44.dp, verified = entry.brand.verified)
         }
 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -522,7 +522,7 @@ fun ChartsSponsoredStrip(items: List<ChartSponsored>, modifier: Modifier = Modif
                 if (url != null) {
                     RemoteImage(url, Modifier.size(52.dp).clip(YardShapes.small), maxPixelSize = 200)
                 } else {
-                    BrandAvatar(item.brand.name, size = 52.dp)
+                    BrandAvatar(item.brand.name, logoUrl = item.brand.logoUrl, size = 52.dp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(item.drop?.name ?: item.brand.name, style = YardFonts.headline, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

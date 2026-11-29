@@ -569,7 +569,7 @@ private fun ProductBrandRow(brand: BrandSummary, onToggleFollow: (BrandSummary) 
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
-            BrandAvatar(brand.name, size = 44.dp, verified = brand.verified)
+            BrandAvatar(brand.name, logoUrl = brand.logoUrl, size = 44.dp, verified = brand.verified)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(

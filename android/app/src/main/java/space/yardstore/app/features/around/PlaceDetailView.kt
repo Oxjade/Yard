@@ -330,7 +330,7 @@ private fun PlaceHeader(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BrandAvatar(name = p.brand.name, logoUrl = logoUrl, size = 48.dp, verified = p.brand.verified)
+                BrandAvatar(name = p.brand.name, logoUrl = p.brand.logoUrl ?: logoUrl, size = 48.dp, verified = p.brand.verified)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(p.brand.name, style = YardFonts.headline, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(p.name, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

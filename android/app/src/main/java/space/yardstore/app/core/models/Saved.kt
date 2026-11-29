@@ -1,6 +1,7 @@
 package space.yardstore.app.core.models
 
 import kotlinx.serialization.Serializable
+import space.yardstore.app.core.Config
 
 // Follows and the wishlist (src/server/follows/index.ts). All need a signed-in shopper except counts.
 // Mirrors Models/Saved.swift.
@@ -27,8 +28,11 @@ data class FollowedBrand(
     val verified: Boolean = false,
     /** Public follower count (baseline + real follows). */
     val followers: Int = 0,
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
 ) {
     val id: String get() = brandId
+    val logoUrl: String? get() = Config.url(logoSrc)
 }
 
 /** POST/DELETE /api/follows result. */

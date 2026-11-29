@@ -161,7 +161,7 @@ fun SearchBrandRow(brand: SearchBrandHit, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BrandAvatar(name = brand.name, size = 44.dp)
+        BrandAvatar(name = brand.name, logoUrl = brand.logoUrl, size = 44.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(brand.name, style = YardFonts.bodyEmphasis, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             brand.locationText?.let {

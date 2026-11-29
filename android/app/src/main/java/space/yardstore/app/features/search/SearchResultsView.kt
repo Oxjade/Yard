@@ -249,7 +249,7 @@ private fun SearchResultsBrandsRow(brands: List<SearchBrandHit>, modifier: Modif
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BrandAvatar(name = brand.name, size = 32.dp)
+                    BrandAvatar(name = brand.name, logoUrl = brand.logoUrl, size = 32.dp)
                     Column {
                         Text(
                             brand.name,

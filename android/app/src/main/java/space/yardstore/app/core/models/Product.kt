@@ -75,7 +75,11 @@ data class BrandSummary(
     val forSale: Boolean = true,
     /** The brand has a published storefront (its name can link to the brand profile). */
     val hasStorefront: Boolean = true,
-)
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
+) {
+    val logoUrl: String? get() = Config.url(logoSrc)
+}
 
 /** A public product (PublicProductDto + brand). */
 @Serializable

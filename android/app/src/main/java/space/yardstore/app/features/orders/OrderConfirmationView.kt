@@ -428,7 +428,7 @@ private fun OrderConfirmationBrandSection(order: OrderSummary) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        BrandAvatar(order.brand.name, size = 40.dp)
+        BrandAvatar(order.brand.name, logoUrl = order.brand.logoUrl, size = 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(order.brand.name, style = YardFonts.headline, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(order.itemsTitle, style = YardFonts.callout, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

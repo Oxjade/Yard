@@ -1,6 +1,7 @@
 package space.yardstore.app.features.inbox
 
 import kotlinx.serialization.Serializable
+import space.yardstore.app.core.Config
 import space.yardstore.app.core.Formatters
 import space.yardstore.app.core.models.YardDate
 import java.time.Instant
@@ -22,9 +23,12 @@ data class InboxBrandRef(
     val name: String = "",
     val verified: Boolean = false,
     val mark: InboxBrandMark? = null,
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
 ) {
     /** `mark.text`: the brand's 1–3 letter mark (monogram fallback). */
     val markText: String? get() = mark?.text
+    val logoUrl: String? get() = Config.url(logoSrc)
 }
 
 /** `conversationSummary.lastMessage`. */

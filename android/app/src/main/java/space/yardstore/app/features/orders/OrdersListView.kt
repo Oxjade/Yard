@@ -474,7 +474,7 @@ fun OrderSummaryRow(order: OrderSummary, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        BrandAvatar(order.brand.name, size = 44.dp)
+        BrandAvatar(order.brand.name, logoUrl = order.brand.logoUrl, size = 44.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
             Text(order.brand.name, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(order.itemsTitle, style = YardFonts.bodyEmphasis, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

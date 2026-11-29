@@ -152,7 +152,10 @@ data class ChartBrand(
     val category: String = "",
     @Serializable(with = ChartImageRefLenient::class)
     val cover: ChartImageRef? = null,
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
 ) {
+    val logoUrl: String? get() = Config.url(logoSrc)
     /** "Streetwear, Lagos". */
     val originText: String get() = listOf(category, city).filter { it.isNotEmpty() }.joinToString(", ")
 }

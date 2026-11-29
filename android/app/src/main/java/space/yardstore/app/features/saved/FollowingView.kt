@@ -572,7 +572,7 @@ private fun FollowingBrandCell(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
-                BrandAvatar(brand.name, Modifier.alpha(if (isFollowing) 1f else 0.5f), size = 64.dp, verified = brand.verified)
+                BrandAvatar(brand.name, Modifier.alpha(if (isFollowing) 1f else 0.5f), logoUrl = brand.logoUrl, size = 64.dp, verified = brand.verified)
                 Text(
                     brand.name,
                     style = YardFonts.captionEmphasis,

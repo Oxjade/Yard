@@ -105,7 +105,11 @@ data class AroundBrand(
     val name: String = "A Yard brand",
     val verified: Boolean = false,
     val mark: AroundMark? = null,
-)
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
+) {
+    val logoUrl: String? get() = Config.url(logoSrc)
+}
 
 @Serializable
 data class AroundImage(

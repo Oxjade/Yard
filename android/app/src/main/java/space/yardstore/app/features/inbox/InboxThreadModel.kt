@@ -143,6 +143,7 @@ class InboxThreadModel private constructor(
                 brandName = conversation.brand.name
                 brandHandle = conversation.brand.handle
                 brandVerified = conversation.brand.verified
+                brandLogoUrl = conversation.brand.logoUrl
                 phase = Phase.Ready
                 loadedBrandInfo = true
             }
@@ -342,6 +343,7 @@ class InboxThreadModel private constructor(
         if (brandName.isEmpty() || !loadedBrandInfo) brandName = c.brand.name
         if (c.brand.handle.isNotEmpty()) brandHandle = c.brand.handle
         brandVerified = c.brand.verified
+        c.brand.logoUrl?.let { brandLogoUrl = it }
     }
 
     /** The brand's name, handle and logo from its public storefront (one cached GET). */
@@ -354,7 +356,7 @@ class InboxThreadModel private constructor(
             val b = InboxAPI.brand(id)
             if (brandName.isEmpty()) brandName = b.name
             if (brandHandle.isNullOrEmpty()) brandHandle = b.handle
-            brandLogoUrl = b.logoUrl
+            b.logoUrl?.let { brandLogoUrl = it }
             if (conversation == null) brandVerified = b.verified
         } catch (e: CancellationException) {
             throw e

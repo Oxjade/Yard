@@ -60,8 +60,11 @@ data class SearchBrandHit(
     val name: String = "",
     val city: String? = null,
     val country: String? = null,
+    /** `logoSrc`: the brand's public logo (`/api/media/<id>`), or null (absent) for its initials. */
+    val logoSrc: String? = null,
 ) {
     val id: String get() = brandId
+    val logoUrl: String? get() = Config.url(logoSrc)
 
     val locationText: String?
         get() {
