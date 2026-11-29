@@ -267,6 +267,9 @@ export async function financeOverview() {
         /** Shopper charges (Yard's, src/lib/charges.ts): VAT owed to the tax authority, and the buyer service fee. */
         vatPayableMinor: p("vat_payable"),
         serviceFeesMinor: p("platform_service_fees"),
+        /** Yard's courier handling charge (revenue) and the Bachs fees of courier wallet top-ups paid from it (expense). */
+        courierHandlingMinor: p("platform_courier_handling"),
+        courierTransferFeesMinor: p("courier_transfer_fees"),
         brandPendingMinor: l("brand_pending"),
         brandAvailableMinor: l("brand_available"),
         brandReserveMinor: l("brand_reserve"),

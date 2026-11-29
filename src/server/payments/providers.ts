@@ -218,7 +218,8 @@ export const BACHS_ONE_REFUND_MESSAGE =
 
 type BachsError = { error_code?: string; code?: string; message?: string; detail?: string; error?: string | { message?: string; code?: string } }
 
-async function bachs<T>(cfg: BachsConfig, method: "GET" | "POST", path: string, body?: unknown, idempotencyKey?: string, timeoutMs = 15_000): Promise<T> {
+/** One Bachs API call with the configured key (Bearer), JSON in and out, a timeout and Yard's error mapping (ProviderError.definitive = Bachs read the request and refused it). */
+export async function bachs<T>(cfg: BachsConfig, method: "GET" | "POST", path: string, body?: unknown, idempotencyKey?: string, timeoutMs = 15_000): Promise<T> {
   let res: Response
   try {
     res = await fetch(cfg.apiBase + path, {

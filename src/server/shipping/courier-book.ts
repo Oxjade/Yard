@@ -15,8 +15,10 @@ import { postCourierBooked } from "../ledger"
 import { log } from "../log"
 import { notify, notifyAdmins } from "../notify"
 import { addEvent, announce, emailCustomer, lockOrder, orderUrl, syncFulfilment, type OrderActor } from "../orders/core"
-import { absorbDecision, bookRefusal, eventForCourierStatus, shipmentStateFor, tokenUsable, type CourierChoice } from "./courier-core"
+import { absorbDecision, bookRefusal, courierShopperPrice, eventForCourierStatus, shipmentStateFor, tokenUsable, type CourierChoice } from "./courier-core"
 import { courierSettingsFor, invalidateCourierSettings, noteCourierFailure, quoteFor, storedQuote, type ShopperAddress } from "./courier-quote"
+import { fundBeforeBooking } from "./courier-topup"
+import { FUNDING_MESSAGE } from "./courier-topup-core"
 import { recordCarrierShipment } from "./orders"
 import { loadBrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
@@ -29,6 +31,10 @@ import { CourierError, type CourierProvider, type CourierRate, type CourierTrack
  * before the provider is called, so a double click, a second tab or a second member never books
  * twice. The provider call runs outside any transaction; its outcome is written in a second one
  * (shipment booked, ledger: courier wallet → shipping spent, order shipped, shopper told).
+ *
+ * With automatic courier wallet top-ups on (courier-topup.ts), a booking the wallet can't cover
+ * first waits in `funding` while Yard sends that order's courier money to the wallet; the pickup
+ * then books itself (bookFundedShipment) once the wallet shows it.
  *
  * Updates (webhook, or the hourly tracking poll) move the shipment and the order along the
  * existing shipment states, and notify the shopper and the brand.
@@ -56,8 +62,10 @@ export function toStudioCourier(order: Pick<OrderRow, "id" | "status" | "paid" |
   const choice = choiceOf(order)
   return {
     courierOrder: !!choice,
-    choice: choice ? { name: choice.name, amountMinor: choice.amountMinor, currency: choice.currency, eta: choice.eta } : null,
-    refusal: shipment && DONE.includes(shipment.status) ? null : bookRefusal(order, order.quoted as { courier?: unknown } | null) ?? (getCourier() ? null : "Courier booking isn't connected on Yard right now. Add tracking by hand."),
+    // What the shopper paid for delivery: the courier's price plus Yard's handling charge, as one price.
+    choice: choice ? { name: choice.name, amountMinor: courierShopperPrice(choice), currency: choice.currency, eta: choice.eta } : null,
+    refusal: shipment && (DONE.includes(shipment.status) || shipment.status === "funding") ? null : bookRefusal(order, order.quoted as { courier?: unknown } | null) ?? (getCourier() ? null : "Courier booking isn't connected on Yard right now. Add tracking by hand."),
+    notice: shipment?.status === "funding" ? FUNDING_MESSAGE : null,
     shipment: shipment
       ? {
           id: shipment.id,
@@ -106,6 +114,8 @@ async function claim(actor: BrandActor, orderRefId: string, provider: CourierPro
     const { order } = locked
     const [existing] = await tx.select().from(courierShipments).where(eq(courierShipments.orderRefId, order.id)).for("update").limit(1)
     if (existing && DONE.includes(existing.status)) return { row: existing, order, done: true }
+    // Yard is paying the courier money into its wallet for this pickup: it books itself shortly.
+    if (existing?.status === "funding") return { row: existing, order, done: true }
     if (existing?.status === "booking") {
       if (Date.now() - existing.updatedAt.getTime() < STALE_BOOKING_MS) throw conflict("This pickup is being booked right now. It shows here in a moment.")
       // The process stopped mid-call: the courier may have it. Never book blind a second time.
@@ -170,6 +180,9 @@ async function rateToBook(provider: CourierProvider, order: OrderRow, choice: Co
   return { requestToken: q.requestToken, rate, requoted: true }
 }
 
+/** Who a booking is made for: the brand member who pressed "Book pickup", or Yard itself after a wallet top-up. */
+type BookingBy = { kind: "brand" | "system"; id: string | null; name: string | null; role: string | null }
+
 export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: string | null): Promise<StudioCourierDto> {
   const provider = getCourier()
   if (!provider) throw notConfigured("Courier booking isn't connected on Yard right now. Add tracking by hand.")
@@ -177,7 +190,37 @@ export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: 
   if (claimed.done) return toStudioCourier(claimed.order, claimed.row)
   const { order } = claimed
   const choice = choiceOf(order)!
+  const by: BookingBy = { kind: "brand", id: actor.userId, name: actor.name, role: actor.role }
 
+  // Automatic courier wallet top-up (courier-topup.ts): with it on and the wallet short, the
+  // shipment waits in `funding` while Yard sends this order's courier money, then books itself.
+  let funding: Awaited<ReturnType<typeof fundBeforeBooking>>
+  try {
+    funding = await fundBeforeBooking({ row: claimed.row, order, choice, userId: actor.userId, brandName: actor.brand.name })
+  } catch (e) {
+    // Never leave the claim in "booking": the brand can press again (fundBeforeBooking already
+    // wrote its own message when it refused).
+    const message = e instanceof Error && e.name === "HttpError" ? e.message : "The courier payment couldn't be arranged. Try again in a few minutes, or add tracking by hand."
+    await withTx(async (tx) => {
+      await tx.update(courierShipments).set({ status: "failed", error: message.slice(0, 300), updatedAt: new Date() }).where(and(eq(courierShipments.id, claimed.row.id), eq(courierShipments.status, "booking")))
+    })
+    if (e instanceof Error && e.name === "HttpError") throw e
+    log.error(`[yard] couriers: funding the wallet for ${claimed.row.id} failed`, e)
+    throw rule(message)
+  }
+  if (funding.action === "funding") return toStudioCourier(order, funding.row)
+
+  const row = await performBooking(provider, claimed.row, order, choice, { by, brandName: actor.brand.name, ipHash })
+  return toStudioCourier({ ...order, status: "shipped" }, row)
+}
+
+/**
+ * Books a claimed shipment (status `booking`) with the courier and writes the outcome: the stored
+ * rate's token while it's usable (else a re-quote), the shipment booked, the ledger (courier wallet
+ * → shipping spent), the order shipped and the shopper told. A failure marks the shipment failed
+ * (or needs_review when the courier may have it) and throws the brand-facing message.
+ */
+async function performBooking(provider: CourierProvider, claimedRow: ShipmentRow, order: OrderRow, choice: CourierChoice, opts: { by: BookingBy; brandName: string; ipHash: string | null }): Promise<ShipmentRow> {
   let picked: Awaited<ReturnType<typeof rateToBook>> | null = null
   let booking: Awaited<ReturnType<CourierProvider["book"]>>
   try {
@@ -198,10 +241,10 @@ export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: 
     const status = ambiguous ? "needs_review" : "failed"
     const message = e instanceof CourierError || (e instanceof Error && e.name === "HttpError") ? e.message : "The courier couldn't be booked."
     await withTx(async (tx) => {
-      await tx.update(courierShipments).set({ status, error: message.slice(0, 300), updatedAt: new Date() }).where(eq(courierShipments.id, claimed.row.id))
+      await tx.update(courierShipments).set({ status, error: message.slice(0, 300), updatedAt: new Date() }).where(eq(courierShipments.id, claimedRow.id))
     })
-    await noteCourierFailure(provider.id, "book_failed", e, { orderRefId: order.id, shipmentId: claimed.row.id })
-    if (ambiguous) await notifyAdmins("shipping.view", { key: `courier-review:${claimed.row.id}`, template: "delivery.admin_issue", vars: { kind: "courier booking unconfirmed", reference: order.reference, brand: actor.brand.name }, href: `/admin/delivery?order=${order.id}` })
+    await noteCourierFailure(provider.id, "book_failed", e, { orderRefId: order.id, shipmentId: claimedRow.id })
+    if (ambiguous) await notifyAdmins("shipping.view", { key: `courier-review:${claimedRow.id}`, template: "delivery.admin_issue", vars: { kind: "courier booking unconfirmed", reference: order.reference, brand: opts.brandName }, href: `/admin/delivery?order=${order.id}` })
     if (e instanceof Error && e.name === "HttpError") throw e
     throw rule(ambiguous ? "The courier didn't confirm the booking. Yard is checking with them before trying again; you'll see it here." : `The courier couldn't be booked: ${message.replace(/\.$/, "")}. Try again in a few minutes, or add tracking by hand.`)
   }
@@ -210,9 +253,10 @@ export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: 
   const cost = booking.costMinor !== null && (booking.currency ?? picked.rate.currency) === choice.currency ? booking.costMinor : picked.rate.amountMinor
   const absorb = absorbDecision(choice.amountMinor, cost, cfg.absorbCapMinor)
   const courierName = booking.courierName ?? picked.rate.courierName
-  const actorOf: OrderActor = { kind: "brand", id: actor.userId, name: actor.name, role: actor.role }
+  const by = opts.by
+  const actorOf: OrderActor = by.kind === "brand" ? { kind: "brand", id: by.id, name: by.name, role: by.role } : { kind: "system", id: null, name: "Yard" }
 
-  const row = await withTx(async (tx) => {
+  return withTx(async (tx) => {
     const now = new Date()
     const [updated] = await tx
       .update(courierShipments)
@@ -236,27 +280,63 @@ export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: 
         lastSyncedAt: now,
         updatedAt: now,
       })
-      .where(eq(courierShipments.id, claimed.row.id))
+      .where(eq(courierShipments.id, claimedRow.id))
       .returning()
-    await postCourierBooked(tx, { shipmentId: updated.id, orderId: order.id, brandId: order.brandId, currency: choice.currency, costMinor: cost, actor: { kind: "brand", id: actor.userId } })
-    await moveOrder(tx, order.id, "shipped", { carrier: courierName, tracking: booking.trackingCode, brandName: actor.brand.name, actor: actorOf })
+    await postCourierBooked(tx, { shipmentId: updated.id, orderId: order.id, brandId: order.brandId, currency: choice.currency, costMinor: cost, actor: { kind: by.kind, id: by.id } })
+    await moveOrder(tx, order.id, "shipped", { carrier: courierName, tracking: booking.trackingCode, brandName: opts.brandName, actor: actorOf })
     if (absorb.overCap) {
       await tx.insert(courierEvents).values({ id: newId("cev"), provider: provider.id, kind: "price_over_cap", eventKey: `price_over_cap:${updated.id}`, orderRefId: order.id, shipmentId: updated.id, detail: `Re-quote cost ${money(cost, choice.currency)}; the shopper paid ${money(choice.amountMinor, choice.currency)} (Yard absorbs ${money(absorb.diffMinor, choice.currency)}, over the ${money(cfg.absorbCapMinor, choice.currency)} cap).` }).onConflictDoNothing()
-      await notifyAdmins("shipping.view", { key: `courier-over-cap:${updated.id}`, template: "delivery.admin_issue", vars: { kind: `courier price up ${money(absorb.diffMinor, choice.currency)}`, reference: order.reference, brand: actor.brand.name }, href: `/admin/delivery?order=${order.id}` })
+      await notifyAdmins("shipping.view", { key: `courier-over-cap:${updated.id}`, template: "delivery.admin_issue", vars: { kind: `courier price up ${money(absorb.diffMinor, choice.currency)}`, reference: order.reference, brand: opts.brandName }, href: `/admin/delivery?order=${order.id}` })
     }
     await writeAudit({
-      actor: { kind: "brand", id: actor.userId, name: actor.name, role: actor.role },
+      actor: by.kind === "brand" ? { kind: "brand", id: by.id, name: by.name, role: by.role } : { kind: "system", id: null, name: "Yard" },
       action: "order.courier_booked",
       target: `Order ${order.reference}`,
       subjectType: "order_ref",
       subjectId: order.id,
       brandId: order.brandId,
-      ipHash,
-      meta: { provider: provider.id, courier: courierName, costMinor: cost, collectedMinor: choice.amountMinor, priceDiffMinor: absorb.diffMinor, requoted: picked.requoted, overCap: absorb.overCap },
+      ipHash: opts.ipHash,
+      meta: { provider: provider.id, courier: courierName, costMinor: cost, collectedMinor: choice.amountMinor, priceDiffMinor: absorb.diffMinor, requoted: picked.requoted, overCap: absorb.overCap, ...(by.kind === "system" ? { after: "courier_wallet_topup" } : {}) },
     })
     return updated
   })
-  return toStudioCourier({ ...order, status: "shipped" }, row)
+}
+
+/**
+ * Books a pickup whose courier money Yard has paid into the wallet (courier-topup.ts calls it once
+ * the wallet covers it). Only a shipment still `funding` is taken (claimed as `booking` in its own
+ * transaction, so the scheduler and a webhook never book it twice). The brand is told either way.
+ */
+export async function bookFundedShipment(shipmentId: string): Promise<{ booked: boolean; error?: string }> {
+  const provider = getCourier()
+  if (!provider) return { booked: false, error: "no courier provider" }
+  const claimed = await withTx(async (tx) => {
+    const [s] = await tx.select().from(courierShipments).where(eq(courierShipments.id, shipmentId)).for("update").limit(1)
+    if (!s || s.status !== "funding") return null
+    const locked = await lockOrder(tx, s.orderRefId)
+    if (!locked) return null
+    const brand = await tx.query.brands.findFirst({ where: (b, { eq }) => eq(b.id, s.brandId), columns: { name: true } })
+    const refusal = bookRefusal(locked.order, locked.order.quoted as { courier?: unknown } | null)
+    if (refusal) {
+      await tx.update(courierShipments).set({ status: "failed", error: refusal.slice(0, 300), updatedAt: new Date() }).where(eq(courierShipments.id, s.id))
+      return { refused: refusal, order: locked.order, brandName: brand?.name ?? "The brand" }
+    }
+    const [row] = await tx.update(courierShipments).set({ status: "booking", error: null, attempts: s.attempts + 1, updatedAt: new Date() }).where(eq(courierShipments.id, s.id)).returning()
+    return { row, order: locked.order, brandName: brand?.name ?? "The brand" }
+  })
+  if (!claimed) return { booked: false, error: "not waiting for funding" }
+  if ("refused" in claimed) return { booked: false, error: claimed.refused }
+  const choice = choiceOf(claimed.order)
+  if (!choice) return { booked: false, error: "no courier choice" }
+  try {
+    const row = await performBooking(provider, claimed.row, claimed.order, choice, { by: { kind: "system", id: null, name: "Yard", role: null }, brandName: claimed.brandName, ipHash: null })
+    await notify({ kind: "brand", id: claimed.order.brandId }, { key: `courier:${row.id}:booked`, template: "delivery.courier_for_brand", vars: { reference: claimed.order.reference, step: "pickup booked", courier: row.courierName ?? undefined, tracking: row.trackingCode ?? undefined }, href: `/studio/orders/${claimed.order.id}` })
+    return { booked: true }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    await notify({ kind: "brand", id: claimed.order.brandId }, { key: `courier:${claimed.row.id}:not_booked:${claimed.row.attempts}`, template: "delivery.courier_not_booked", vars: { reference: claimed.order.reference }, href: `/studio/orders/${claimed.order.id}` })
+    return { booked: false, error: message }
+  }
 }
 
 /**

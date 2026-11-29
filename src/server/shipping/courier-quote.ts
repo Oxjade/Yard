@@ -134,6 +134,10 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
     const q = await quoteFor(provider, settings, input.s, input.lines, a, input.now)
     const rates = (q.options as CourierRate[]).filter((r) => r.currency === cfg.currency)
     const expiresAt = q.expiresAt.toISOString()
+    // The shopper sees one delivery price: the courier's price plus Yard's handling charge
+    // (YARD_COURIER_HANDLING_MINOR). The courier's own price stays apart (courier.amountMinor), so
+    // booking and the ledger know the courier money from Yard's charge.
+    const handling = cfg.handlingMinor
     return {
       atCheckout: true,
       options: rates.map((r) => ({
@@ -142,12 +146,12 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
         service: "standard" as const,
         label: r.courierName,
         available: true,
-        price: { amount: r.amountMinor, currency: cfg.currency },
+        price: { amount: r.amountMinor + handling, currency: cfg.currency },
         free: false,
         transit: r.transitDays ?? input.fallbackTransit,
         providerId: `${COURIER_PROVIDER_PREFIX}${provider.id}`,
         guaranteed: false as const,
-        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, currency: cfg.currency },
+        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, handlingMinor: handling, currency: cfg.currency },
       })),
     }
   } catch (e) {

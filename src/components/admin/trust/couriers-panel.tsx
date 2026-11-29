@@ -35,6 +35,7 @@ const stateMeta: Record<string, { label: string; tone: "success" | "info" | "att
   cancelled: { label: "Cancelled", tone: "danger" },
   failed: { label: "Failed", tone: "attention" },
   needs_review: { label: "Check with courier", tone: "danger" },
+  funding: { label: "Arranging payment", tone: "info" },
 }
 
 const failureLabel: Record<string, string> = {
@@ -45,6 +46,7 @@ const failureLabel: Record<string, string> = {
   price_over_cap: "Price over cap",
   wallet_low: "Wallet low",
   unmatched: "Unknown shipment",
+  topup_failed: "Wallet top-up",
 }
 
 export function CouriersPanel() {
@@ -63,7 +65,7 @@ export function CouriersPanel() {
     <Panel
       id="couriers"
       title="Couriers"
-      description={d.provider ? `${d.provider.label}${d.provider.sandbox ? " (sandbox: no courier collects, nothing is charged)" : ""}. Shoppers pay the courier's price; Yard's wallet pays the courier. Price rises up to ${money(d.absorbCapMinor, "NGN")} are absorbed silently.` : "No courier service is connected (YARD_SHIPPING_PROVIDER=off). Brands use their own rates and add tracking by hand."}
+      description={d.provider ? `${d.provider.label}${d.provider.sandbox ? " (sandbox: no courier collects, nothing is charged)" : ""}. Shoppers pay the courier's price plus Yard's handling charge as one delivery price; Yard's wallet pays the courier. Price rises up to ${money(d.absorbCapMinor, "NGN")} are absorbed silently.` : "No courier service is connected (YARD_SHIPPING_PROVIDER=off). Brands use their own rates and add tracking by hand."}
       attention={lowOrBroken}
     >
       <div className="grid gap-4">

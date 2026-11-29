@@ -1,6 +1,11 @@
 import { api } from "./client"
 import type {
+  AdminCourierTopupsDto,
   AdminCouriersDto,
+  CourierTopupBanksDto,
+  CourierTopupDestinationBody,
+  CourierTopupDestinationDto,
+  CourierTopupSettingsBody,
   CourierSettingsBody,
   CourierSettingsDto,
   StudioCourierDto,
@@ -87,4 +92,19 @@ export function bookCourierPickup(orderId: string) {
 export const ADMIN_COURIERS_KEY = "admin:delivery:couriers"
 export function getAdminCouriers() {
   return api<AdminCouriersDto>("/api/admin/delivery/couriers")
+}
+
+/* Courier wallet top-ups (Admin › Delivery, Owner and Finance roles) */
+export const ADMIN_COURIER_TOPUPS_KEY = "admin:delivery:couriers:topups"
+export function getAdminCourierTopups() {
+  return api<AdminCourierTopupsDto>("/api/admin/delivery/couriers/topups")
+}
+export function getCourierTopupBanks() {
+  return api<CourierTopupBanksDto>("/api/admin/delivery/couriers/topups/banks")
+}
+export function checkCourierTopupDestination(body: CourierTopupDestinationBody) {
+  return api<CourierTopupDestinationDto>("/api/admin/delivery/couriers/topups/destination", { body })
+}
+export function saveCourierTopupSettings(body: CourierTopupSettingsBody) {
+  return api<AdminCourierTopupsDto>("/api/admin/delivery/couriers/topups", { method: "PUT", body })
 }

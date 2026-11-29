@@ -41,4 +41,16 @@ export async function courierHourly(): Promise<void> {
   await purgeOldCourierQuotes()
 }
 
-export const jobs = { checkLate, courierHourly }
+/**
+ * Every 3 minutes (docs/SHIPPING.md › Courier wallet top-ups): follows the Bachs payouts that fund
+ * the courier wallet per order and books the pickups whose money has reached the wallet. Two
+ * indexed queries when nothing is in flight; nothing runs while couriers are off.
+ */
+export async function courierTopups(): Promise<void> {
+  const { getCourier } = await import("./providers")
+  if (!getCourier()) return
+  const { runCourierTopups } = await import("./courier-topup")
+  await runCourierTopups()
+}
+
+export const jobs = { checkLate, courierHourly, courierTopups }

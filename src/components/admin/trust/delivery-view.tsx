@@ -27,6 +27,8 @@ import { useApi } from "@/lib/api/use-api"
 import { cn } from "@/lib/utils"
 import { useAdminSampleData } from "../sample"
 import { CouriersPanel } from "./couriers-panel"
+import { CourierTopupsPanel } from "./courier-topups-panel"
+import { canAdminFinance } from "@/lib/permissions"
 import { formatNumber } from "@/lib/money"
 import { LoadError, NotInQueue, RelatedLinks, ServerActivity, TrustActionBar, TrustGate, pushAudit, sheetTrack, useAdminSession, useQueueFigures, useQueueLive, useServerDecision, type TrustAction } from "./shared"
 
@@ -91,10 +93,18 @@ export function DeliveryView() {
       />
       <TrustGate feature="Delivery" anyOf={["shipping.view"]}>
         <CouriersPanel />
+        <CourierTopupsGate />
         <DeliveryQueues />
       </TrustGate>
     </Reveal>
   )
+}
+
+/** Courier wallet top-ups move Yard's money: only the Owner and Finance roles see them (the API answers no one else). */
+function CourierTopupsGate() {
+  const { admin } = useAdminSession()
+  if (!admin || !canAdminFinance(admin.role)) return null
+  return <CourierTopupsPanel />
 }
 
 function DeliveryQueues() {

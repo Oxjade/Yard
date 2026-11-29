@@ -27,8 +27,11 @@ export const LEDGER_OWNER_KINDS = ["brand", "platform"] as const
  * Shopper charges (src/lib/charges.ts), Yard's and never a brand's:
  * vat_payable: VAT collected on Nigerian orders, owed to the tax authority (liability, credit-normal).
  * platform_service_fees: the buyer service fee (revenue, credit-normal).
+ * platform_courier_handling: Yard's courier handling charge on live courier prices (revenue, credit-normal).
+ * courier_transfer_fees: Bachs payout fees on courier wallet top-ups (expense, debit-normal), paid
+ *   for by the handling charge.
  */
-export const LEDGER_ACCOUNT_KINDS = ["brand_pending", "brand_available", "brand_reserve", "brand_payout_hold", "platform_commission", "platform_adjustments", "provider_clearing", "shipping_collected", "shipping_spent", "courier_wallet", "vat_payable", "platform_service_fees"] as const
+export const LEDGER_ACCOUNT_KINDS = ["brand_pending", "brand_available", "brand_reserve", "brand_payout_hold", "platform_commission", "platform_adjustments", "provider_clearing", "shipping_collected", "shipping_spent", "courier_wallet", "vat_payable", "platform_service_fees", "platform_courier_handling", "courier_transfer_fees"] as const
 export const LEDGER_TX_KINDS = [
   "payment_captured",
   "refund",
@@ -42,6 +45,7 @@ export const LEDGER_TX_KINDS = [
   "payout_reversed",
   "adjustment",
   "courier_booked",
+  "courier_topup",
 ] as const
 export const ORDER_MONEY_STATUSES = ["captured", "completed", "refunded"] as const
 export const BRAND_TIERS = ["new", "standard", "trusted"] as const
@@ -151,6 +155,12 @@ export const ledgerOrderMoney = pgTable(
     courierShippingMinor: bigint("courier_shipping_minor", { mode: "number" }).notNull().default(0),
     /** The part of courierShippingMinor refunded so far. */
     courierShippingRefundedMinor: bigint("courier_shipping_refunded_minor", { mode: "number" }).notNull().default(0),
+    /**
+     * Of courierShippingMinor, Yard's courier handling charge (platform_courier_handling, Yard
+     * revenue); the rest is courier money (shipping_collected). A refund of shipping takes the
+     * courier money first, then the handling charge.
+     */
+    courierHandlingMinor: bigint("courier_handling_minor", { mode: "number" }).notNull().default(0),
     /** VAT the shopper paid on this order (vat_payable; never the brand's), and the part refunded so far. */
     vatMinor: bigint("vat_minor", { mode: "number" }).notNull().default(0),
     vatRefundedMinor: bigint("vat_refunded_minor", { mode: "number" }).notNull().default(0),
@@ -173,6 +183,7 @@ export const ledgerOrderMoney = pgTable(
     oneOf("ledger_order_money_tier_ck", "tier", BRAND_TIERS),
     check("ledger_order_money_amounts_ck", raw("gross_minor > 0 and commission_minor >= 0 and pending_minor >= 0 and reserve_minor >= 0 and refunded_minor between 0 and gross_minor")),
     check("ledger_order_money_courier_ck", raw("courier_shipping_minor >= 0 and courier_shipping_minor <= gross_minor and courier_shipping_refunded_minor between 0 and courier_shipping_minor")),
+    check("ledger_order_money_handling_ck", raw("courier_handling_minor between 0 and courier_shipping_minor")),
     check("ledger_order_money_charges_ck", raw("vat_minor >= 0 and service_fee_minor >= 0 and courier_shipping_minor + vat_minor + service_fee_minor <= gross_minor and vat_refunded_minor between 0 and vat_minor and service_fee_refunded_minor between 0 and service_fee_minor")),
   ],
 )

@@ -160,6 +160,26 @@ and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (
 The values reach the bag and checkout through `GET /api/checkout/options` (`charges`), so a change
 applies after a restart with no new build. Orders placed before the change keep what they charged.
 
+## Courier handling charge and courier wallet top-ups
+
+With couriers on (`YARD_SHIPPING_PROVIDER=shipbubble`, docs/SHIPPING.md), Yard adds a **courier
+handling charge** to every live courier price. The shopper sees one delivery price (courier +
+handling); there is no extra line, and delivery stays outside the VAT base.
+
+| Variable | Default | |
+|---|---|---|
+| `YARD_COURIER_HANDLING_MINOR` | `10000` | Kobo (₦100). Added to each live courier price; Yard revenue (`platform_courier_handling`), never brand earnings or courier money. `0` = off. |
+| `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` | Kobo (₦100,000). The most the automatic courier wallet top-ups send from Yard's Bachs balance per Lagos day. |
+| `YARD_COURIER_ABSORB_CAP` | `100000` | Kobo. The code default is unchanged; **the owner sets `YARD_COURIER_ABSORB_CAP=0`** in `/etc/yard.env`. |
+
+**Courier wallet top-ups** (off by default, switched on in Admin › Delivery › Courier wallet
+top-ups by an Owner or Finance admin, after saving the Shipbubble wallet's funding account there):
+when a brand books a pickup the wallet can't cover, Yard sends exactly that order's courier money
+from Bachs (₦50 Bachs fee on top, paid by the handling charge) and books the pickup once the wallet
+shows it. Needs `YARD_PAYMENTS=bachs`, and the Bachs key's payout and balance scopes. Example:
+₦3,000 courier → the shopper pays ₦3,100 delivery; Bachs sends ₦3,000 and charges ₦50; Yard nets
+₦50. Full rules in docs/SHIPPING.md › Courier wallet top-ups.
+
 ## Bot protection: Cloudflare Turnstile (optional)
 
 Sign-up, password reset, magic-link requests and brand applications always use a honeypot, a minimum

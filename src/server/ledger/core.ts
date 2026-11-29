@@ -24,10 +24,10 @@ export class LedgerError extends Error {
 
 export const PLATFORM = "platform"
 export const brandAccount = (brandId: string, kind: "brand_pending" | "brand_available" | "brand_reserve" | "brand_payout_hold", currency: string): AccountRef => ({ ownerKind: "brand", ownerId: brandId, kind, currency })
-export const platformAccount = (kind: "platform_commission" | "platform_adjustments" | "provider_clearing" | "shipping_collected" | "shipping_spent" | "courier_wallet" | "vat_payable" | "platform_service_fees", currency: string): AccountRef => ({ ownerKind: "platform", ownerId: PLATFORM, kind, currency })
+export const platformAccount = (kind: "platform_commission" | "platform_adjustments" | "provider_clearing" | "shipping_collected" | "shipping_spent" | "courier_wallet" | "vat_payable" | "platform_service_fees" | "platform_courier_handling" | "courier_transfer_fees", currency: string): AccountRef => ({ ownerKind: "platform", ownerId: PLATFORM, kind, currency })
 
 /** Assets and expenses are debit-normal; liabilities, revenue and equity credit-normal. */
-const DEBIT_NORMAL = new Set<AccountKind>(["provider_clearing", "shipping_spent", "courier_wallet"])
+const DEBIT_NORMAL = new Set<AccountKind>(["provider_clearing", "shipping_spent", "courier_wallet", "courier_transfer_fees"])
 export const normalOf = (kind: AccountKind) => (DEBIT_NORMAL.has(kind) ? "debit" : "credit")
 
 export const isMinor = (n: number) => Number.isSafeInteger(n)

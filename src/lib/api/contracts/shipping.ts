@@ -444,6 +444,8 @@ export type StudioCourierDto = {
   choice: { name: string; amountMinor: number; currency: string; eta: string | null } | null
   /** Why "Book pickup" isn't offered (null when it is, or once booked). */
   refusal: string | null
+  /** A status line to show instead of the booking button (Yard arranging the courier payment: the pickup books itself). */
+  notice?: string | null
   shipment: {
     id: string
     status: string
@@ -496,3 +498,69 @@ export type AdminCouriersDto = {
   }[]
   failures: { id: string; kind: string; detail: string | null; orderId: string | null; at: string }[]
 }
+
+/* ---------- Courier wallet top-ups (Admin › Delivery, Owner and Finance roles) ---------- */
+
+/** GET /api/admin/delivery/couriers/topups: the automatic per-order top-ups of the courier wallet from Yard's Bachs balance. */
+export type AdminCourierTopupsDto = {
+  /** Bachs takes payments here and the courier service reports its wallet: top-ups can run. */
+  available: boolean
+  unavailableReason: string | null
+  enabled: boolean
+  /** The courier wallet's funding account, as Bachs resolved it (never the full number). */
+  destination: { bankName: string | null; accountLast4: string | null; accountName: string | null } | null
+  currency: "NGN"
+  dailyMaxMinor: number
+  todayUsedMinor: number
+  /** Bachs' payout fee per top-up, charged on top from Yard's balance. */
+  feeMinor: number
+  /** Yard's courier handling charge on each live courier price (pays the fee). */
+  handlingMinor: number
+  absorbCapMinor: number
+  updatedAt: string | null
+  topups: {
+    id: string
+    reference: string
+    orderId: string
+    orderReference: string
+    brand: string
+    amountMinor: number
+    feeMinor: number
+    currency: string
+    status: string
+    shipmentStatus: string
+    payoutId: string | null
+    failureReason: string | null
+    createdAt: string
+    completedAt: string | null
+  }[]
+}
+
+/** GET /api/admin/delivery/couriers/topups/banks: the Nigerian banks Bachs pays out to. */
+export type CourierTopupBanksDto = { banks: { name: string; code: string }[] }
+
+/** POST /api/admin/delivery/couriers/topups/destination: checks a funding account with Bachs (nothing is saved yet). */
+export const courierTopupDestinationBody = z
+  .object({
+    bankCode: z.string().trim().min(1).max(40),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, { error: "Enter the 10-digit account number." }),
+  })
+  .strict()
+export type CourierTopupDestinationBody = z.infer<typeof courierTopupDestinationBody>
+export type CourierTopupDestinationDto = { destinationId: string; accountName: string | null; bankName: string | null; accountLast4: string | null; usable: boolean }
+
+/** PUT /api/admin/delivery/couriers/topups: saves the confirmed funding account and/or turns top-ups on or off. */
+export const courierTopupSettingsBody = z
+  .object({
+    enabled: z.boolean().optional(),
+    destinationId: z
+      .string()
+      .regex(/^pd_[\w-]{1,80}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((b) => b.enabled !== undefined || b.destinationId !== undefined, { error: "Nothing to save." })
+export type CourierTopupSettingsBody = z.infer<typeof courierTopupSettingsBody>

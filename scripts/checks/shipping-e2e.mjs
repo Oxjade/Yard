@@ -29,6 +29,9 @@ const SHIP_PORT = Number(process.env.SHIP_MOCK_PORT ?? 3249)
 const BACHS_PORT = Number(process.env.BACHS_MOCK_PORT ?? 3248)
 const SB_KEY = process.env.SHIPBUBBLE_API_KEY ?? "sb_sandbox_mock_0123456789abcdef"
 const BACHS_SECRET = process.env.BACHS_WEBHOOK_SECRET ?? "whsec_mock_0123456789abcdef"
+// Yard's courier handling charge on every live courier price (YARD_COURIER_HANDLING_MINOR, default ₦100):
+// the shopper pays courier + handling as one delivery price; the courier wallet pays the courier part.
+const HANDLING = Number(process.env.YARD_COURIER_HANDLING_MINOR ?? 10_000)
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const TAG = `t_ship_${RUN}`
 const BRAND = "b_lagos_static"
@@ -213,7 +216,7 @@ async function main(ship, bachs) {
   /* ===== Ledger: courier money is Yard's ===== */
   const fin = await get("/api/admin/finance/overview", { jar: ADM })
   const ngn = fin.body?.currencies?.find((c) => c.currency === "NGN")
-  check("ledger: the courier price went to shipping collected (Yard), not to the brand", fin.status === 200 && ngn?.shippingCollectedMinor >= pick.price.amount, brief(fin))
+  check("ledger: the courier price went to shipping collected (Yard), not to the brand", fin.status === 200 && ngn?.shippingCollectedMinor >= pick.price.amount - HANDLING, brief(fin))
   const ledg = await get(`/api/admin/finance/ledger?brandId=${BRAND}&currency=NGN&limit=200`, { jar: ADM })
   const capture = (ledg.body?.items ?? ledg.body?.entries ?? []).filter?.((e) => e.orderId === orderId) ?? []
   const brandCredit = capture.filter((e) => /^brand_/.test(e.account) && e.direction === "credit").reduce((s, e) => s + e.amountMinor, 0)
@@ -243,8 +246,8 @@ async function main(ship, bachs) {
   const sb = [...ship.state.shipments.values()][0]
   const booked = okOne[0].body?.shipment
   check("book: tracking code, courier and print link saved", booked?.status === "booked" && booked.trackingCode === sb.tracking_code && booked.courierName === pick.courier.name && booked.printUrl.endsWith("/courier/label"), JSON.stringify(booked))
-  check("book: paid from the courier wallet (mock wallet down by the courier price)", Math.round((walletBefore - ship.state.wallet) * 100) === pick.price.amount, `${walletBefore} → ${ship.state.wallet}`)
-  check("book: the cost equals what the shopper paid (token still valid, no re-quote)", booked?.costMinor === pick.price.amount && booked.priceDiffMinor === 0 && booked.requoted === false, JSON.stringify(booked))
+  check("book: paid from the courier wallet (mock wallet down by the courier price)", Math.round((walletBefore - ship.state.wallet) * 100) === pick.price.amount - HANDLING, `${walletBefore} → ${ship.state.wallet}`)
+  check("book: the cost equals what the shopper paid (token still valid, no re-quote)", booked?.costMinor === pick.price.amount - HANDLING && booked.priceDiffMinor === 0 && booked.requoted === false, JSON.stringify(booked))
   const label = await get(`${courierPath}/label`, { jar: OWNER })
   check("label: printable HTML with the tracking code and both addresses", label.status === 200 && label.type.includes("text/html") && label.text.includes(sb.tracking_code) && label.text.includes("Ada Kit") && label.text.includes("Bode Thomas") && label.text.includes("<svg"), `${label.status} ${label.type}`)
   const otherLabel = await get(`${courierPath}/label`, { jar: OTHER })
@@ -288,8 +291,8 @@ async function main(ship, bachs) {
   const ad = await get("/api/admin/delivery/couriers", { jar: ADM })
   const row = ad.body?.shipments?.find((s) => s.orderId === orderId)
   const tot = ad.body?.totals?.find((t) => t.currency === "NGN")
-  check("admin: the booked shipment with cost vs collected", ad.status === 200 && row?.status === "delivered" && row.costMinor === pick.price.amount && row.collectedMinor === pick.price.amount, brief(ad).slice(0, 300))
-  check("admin: shipping collected vs spent from the ledger", tot && tot.collectedMinor >= pick.price.amount && tot.spentMinor >= pick.price.amount, JSON.stringify(ad.body?.totals))
+  check("admin: the booked shipment with cost vs collected", ad.status === 200 && row?.status === "delivered" && row.costMinor === pick.price.amount - HANDLING && row.collectedMinor === pick.price.amount - HANDLING, brief(ad).slice(0, 300))
+  check("admin: shipping collected vs spent from the ledger", tot && tot.collectedMinor >= pick.price.amount - HANDLING && tot.spentMinor >= pick.price.amount - HANDLING, JSON.stringify(ad.body?.totals))
   // Read at most once a minute per process: the figure is the balance before or after this booking.
   check("admin: the wallet balance is read from the provider (read-only, cached a minute)", ad.body?.wallet && !("error" in ad.body.wallet) && [Math.round(ship.state.wallet * 100), Math.round(walletBefore * 100)].includes(ad.body.wallet.amountMinor) && ship.state.requests.filter((r) => r.path === "/v1/shipping/wallet/balance").length <= 2, JSON.stringify(ad.body?.wallet))
   const notAdmin = await get("/api/admin/delivery/couriers", { jar: OWNER })
@@ -310,7 +313,7 @@ async function main(ship, bachs) {
   const rb = await post(`/api/studio/orders/${order2}/courier/book`, {}, { jar: OWNER })
   const s2 = rb.body?.shipment
   check("re-quote: the provider refused the stored token → re-quoted and booked", rb.status === 200 && s2?.status === "booked" && s2.requoted === true, brief(rb))
-  check("re-quote: the price rise is recorded and absorbed by Yard (the shopper paid the held price)", s2?.collectedMinor === opt2.price.amount && s2.costMinor > s2.collectedMinor && s2.priceDiffMinor === s2.costMinor - s2.collectedMinor, JSON.stringify(s2))
+  check("re-quote: the price rise is recorded and absorbed by Yard (the shopper paid the held price)", s2?.collectedMinor === opt2.price.amount - HANDLING && s2.costMinor > s2.collectedMinor && s2.priceDiffMinor === s2.costMinor - s2.collectedMinor, JSON.stringify(s2))
   const ad2 = await get("/api/admin/delivery/couriers", { jar: ADM })
   check("re-quote: above the cap (₦1,000) Admin is alerted", ad2.body?.failures?.some((f) => f.kind === "price_over_cap" && f.orderId === order2) && ad2.body?.shipments?.find((x) => x.orderId === order2)?.overCap === true, brief(ad2).slice(0, 300))
   const adminNotes = await get("/api/notifications?as=admin", { jar: ADM })

@@ -239,7 +239,7 @@ function ServerOrderView({ dto: d, origin, onChanged }: { dto: StudioOrderDto; o
   // A live courier rate on this order (docs/SHIPPING.md): "Book pickup" is the step that ships it.
   const courier = useBookPickup(d.id, refresh)
   const cd = courier.q.data
-  const bookable = !!cd?.courierOrder && !cd.refusal && !(cd.shipment && ["booking", "booked", "in_transit", "delivered", "needs_review"].includes(cd.shipment.status))
+  const bookable = !!cd?.courierOrder && !cd.refusal && !(cd.shipment && ["booking", "booked", "in_transit", "delivered", "needs_review", "funding"].includes(cd.shipment.status))
   const bookButton = bookable ? (
     <Button size="sm" variant="primary" loading={courier.pending} onClick={() => act(() => void courier.book())}>
       <Truck /> Book pickup

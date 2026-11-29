@@ -7,10 +7,16 @@ is written so Topship (or another aggregator) can plug in behind it once its API
 Nothing changes until `YARD_SHIPPING_PROVIDER` is set: the default is `off`, and brands keep their
 own rates and add tracking by hand, as before.
 
-**Money model: "Yard pays, shopper refunds Yard".** The shopper pays the courier's live price as
-the shipping line. When the brand books the pickup in Studio, Yard's own courier wallet (Yard's
+**Money model: "Yard pays, shopper refunds Yard".** The shopper pays the courier's live price plus
+Yard's **courier handling charge** (`YARD_COURIER_HANDLING_MINOR`, ₦100) as one delivery price; there
+is no separate line. When the brand books the pickup in Studio, Yard's own courier wallet (Yard's
 Shipbubble account) pays the courier. The ledger keeps that shipping money out of the brand's
 earnings: it is never paid out to the brand, and Admin sees shipping collected vs shipping spent.
+The handling charge is Yard revenue; it pays the ₦50 Bachs fee of the per-order wallet top-up
+(below). Delivery, handling included, stays outside the VAT base (src/lib/charges.ts).
+
+Example: a ₦3,000 courier price → the shopper pays ₦3,100 for delivery. With top-ups on and the
+wallet short, Bachs sends ₦3,000 to the wallet and charges ₦50 on top; Yard nets ₦50.
 
 ## Owner setup
 
@@ -19,8 +25,9 @@ earnings: it is never paid out to the brand, and Admin sees shipping collected v
    Nigeria. Finish the business verification Shipbubble asks for: an account has to be verified
    before its wallet can be funded and live labels booked.
 2. **Fund the wallet** in the Shipbubble dashboard (Wallet). Every booked pickup is paid from it.
-   Keep enough for a few days of orders; Admin › Delivery shows the balance and warns under
-   ₦20,000 (`YARD_COURIER_WALLET_LOW`).
+   Either keep enough for a few days of orders (Admin › Delivery shows the balance and warns under
+   ₦20,000, `YARD_COURIER_WALLET_LOW`), or let Yard fund it per order from its Bachs balance
+   (**Courier wallet top-ups**, below).
 3. **Get the API keys** in the Shipbubble dashboard (Settings › API keys & webhooks). There are two:
    `sb_sandbox_…` (test: no courier collects, nothing is charged) and `sb_prod_…` (live). Start with
    the sandbox key, check a full order on staging, then switch to the live key.
@@ -34,7 +41,13 @@ earnings: it is never paid out to the brand, and Admin sees shipping collected v
    # YARD_COURIER_ABSORB_CAP=100000        # optional, kobo: price rises Yard absorbs silently (default ₦1,000)
    # YARD_COURIER_WALLET_LOW=2000000       # optional, kobo: Admin alert line (default ₦20,000)
    # YARD_COURIER_QUOTE_MINUTES=30         # optional: how long a shopper's courier price is held (5–120)
+   # YARD_COURIER_HANDLING_MINOR=10000     # optional, kobo: Yard's handling charge on each courier price (default ₦100)
+   # YARD_COURIER_TOPUP_DAILY_MAX_MINOR=10000000  # optional, kobo: most the wallet top-ups send a day (default ₦100,000)
    ```
+
+   The owner runs with `YARD_COURIER_ABSORB_CAP=0` (the code default stays ₦1,000): a re-quote that
+   costs more than the shopper paid then alerts Admin from the first naira, and "the wallet covers
+   it" means exactly the order's courier money.
 
    Check it before restarting (from the live release, as in docs/DEPLOY.md):
 
@@ -96,21 +109,66 @@ webhook) before the live key goes on production.
   shipping collected vs spent (ledger), booked shipments with collected vs cost and any absorbed
   difference, and provider failures (rates, bookings, tracking, wallet, unknown shipments). A low
   wallet raises one Admin notification a day.
-- **Admin › Finance** shows "Courier shipping collected / spent" per currency, and the Bachs
-  reconciliation counts collected courier shipping as money held at Bachs.
+- **Admin › Delivery › Courier wallet top-ups** (Owner and Finance roles): the on/off switch, the
+  wallet's funding account, today's use against the daily cap and the recent top-ups (below).
+- **Admin › Finance** shows "Courier shipping collected / spent" per currency (and "Courier
+  handling" / "Courier top-up fees" once there are any), and the Bachs reconciliation counts
+  collected courier shipping as money held at Bachs.
+
+## Courier wallet top-ups
+
+Yard is cash-constrained, so the Shipbubble wallet can be funded **per order, just in time**, from
+Yard's Bachs balance (which holds the shoppers' delivery money). **Off by default.**
+
+Set up (Admin › Delivery › Courier wallet top-ups, Owner or Finance, authenticator code asked):
+
+1. In the Shipbubble dashboard, find the wallet's **bank account for funding by transfer**.
+2. **Add funding account**: pick the bank (Bachs' list, `GET /v1/reference/banks?country=NG`),
+   enter the 10-digit account number, **Check account**: Bachs creates the payout destination
+   (`POST /v1/payouts/destinations`) and shows the account name it resolved. **Save this account**
+   only if it's the Shipbubble funding account. Yard keeps Bachs' `pd_…` id, the bank, the last 4
+   digits and the account name, never the full number. Bachs pays out only to destinations it marks
+   usable (docs/BACHS.md: payouts go to the account holder's own accounts); if Bachs says the
+   account can't receive payouts, it can't be saved.
+3. **Turn on top-ups.** It needs `YARD_PAYMENTS=bachs` with `BACHS_SECRET_KEY` (and its
+   `payouts:write`, `payouts:read` and `balance:read` scopes) and a courier wallet Yard can read.
+
+What happens on **Book pickup** with top-ups on:
+
+| Case | What happens |
+| - | - |
+| The wallet covers the order's courier money (+ `YARD_COURIER_ABSORB_CAP`) | Booked at once, as before. No money moves. |
+| It doesn't | ONE Bachs payout (`POST /v1/payouts`) of exactly the courier money collected on that order to the funding account; reference and `Idempotency-Key` `yard-courier-{shipment}-{attempt}`, narration "Yard courier". The shipment waits in **funding**; Studio says "Arranging courier payment — pickup books automatically in a few minutes". |
+| Payout completed (`payout.paid` webhook, checked with `GET /v1/payouts/{id}`, or the 3-minute job) | Ledger posted. Once the wallet shows the money (Shipbubble credits transfers with a delay; Yard keeps checking for up to **2 hours**), the pickup books itself with the stored rate (re-quote rules as above); the brand is notified. |
+| Payout failed (`payout.failed` or Bachs' status) | The shipment goes back to the brand ("Yard couldn't complete the courier payment…"; Book pickup again), Owner and Finance admins are notified. A new attempt (new reference `…-2`) only after a definite failure. |
+| Wallet not credited within 2 hours | Back to the brand ("The courier payment hasn't reached the courier yet…"), admins notified. The money is in the wallet's way: a later Book pickup doesn't send it again (it books once the wallet shows it). |
+| No clear answer from Bachs (timeout, 5xx, 409) | The top-up is **unknown**: after a minute the job looks the payout up by reference (`GET /v1/payouts?reference=…`), adopts it if Bachs has it, and only otherwise sends it again under the **same** reference and key. After 3 sends with no payout found it's **needs review** (back to the brand, admins notified; check the Bachs dashboard). |
+| Daily cap reached, Bachs NGN available < amount + ₦50, or the balance unreadable | Nothing is sent; admins are notified. If the wallet still covers the courier money itself, the pickup is booked; otherwise it goes back to the brand ("Yard couldn't arrange the courier payment right now…"). |
+
+Safety: the switch is stored in the database (`courier_topup_settings`, default off); at most
+`YARD_COURIER_TOPUP_DAILY_MAX_MINOR` (₦100,000) per Lagos day across top-ups that didn't fail; never
+more than the courier money collected on that order across all its attempts; the Bachs NGN
+available balance must cover the amount plus the ₦50 fee. Every top-up is a `courier_topups` row
+(shipment, order, amount, fee, reference, payout id, status, timestamps). Bachs' webhook endpoint
+should also send `payout.paid` and `payout.failed` (docs/BACHS.md); without them the 3-minute job
+still follows every payout.
 
 ## Ledger
 
 | Event | Entries |
 | - | - |
 | Payment captured, order with a courier rate S | Dr provider_clearing gross; Cr **shipping_collected** S; Cr platform_commission c; Cr brand_pending / brand_reserve (gross − S − c). Commission is taken on the brand's part only (gross − S). |
+| Payment captured, courier price S with handling charge H (shopper paid S + H) | Cr **shipping_collected** S (courier money); Cr **platform_courier_handling** H (Yard revenue). The rest as above. |
 | Pickup booked, cost C | Dr **shipping_spent** C; Cr **courier_wallet** C. No brand account and no provider_clearing entry. Idempotent per shipment. |
-| Refund R | The brand's part first (commission back pro rata); only what is left above the brand's part comes out of **shipping_collected**, so a full refund returns the courier shipping too. |
+| Wallet top-up paid out, amount A, Bachs fee F (₦50) | Dr **courier_wallet** A; Dr **courier_transfer_fees** F (Yard expense, paid by the handling charge); Cr **provider_clearing** A + F (Yard's Bachs balance). Idempotent per top-up. |
+| Refund R | The brand's part first (commission back pro rata); only what is left above the brand's part comes out of **shipping_collected** (then **platform_courier_handling**), so a full refund returns the courier shipping and the handling charge too. |
 
-`ledger_order_money.courier_shipping_minor` records S per order. A brand's owed balance (pending +
+`ledger_order_money.courier_shipping_minor` records the delivery paid (S + H) per order and
+`courier_handling_minor` the H part of it. A brand's owed balance (pending +
 available + reserve + in payout) never includes S, so payouts can't include it. `courier_wallet` is
-debit-normal and goes negative by what was spent: top-ups happen in Shipbubble, outside Yard; the
-real balance is the one Admin reads from Shipbubble. Orders on a brand's own (manual) rates are
+debit-normal: top-ups Yard sends from Bachs raise it, pickups lower it; top-ups made by hand in
+Shipbubble happen outside Yard, so it can go negative. The real balance is the one Admin reads from
+Shipbubble. Orders on a brand's own (manual) rates are
 unchanged: their shipping is the brand's, as before.
 
 ## Configuration reference
@@ -124,6 +182,8 @@ unchanged: their shipping is the brand's, as before.
 | `YARD_COURIER_ABSORB_CAP` | `100000` (₦1,000) | Kobo. A re-quote dearer than this over what the shopper paid alerts Admin. |
 | `YARD_COURIER_WALLET_LOW` | `2000000` (₦20,000) | Kobo. Admin alert line for the wallet. |
 | `YARD_COURIER_QUOTE_MINUTES` | `30` | 5–120. How long a shopper's courier price is held. |
+| `YARD_COURIER_HANDLING_MINOR` | `10000` (₦100) | Kobo, 0–10,000,000. Yard's handling charge added to every live courier price (one delivery price). `0` turns it off. |
+| `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` (₦100,000) | Kobo. The most the automatic wallet top-ups send from Bachs per Lagos day. The on/off switch itself is in Admin (default off). |
 
 Keys are read from the environment only, checked at boot (`src/server/shipping/providers/courier-config.ts`,
 called from `src/server/env.ts`), never logged, never sent to the browser, and only the provider in
@@ -193,10 +253,12 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
-| Ledger | `postPaymentCaptured` (courierShippingMinor), `postRefund`, `postCourierBooked` in `src/server/ledger/postings.ts` |
+| Wallet top-ups | `src/server/shipping/courier-topup-core.ts` (pure rules), `courier-topup.ts`, `src/server/payments/bachs-payouts-core.ts` (pure), `bachs-payouts.ts` (HTTP), `GET`/`PUT /api/admin/delivery/couriers/topups`, `GET …/topups/banks`, `POST …/topups/destination`, `src/components/admin/trust/courier-topups-panel.tsx`, Bachs `payout.*` events in `src/server/payments/events.ts` |
+| Ledger | `postPaymentCaptured` (courierShippingMinor, courierHandlingMinor), `postRefund`, `postCourierBooked`, `postCourierTopup` in `src/server/ledger/postings.ts` |
 | Data | `drizzle/0036_courier_shipping.sql`: `courier_settings`, `courier_quotes`, `courier_shipments`, `courier_events`, `catalog_products.weight_grams`, ledger account and transaction kinds, `ledger_order_money.courier_shipping_*` |
-| Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
+| Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
+| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 
@@ -205,6 +267,10 @@ money that moves is the courier price of each booked pickup, from the prepaid wa
 shopper has already paid. Yard calls Shipbubble only from checkout for signed-in shoppers with a
 full address (cached: one rates call per brand, address and parcel per hold period), on Book
 pickup, on webhooks, and from the hourly job (at most 25 tracking reads and one wallet read).
+
+Wallet top-ups: each costs Bachs' ₦50 payout fee, which the ₦100 handling charge pays for. The
+3-minute job is two indexed database queries when nothing is in flight; it calls Bachs and
+Shipbubble only while a top-up is in flight (one payout read each, one wallet read a run).
 
 ## Local runs
 

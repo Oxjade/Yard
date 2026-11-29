@@ -108,6 +108,9 @@ export function startSchedulers() {
   })
   every(11 * MIN, HOUR, () => runFeatureJob("shipping", "checkLate"))
   every(27 * MIN, HOUR, () => runFeatureJob("shipping", "courierHourly"))
+  // Courier wallet top-ups (docs/SHIPPING.md): Bachs payouts in flight and pickups waiting for the
+  // wallet. Two indexed queries a run when idle; Bachs/Shipbubble are only called while one is in flight.
+  every(4 * MIN, 3 * MIN, () => runFeatureJob("shipping", "courierTopups"))
   // Backend v3. All local database work and in-process timers: no paid service is called
   // unless a live provider key (Paystack, email) is configured.
   every(17 * MIN, HOUR, async () => {

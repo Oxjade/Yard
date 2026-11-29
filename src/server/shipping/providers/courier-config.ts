@@ -14,6 +14,11 @@ import { shipbubbleKeyKind, SHIPBUBBLE_BASE } from "./shipbubble-core"
  *   YARD_COURIER_ABSORB_CAP     optional: minor units Yard absorbs silently when a re-quote costs more (default 100000 = ₦1,000)
  *   YARD_COURIER_WALLET_LOW     optional: alert Admin under this wallet balance, minor units (default 2000000 = ₦20,000)
  *   YARD_COURIER_QUOTE_MINUTES  optional: how long a shopper's courier price is held (default 30, 5–120)
+ *   YARD_COURIER_HANDLING_MINOR optional: Yard's courier handling charge added to every live courier price the
+ *                               shopper sees, minor units (default 10000 = ₦100; 0 turns it off). It pays the
+ *                               Bachs payout fee of a per-order courier wallet top-up (courier-topup.ts).
+ *   YARD_COURIER_TOPUP_DAILY_MAX_MINOR  optional: the most the automatic courier wallet top-ups may send from
+ *                               Yard's Bachs balance in one Lagos day, minor units (default 10000000 = ₦100,000)
  */
 
 export type CourierConfig = {
@@ -22,6 +27,10 @@ export type CourierConfig = {
   absorbCapMinor: number
   walletLowMinor: number
   quoteTtlMs: number
+  /** Yard's handling charge on each live courier price (minor units, provider currency): Yard revenue, not courier money. */
+  handlingMinor: number
+  /** Daily ceiling for automatic courier wallet top-ups from Yard's Bachs balance (minor units). */
+  topupDailyMaxMinor: number
   /** The currency the provider prices and charges in (Shipbubble: NGN). Courier rates are offered only in it. */
   currency: "NGN"
   /** Countries a brand can ship from with this provider (Shipbubble serves the account's country of origin only). */
@@ -53,7 +62,9 @@ export function readCourierConfig(env: Env, ctx: { dev: boolean; allowHttp?: boo
   const absorbCapMinor = intIn(env, "YARD_COURIER_ABSORB_CAP", 100_000, 0, 100_000_000, problems)
   const walletLowMinor = intIn(env, "YARD_COURIER_WALLET_LOW", 2_000_000, 0, 10_000_000_000, problems)
   const quoteTtlMs = intIn(env, "YARD_COURIER_QUOTE_MINUTES", 30, 5, 120, problems) * 60_000
-  const base: CourierConfig = { provider: "off", shipbubble: null, absorbCapMinor, walletLowMinor, quoteTtlMs, currency: "NGN", originCountries: ["NG"] }
+  const handlingMinor = intIn(env, "YARD_COURIER_HANDLING_MINOR", 10_000, 0, 10_000_000, problems)
+  const topupDailyMaxMinor = intIn(env, "YARD_COURIER_TOPUP_DAILY_MAX_MINOR", 10_000_000, 0, 10_000_000_000, problems)
+  const base: CourierConfig = { provider: "off", shipbubble: null, absorbCapMinor, walletLowMinor, quoteTtlMs, handlingMinor, topupDailyMaxMinor, currency: "NGN", originCountries: ["NG"] }
 
   if (raw !== "off" && raw !== "shipbubble" && raw !== "topship") {
     problems.push("YARD_SHIPPING_PROVIDER must be off, shipbubble or topship")

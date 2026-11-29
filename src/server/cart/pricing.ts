@@ -166,7 +166,7 @@ export async function quoteGroup(group: BrandGroup, to: CountryCode, city: strin
   try {
     const q = await quoteBrand({ brandId: group.brandId, lines: group.lines.map(engineLine), to, city, currency, now, address })
     const courier: Record<string, CourierChoice> = {}
-    for (const [key, c] of q.courier) courier[key] = { provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, currency: c.currency, eta: c.eta }
+    for (const [key, c] of q.courier) courier[key] = { provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta }
     return {
       brandId: group.brandId,
       brandName: q.s.brand.name,

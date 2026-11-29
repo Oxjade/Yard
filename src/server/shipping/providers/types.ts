@@ -47,8 +47,8 @@ export type QuoteOption = {
   pickup?: { name: string; area: string }
   /** What the shopper picks (the service for manual rates; "c:{courier}:{service}" for a courier rate). */
   key?: string
-  /** A live courier rate (docs/SHIPPING.md). `quoteId` and the rest stay server side; the DTO carries name, image, eta and expiry. */
-  courier?: { provider: string; quoteId: string; courierId: string; serviceCode: string; name: string; image: string | null; eta: string | null; expiresAt: string; amountMinor: number; currency: string }
+  /** A live courier rate (docs/SHIPPING.md). `quoteId` and the rest stay server side; the DTO carries name, image, eta and expiry. `amountMinor` is the courier's price, `handlingMinor` Yard's charge on top (the option's price is both). */
+  courier?: { provider: string; quoteId: string; courierId: string; serviceCode: string; name: string; image: string | null; eta: string | null; expiresAt: string; amountMinor: number; handlingMinor: number; currency: string }
 }
 
 /** A tracking update from a carrier (future: feeds shipment_events with source 'carrier'). */

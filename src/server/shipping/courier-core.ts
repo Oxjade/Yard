@@ -14,11 +14,24 @@ export type CourierChoice = {
   courierId: string
   serviceCode: string
   name: string
-  /** What the shopper paid for it (order currency = the provider's currency). */
+  /**
+   * The courier's own price for it, as the provider quoted it (order currency = the provider's
+   * currency): the courier money Yard collected and its wallet pays out. Not what the shopper paid
+   * in all when there's a handling charge (see `handlingMinor`).
+   */
   amountMinor: number
+  /**
+   * Yard's courier handling charge on top (YARD_COURIER_HANDLING_MINOR): Yard revenue, never courier
+   * money. The shopper paid amountMinor + handlingMinor as one delivery price. Absent on orders
+   * placed before the charge existed (0).
+   */
+  handlingMinor?: number
   currency: string
   eta: string | null
 }
+
+/** The one delivery price the shopper pays for a courier choice: the courier's price plus Yard's handling charge. */
+export const courierShopperPrice = (c: Pick<CourierChoice, "amountMinor" | "handlingMinor">) => c.amountMinor + (c.handlingMinor ?? 0)
 
 export const COURIER_PROVIDER_PREFIX = "courier:"
 export const isCourierProviderId = (id: string | null | undefined) => !!id && id.startsWith(COURIER_PROVIDER_PREFIX)

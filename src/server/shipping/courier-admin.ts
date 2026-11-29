@@ -40,6 +40,16 @@ async function wallet(force = false): Promise<AdminCouriersDto["wallet"]> {
   return value
 }
 
+/**
+ * The wallet balance in the provider's currency, read fresh (top-up decisions never act on a cached
+ * figure), or null when there's no provider, it has no wallet endpoint or it didn't answer.
+ */
+export async function readCourierWallet(): Promise<number | null> {
+  const w = await wallet(true)
+  if (!w || "error" in w || w.currency !== courierConfig().currency) return null
+  return w.amountMinor
+}
+
 export async function adminCouriers(): Promise<AdminCouriersDto> {
   const p = getCourier()
   const cfg = courierConfig()

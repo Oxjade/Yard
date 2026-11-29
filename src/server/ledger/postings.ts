@@ -7,6 +7,7 @@ import { ledgerBrandSettings, ledgerOrderMoney, ledgerTransactions } from "../db
 import { log } from "../log"
 import { ledgerConfig, type BrandTier } from "./config"
 import { assertCurrency, bpsOf, brandAccount, isMinor, LedgerError, move, platformAccount, post, type Leg } from "./core"
+import { handlingRefundPart } from "./courier-handling"
 
 /**
  * The LEDGER contract postings: payment captured, refund, order completed, and the reserve
@@ -41,12 +42,14 @@ export async function commissionBpsFor(tx: Executor, brandId: string): Promise<n
  */
 export async function postPaymentCaptured(
   tx: Tx,
-  input: { paymentId: string; orderId: string; brandId: string; currency: string; grossMinor: number; courierShippingMinor?: number; vatMinor?: number; serviceFeeMinor?: number },
+  input: { paymentId: string; orderId: string; brandId: string; currency: string; grossMinor: number; courierShippingMinor?: number; courierHandlingMinor?: number; vatMinor?: number; serviceFeeMinor?: number },
 ): Promise<void> {
   assertCurrency(input.currency)
   if (!isMinor(input.grossMinor) || input.grossMinor <= 0) throw new LedgerError("grossMinor must be a positive integer")
   const courier = input.courierShippingMinor ?? 0
   if (!isMinor(courier) || courier < 0 || courier > input.grossMinor) throw new LedgerError("courierShippingMinor must be an integer between 0 and the gross")
+  const handling = input.courierHandlingMinor ?? 0
+  if (!isMinor(handling) || handling < 0 || handling > courier) throw new LedgerError("courierHandlingMinor must be an integer between 0 and courierShippingMinor")
   const vat = input.vatMinor ?? 0
   const fee = input.serviceFeeMinor ?? 0
   if (!isMinor(vat) || vat < 0 || !isMinor(fee) || fee < 0 || courier + vat + fee > input.grossMinor) throw new LedgerError("vatMinor and serviceFeeMinor must be non-negative integers that fit in the gross")
@@ -79,7 +82,9 @@ export async function postPaymentCaptured(
     { account: platformAccount("platform_commission", c), direction: "credit", amount: commission },
     { account: brandAccount(input.brandId, "brand_pending", c), direction: "credit", amount: pending },
     { account: brandAccount(input.brandId, "brand_reserve", c), direction: "credit", amount: reserve },
-    { account: platformAccount("shipping_collected", c), direction: "credit", amount: courier },
+    // The courier's price is courier money (the courier wallet pays it out); Yard's handling charge on top is Yard revenue.
+    { account: platformAccount("shipping_collected", c), direction: "credit", amount: courier - handling },
+    { account: platformAccount("platform_courier_handling", c), direction: "credit", amount: handling },
     { account: platformAccount("vat_payable", c), direction: "credit", amount: vat },
     { account: platformAccount("platform_service_fees", c), direction: "credit", amount: fee },
   ]
@@ -107,6 +112,7 @@ export async function postPaymentCaptured(
     pendingMinor: pending,
     reserveMinor: reserve,
     courierShippingMinor: courier,
+    courierHandlingMinor: handling,
     vatMinor: vat,
     serviceFeeMinor: fee,
   })
@@ -144,6 +150,8 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
   const shippingBack = split.shippingMinor
   const vatBack = split.vatMinor
   const feeBack = split.serviceFeeMinor
+  // Shipping comes back as courier money first, then Yard's handling charge (all of both on a full refund).
+  const handlingBack = handlingRefundPart(om, shippingBack)
   const commissionLeft = om.commissionMinor - om.commissionRefundedMinor
   const brandGross = om.grossMinor - om.courierShippingMinor - om.vatMinor - om.serviceFeeMinor
   const commissionBack = split.brandFull ? commissionLeft : brandGross > 0 ? Math.min(commissionLeft, Math.round((brandAmount * om.commissionMinor) / brandGross)) : 0
@@ -167,7 +175,8 @@ export async function postRefund(tx: Tx, input: { refundId: string; orderId: str
       { account: brandAccount(om.brandId, "brand_pending", c), direction: "debit", amount: fromPending },
       { account: brandAccount(om.brandId, "brand_reserve", c), direction: "debit", amount: fromReserve },
       { account: brandAccount(om.brandId, "brand_available", c), direction: "debit", amount: fromAvailable },
-      { account: platformAccount("shipping_collected", c), direction: "debit", amount: shippingBack },
+      { account: platformAccount("shipping_collected", c), direction: "debit", amount: shippingBack - handlingBack },
+      { account: platformAccount("platform_courier_handling", c), direction: "debit", amount: handlingBack },
       { account: platformAccount("vat_payable", c), direction: "debit", amount: vatBack },
       { account: platformAccount("platform_service_fees", c), direction: "debit", amount: feeBack },
       { account: platformAccount("provider_clearing", c), direction: "credit", amount: input.amountMinor },
@@ -254,6 +263,34 @@ export async function postCourierBooked(tx: Tx, input: { shipmentId: string; ord
       { account: platformAccount("courier_wallet", input.currency), direction: "credit", amount: input.costMinor },
     ],
   })
+}
+
+/**
+ * A per-order courier wallet top-up that Bachs paid out (courier-topup.ts): the courier money
+ * moves from Yard's Bachs balance (provider_clearing) to the courier wallet, and the Bachs payout
+ * fee is Yard's expense (courier_transfer_fees, paid for by the courier handling charge).
+ * Dr courier_wallet amount, Dr courier_transfer_fees fee, Cr provider_clearing amount + fee.
+ * Idempotent per top-up.
+ */
+export async function postCourierTopup(tx: Tx, input: { topupId: string; shipmentId: string; orderId: string; brandId: string; currency: string; amountMinor: number; feeMinor: number; payoutId?: string | null }): Promise<{ duplicate: boolean }> {
+  assertCurrency(input.currency)
+  if (!isMinor(input.amountMinor) || input.amountMinor <= 0) throw new LedgerError("amountMinor must be a positive integer")
+  if (!isMinor(input.feeMinor) || input.feeMinor < 0) throw new LedgerError("feeMinor must be a non-negative integer")
+  const c = input.currency
+  const r = await post(tx, {
+    kind: "courier_topup",
+    idempotencyKey: `courier_topup:${input.topupId}`,
+    currency: c,
+    brandId: input.brandId,
+    orderId: input.orderId,
+    memo: `Courier wallet top-up for shipment ${input.shipmentId}${input.payoutId ? ` (Bachs ${input.payoutId})` : ""}`.slice(0, 200),
+    legs: [
+      { account: platformAccount("courier_wallet", c), direction: "debit", amount: input.amountMinor },
+      { account: platformAccount("courier_transfer_fees", c), direction: "debit", amount: input.feeMinor },
+      { account: platformAccount("provider_clearing", c), direction: "credit", amount: input.amountMinor + input.feeMinor },
+    ],
+  })
+  return { duplicate: r.duplicate }
 }
 
 /**

@@ -20,7 +20,11 @@ import { formatMoney } from "@/lib/money"
  */
 
 export function useStudioCourier(orderId: string) {
-  return useApi<StudioCourierDto>(studioCourierKey(orderId), () => getStudioCourier(orderId), { revalidateOnFocus: true })
+  const q = useApi<StudioCourierDto>(studioCourierKey(orderId), () => getStudioCourier(orderId), { revalidateOnFocus: true })
+  // While Yard arranges the courier payment the pickup books itself: follow it every 20 seconds
+  // (same cache key, so this only adds the polling).
+  useApi<StudioCourierDto>(q.data?.shipment?.status === "funding" ? studioCourierKey(orderId) : null, () => getStudioCourier(orderId), { refreshInterval: 20_000 })
+  return q
 }
 
 const money = (minor: number, currency: string) => {
@@ -39,6 +43,7 @@ const stateMeta: Record<string, { label: string; tone: "success" | "info" | "att
   cancelled: { label: "Cancelled by courier", tone: "danger" },
   failed: { label: "Not booked", tone: "attention" },
   needs_review: { label: "Being checked", tone: "attention" },
+  funding: { label: "Arranging payment", tone: "info" },
 }
 
 /** Books the pickup; shared by the header button and the panel. */
@@ -54,6 +59,11 @@ export function useBookPickup(orderId: string, onBooked: () => void) {
       const r = await bookCourierPickup(orderId)
       q.mutate(r)
       const s = r.shipment
+      if (s?.status === "funding") {
+        // Yard is paying the courier money into its wallet first; the pickup books itself.
+        toast.info("Arranging courier payment", { description: "The pickup books automatically in a few minutes. You'll see the tracking code here." })
+        return
+      }
       const diff = s && s.priceDiffMinor > 0 ? ` The courier's price went up by ${money(s.priceDiffMinor, s.currency)}; Yard covers it.` : ""
       toast.success(`Pickup booked with ${s?.courierName ?? "the courier"}`, { description: `${s?.trackingCode ? `Tracking ${s.trackingCode}. ` : ""}Print the label and have the parcel ready.${diff}` })
       onBooked()
@@ -75,7 +85,7 @@ export function OrderCourierPanel({ orderId, canFulfil, onBooked }: { orderId: s
   const s = d.shipment
   const booked = !!s && ["booked", "in_transit", "delivered"].includes(s.status)
   const meta = s ? stateMeta[s.status] : null
-  const canBook = canFulfil && !booked && !d.refusal && s?.status !== "needs_review" && s?.status !== "booking"
+  const canBook = canFulfil && !booked && !d.refusal && s?.status !== "needs_review" && s?.status !== "booking" && s?.status !== "funding"
 
   return (
     <Panel
@@ -129,7 +139,12 @@ export function OrderCourierPanel({ orderId, canFulfil, onBooked }: { orderId: s
               {s.error}
             </p>
           ) : null}
-          {d.refusal ? (
+          {d.notice ? (
+            <p role="status" className="flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-ink-2">
+              <TruckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {d.notice}
+            </p>
+          ) : d.refusal ? (
             <p className="text-ink-2">{d.refusal}</p>
           ) : (
             <p className="text-ink-2">When the parcel is packed, book the pickup. The courier collects from your pickup address; Yard pays it from its courier wallet.</p>

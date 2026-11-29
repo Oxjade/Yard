@@ -12,8 +12,16 @@ import { orderRefs } from "./orders"
  */
 
 export const COURIER_PROVIDERS = ["shipbubble", "topship", "mock"] as const
-export const COURIER_SHIPMENT_STATES = ["booking", "booked", "in_transit", "delivered", "cancelled", "failed", "needs_review"] as const
-export const COURIER_EVENT_KINDS = ["webhook", "quote_failed", "book_failed", "track_failed", "wallet_failed", "price_over_cap", "wallet_low", "unmatched"] as const
+/** `funding`: Yard is topping up its courier wallet for this pickup (courier_topups); it books itself once the wallet covers it. */
+export const COURIER_SHIPMENT_STATES = ["booking", "booked", "in_transit", "delivered", "cancelled", "failed", "needs_review", "funding"] as const
+/**
+ * A courier wallet top-up (courier_topups.status): `creating` (row written, the Bachs payout not
+ * confirmed yet), `unknown` (the payout call may have reached Bachs: reconciled by reference before
+ * anything is sent again), `pending` / `processing` (Bachs has it), `completed`, `failed`,
+ * `needs_review` (Bachs couldn't confirm it after the retries: a person checks).
+ */
+export const COURIER_TOPUP_STATES = ["creating", "unknown", "pending", "processing", "completed", "failed", "needs_review"] as const
+export const COURIER_EVENT_KINDS = ["webhook", "quote_failed", "book_failed", "track_failed", "wallet_failed", "price_over_cap", "wallet_low", "unmatched", "topup_failed"] as const
 
 /** One row per brand: where couriers collect from, and the parcel used when a product has no weight. */
 export const courierSettings = pgTable(
@@ -156,5 +164,86 @@ export const courierEvents = pgTable(
     index("courier_events_created_ix").on(t.createdAt),
     oneOf("courier_events_kind_ck", "kind", COURIER_EVENT_KINDS),
     check("courier_events_detail_len_ck", raw("detail is null or length(detail) <= 500")),
+  ],
+)
+
+/**
+ * Automatic courier wallet top-ups (docs/SHIPPING.md › Courier wallet top-ups): one row. Off until
+ * an Owner or Finance admin turns it on. The Bachs payout destination is Shipbubble's funding bank
+ * account; only Bachs' id for it (pd_…) and what an admin needs to recognise it are kept (bank
+ * name, the account number's last 4 digits, the account name Bachs resolved), never the full number.
+ */
+export const courierTopupSettings = pgTable(
+  "courier_topup_settings",
+  {
+    id: text("id").primaryKey(),
+    enabled: boolean("enabled").notNull().default(false),
+    destinationId: text("destination_id"),
+    bankCode: text("bank_code"),
+    bankName: text("bank_name"),
+    accountLast4: text("account_last4"),
+    accountName: text("account_name"),
+    updatedBy: text("updated_by"),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  () => [
+    check("courier_topup_settings_id_ck", raw("id = 'default'")),
+    check("courier_topup_settings_last4_ck", raw("account_last4 is null or account_last4 ~ '^[0-9]{4}$'")),
+    check("courier_topup_settings_enabled_ck", raw("not enabled or destination_id is not null")),
+  ],
+)
+
+/**
+ * One Bachs payout from Yard's Bachs balance to the courier wallet's funding account, for one
+ * courier shipment: exactly the courier money collected on that order, never more (across every
+ * attempt for the shipment). `reference` (also the Idempotency-Key) is derived from the shipment
+ * id and the attempt number, so a retry after a timeout is the same payout at Bachs.
+ */
+export const courierTopups = pgTable(
+  "courier_topups",
+  {
+    id: text("id").primaryKey(),
+    shipmentId: text("shipment_id")
+      .notNull()
+      .references(() => courierShipments.id),
+    orderRefId: text("order_ref_id")
+      .notNull()
+      .references(() => orderRefs.id),
+    brandId: text("brand_id")
+      .notNull()
+      .references(() => brands.id),
+    attempt: integer("attempt").notNull(),
+    currency: text("currency").notNull(),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    /** The Bachs payout fee: the documented ₦50 until Bachs reports its own figure. */
+    feeMinor: bigint("fee_minor", { mode: "number" }).notNull(),
+    reference: text("reference").notNull(),
+    destinationId: text("destination_id").notNull(),
+    payoutId: text("payout_id"),
+    status: text("status").notNull().default("creating"),
+    providerStatus: text("provider_status"),
+    failureReason: text("failure_reason"),
+    /** How many times the payout request was sent (a timeout leaves the outcome unknown). */
+    sendAttempts: integer("send_attempts").notNull().default(0),
+    /** The Lagos day it counts against (YARD_COURIER_TOPUP_DAILY_MAX_MINOR). */
+    day: date("day", { mode: "string" }).notNull(),
+    createdBy: text("created_by"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+    sentAt: tz("sent_at"),
+    completedAt: tz("completed_at"),
+    failedAt: tz("failed_at"),
+    lastCheckedAt: tz("last_checked_at"),
+  },
+  (t) => [
+    uniqueIndex("courier_topups_reference_ux").on(t.reference),
+    uniqueIndex("courier_topups_shipment_attempt_ux").on(t.shipmentId, t.attempt),
+    index("courier_topups_status_ix").on(t.status, t.updatedAt),
+    index("courier_topups_day_ix").on(t.day),
+    index("courier_topups_created_ix").on(t.createdAt),
+    oneOf("courier_topups_status_ck", "status", COURIER_TOPUP_STATES),
+    check("courier_topups_amounts_ck", raw("amount_minor > 0 and fee_minor >= 0 and attempt >= 1 and send_attempts >= 0")),
+    check("courier_topups_reference_ck", raw("reference ~ '^[A-Za-z0-9._-]{1,100}$'")),
+    check("courier_topups_reason_len_ck", raw("failure_reason is null or length(failure_reason) <= 300")),
   ],
 )

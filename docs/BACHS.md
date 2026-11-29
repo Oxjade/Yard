@@ -125,6 +125,24 @@ work). Paying a third party from the balance is Bachs Connect: a recipient accou
 its own identity checks), `POST /v1/transfers` to it, and a payout from that account. Payout model A
 doesn't use Connect, so brand payouts stay manual.
 
+## Courier wallet top-ups (the one payout Yard sends)
+
+With **Courier wallet top-ups** on (Admin › Delivery, off by default; docs/SHIPPING.md), Yard sends a
+Bachs payout per courier order from its NGN balance to the Shipbubble wallet's funding account:
+`POST /v1/payouts` with an `Idempotency-Key` equal to its reference (`yard-courier-{shipment}-{n}`),
+the amount as a decimal string, narration "Yard courier"; ₦50 fee on top. A timeout or 5xx is
+looked up with `GET /v1/payouts?reference=…` before anything is sent again (under the same key). The
+destination is created once in Admin (`POST /v1/payouts/destinations`; Yard stores only its `pd_…`
+id, bank, last 4 digits and the account name Bachs resolved).
+
+- The key needs `payouts:write` and `payouts:read` (and `balance:read`, already listed above).
+- Add `payout.paid` and `payout.failed` to the webhook endpoint's events: they are checked with
+  `GET /v1/payouts/{id}` and applied at once. Without them a job every 3 minutes follows each payout.
+- **Check first:** Bachs documents that payouts go to destinations belonging to the account
+  holder. If Bachs marks the Shipbubble funding account not usable (or refuses the payout), the
+  account can't be saved / the top-up fails, the pickup goes back to the brand and finance is told;
+  fund the wallet by hand then, or ask Bachs to allow the destination.
+
 ## Disputes
 
 `dispute.created` / `dispute.updated` are recorded in the event log only. Answer them in the Bachs

@@ -279,6 +279,7 @@ export const BRAND_FK_COLUMNS = [
   "courier_quotes.brand_id",
   "courier_settings.brand_id",
   "courier_shipments.brand_id",
+  "courier_topups.brand_id",
   "delivery_complaints.brand_id",
   "drops.brand_id",
   "ledger_brand_settings.brand_id",

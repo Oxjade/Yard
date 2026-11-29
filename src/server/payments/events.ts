@@ -94,8 +94,10 @@ export async function processEvent(eventId: string, opts: { force?: boolean } = 
   try {
     // Bachs charge events are checked with Bachs first (network, so outside the transaction).
     const checked = ev.provider === "bachs" ? await checkBachsEvent(ev) : null
+    // Bachs payout events: Yard's courier wallet top-ups (checked with Bachs and applied by SHIPPING, outside the transaction).
+    const payout = ev.provider === "bachs" && BACHS_PAYOUT_EVENTS.has(ev.eventType) ? await applyBachsPayoutEvent(ev) : null
     const r = await withTx(async (tx) => {
-      const out = ev.provider === "bachs" ? await dispatchBachs(tx, ev, checked) : await dispatch(tx, ev)
+      const out = payout ?? (ev.provider === "bachs" ? await dispatchBachs(tx, ev, checked) : await dispatch(tx, ev))
       await tx
         .update(providerEvents)
         .set({ status: out.status, error: out.note ?? null, attempts: sql`${providerEvents.attempts} + 1`, processedAt: new Date() })
@@ -146,6 +148,21 @@ async function dispatch(tx: Tx, ev: EventRow): Promise<{ status: "processed" | "
 
 /* ---------- Bachs ---------- */
 
+/** Bachs payout events (docs.bachs.io: payout.paid; payout.failed's body isn't documented, so only its reference/id is read). */
+const BACHS_PAYOUT_EVENTS = new Set(["payout.paid", "payout.failed"])
+
+/**
+ * A Bachs payout event: Yard's only payouts are the courier wallet top-ups (SHIPPING,
+ * courier-topup.ts), which check the payout with the Bachs API and apply what it says. Not one of
+ * them: ignored. Bachs not answering throws, so the event stays 'failed' and is delivered again.
+ */
+async function applyBachsPayoutEvent(ev: EventRow): Promise<{ status: "processed" | "ignored"; note?: string }> {
+  const data = ((ev.payload as Payload).data ?? {}) as Record<string, unknown>
+  const { applyPayoutWebhook } = await import("../shipping/courier-topup")
+  const r = await applyPayoutWebhook(ev.eventType, data)
+  return { status: r.matched ? "processed" : "ignored", note: r.note.slice(0, 300) }
+}
+
 /** Bachs events that say something about a checkout's payment: each is checked with Bachs before anything is applied. */
 const BACHS_CHARGE_EVENTS = new Set(["checkout.completed", "collection.succeeded", "checkout.expired"])
 
@@ -181,6 +198,7 @@ async function checkBachsEvent(ev: EventRow): Promise<BachsChecked> {
  *  - collection.failed / collection.underpaid → recorded only: the checkout stays open and the shopper can try again.
  *  - refund.created / refund.paid / refund.failed → the refund paths Paystack's refund events use.
  *  - dispute.* → recorded only; disputes are answered in the Bachs dashboard.
+ *  - payout.paid / payout.failed → courier wallet top-ups (applyBachsPayoutEvent, before the transaction).
  */
 async function dispatchBachs(tx: Tx, ev: EventRow, checked: BachsChecked): Promise<{ status: "processed" | "ignored"; note?: string }> {
   const data = ((ev.payload as Payload).data ?? {}) as Record<string, unknown>
@@ -283,7 +301,7 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   for (const orderId of orderIds) {
     const o = await getOrderForMoney(tx, orderId)
     if (!o) throw new Error(`order ${orderId} missing after markCheckoutPaid`)
-    await postPaymentCaptured(tx, { paymentId: pay.id, orderId, brandId: o.brandId, currency: o.currency, grossMinor: o.totalMinor, courierShippingMinor: o.courierShippingMinor, vatMinor: o.vatMinor, serviceFeeMinor: o.serviceFeeMinor })
+    await postPaymentCaptured(tx, { paymentId: pay.id, orderId, brandId: o.brandId, currency: o.currency, grossMinor: o.totalMinor, courierShippingMinor: o.courierShippingMinor, courierHandlingMinor: o.courierHandlingMinor, vatMinor: o.vatMinor, serviceFeeMinor: o.serviceFeeMinor })
   }
   if (late) {
     const note = "Paid after the checkout ended; the orders were cancelled and are refunded automatically."
