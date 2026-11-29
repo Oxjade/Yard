@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.CheckCircle
@@ -481,6 +482,8 @@ private fun OrderStatusTab(order: OrderDetail) {
                 )
             }
         }
+
+        order.distanceNotice?.let { OrderDistanceNotice(it) }
 
         if (events.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -953,4 +956,27 @@ private fun OrderDetailLightPreview() = YardPreview(darkTheme = false) {
 @Composable
 private fun OrderDetailTabletPreview() = YardPreview(darkTheme = true) {
     OrderDetailScreen("or_1", OrderDetailModel(OrderPreviewData.detail, brandCity = "Lagos"), isPreview = true)
+}
+
+/**
+ * "Your order is about 12 km away": the server's sentence, with the note that it's a straight line
+ * from the pickup point or the courier's last update, never a live position (website:
+ * order-delivery.tsx DistanceNotice). It refreshes with the order (load, pull to refresh).
+ */
+@Composable
+fun OrderDistanceNotice(tracking: OrderTrackingDistance, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .background(Color.yard.surface2, YardShapes.small)
+            .padding(Spacing.m)
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Icon(Icons.Filled.Place, contentDescription = null, tint = Color.yard.violet, modifier = Modifier.size(18.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(tracking.message, style = YardFonts.callout, color = Color.yard.ink)
+            tracking.note?.let { Text(it, style = YardFonts.caption, color = Color.yard.ink3) }
+        }
+    }
 }

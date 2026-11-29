@@ -48,15 +48,15 @@ object BagFixtures {
          "issues":[],"removedSample":0,"destination":{"country":"NG","city":"Lagos"}}
     """.trimIndent()
 
-    /** POST /api/shipping/quote with the address: two live couriers and the store pickup. */
+    /** POST /api/shipping/quote with the address: Yard's Standard and Express picks (each via its courier) and the store pickup. */
     val COURIER_QUOTE = """
         {"groups":[{"brandId":"brd_acme","brand":{"id":"brd_acme","name":"Acme Studio"},"handling":[1,2],
           "subtotal":{"amount":2280000,"currency":"NGN"},"unavailable":false,"quoteToken":"q1.x.y","courierAtCheckout":true,
           "options":[
-            {"methodId":"c1","service":"standard","label":"GIG Logistics","available":true,"price":{"amount":310000,"currency":"NGN"},
+            {"methodId":"c1","service":"standard","label":"Standard","available":true,"price":{"amount":310000,"currency":"NGN"},
              "free":false,"transit":[1,3],"providerId":"courier:shipbubble","guaranteed":false,"key":"c:gig:standard",
              "courier":{"name":"GIG Logistics","image":"https://cdn.example.com/gig.png","eta":"Within 2 days","expiresAt":"2026-11-29T12:00:00.000Z"}},
-            {"methodId":"c2","service":"express","label":"DHL","available":true,"price":{"amount":520000,"currency":"NGN"},
+            {"methodId":"c2","service":"express","label":"Express","available":true,"price":{"amount":520000,"currency":"NGN"},
              "free":false,"transit":[1,1],"providerId":"courier:shipbubble","guaranteed":false,"key":"c:dhl:express",
              "courier":{"name":"DHL","image":null,"eta":null,"expiresAt":"2026-11-29T12:00:00.000Z"}},
             {"methodId":"p1","service":"pickup","label":"Acme store, Yaba","available":true,"price":{"amount":0,"currency":"NGN"},
@@ -93,4 +93,17 @@ object BagFixtures {
                "authorizationUrl":${q(authorizationUrl)},"accessCode":null,"stub":$stub,"message":${q(message)},"providerStatus":${q(providerStatus)}}}
         """.trimIndent()
     }
+
+    /** The same answer after the courier's rates moved: Express is gone (its key no longer offered). */
+    val COURIER_QUOTE_NO_EXPRESS = """
+        {"groups":[{"brandId":"brd_acme","brand":{"id":"brd_acme","name":"Acme Studio"},"handling":[1,2],
+          "subtotal":{"amount":2280000,"currency":"NGN"},"unavailable":false,"quoteToken":"q2.x.y","courierAtCheckout":true,
+          "options":[
+            {"methodId":"c1","service":"standard","label":"Standard","available":true,"price":{"amount":310000,"currency":"NGN"},
+             "free":false,"transit":[1,3],"providerId":"courier:shipbubble","guaranteed":false,"key":"c:gig:standard",
+             "courier":{"name":"GIG Logistics","image":"https://cdn.example.com/gig.png","eta":"Within 2 days","expiresAt":"2026-11-29T12:30:00.000Z"}},
+            {"methodId":"p1","service":"pickup","label":"Acme store, Yaba","available":true,"price":{"amount":0,"currency":"NGN"},
+             "free":true,"transit":[0,0],"providerId":"manual","guaranteed":false,"key":"pickup"}]}],
+         "computedAt":"2026-11-29T12:00:00.000Z","expiresAt":"2026-11-29T12:30:00.000Z"}
+    """.trimIndent()
 }

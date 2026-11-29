@@ -822,8 +822,11 @@ fun CheckoutOptionRow(
     detail: String?,
     isSelected: Boolean,
     icon: ImageVector? = null,
-    /** A courier's logo (live courier rates). */
+    /** A logo before the title. */
     imageUrl: String? = null,
+    /** "via GIG Logistics" under the detail (Yard's courier pick), with the courier's small logo. */
+    via: String? = null,
+    viaImageUrl: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -857,14 +860,37 @@ fun CheckoutOptionRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = YardFonts.bodyEmphasis, color = Color.yard.ink)
             if (detail != null) Text(detail, style = YardFonts.caption, color = Color.yard.ink2)
+            if (via != null) CourierVia(via, viaImageUrl, Modifier.padding(top = 2.dp))
         }
         trailing?.invoke()
     }
 }
 
 /**
+ * "via GIG Logistics" with the courier's small logo (website: delivery-bits.tsx CourierVia). A
+ * logo that doesn't load is simply left out.
+ */
+@Composable
+fun CourierVia(text: String, imageUrl: String?, modifier: Modifier = Modifier) {
+    val resolved = remember(imageUrl) { space.yardstore.app.core.Config.url(imageUrl) }
+    var broken by remember(resolved) { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (resolved != null && !broken) {
+            coil3.compose.AsyncImage(
+                model = resolved,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                onError = { broken = true },
+                modifier = Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(Color.White),
+            )
+        }
+        Text(text, style = YardFonts.caption, color = Color.yard.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
  * One brand's delivery block in the checkout: its options from the quote (a brand that ships by
- * courier: the courier's options for the address, plus its store pickup), the "doesn't ship here"
+ * courier: Yard's Standard / Express picks for the address, plus its store pickup), the "doesn't ship here"
  * block, or the courier's state (waiting for the address, asking, failed with Retry).
  * [selected] is the chosen option key (null: the default the quote picks).
  */
@@ -935,10 +961,11 @@ fun CheckoutBrandShipping(
                         quote.options.filter { it.available }.forEach { option ->
                             val arrival = option.arrivalText ?: "Estimated arrival unavailable"
                             CheckoutOptionRow(
-                                title = option.label,
+                                title = option.title,
                                 detail = option.detailNote?.let { "$arrival\n$it" } ?: arrival,
                                 isSelected = option.optionKey == current.optionKey,
-                                imageUrl = option.courier?.image,
+                                via = option.viaText,
+                                viaImageUrl = option.courier?.image,
                                 trailing = {
                                     if (option.free) {
                                         Text("Free", style = YardFonts.bodyEmphasis, color = Color.yard.success)

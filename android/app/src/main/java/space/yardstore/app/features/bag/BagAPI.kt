@@ -93,15 +93,36 @@ data class BagQuoteOption(
             return "Est. arrival $range"
         }
 
-    /** The second line under a courier or pickup option (the website's ShippingStep copy). */
+    /**
+     * The option's title: Yard's own label ("Standard" / "Express" for its courier picks, the
+     * pickup point for store pickup). The courier itself is secondary ([viaText]).
+     */
+    val title: String get() = label
+
+    /**
+     * The second line under a courier or pickup option (the website's ShippingStep copy): the
+     * courier's own ETA words (else the transit days), or "Collect from the brand's store".
+     */
     val detailNote: String?
         get() {
             if (service == "pickup") return "Collect from the brand's store"
             val c = courier ?: return null
-            if (!c.eta.isNullOrEmpty()) return "Courier: ${c.eta}"
+            val eta = c.eta?.trim()
+            if (!eta.isNullOrEmpty()) return eta
             val t = transit
-            if (t != null && t.size == 2) return "Courier, ${businessDays(t[0], t[1])} in transit"
-            return "Courier"
+            if (t != null && t.size == 2) return "${businessDays(t[0], t[1])} in transit"
+            return null
+        }
+
+    /**
+     * "via GIG Logistics": the courier Yard picked for this Standard / Express option (shown small,
+     * with its logo when that loads). Null for a brand's own rates and store pickup.
+     */
+    val viaText: String?
+        get() {
+            if (service == "pickup") return null
+            val name = courier?.name?.trim()
+            return if (name.isNullOrEmpty()) null else "via $name"
         }
 
     companion object {

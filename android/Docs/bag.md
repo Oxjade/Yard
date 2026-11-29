@@ -36,12 +36,16 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
   "Before delivery" total (items + fee + VAT) until every brand is priced; courier brands read
   "Courier, priced at checkout" / "At checkout".
 - Checkout: `CheckoutModel.loadCourierQuotes()` asks `POST /api/shipping/quote` with the address once contact +
-  address pass the rules (debounced 600 ms, refreshed every 20 min); courier options (name, logo, ETA, price) replace
-  Standard/Express, store pickup stays; no price → pickup with the reason + Retry, or blocked with the reason +
+  address pass the rules (debounced 600 ms, refreshed every 20 min); Yard's courier picks replace the
+  brand's own rates: at most **Standard** and **Express** (title = `label`; arrival estimate + the courier's ETA;
+  price; "via {courier}" small with its 16 dp logo, left out if it fails to load — `CourierVia`), store pickup
+  stays; Pay sends `{ brandId, service, option: key }` and a 409 "A delivery option changed. Choose again." shows
+  the message and re-quotes, a stale key falling back so the shopper chooses again; no price → pickup with the reason + Retry, or blocked with the reason +
   Retry; request failure → Retry. `expectedTotalMinor` = items + shipping + fee + VAT. Order detail and the
   confirmation ticket show Service fee / VAT lines. Every request sends `X-Yard-Client: 2` (`APIClient.CLIENT_VERSION`).
 - Tests: `CheckoutModelTest` courier cases (waiting for address, the request body, courier options and keys sent at
-  Pay, address change, no price → pickup, blocked, request failure → retry, no courier brand never asks).
+  Pay, address change, no price → pickup, blocked, request failure → retry, no courier brand never asks, delivery
+  option changed → re-quote), `CourierOptionMappingTest` (titles, via line, ETA fallback, the placed choice).
 
 ## Differences from iOS
 

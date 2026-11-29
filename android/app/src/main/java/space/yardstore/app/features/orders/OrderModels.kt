@@ -4,6 +4,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -306,6 +307,19 @@ data class OrderDetail(
     /** The first time an event of [kind] happened. */
     fun eventDate(kind: String): Instant? = timeline.firstOrNull { it.kind == kind }?.date
 
+    /**
+     * The distance notice to show, or null: no tracking (or an empty message), and never once the
+     * order is delivered, cancelled or refunded (the server sends null then too).
+     */
+    val distanceNotice: OrderTrackingDistance?
+        get() {
+            val t = delivery?.tracking ?: return null
+            if (t.message.isBlank()) return null
+            if (status in setOf(OrderStatus.Delivered, OrderStatus.Cancelled, OrderStatus.Refunded, OrderStatus.RefundRequested, OrderStatus.PendingPayment)) return null
+            if (summary.states.fulfilment == "delivered") return null
+            return t
+        }
+
     /** The latest shipment event that carries a tracking number. */
     val tracking: OrderTracking?
         get() {
@@ -409,9 +423,57 @@ data class OrderDelivery(
     val shippedOn: String? = null,
     @Serializable(with = ShipmentEventListSerializer::class)
     val events: List<ShipmentEvent> = emptyList(),
+    /** "How far away is your order" (shopper only). Null, missing (older servers) or malformed → nothing shown. */
+    @Serializable(with = OrderTrackingDistanceLenient::class)
+    val tracking: OrderTrackingDistance? = null,
 ) {
     fun lastEvent(status: String): ShipmentEvent? = events.lastOrNull { it.status == status }
     fun firstEvent(statuses: Set<String>): ShipmentEvent? = events.firstOrNull { it.status in statuses }
+}
+
+/**
+ * DeliveryDto.tracking (docs/APP.md "Tracking distance"): a straight line from the brand's pickup
+ * point, or from where the courier last reported the parcel, to the shopper's address. Never a
+ * live position, and [note] says which (the website's DistanceNotice). Mirrors iOS.
+ */
+@Serializable
+data class OrderTrackingDistance(
+    /** "preparing" | "on_the_way" | "out_for_delivery". */
+    val stage: String = "",
+    /** Km to the address (under 10 km to 0.1, else whole km); null for "in your city". */
+    val distanceKm: Double? = null,
+    /** "pickup" | "parcel" | null. */
+    val distanceFrom: String? = null,
+    /** An end is a neighbourhood or city centre, not a geocoded address. */
+    val approximate: Boolean = false,
+    val sameCity: Boolean = false,
+    /** The courier's words for where the parcel was last reported (distanceFrom "parcel"). */
+    val parcelLocation: String? = null,
+    /** The website's sentence ("Your order is about 12 km away, at Ada's pickup point"). */
+    val message: String = "",
+) {
+    /** The honesty note under the message; none while out for delivery. */
+    val note: String?
+        get() {
+            if (stage == "out_for_delivery") return null
+            if (distanceFrom == "pickup") {
+                return "As the crow flies from the pickup point${if (approximate) ", by city" else ""}. Updates when the courier reports where it is."
+            }
+            // The parcel's last reported place is already in `message` ("… (last reported in Ibadan hub)").
+            return if (approximate) "As the crow flies, from the courier's last update (by city)." else "As the crow flies, from the courier's last update."
+        }
+}
+
+/** Decodes the tracking object or null, so a malformed one never fails the order. */
+object OrderTrackingDistanceLenient : KSerializer<OrderTrackingDistance?> {
+    private val nullable = OrderTrackingDistance.serializer().nullable
+    override val descriptor: SerialDescriptor = nullable.descriptor
+    override fun deserialize(decoder: Decoder): OrderTrackingDistance? {
+        val input = decoder as? JsonDecoder ?: return nullable.deserialize(decoder)
+        val raw = input.decodeJsonElement() as? JsonObject ?: return null
+        return runCatching { input.json.decodeFromJsonElement(OrderTrackingDistance.serializer(), raw) }.getOrNull()
+    }
+    override fun serialize(encoder: Encoder, value: OrderTrackingDistance?) = nullable.serialize(encoder, value)
 }
 
 // endregion

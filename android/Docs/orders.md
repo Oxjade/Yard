@@ -17,7 +17,9 @@ References: `06-order-confirmed-ticket.jpg`, `07-order-status-timeline.jpg`.
   empty, error, signed-out.
 - **OrderDetailView(id)**: status icon + display status + note, brand chip, **TrackingCard** once
   shipped, Status / Details `SegmentedPill`. Status: timeline (`OrderTimelineBuilder`), estimate,
-  carrier updates, collapsible order history. Details: items, summary, ship-to, tracking (copy +
+  the distance notice (`OrderDistanceNotice`: `order.delivery.tracking.message` + the website's "As the crow
+  flies…" note; hidden when tracking is null/missing and once delivered, cancelled or refunded; refreshed with
+  the order on load and pull to refresh; tests in `OrderTrackingDistanceTest`), carrier updates, collapsible order history. Details: items, summary, ship-to, tracking (copy +
   "Track with …"), returns (request-a-return sheet), help (message brand, refunds policy), cancel.
 - **TrackingCard** + `OrderTrackingSnapshot.from(order, brandCity)`: acid card, big ETA, route arc
   (dashed, solid travelled part via `PathMeasure`, marker at progress), Details / Track.

@@ -263,6 +263,24 @@ class CheckoutModelTest {
         assertEquals("Prices changed. Check your bag.", m.placeError)
     }
 
+    @Test fun deliveryOptionChangedRequotesAndTheShopperChoosesAgain() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        start = MockResponse().setResponseCode(409).setBody("""{"error":{"code":"conflict","message":"A delivery option changed. Choose again.","fields":{"shipping.brd_acme":"This delivery option isn't available to your address."}}}""")
+        val m = ready()
+        m.loadCourierQuotes()
+        m.choose("brd_acme", "c:dhl:express")
+        assertEquals("c:dhl:express", m.option("brd_acme")?.optionKey)
+        shippingQuote = MockResponse().setBody(BagFixtures.COURIER_QUOTE_NO_EXPRESS)
+        val quoteReads = bodiesFor("/api/shipping/quote").size
+        m.pay()
+        waitFor { m.placeError != null && bodiesFor("/api/shipping/quote").size > quoteReads && m.courierState("brd_acme") == BagCourierState.Ready && m.quote("brd_acme")?.options?.size == 2 }
+        assertEquals("A delivery option changed. Choose again.", m.placeError)
+        // The checkout sent the key; the re-quote no longer offers it, so the choice falls back to Standard.
+        assertTrue(bodiesFor("/api/checkout").single().contains("\"option\":\"c:dhl:express\""))
+        assertEquals("c:gig:standard", m.option("brd_acme")?.optionKey)
+        assertEquals(listOf("c:gig:standard", "pickup"), m.quote("brd_acme")!!.options.map { it.optionKey })
+    }
+
     @Test fun fieldErrorsMapToFormKeys() = runTest(dispatcher) {
         start = MockResponse().setResponseCode(400).setBody("""{"error":{"code":"validation","message":"Check the delivery details.","fields":{"shipTo.postalCode":"That postcode isn't valid.","shipTo.city":"Too long."}}}""")
         val m = ready()
@@ -337,8 +355,10 @@ class CheckoutModelTest {
         assertEquals(listOf("c:gig:standard", "c:dhl:express", "pickup"), q.options.map { it.optionKey })
         assertEquals(310_000, q.options[0].priceMinor)
         assertEquals("Acme Studio", q.brandName)
-        assertEquals("Courier: Within 2 days", q.options[0].detailNote)
-        assertEquals("Courier, 1 business day in transit", q.options[1].detailNote)
+        assertEquals(listOf("Standard", "Express", "Acme store, Yaba"), q.options.map { it.title })
+        assertEquals("Within 2 days", q.options[0].detailNote)
+        assertEquals("1 business day in transit", q.options[1].detailNote)
+        assertEquals(listOf("via GIG Logistics", "via DHL", null), q.options.map { it.viaText })
         assertEquals("c:gig:standard", m.option("brd_acme")?.optionKey)
         assertEquals(310_000, m.shippingMinor)
         assertEquals(2_280_000 + 310_000 + 45_600 + 174_420, m.totalMinor)
