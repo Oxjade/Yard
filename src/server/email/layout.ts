@@ -87,7 +87,7 @@ function footerConfig() {
   for (const [key, label] of SOCIALS) {
     const set = (process.env[key] ?? "").trim()
     if (set.toLowerCase() === "off") continue
-    const raw = set || (key === "YARD_SOCIAL_X" ? (yardSocialDefaults.x ?? "") : "")
+    const raw = set || (key === "YARD_SOCIAL_X" ? (yardSocialDefaults.x ?? "") : key === "YARD_SOCIAL_INSTAGRAM" ? (yardSocialDefaults.instagram ?? "") : "")
     try {
       if (raw && new URL(raw).protocol === "https:") socials.push({ label, url: raw })
     } catch {

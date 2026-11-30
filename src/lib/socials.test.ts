@@ -3,9 +3,12 @@ import { describe, it } from "node:test"
 import { socialUrl, yardSocials, yardSocialWarnings } from "./socials"
 
 describe("Yard's own social profiles", () => {
-  it("shows only Yard's live X profile when nothing is set, and \"off\" hides it", () => {
-    assert.deepEqual(yardSocials({}), [{ key: "x", label: "X", href: "https://x.com/yardstore" }])
-    assert.deepEqual(yardSocials({ YARD_SOCIAL_X: "off" }), [])
+  it("shows Yard's live Instagram and X profiles when nothing is set, and \"off\" hides them", () => {
+    assert.deepEqual(yardSocials({}), [
+      { key: "instagram", label: "Instagram", href: "https://www.instagram.com/yards_tore" },
+      { key: "x", label: "X", href: "https://x.com/yardstore" },
+    ])
+    assert.deepEqual(yardSocials({ YARD_SOCIAL_X: "off", YARD_SOCIAL_INSTAGRAM: "off" }), [])
     assert.deepEqual(yardSocialWarnings({ YARD_SOCIAL_X: "off" }), [])
     assert.deepEqual(yardSocialWarnings({ YARD_SOCIAL_X: "  " }), [])
   })
@@ -28,6 +31,6 @@ describe("Yard's own social profiles", () => {
     const w = yardSocialWarnings({ YARD_SOCIAL_TIKTOK: "@yard" })
     assert.equal(w.length, 1)
     assert.match(w[0], /YARD_SOCIAL_TIKTOK must be a full https URL/)
-    assert.deepEqual(yardSocials({ YARD_SOCIAL_TIKTOK: "@yard", YARD_SOCIAL_X: "off" }), [])
+    assert.deepEqual(yardSocials({ YARD_SOCIAL_TIKTOK: "@yard", YARD_SOCIAL_X: "off", YARD_SOCIAL_INSTAGRAM: "off" }), [])
   })
 })

@@ -34,6 +34,7 @@ export const yardSocialNetworks: { key: YardSocialKey; env: string; label: strin
  * variable overrides it; setting it to "off" hides it.
  */
 export const yardSocialDefaults: Partial<Record<YardSocialKey, string>> = {
+  instagram: "https://www.instagram.com/yards_tore",
   x: "https://x.com/yardstore",
 }
 
