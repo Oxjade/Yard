@@ -164,7 +164,7 @@ describe("product JSON-LD", () => {
 })
 
 describe("brand, collection and site JSON-LD", () => {
-  it("a brand is an Organization with logo, sameAs and address, plus an ItemList of its products", () => {
+  it("a brand is an OnlineStore with its Brand, logo, sameAs and address, plus an ItemList of its products", () => {
     const [org, list] = brandJsonLd(
       base,
       {
@@ -178,7 +178,8 @@ describe("brand, collection and site JSON-LD", () => {
       },
       [{ name: "Vase", path: "/products/vase" }],
     )
-    assert.equal(org["@type"], "Organization")
+    assert.equal(org["@type"], "OnlineStore")
+    assert.deepEqual(org.brand, { "@type": "Brand", name: "Clay Works", logo: "https://yardstore.space/api/media/logo" })
     assert.equal(org.url, "https://yardstore.space/brands/clay-works")
     assert.equal(org.logo, "https://yardstore.space/api/media/logo")
     assert.equal(org.description, "Clay Works, from Accra, GH, sells on Yard.")
@@ -186,6 +187,25 @@ describe("brand, collection and site JSON-LD", () => {
     assert.deepEqual(org.address, { "@type": "PostalAddress", addressLocality: "Accra", addressCountry: "GH" })
     assert.equal(list["@type"], "ItemList")
     assert.deepEqual((list.itemListElement as JsonLdNode[])[0], { "@type": "ListItem", position: 1, url: "https://yardstore.space/products/vase", name: "Vase" })
+  })
+
+  it("a brand's page description and its products' prices go into its JSON-LD", () => {
+    const [org, list] = brandJsonLd(base, { name: "Clay Works", handle: "clay-works", description: "Hand-thrown." }, [{ name: "Vase", path: "/products/vase", image: "/api/media/v1", offer: { priceMinor: 1_250_000, currency: "NGN" } }], {
+      description: "Shop Clay Works on Yard: home from Accra, Ghana. Hand-thrown.",
+    })
+    assert.equal(org.description, "Shop Clay Works on Yard: home from Accra, Ghana. Hand-thrown.")
+    assert.deepEqual((list.itemListElement as JsonLdNode[])[0], {
+      "@type": "ListItem",
+      position: 1,
+      item: {
+        "@type": "Product",
+        "@id": "https://yardstore.space/products/vase#product",
+        name: "Vase",
+        url: "https://yardstore.space/products/vase",
+        image: "https://yardstore.space/api/media/v1",
+        offers: { "@type": "Offer", url: "https://yardstore.space/products/vase", price: "12500.00", priceCurrency: "NGN" },
+      },
+    })
   })
 
   it("sameAs ignores empty handles and non-http websites", () => {
@@ -213,6 +233,10 @@ describe("brand, collection and site JSON-LD", () => {
     assert.equal((action.target as JsonLdNode).urlTemplate, "https://yardstore.space/shop?q={search_term_string}")
     assert.equal(action["query-input"], "required name=search_term_string")
     assert.equal(org.sameAs, undefined)
+    assert.equal(org.alternateName, undefined)
+    const [named, site] = yardJsonLd(base, { name: "Yard", alternateNames: ["Yardstore", "Yard Store", "yardstore.space"], description: "Buy anything.", logoPath: "/icon/512", searchPath: "/shop" })
+    assert.deepEqual(named.alternateName, ["Yardstore", "Yard Store", "yardstore.space"])
+    assert.deepEqual(site.alternateName, ["Yardstore", "Yard Store", "yardstore.space"])
     const [withSocial] = yardJsonLd(base, { name: "Yard", description: "Independent brands.", logoPath: "/icon/512", sameAs: ["https://www.instagram.com/yard"], searchPath: "/shop" })
     assert.deepEqual(withSocial.sameAs, ["https://www.instagram.com/yard"])
   })

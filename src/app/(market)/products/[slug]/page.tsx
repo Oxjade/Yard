@@ -20,7 +20,9 @@ import { currentDropForProduct } from "@/server/drops/service"
 import { getEnv } from "@/server/env"
 import { LiveProductDrop } from "@/components/market/product/live-product-drop"
 import { JsonLd } from "@/components/seo/json-ld"
+import { ProductFacts } from "@/components/market/product/product-facts"
 import { breadcrumbJsonLd, categoryPath, decimalPrice, productDescription, productJsonLd } from "@/lib/seo/json-ld"
+import { productFacts, productMetaDescription } from "@/lib/seo/page-copy"
 import { publicOrigin } from "@/lib/seo/url"
 import { productSeoInput } from "@/server/seo/catalog"
 
@@ -84,8 +86,10 @@ export async function generateMetadata({ params }: PageProps<"/products/[slug]">
   if (result.preview) return { title: `Preview: ${product.name}`, robots: { index: false, follow: false } }
   const seo = await seoFor(result)
   const title = `${product.name} by ${brandSummary.name}`
-  // The brand's own words, cut to a snippet; empty, a line built from the facts ("{Product} by {Brand}, {city}. {price}. {category}.").
-  const description = metaDescription(seo ? productDescription(seo) : product.description, `${title}. Shop independent brands on Yard.`)
+  // Yard's facts first (brand, category, place, price, availability, delivery), then the start of
+  // the brand's own words: many descriptions are imported word for word from the brand's other
+  // shop, so the snippet must not be only that text.
+  const description = metaDescription(seo ? productMetaDescription(seo, { shipsFrom: seo.shipsFrom }) : product.description, seo ? productDescription(seo) : null, `${title}. Shop on Yard.`)
   const path = `/products/${encodeURIComponent(product.slug)}`
   const images = product.images.slice(0, 4).map((image) => ({ url: image.src, alt: image.alt || product.name }))
   return {
@@ -131,9 +135,9 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
           nodes={[
             productJsonLd(publicOrigin(), seo),
             breadcrumbJsonLd(publicOrigin(), [
-              { name: "Shop", path: "/shop" },
-              { name: category.name, path: `/categories/${encodeURIComponent(category.slug)}` },
+              { name: "Home", path: "/" },
               { name: brand.name, path: brandHref(brand.handle, brand.hasStorefront) },
+              { name: category.name, path: `/categories/${encodeURIComponent(category.slug)}` },
               { name: product.name, path: `/products/${encodeURIComponent(product.slug)}` },
             ]),
           ]}
@@ -143,6 +147,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
       <ProductBreadcrumb product={product} category={category} brand={brand} />
 
       <ProductView product={product} brand={brand} drop={drop} dropPanel={liveDrop ? <LiveProductDrop slug={liveDrop.slug} /> : undefined}>
+        {seo ? <ProductFacts facts={productFacts(seo, { shipsFrom: seo.shipsFrom, brandHref: brandHref(brand.handle, brand.hasStorefront) })} /> : null}
         {moreFromBrand.length ? (
           <section aria-labelledby="more-from-title" className="mt-24 md:mt-32">
             <div id="more-from-title">

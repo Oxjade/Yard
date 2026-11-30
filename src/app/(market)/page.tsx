@@ -7,6 +7,7 @@ import Link from "next/link"
 import { BrandCard } from "@/components/market/brand-card"
 import { DiscoverHero } from "@/components/market/discover-hero"
 import { FoundingBrandsSection } from "@/components/market/founding-brands"
+import { HomeDirectory } from "@/components/market/home-directory"
 import { HomeShopGrid, HomeShopGridSkeleton } from "@/components/market/home-shop-grid"
 import { AroundTeaser, ChartsThisWeek } from "@/components/market/discover-modules"
 import { UpcomingDropsBand } from "@/components/market/editorial/upcoming-drops-band"
@@ -66,15 +67,16 @@ export const metadata: Metadata = {
 }
 
 /**
- * Structured data for search engines and AI assistants: Yard as an Organization (with Yard's own
- * social profiles as sameAs, YARD_SOCIAL_*) and the WebSite with its site search (/shop?q=). Read
+ * Structured data for search engines and AI assistants: Yard as an Organization (with the names
+ * people search it by as alternateName, "Yardstore" first, and Yard's own social profiles as sameAs,
+ * YARD_SOCIAL_*) and the WebSite with its site search (/shop?q=). Read
  * at request time (inside the page's Suspense boundary), so a restart picks up a changed address
  * (YARD_PUBLIC_URL) or profile without a rebuild.
  */
 async function HomeJsonLd() {
   await connection()
   const sameAs = getEnv().socials.map((s) => s.href)
-  return <JsonLd nodes={yardJsonLd(publicOrigin(), { name: site.name, description: site.seoDescription, logoPath: "/icon/512", sameAs, searchPath: "/shop" })} />
+  return <JsonLd nodes={yardJsonLd(publicOrigin(), { name: site.name, alternateNames: site.alternateNames, description: site.seoDescription, logoPath: "/icon/512", sameAs, searchPath: "/shop" })} />
 }
 
 export default function DiscoverPage() {
@@ -277,6 +279,12 @@ export default function DiscoverPage() {
           </div>
         </section>
         ) : null}
+
+        {/* Every public store and category as plain links, server-rendered (one memoised read each),
+            so crawlers reach each storefront from the home page. */}
+        <Suspense fallback={null}>
+          <HomeDirectory />
+        </Suspense>
       </div>
     </>
   )

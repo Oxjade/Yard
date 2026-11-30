@@ -258,16 +258,45 @@ export function breadcrumbJsonLd(base: string, crumbs: Crumb[]): JsonLdNode {
   }
 }
 
-export type ListEntry = { name: string; path: string; image?: string | null }
+/** A product's price as a list shows it: the lowest price, and whether it can be bought now. */
+export type ListOffer = { priceMinor: number; currency: string; availability?: Availability }
 
-/** An ItemList of links (the summary-page pattern: each entry is a URL on Yard). */
+export type ListEntry = { name: string; path: string; image?: string | null; offer?: ListOffer | null }
+
+/**
+ * An ItemList of links (the summary-page pattern: each entry is a URL on Yard). An entry with an
+ * offer (a brand's products) nests the Product itself, with the same @id as its own page's Product,
+ * its photo and its price.
+ */
 export function itemListJsonLd(base: string, entries: ListEntry[], opts: { name?: string; order?: "ascending" | "unordered" } = {}): JsonLdNode {
   return {
     "@type": "ItemList",
     ...(opts.name ? { name: opts.name } : {}),
     ...(opts.order === "ascending" ? { itemListOrder: "https://schema.org/ItemListOrderAscending" } : {}),
     numberOfItems: entries.length,
-    itemListElement: entries.map((e, i) => ({ "@type": "ListItem", position: i + 1, url: absoluteUrl(base, e.path), name: e.name, ...(e.image ? { image: absoluteUrl(base, e.image) } : {}) })),
+    itemListElement: entries.map((e, i) => {
+      const url = absoluteUrl(base, e.path)
+      const image = e.image ? absoluteUrl(base, e.image) : null
+      if (!e.offer) return { "@type": "ListItem", position: i + 1, url, name: e.name, ...(image ? { image } : {}) }
+      return {
+        "@type": "ListItem",
+        position: i + 1,
+        item: {
+          "@type": "Product",
+          "@id": `${url}#product`,
+          name: e.name,
+          url,
+          ...(image ? { image } : {}),
+          offers: {
+            "@type": "Offer",
+            url,
+            price: decimalPrice(e.offer.priceMinor, e.offer.currency),
+            priceCurrency: e.offer.currency,
+            ...(e.offer.availability ? { availability: `https://schema.org/${e.offer.availability}` } : {}),
+          },
+        },
+      }
+    }),
   }
 }
 
@@ -321,16 +350,21 @@ export function brandDescription(b: SeoBrandInput) {
   return `${b.name}${where ? `, from ${where},` : ""} sells on Yard.`
 }
 
-/** The brand as an Organization, plus an ItemList of its live products. */
-export function brandJsonLd(base: string, b: SeoBrandInput, products: ListEntry[]): JsonLdNode[] {
+/**
+ * The brand's storefront on Yard as an OnlineStore (an Organization subtype Google reads as one),
+ * with the brand itself as its Brand, plus an ItemList of its live products. `description` is the
+ * page's own (the generated intro and the brand's words, brandPageCopy) when the page passes one.
+ */
+export function brandJsonLd(base: string, b: SeoBrandInput, products: ListEntry[], opts: { description?: string | null } = {}): JsonLdNode[] {
   const url = brandUrl(base, b.handle)
   const sameAs = sameAsLinks(b.social)
   const org: JsonLdNode = {
-    "@type": "Organization",
+    "@type": "OnlineStore",
     "@id": `${url}#brand`,
     name: b.name,
     url,
-    description: brandDescription(b),
+    description: plainText(opts.description, 1000) || brandDescription(b),
+    brand: { "@type": "Brand", name: b.name, ...(b.logo ? { logo: absoluteUrl(base, b.logo) } : {}) },
     ...(b.logo ? { logo: absoluteUrl(base, b.logo) } : {}),
     ...(b.image ? { image: absoluteUrl(base, b.image) } : {}),
     ...(sameAs.length ? { sameAs } : {}),
@@ -341,12 +375,19 @@ export function brandJsonLd(base: string, b: SeoBrandInput, products: ListEntry[
 
 /* ---------- Yard itself (home) ---------- */
 
-export function yardJsonLd(base: string, site: { name: string; description: string; logoPath: string; sameAs?: string[]; searchPath: string }): JsonLdNode[] {
+/**
+ * Yard as an Organization and the WebSite with its site search (a SearchAction, the sitelinks
+ * search box). alternateName carries the other names people search Yard by ("Yardstore", the
+ * domain), so a search for either reads as Yard's own site name.
+ */
+export function yardJsonLd(base: string, site: { name: string; alternateNames?: readonly string[]; description: string; logoPath: string; sameAs?: string[]; searchPath: string }): JsonLdNode[] {
+  const alternateName = site.alternateNames?.length ? { alternateName: [...site.alternateNames] } : {}
   return [
     {
       "@type": "Organization",
       "@id": `${base}/#organization`,
       name: site.name,
+      ...alternateName,
       url: `${base}/`,
       logo: absoluteUrl(base, site.logoPath),
       description: site.description,
@@ -357,6 +398,7 @@ export function yardJsonLd(base: string, site: { name: string; description: stri
       "@type": "WebSite",
       "@id": `${base}/#website`,
       name: site.name,
+      ...alternateName,
       url: `${base}/`,
       description: site.description,
       publisher: { "@id": `${base}/#organization` },

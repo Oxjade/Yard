@@ -92,7 +92,7 @@ export function llmsTxt(input: LlmsInput, full = false): string {
   const lines: string[] = [
     `# ${name}`,
     "",
-    `> ${name} is an online marketplace for independent brands and limited drops: independent brands and trusted stores selling everything from fashion and streetwear to art, beauty, home goods and more. ${input.tagline}`,
+    `> ${name} is an online marketplace of brands and trusted stores, Nigeria first, selling everything from fashion and streetwear to art, beauty, home goods and more. ${input.tagline}`,
     "",
     `${name} (${base.replace(/^https?:\/\//, "")}) is where people discover, follow and buy from independent brands and trusted stores of every kind. Brands sell their own products; stores, including retailers and resellers, sell products from other brands. Each seller is responsible for selling only genuine products. Shoppers browse by brand, category, city and limited drops, follow the brands they like, and ${input.checkout === "soon" ? "(once checkout opens) " : ""}check out once for pieces from several brands. ${name} launched in Nigeria; each brand chooses where it delivers, from its own country to international delivery zones.`,
     "",

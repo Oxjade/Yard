@@ -60,17 +60,29 @@ export async function seoCategories(): Promise<CategoryFacts[]> {
 
 const categoryName = (cats: CategoryFacts[], slug: string) => cats.find((c) => c.slug === slug)?.name ?? sampleCategories.find((c) => c.slug === slug)?.name ?? slug
 
-/** The brand's delivery options for one product (its zones, cheapest method each, rate for the price). */
-export async function productShipping(brandId: string, priceMinor: number, currency: string, processingDays: [number, number] | null): Promise<SeoShippingOption[]> {
+export type BrandDelivery = { shipsFrom: { city: string | null; country: string | null } | null; options: SeoShippingOption[] }
+
+/**
+ * Where the brand ships from (its shipping profile's origin) and its delivery options for a piece at
+ * this price (its zones, cheapest method each, the rate for the price). Empty on a failed read: the
+ * pages that print it just leave the delivery line out.
+ */
+export async function brandDelivery(brandId: string, priceMinor: number, currency: string, processingDays: [number, number] | null = null): Promise<BrandDelivery> {
   try {
     const s = await loadBrandShipping(brandId)
-    if (!s) return []
+    if (!s) return { shipsFrom: null, options: [] }
     const handling: [number, number] = processingDays ?? [s.profile.handlingMin, s.profile.handlingMax]
-    return shippingOptions(s.zones, priceMinor, currency, handling)
+    const shipsFrom = s.profile.originCountry ? { city: s.profile.originCity || null, country: s.profile.originCountry } : null
+    return { shipsFrom, options: shippingOptions(s.zones, priceMinor, currency, handling) }
   } catch (e) {
     log.error(`[yard] seo: shipping read failed for a brand`, e)
-    return []
+    return { shipsFrom: null, options: [] }
   }
+}
+
+/** The brand's delivery options for one product (its zones, cheapest method each, rate for the price). */
+export async function productShipping(brandId: string, priceMinor: number, currency: string, processingDays: [number, number] | null): Promise<SeoShippingOption[]> {
+  return (await brandDelivery(brandId, priceMinor, currency, processingDays)).options
 }
 
 type BrandFacts = { handle: string; name: string; city: string | null; country: string | null; forSale: boolean }
@@ -95,14 +107,23 @@ export function seoProductInput(dto: PublicProductDto, brand: BrandFacts, extras
   }
 }
 
-/** Everything a product page's JSON-LD needs beyond the product itself. */
-export async function productSeoInput(dto: PublicProductDto, brand: BrandFacts): Promise<SeoProductInput> {
-  const [cats, releases, shipping] = await Promise.all([
+/**
+ * Everything a product page's JSON-LD, meta description and facts block need beyond the product
+ * itself, plus where the brand ships it from (its shipping origin, null when it set none).
+ */
+export async function productSeoInput(dto: PublicProductDto, brand: BrandFacts): Promise<SeoProductInput & { shipsFrom: BrandDelivery["shipsFrom"] }> {
+  const [cats, releases, delivery] = await Promise.all([
     seoCategories(),
     upcomingReleases([dto.id]).catch(() => new Map<string, Date>()),
-    productShipping(dto.brandId, Math.min(dto.priceMinor, ...dto.variants.map((v) => v.priceMinor)), dto.currency, dto.processingDays),
+    brandDelivery(dto.brandId, Math.min(dto.priceMinor, ...dto.variants.map((v) => v.priceMinor)), dto.currency, dto.processingDays),
   ])
-  return seoProductInput(dto, brand, { categoryName: categoryName(cats, dto.category), releaseAt: releases.get(dto.id) ?? null, shipping })
+  return { ...seoProductInput(dto, brand, { categoryName: categoryName(cats, dto.category), releaseAt: releases.get(dto.id) ?? null, shipping: delivery.options }), shipsFrom: delivery.shipsFrom }
+}
+
+/** Category names for slugs, in order (the brand storefront's "streetwear from Abuja"). */
+export async function categoryNames(slugs: readonly string[]): Promise<string[]> {
+  const cats = await seoCategories()
+  return slugs.map((s) => categoryName(cats, s))
 }
 
 /* ---------- The public catalogue, page by page ---------- */
@@ -279,9 +300,11 @@ const STATIC_PAGES: { path: string; priority: number; changeFrequency: SitemapEn
 const later = (a: Date | null | undefined, b: Date | null | undefined) => (!a ? (b ?? null) : !b ? a : a > b ? a : b)
 
 /**
- * Every public page: the fixed pages, then each listed brand, live product, category, published
- * collection and public drop, with lastModified. Opens-soon brands and their pieces are not listed
- * (they aren't public), nor drafts, hidden pieces or restricted brands. At most once per SITEMAP_TTL_MS.
+ * Every public page: the fixed pages, then each listed brand, live product, category with public
+ * pieces, published collection and public drop, with lastModified (a brand's and a category's is
+ * the newest of their pieces; a product's carries up to five photos as image:image entries).
+ * Opens-soon brands and their pieces are not listed (they aren't public), nor drafts, hidden pieces
+ * or restricted brands. At most once per SITEMAP_TTL_MS.
  */
 export async function sitemapEntries(): Promise<SitemapEntry[]> {
   await requestScope()
@@ -325,7 +348,11 @@ export async function sitemapEntries(): Promise<SitemapEntry[]> {
       const last = later(later(published, b.launchedAt), brandUpdated.get(b.id))
       out.push({ url: absoluteUrl(base, `/brands/${encodeURIComponent(b.handle)}`), ...(last ? { lastModified: last.toISOString() } : {}), changeFrequency: "weekly", priority: 0.8 })
     }
-    for (const c of await seoCategories()) {
+    // Categories with public pieces only: an empty category page is thin (every count reads 0
+    // when the category read failed and the bundled list stands in, so then all are listed).
+    const cats = await seoCategories()
+    const stocked = cats.filter((c) => c.productCount > 0 || categoryUpdated.has(c.slug))
+    for (const c of stocked.length ? stocked : cats) {
       const last = categoryUpdated.get(c.slug)
       out.push({ url: absoluteUrl(base, `/categories/${encodeURIComponent(c.slug)}`), ...(last ? { lastModified: last.toISOString() } : {}), changeFrequency: "daily", priority: 0.7 })
     }

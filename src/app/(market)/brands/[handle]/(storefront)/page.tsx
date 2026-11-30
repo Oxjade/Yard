@@ -6,7 +6,7 @@ import { SectionHeader } from "@/components/market/section-header"
 import { ViewBeacon } from "@/components/signals/view-beacon"
 import { LiveStorefront } from "@/components/storefront/live-storefront"
 import { LiveBrandCard } from "@/components/market/brands/live-brand-card"
-import { brands, collectionsOf, dropsOf, getBrand, productsOf, storiesOf } from "@/lib/data"
+import { brands, categoryBySlug, collectionsOf, dropsOf, getBrand, productsOf, storiesOf } from "@/lib/data"
 import type { PublicBrandCard } from "@/lib/api/public-brands"
 import type { Brand } from "@/lib/data/types"
 import { toCatalogProduct, type PublicCatalogProduct } from "@/lib/api/catalog-products"
@@ -18,8 +18,10 @@ import { getEnv } from "@/server/env"
 import { listPublicDrops } from "@/server/drops/service"
 import { HttpError } from "@/server/http/errors"
 import { JsonLd } from "@/components/seo/json-ld"
-import { brandDescription, brandJsonLd, breadcrumbJsonLd, type SeoBrandInput } from "@/lib/seo/json-ld"
+import { brandJsonLd, breadcrumbJsonLd, type ListEntry, type SeoBrandInput } from "@/lib/seo/json-ld"
+import { brandPageCopy } from "@/lib/seo/page-copy"
 import { publicOrigin } from "@/lib/seo/url"
+import { brandDelivery, categoryNames } from "@/server/seo/catalog"
 
 /**
  * layout.tsx checks the address first, so an unknown storefront answers with a real 404 and this
@@ -47,30 +49,95 @@ function liveSeoBrand(data: LiveStorefront, brand?: Brand): SeoBrandInput {
   return { name: b.name, handle: b.handle, description: intro || b.story || "", logo: b.logoSrc, image: brand && !brand.cover.src.endsWith("/missing.svg") ? brand.cover.src : null, city: b.city || null, country: b.country || null, social }
 }
 
-function brandMetadata(seo: SeoBrandInput): Metadata {
-  const description = metaDescription(brandDescription(seo), `${seo.name}, an independent brand on Yard.`)
+type BrandCopy = ReturnType<typeof brandPageCopy>
+
+/** The sample brand's page copy (demo and development): its categories, city and pieces. */
+function sampleBrandCopy(brand: Brand): BrandCopy {
+  return brandPageCopy({
+    name: brand.name,
+    categories: brand.categories.map((c) => categoryBySlug.get(c)?.name ?? c),
+    city: brand.city,
+    country: brand.country,
+    productCount: productsOf(brand.id).length,
+    forSale: true,
+    ownWords: brand.tagline,
+  })
+}
+
+type LiveProducts = Awaited<ReturnType<typeof listPublicProducts>>
+
+/** The newest page of the storefront's pieces (the same memoised read the page lists from). */
+const liveProductPage = (brandId: string) => listPublicProducts({ brand: brandId, limit: 60, offset: 0, sort: "new" })
+
+/**
+ * The storefront's own title, intro and meta description, from facts: its categories, city and
+ * country, how many pieces it lists and where it delivers (its shipping zones), then its own words.
+ */
+async function liveBrandCopy(data: LiveStorefront, page: LiveProducts | null): Promise<BrandCopy> {
+  const b = data.brand
+  const products = page?.products ?? []
+  const cheapest = products.length ? Math.min(...products.map((p) => p.priceMinor)) : 0
+  const [names, delivery] = await Promise.all([
+    categoryNames(b.categories ?? []).catch(() => [] as string[]),
+    products.length && b.forSale ? brandDelivery(b.id, cheapest, products[0].currency) : Promise.resolve(null),
+  ])
+  return brandPageCopy({
+    name: b.name,
+    categories: names,
+    city: b.city || null,
+    country: b.country || null,
+    productCount: page?.total ?? 0,
+    forSale: b.forSale,
+    shipping: delivery?.options,
+    ownWords: liveSeoBrand(data).description,
+  })
+}
+
+function brandMetadata(seo: SeoBrandInput, copy: BrandCopy): Metadata {
+  const description = metaDescription(copy.description, `${seo.name} on Yard.`)
   const path = `/brands/${encodeURIComponent(seo.handle)}`
   const image = seo.image && !seo.image.endsWith("/missing.svg") ? seo.image : seo.logo
   const images = image ? [{ url: image, alt: seo.name }] : []
   return {
-    title: seo.name,
+    // Absolute: the layout's "%s — Yard" template would name Yard twice.
+    title: { absolute: copy.title },
     description,
     alternates: { canonical: path },
-    openGraph: { type: "website", url: path, title: seo.name, description, ...(images.length ? { images } : {}) },
-    twitter: { card: images.length ? "summary_large_image" : "summary", title: seo.name, description, ...(images.length ? { images: images.map((i) => i.url) } : {}) },
+    openGraph: { type: "website", url: path, title: copy.title, description, ...(images.length ? { images } : {}) },
+    twitter: { card: images.length ? "summary_large_image" : "summary", title: copy.title, description, ...(images.length ? { images: images.map((i) => i.url) } : {}) },
   }
 }
+
+/** "{Brand} on Yard": the generated intro, server-rendered under the storefront (the brand's own tagline stays where it was). */
+function BrandIntro({ name, intro }: { name: string; intro: string }) {
+  if (!intro) return null
+  return (
+    <div className="mx-auto max-w-page px-4 md:px-8">
+      <section aria-labelledby="brand-on-yard-title" className="mt-16 border-t border-line-soft pt-8 md:mt-24">
+        <h2 id="brand-on-yard-title" className="text-sm text-ink">
+          {name} on Yard
+        </h2>
+        <p className="mt-2 max-w-prose text-pretty text-sm leading-relaxed text-ink-2">{intro}</p>
+      </section>
+    </div>
+  )
+}
+
+/** The storefront's products as its ItemList: link, name, photo and price. */
+const listEntries = (products: { name: string; slug: string; images: { src: string }[]; price: number; currency: string }[]): ListEntry[] =>
+  products.slice(0, 60).map((p) => ({ name: p.name, path: `/products/${encodeURIComponent(p.slug)}`, image: p.images[0]?.src, offer: { priceMinor: p.price, currency: p.currency } }))
 
 export async function generateMetadata({ params }: PageProps<"/brands/[handle]">): Promise<Metadata> {
   const { handle } = await params
   const brand = sampleBrandFor(handle)
-  if (brand) return brandMetadata(sampleSeoBrand(brand))
+  if (brand) return brandMetadata(sampleSeoBrand(brand), sampleBrandCopy(brand))
   try {
     const result = await publicStorefront(handle)
     const config = (result.storefront?.config as StorefrontConfigDto | undefined) ?? null
-    const firstPhoto = (await listPublicProducts({ brand: result.brand.id, limit: 1, offset: 0, sort: "new" }).catch(() => null))?.products[0]?.images[0]?.src
+    const page = await liveProductPage(result.brand.id).catch(() => null)
+    const firstPhoto = page?.products[0]?.images[0]?.src
     const cover = config?.coverMediaId ? `/api/media/${encodeURIComponent(config.coverMediaId)}` : (config?.coverPath ?? firstPhoto ?? null)
-    return brandMetadata({ ...liveSeoBrand(result), image: cover })
+    return brandMetadata({ ...liveSeoBrand(result), image: cover }, await liveBrandCopy(result, page))
   } catch (error) {
     if (error instanceof HttpError && error.status === 404) {
       // A founding brand before launch: the layout shows "opens soon" (never indexed).
@@ -129,7 +196,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
     }
     await requestScope()
     const [productPage, dropPage] = await Promise.all([
-      listPublicProducts({ brand: data.brand.id, limit: 60, offset: 0, sort: "new" }),
+      liveProductPage(data.brand.id),
       listPublicDrops({ phase: "all", brandId: data.brand.id, limit: 50 }),
     ])
     const configDto = (data.storefront?.config as StorefrontConfigDto | undefined) ?? null
@@ -166,12 +233,14 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
     const similar = demo ? brandsLike(brand) : []
     const similarLive = demo ? [] : await liveBrandsLike(brandDto.id, brand.categories)
     const base = publicOrigin()
+    const copy = await liveBrandCopy(data, productPage)
     return (
       <>
         <JsonLd
           nodes={[
-            ...brandJsonLd(base, liveSeoBrand(data, brand), products.slice(0, 60).map((p) => ({ name: p.name, path: `/products/${encodeURIComponent(p.slug)}`, image: p.images[0]?.src }))),
+            ...brandJsonLd(base, liveSeoBrand(data, brand), listEntries(products), { description: copy.description }),
             breadcrumbJsonLd(base, [
+              { name: "Home", path: "/" },
               { name: "Brands", path: "/brands" },
               { name: brand.name, path: `/brands/${encodeURIComponent(brand.handle)}` },
             ]),
@@ -179,6 +248,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
         />
         <ViewBeacon kind="storefront_view" brandId={brand.id} />
         <LiveStorefront brand={brand} config={storefrontConfigFromDto(configDto)} products={products} productPaging={productPaging} collections={collections} drops={drops} stories={[]} serverPublished />
+        <BrandIntro name={brand.name} intro={copy.intro} />
         {similar.length ? (
           <div className="mx-auto max-w-page px-4 md:px-8">
             <section aria-labelledby="similar-title" className="mt-24 md:mt-32">
@@ -216,12 +286,14 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
   const similar = brandsLike(brand)
 
   const base = publicOrigin()
+  const copy = sampleBrandCopy(brand)
   return (
     <>
       <JsonLd
         nodes={[
-          ...brandJsonLd(base, sampleSeoBrand(brand), productsOf(brand.id).slice(0, 60).map((p) => ({ name: p.name, path: `/products/${encodeURIComponent(p.slug)}`, image: p.images[0]?.src }))),
+          ...brandJsonLd(base, sampleSeoBrand(brand), listEntries(productsOf(brand.id)), { description: copy.description }),
           breadcrumbJsonLd(base, [
+            { name: "Home", path: "/" },
             { name: "Brands", path: "/brands" },
             { name: brand.name, path: `/brands/${encodeURIComponent(brand.handle)}` },
           ]),
@@ -236,6 +308,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
         drops={dropsOf(brand.id)}
         stories={storiesOf(brand.id)}
       />
+      <BrandIntro name={brand.name} intro={copy.intro} />
 
       {similar.length ? (
         <div className="mx-auto max-w-page px-4 md:px-8">

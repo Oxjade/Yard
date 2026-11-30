@@ -27,7 +27,7 @@ describe("llms.txt", () => {
   it("follows the convention: an H1, a blockquote summary, then H2 sections of links", () => {
     const lines = txt.split("\n")
     assert.equal(lines[0], "# Yard")
-    assert.ok(lines[2].startsWith("> Yard is an online marketplace for independent brands"))
+    assert.ok(lines[2].startsWith("> Yard is an online marketplace of brands and trusted stores"))
     for (const h of ["## Who it's for", "## How buying works", "## Key pages", "## Policies", "## Machine-readable", "## Optional"]) assert.ok(txt.includes(`\n${h}\n`), h)
   })
 

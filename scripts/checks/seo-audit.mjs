@@ -25,8 +25,13 @@
 // must not say "sample" anywhere a shopper reads it (text, aria-label, title, alt), and the brand
 // rank the RankBadge fetches after load (/api/charts/brands) must answer sample:false with no
 // "sample" in its label: production never shows sample data, sample ranks or the word "sample".
+// Structured data: every <script type="application/ld+json"> must parse, and the home page must
+// carry Yard's Organization and WebSite (with alternateName and a SearchAction), a product page a
+// Product or ProductGroup with offers plus a BreadcrumbList, and a brand page its store
+// (OnlineStore or Organization), an ItemList and a BreadcrumbList.
 // Exit code 1 when an indexable page has a missing alt, no description, not exactly one <h1>, not
 // exactly one <title> (or, as a bot, its title outside the <head>), more than one description,
+// when JSON-LD doesn't parse or a home, product or brand page lacks the nodes above,
 // when llms.txt disagrees with the catalogue or the payments switch, or (production) when a page or
 // a brand rank says "sample".
 // Plain Node 22+, no dependencies; behind an HTTPS proxy run with NODE_USE_ENV_PROXY=1.
@@ -159,6 +164,48 @@ function renderDom(p) {
   return r.stdout || ""
 }
 
+/** The page's JSON-LD: every node (a @graph's members included) and the blocks that don't parse. */
+function jsonLd(html) {
+  const nodes = []
+  let invalid = 0
+  for (const m of html.matchAll(/<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const doc = JSON.parse(m[1])
+      for (const d of Array.isArray(doc) ? doc : [doc]) nodes.push(...(Array.isArray(d["@graph"]) ? d["@graph"] : [d]))
+    } catch {
+      invalid++
+    }
+  }
+  const types = nodes.flatMap((n) => [n["@type"]].flat()).filter(Boolean)
+  return { ldBlocks: [...html.matchAll(/application\/ld\+json/gi)].length, ldInvalid: invalid, ldTypes: types, ldNodes: nodes }
+}
+
+/** What a page of this kind must carry in its JSON-LD (empty: nothing required). */
+function ldProblems(p) {
+  if (p.status !== 200 || p.noindex) return []
+  const has = (t) => p.ldTypes.includes(t)
+  const out = []
+  if (p.ldInvalid) out.push(`${p.ldInvalid} JSON-LD block(s) don't parse`)
+  if (p.path === "/") {
+    const org = p.ldNodes.find((n) => n["@type"] === "Organization")
+    const site = p.ldNodes.find((n) => n["@type"] === "WebSite")
+    if (!org) out.push("no Organization")
+    if (!site) out.push("no WebSite")
+    else if (site.potentialAction?.["@type"] !== "SearchAction") out.push("WebSite without a SearchAction")
+    if (org && !org.alternateName) out.push("Organization without alternateName")
+  } else if (/^\/products\/[^/]+$/.test(p.path)) {
+    const product = p.ldNodes.find((n) => n["@type"] === "Product" || n["@type"] === "ProductGroup")
+    if (!product) out.push("no Product")
+    else if (!product.offers && !product.hasVariant) out.push("Product without offers")
+    if (!has("BreadcrumbList")) out.push("no BreadcrumbList")
+  } else if (/^\/brands\/[^/]+$/.test(p.path)) {
+    if (!has("OnlineStore") && !has("Organization")) out.push("no OnlineStore")
+    if (!has("ItemList")) out.push("no ItemList")
+    if (!has("BreadcrumbList")) out.push("no BreadcrumbList")
+  }
+  return out
+}
+
 function analyse(html) {
   const headEnd = html.search(/<\/head>/i)
   const head = headEnd >= 0 ? html.slice(0, headEnd) : ""
@@ -185,6 +232,7 @@ function analyse(html) {
   const readable = decode([markup.replace(/<[^>]+>/g, " "), ...said].join(" ")).replace(/\s+/g, " ")
   const sampleWords = [...readable.matchAll(/.{0,40}\bsample\b.{0,40}/gi)].map((m) => m[0].trim()).slice(0, 3)
   return {
+    ...jsonLd(html),
     sampleWords,
     imgs: imgs.length,
     missingAlt: missing.length,
@@ -281,6 +329,7 @@ const fail = {
   // Streamed metadata lands in the <body> for a browser (--plain); a bot must get it in the <head>.
   titleNotInHead: plain ? [] : indexable.filter((p) => p.titleCount && !p.titleInHead),
   descriptionCount: pages.filter((p) => p.status === 200 && p.descriptionCount > 1),
+  jsonLd: pages.map((p) => ({ path: p.path, problems: ldProblems(p) })).filter((r) => r.problems.length),
 }
 
 // ── The same few pages as the crawlers AI tools and Google send (none of them is in Next's own
@@ -417,6 +466,7 @@ L.push(`| Pages (200) with more than one meta description | **${fail.description
 L.push(`| ${Object.keys(BOTS).join(", ")} on ${botPaths.join(", ")}: one <title>, in the head, at most one description | ${botFails.length ? `**${botFails.length} failed**: ${botFails.slice(0, 6).map((r) => `${r.bot} ${r.path} (HTTP ${r.status}, ${r.titleCount} titles, ${r.titleInHead ? "in head" : "not in head"})`).join("; ")}` : `ok (${botRows.length} requests)`} |`)
 L.push(`| llms.txt against the public catalogue and payments | ${llms.problems.length ? `**${llms.problems.length} problems**: ${llms.problems.map(esc).join("; ")}` : "ok"} (${llms.notes.map(esc).join("; ")}) |`)
 L.push(`| Production: no "sample" on home, product and brand pages or in brand ranks | ${sampleCheck.problems.length ? `**${sampleCheck.problems.length} problems**: ${sampleCheck.problems.slice(0, 8).map(esc).join("; ")}` : sampleCheck.checked ? "ok" : "skipped"} (${sampleCheck.notes.map(esc).join("; ")}) |`)
+L.push(`| JSON-LD: parses; home Organization + WebSite (alternateName, SearchAction); product Product + BreadcrumbList; brand store + ItemList + BreadcrumbList | ${fail.jsonLd.length ? `**${fail.jsonLd.length} pages**: ${fail.jsonLd.slice(0, 6).map((r) => `${esc(r.path)} (${r.problems.join(", ")})`).join("; ")}` : `ok (${pages.filter((p) => p.ldBlocks).length} pages with JSON-LD)`} |`)
 L.push(`| Titles over 60 characters | ${fail.longTitle.length} |`)
 L.push(`| Descriptions over 160 characters | ${fail.longDescription.length} |`)
 L.push(`| Descriptions shared by more than one page | ${dupDesc.length} groups (${dupDesc.reduce((n, [, v]) => n + v.length, 0)} pages) |`)
@@ -483,5 +533,5 @@ if (out) {
   console.log(`wrote ${out}`)
 }
 console.log(L.slice(0, L.indexOf("## robots.txt as Bingbot reads it")).join("\n"))
-const bad = fail.missingAlt.length + fail.noDescription.length + fail.h1.length + fail.titleCount.length + fail.titleNotInHead.length + fail.descriptionCount.length + llms.problems.length + sampleCheck.problems.length + botFails.length + blocked.length + rendered.filter((p) => p.rendered.missingAlt || p.rendered.h1 !== 1).length
+const bad = fail.jsonLd.length + fail.missingAlt.length + fail.noDescription.length + fail.h1.length + fail.titleCount.length + fail.titleNotInHead.length + fail.descriptionCount.length + llms.problems.length + sampleCheck.problems.length + botFails.length + blocked.length + rendered.filter((p) => p.rendered.missingAlt || p.rendered.h1 !== 1).length
 process.exit(bad ? 1 : 0)
