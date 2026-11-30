@@ -82,7 +82,7 @@ fun YardScrollEdgeReporter(state: ScrollableState) {
 }
 
 /** Height of the fade under the chrome's bottom hairline. */
-val YardChromeFadeHeight = 14.dp
+val YardChromeFadeHeight = 24.dp
 
 /**
  * The bottom edge of the top chrome, drawn on the bar (or pinned strip) it is applied to: a
@@ -105,8 +105,11 @@ fun Modifier.yardChromeEdge(visible: Boolean): Modifier {
                 drawLine(line.copy(alpha = line.alpha * alpha), Offset(0f, y), Offset(size.width, y), stroke)
                 val fade = YardChromeFadeHeight.toPx()
                 drawRect(
+                    // Solid for the first third (swallows the tail of a half-hidden text line), then fades.
                     Brush.verticalGradient(
-                        listOf(bg.copy(alpha = 0.85f * alpha), bg.copy(alpha = 0f)),
+                        0f to bg.copy(alpha = alpha),
+                        0.35f to bg.copy(alpha = alpha),
+                        1f to bg.copy(alpha = 0f),
                         startY = size.height,
                         endY = size.height + fade,
                     ),

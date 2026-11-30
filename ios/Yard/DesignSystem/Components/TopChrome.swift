@@ -83,15 +83,20 @@ struct YardChromeEdge: View {
     let isVisible: Bool
 
     /// Height of the fade under the hairline.
-    static let fadeHeight: CGFloat = 14
+    static let fadeHeight: CGFloat = 24
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
                 .fill(Color.yard.line)
                 .frame(height: 0.5)
+            // Solid for the first third (swallows the tail of a half-hidden text line), then fades.
             LinearGradient(
-                colors: [Color.yard.bg.opacity(0.85), Color.yard.bg.opacity(0)],
+                stops: [
+                    .init(color: Color.yard.bg, location: 0),
+                    .init(color: Color.yard.bg, location: 0.35),
+                    .init(color: Color.yard.bg.opacity(0), location: 1),
+                ],
                 startPoint: .top,
                 endPoint: .bottom
             )
