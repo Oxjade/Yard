@@ -1,5 +1,6 @@
 import "server-only"
 import { getEnv } from "../env"
+import { yardSocialDefaults } from "@/lib/socials"
 import { newsletterBlocksText, type NewsletterBlock, type NewsletterRun } from "@/lib/newsletter"
 
 /**
@@ -84,7 +85,9 @@ function footerConfig() {
   const address = (process.env.YARD_BUSINESS_ADDRESS ?? "").trim().slice(0, 300)
   const socials: { label: string; url: string }[] = []
   for (const [key, label] of SOCIALS) {
-    const raw = (process.env[key] ?? "").trim()
+    const set = (process.env[key] ?? "").trim()
+    if (set.toLowerCase() === "off") continue
+    const raw = set || (key === "YARD_SOCIAL_X" ? (yardSocialDefaults.x ?? "") : "")
     try {
       if (raw && new URL(raw).protocol === "https:") socials.push({ label, url: raw })
     } catch {

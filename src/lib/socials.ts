@@ -29,6 +29,14 @@ export const yardSocialNetworks: { key: YardSocialKey; env: string; label: strin
   { key: "linkedin", env: "YARD_SOCIAL_LINKEDIN", label: "LinkedIn", hosts: ["linkedin.com"] },
 ]
 
+/**
+ * Yard's own profiles that are live, used when the variable is not set at all. Setting the
+ * variable overrides it; setting it to "off" hides it.
+ */
+export const yardSocialDefaults: Partial<Record<YardSocialKey, string>> = {
+  x: "https://x.com/yardstore",
+}
+
 export const yardSocialEnvNames = yardSocialNetworks.map((n) => n.env)
 
 /** The URL, normalised, when it is https on one of the network's domains (or a subdomain of one); otherwise null. */
@@ -51,7 +59,9 @@ export function socialUrl(raw: string | undefined, hosts: string[]): string | nu
 export function yardSocials(env: EnvLike = process.env): YardSocial[] {
   const out: YardSocial[] = []
   for (const n of yardSocialNetworks) {
-    const href = socialUrl(env[n.env], n.hosts)
+    const raw = env[n.env]
+    if (raw?.trim().toLowerCase() === "off") continue
+    const href = socialUrl(raw?.trim() ? raw : yardSocialDefaults[n.key], n.hosts)
     if (href) out.push({ key: n.key, label: n.label, href })
   }
   return out
@@ -62,7 +72,7 @@ export function yardSocialWarnings(env: EnvLike = process.env): string[] {
   const out: string[] = []
   for (const n of yardSocialNetworks) {
     const v = env[n.env]?.trim()
-    if (v && !socialUrl(v, n.hosts)) out.push(`${n.env} must be a full https URL on ${n.hosts.join(" or ")} (like https://${n.hosts[0]}/yard); the ${n.label} link is hidden`)
+    if (v && v.toLowerCase() !== "off" && !socialUrl(v, n.hosts)) out.push(`${n.env} must be a full https URL on ${n.hosts.join(" or ")} (like https://${n.hosts[0]}/yard); the ${n.label} link is hidden`)
   }
   return out
 }
