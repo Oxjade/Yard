@@ -238,6 +238,9 @@ struct BagShippingQuoteBody: Encodable, Sendable {
         let line1: String
         let city: String
         let postcode: String?
+        /// The device location from "Use my current location" (both or neither; left out when nil).
+        var lat: Double? = nil
+        var lng: Double? = nil
     }
 
     let to: String
@@ -481,6 +484,9 @@ struct BagStartCheckoutBody: Encodable, Sendable {
         let postalCode: String?
         let country: String
         let phone: String?
+        /// Exactly what the courier quote sent (`address.lat/lng`), or the held courier price isn't found again.
+        var lat: Double? = nil
+        var lng: Double? = nil
     }
 
     struct Choice: Encodable, Sendable {

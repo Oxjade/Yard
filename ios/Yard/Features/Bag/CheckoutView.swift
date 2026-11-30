@@ -21,13 +21,18 @@ struct CheckoutView: View {
         case name, phone, line1, line2, city, region, postcode
     }
 
+    /// Previews and snapshots: the location line in a fixed state.
+    private let locateState: LocateState
+
     init() {
         _model = State(initialValue: CheckoutModel())
+        locateState = .idle
     }
 
     /// Previews only.
-    init(previewModel: CheckoutModel) {
+    init(previewModel: CheckoutModel, locateState: LocateState = .idle) {
         _model = State(initialValue: previewModel)
+        self.locateState = locateState
     }
 
     var body: some View {
@@ -78,6 +83,9 @@ struct CheckoutView: View {
             .onChange(of: cartStore.currency) { _, newValue in
                 model.displayCurrency = newValue
             }
+            // Coordinates from "Use my current location" go once the street is cleared or the city changes.
+            .onChange(of: model.city) { _, _ in model.dropStaleCoords() }
+            .onChange(of: model.line1) { _, _ in model.dropStaleCoords() }
             .fullScreenCover(item: $model.paymentPage) { page in
                 BagPaymentSafariView(url: page.url) {
                     model.paymentPageClosed()
@@ -200,6 +208,9 @@ struct CheckoutView: View {
                         Text(c.name).tag(c.code)
                     }
                 }
+            }
+            UseMyLocationButton(actor: "shopper", initialState: locateState) { fix in
+                model.fillFromLocation(fix)
             }
             CheckoutTextField(label: "Street address", text: $model.line1, error: model.error(for: "line1"), contentType: .streetAddressLine1, capitalization: .words)
                 .focused($focused, equals: .line1)

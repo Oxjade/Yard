@@ -398,8 +398,9 @@ private fun CheckoutContactSection(model: CheckoutModel) {
     }
 }
 
+/** [locateState]: previews and screenshots show the location line in a fixed state. */
 @Composable
-private fun CheckoutAddressSection(model: CheckoutModel) {
+internal fun CheckoutAddressSection(model: CheckoutModel, locateState: LocateState? = null) {
     val rules = model.countryInfo
     val focus = LocalFocusManager.current
     val next = { focus.moveFocus(FocusDirection.Down); Unit }
@@ -418,6 +419,11 @@ private fun CheckoutAddressSection(model: CheckoutModel) {
             selected = model.country,
             onSelect = model::changeCountry,
         )
+        if (locateState != null) {
+            UseMyLocationRow(locateState, onStart = {})
+        } else {
+            UseMyLocation(onFix = model::fillFromLocation, actor = "shopper")
+        }
         CheckoutTextField("Street address", model.line1, { model.line1 = it }, model.error("line1"), capitalization = KeyboardCapitalization.Words, onNext = next)
         CheckoutTextField("Apartment, suite or floor", model.line2, { model.line2 = it }, null, optional = true, capitalization = KeyboardCapitalization.Words, onNext = next)
         CheckoutTextField("City or town", model.city, { model.city = it }, model.error("city"), capitalization = KeyboardCapitalization.Words, onNext = next)

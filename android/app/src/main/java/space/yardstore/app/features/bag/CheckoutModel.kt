@@ -43,12 +43,36 @@ class CheckoutModel(
 
     var name by mutableStateOf("")
     var phone by mutableStateOf("")
-    var line1 by mutableStateOf("")
+    private var line1Value by mutableStateOf("")
+    var line1: String
+        get() = line1Value
+        set(value) {
+            line1Value = value
+            dropStaleCoords()
+        }
     var line2 by mutableStateOf("")
-    var city by mutableStateOf("")
+    private var cityValue by mutableStateOf("")
+    var city: String
+        get() = cityValue
+        set(value) {
+            cityValue = value
+            dropStaleCoords()
+        }
     var region by mutableStateOf("")
     var postcode by mutableStateOf("")
     var country by mutableStateOf(BagMarkets.shipTo)
+        private set
+    /**
+     * The device location, kept with the address when the shopper filled it from there ("Use my
+     * current location") and sent on to the courier (`address.lat/lng`, `shipTo.lat/lng`);
+     * [geoCity] is the city it was filled with, so typing another city (or clearing the street)
+     * drops coordinates that no longer match (website `keepCoordsIfSamePlace`).
+     */
+    var lat by mutableStateOf<Double?>(null)
+        private set
+    var lng by mutableStateOf<Double?>(null)
+        private set
+    var geoCity by mutableStateOf<String?>(null)
         private set
     /**
      * brandId → chosen option key ("standard" / "express" / "pickup", or "c:{courier}:{service}" for
@@ -349,8 +373,43 @@ class CheckoutModel(
         return serverFieldErrors[key]
     }
 
+    /** Drops the coordinates once the address is no longer the place they were taken. */
+    private fun dropStaleCoords() {
+        if (lat == null && lng == null) return
+        if (!AddressLocate.keepsCoords(geoCity, cityValue, line1Value)) clearCoords()
+    }
+
+    private fun clearCoords() {
+        lat = null
+        lng = null
+        geoCity = null
+    }
+
+    /**
+     * "Use my current location": fills the empty address fields only and keeps the coordinates for
+     * the courier when the city is the found one. Returns what to say.
+     */
+    fun fillFromLocation(fix: GeoFix): LocateFill {
+        val result = AddressLocate.fillCheckout(fix, countryInfo, line1, city, region, postcode)
+        if (result is LocateFill.Filled) {
+            result.values["line1"]?.let { line1Value = it }
+            result.values["city"]?.let { cityValue = it }
+            result.values["region"]?.let { region = it }
+            result.values["postcode"]?.let { postcode = it }
+            if (result.keepsCoords) {
+                lat = fix.lat
+                lng = fix.lng
+                geoCity = result.geoCity
+            } else {
+                clearCoords()
+            }
+        }
+        return result
+    }
+
     fun changeCountry(code: String) {
         if (code == country) return
+        clearCoords()
         country = code
         region = ""
         postcode = ""
@@ -400,6 +459,8 @@ class CheckoutModel(
             postalCode = if (pc.isEmpty()) null else pc.take(20),
             country = country,
             phone = phoneValue.ifEmpty { null },
+            lat = if (lat != null && lng != null) lat else null,
+            lng = if (lat != null && lng != null) lng else null,
         )
     }
 
@@ -421,7 +482,7 @@ class CheckoutModel(
                 if (lines.isEmpty()) null else BagShippingQuoteBody.Group(g.brandId, lines)
             }
             if (groups.isEmpty()) return null
-            val address = BagShippingQuoteBody.Address(name = shipTo.name, phone = phone, line1 = shipTo.line1, city = shipTo.city, postcode = shipTo.postalCode)
+            val address = BagShippingQuoteBody.Address(name = shipTo.name, phone = phone, line1 = shipTo.line1, city = shipTo.city, postcode = shipTo.postalCode, lat = shipTo.lat, lng = shipTo.lng)
             return BagShippingQuoteBody(to = country, city = quoteCity, currency = chargeCurrency, groups = groups, address = address)
         }
 

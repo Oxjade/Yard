@@ -24,6 +24,13 @@ final class CheckoutModel {
     var region: String = ""
     var postcode: String = ""
     var country: String
+    /// The device location, kept with the address when the shopper filled it from there ("Use my
+    /// current location") and sent on to the courier (`address.lat/lng`, `shipTo.lat/lng`);
+    /// `geoCity` is the city it was filled with, so typing another city (or clearing the street)
+    /// drops coordinates that no longer match (website `keepCoordsIfSamePlace`).
+    private(set) var lat: Double?
+    private(set) var lng: Double?
+    private(set) var geoCity: String?
     /// brandId → chosen option key ("standard" / "express" / "pickup", or "c:{courier}:{service}"
     /// for a live courier rate).
     var choices: [String: String] = [:]
@@ -283,8 +290,50 @@ final class CheckoutModel {
         return serverFieldErrors[key]
     }
 
+    // MARK: Use my current location
+
+    /// The coordinates to send with the address: only while it is still the place they were taken.
+    var coordinates: (lat: Double, lng: Double)? {
+        guard let lat, let lng, AddressLocate.keepsCoords(geoCity: geoCity, city: city, line1: line1) else { return nil }
+        return (lat, lng)
+    }
+
+    /// Drops the coordinates for good once the address is no longer their place (the view calls it
+    /// when the street or the city changes).
+    func dropStaleCoords() {
+        guard lat != nil || lng != nil else { return }
+        if !AddressLocate.keepsCoords(geoCity: geoCity, city: city, line1: line1) { clearCoords() }
+    }
+
+    private func clearCoords() {
+        lat = nil
+        lng = nil
+        geoCity = nil
+    }
+
+    /// "Use my current location": fills the empty address fields only and keeps the coordinates for
+    /// the courier when the city is the found one. Returns what to say.
+    func fillFromLocation(_ fix: GeoFix) -> LocateFill {
+        let result = AddressLocate.fillCheckout(fix, country: countryInfo, line1: line1, city: city, region: region, postcode: postcode)
+        if case .filled(let values, let keepsCoords, let foundCity, _) = result {
+            if let v = values["line1"] { line1 = v }
+            if let v = values["city"] { city = v }
+            if let v = values["region"] { region = v }
+            if let v = values["postcode"] { postcode = v }
+            if keepsCoords {
+                lat = fix.lat
+                lng = fix.lng
+                geoCity = foundCity
+            } else {
+                clearCoords()
+            }
+        }
+        return result
+    }
+
     func changeCountry(_ code: String) {
         guard code != country else { return }
+        clearCoords()
         country = code
         region = ""
         postcode = ""
@@ -330,7 +379,9 @@ final class CheckoutModel {
             city: String(BagMarkets.cityLine(city: city, region: region).prefix(60)),
             postalCode: pc.isEmpty ? nil : String(pc.prefix(20)),
             country: country,
-            phone: phoneValue.isEmpty ? nil : phoneValue
+            phone: phoneValue.isEmpty ? nil : phoneValue,
+            lat: coordinates?.lat,
+            lng: coordinates?.lng
         )
     }
 
@@ -348,7 +399,7 @@ final class CheckoutModel {
             if !lines.isEmpty { groups.append(BagShippingQuoteBody.Group(brandId: g.brandId, lines: lines)) }
         }
         guard !groups.isEmpty else { return nil }
-        let address = BagShippingQuoteBody.Address(name: shipTo.name, phone: phone, line1: shipTo.line1, city: shipTo.city, postcode: shipTo.postalCode)
+        let address = BagShippingQuoteBody.Address(name: shipTo.name, phone: phone, line1: shipTo.line1, city: shipTo.city, postcode: shipTo.postalCode, lat: shipTo.lat, lng: shipTo.lng)
         return BagShippingQuoteBody(to: country, city: quoteCity, currency: chargeCurrency, groups: groups, address: address)
     }
 

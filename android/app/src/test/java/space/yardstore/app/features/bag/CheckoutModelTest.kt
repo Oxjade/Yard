@@ -425,5 +425,47 @@ class CheckoutModelTest {
         assertTrue(bodiesFor("/api/shipping/quote").isEmpty())
     }
 
+    @Test fun locationFillSendsCoordinatesUntilThePlaceChanges() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        m.name = "Ada Obi"
+        m.phone = "0803 123 4567"
+        val fix = GeoFix(6.4969, 3.3537, GeoAddress("12 Bode Thomas Street, Surulere", "Lagos", "Lagos", "101283", "NG", approximate = false))
+        val r = m.fillFromLocation(fix) as LocateFill.Filled
+        assertEquals("Filled from your location — check it.", r.message)
+        assertEquals("12 Bode Thomas Street, Surulere", m.line1)
+        assertEquals("Lagos", m.city)
+        assertEquals("Lagos", m.region)
+        assertEquals("101283", m.postcode)
+        assertEquals(6.4969, m.lat!!, 0.0)
+        m.loadCourierQuotes()
+        val quoteBody = bodiesFor("/api/shipping/quote").single()
+        assertTrue(quoteBody, quoteBody.contains("\"lat\":6.4969,\"lng\":3.3537"))
+        m.pay()
+        waitFor { bodiesFor("/api/checkout").size == 1 }
+        val body = bodiesFor("/api/checkout").single()
+        assertTrue(body, body.contains("\"lat\":6.4969,\"lng\":3.3537"))
+
+        // Another street in the same city keeps them; another city drops them for good.
+        m.line1 = "14 Bode Thomas Street"
+        assertEquals(3.3537, m.lng!!, 0.0)
+        m.city = "Ibadan"
+        assertNull(m.lat)
+        m.city = "Lagos"
+        assertNull(m.lat)
+        assertFalse(m.courierKey.orEmpty().contains("lat"))
+    }
+
+    @Test fun locationInAnotherCountryFillsNothing() {
+        val m = newModel()
+        val fix = GeoFix(5.6, -0.19, GeoAddress("Oxford Street", "Accra", "Greater Accra", null, "GH"))
+        val r = m.fillFromLocation(fix)
+        assertEquals(LocateFill.Refused("Your location is in Ghana, not Nigeria. Change the country above if you're sending it there, or type your address."), r)
+        assertEquals("", m.line1)
+        assertNull(m.lat)
+    }
+
     // endregion
 }

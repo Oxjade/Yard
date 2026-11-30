@@ -204,7 +204,16 @@ data class BagShippingQuoteBody(
      * the courier price held for this address is the one charged.
      */
     @Serializable
-    data class Address(val name: String, val phone: String, val line1: String, val city: String, val postcode: String? = null)
+    data class Address(
+        val name: String,
+        val phone: String,
+        val line1: String,
+        val city: String,
+        val postcode: String? = null,
+        /** The device location from "Use my current location" (both or neither; omitted when null). */
+        val lat: Double? = null,
+        val lng: Double? = null,
+    )
 }
 
 /** POST /api/shipping/quote answer: one group per brand asked for. */
@@ -392,6 +401,9 @@ data class BagStartCheckoutBody(
         val postalCode: String? = null,
         val country: String,
         val phone: String? = null,
+        /** Exactly what the courier quote sent (`address.lat/lng`), or the held courier price isn't found again. */
+        val lat: Double? = null,
+        val lng: Double? = null,
     )
 
     /** `option`: the chosen option's key when it isn't the service itself (a live courier rate, "c:{courier}:{service}"). */

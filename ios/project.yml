@@ -59,7 +59,7 @@ targets:
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
-        NSLocationWhenInUseUsageDescription: Yard uses your location to show independent brands, pop-ups and stockists around you.
+        NSLocationWhenInUseUsageDescription: "Yard uses your location to show independent brands, pop-ups and stockists around you, and only when you tap 'Use my current location', to fill in your delivery address."
         NSPhotoLibraryUsageDescription: Yard lets you pick photos to send to brands in your messages and to use as your profile photo.
         NSCameraUsageDescription: Yard uses the camera when you take a new profile photo.
         UILaunchScreen:
