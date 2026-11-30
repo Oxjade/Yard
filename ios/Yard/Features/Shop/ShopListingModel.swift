@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// The shop listing (website: /shop and /categories/{slug}): GET /api/catalog/products with
-/// category / subcategory / inStock / sort, paged with limit + offset (`publicProductsQuery`).
+/// category / subcategory / inStock / sort / price (`minPrice` / `maxPrice` / `cur`), paged with limit + offset (`publicProductsQuery`).
 @Observable
 @MainActor
 final class ShopListingModel {
@@ -22,6 +22,8 @@ final class ShopListingModel {
     private(set) var subcategory: String?
     private(set) var inStock: Bool = false
     private(set) var sort: ShopSort = .new
+    /// The Price chip's range (nil: any price), in the currency it was set in.
+    private(set) var price: PriceFilterValue?
 
     // Data
     private(set) var categories: [ShopCategory] = []
@@ -83,8 +85,8 @@ final class ShopListingModel {
         return selectedCategory?.name ?? category.replacingOccurrences(of: "-", with: " ").capitalized
     }
 
-    /// Filters a shopper set from the panel (website `panelCount`): only the stock toggle here.
-    var panelFilterCount: Int { inStock ? 1 : 0 }
+    /// Filters a shopper set from the panel (website `panelCount`): the stock toggle and the price range.
+    var panelFilterCount: Int { (inStock ? 1 : 0) + (price != nil ? 1 : 0) }
 
     // MARK: Loading
 
@@ -175,6 +177,7 @@ final class ShopListingModel {
         if let category { query.append(URLQueryItem(name: "category", value: category)) }
         if let subcategory { query.append(URLQueryItem(name: "subcategory", value: subcategory)) }
         if inStock { query.append(URLQueryItem(name: "inStock", value: "1")) }
+        query.append(contentsOf: PriceFilter.catalogQuery(price))
         return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
     }
 
@@ -205,9 +208,18 @@ final class ShopListingModel {
         await reload()
     }
 
-    /// "Clear filters": the stock toggle and the subcategory; the category and sort stay.
+    /// The Price sheet's Apply (nil clears the range).
+    func setPrice(_ value: PriceFilterValue?) async {
+        let next: PriceFilterValue? = (value?.range.isEmpty ?? true) ? nil : value
+        guard next != price else { return }
+        price = next
+        await reload()
+    }
+
+    /// "Clear filters": the stock toggle, the price range and the subcategory; the category and sort stay.
     func clearFilters() async {
         inStock = false
+        price = nil
         subcategory = nil
         await reload()
     }

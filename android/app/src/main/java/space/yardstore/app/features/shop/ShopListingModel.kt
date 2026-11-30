@@ -16,7 +16,7 @@ import space.yardstore.app.core.networking.APIError
 
 /**
  * The shop listing (website: /shop and /categories/{slug}): GET /api/catalog/products with
- * category / subcategory / inStock / sort, paged with limit + offset (`publicProductsQuery`).
+ * category / subcategory / inStock / sort / price (`minPrice` / `maxPrice` / `cur`), paged with limit + offset (`publicProductsQuery`).
  * Mirrors ios/Yard/Features/Shop/ShopListingModel.swift.
  */
 class ShopListingModel private constructor(
@@ -64,6 +64,8 @@ class ShopListingModel private constructor(
     var subcategory by mutableStateOf<String?>(null); private set
     var inStock by mutableStateOf(false); private set
     var sort by mutableStateOf(ShopSort.New); private set
+    /** The Price chip's range (null: any price), in the currency it was set in. */
+    var price by mutableStateOf<PriceFilterValue?>(null); private set
 
     // Data
     var categories by mutableStateOf(ShopCategoryCache.current ?: emptyList()); private set
@@ -103,8 +105,8 @@ class ShopListingModel private constructor(
             return selectedCategory?.name ?: shopTitleCase(c.replace("-", " "))
         }
 
-    /** Filters a shopper set from the panel (website `panelCount`): only the stock toggle here. */
-    val panelFilterCount: Int get() = if (inStock) 1 else 0
+    /** Filters a shopper set from the panel (website `panelCount`): the stock toggle and the price range. */
+    val panelFilterCount: Int get() = (if (inStock) 1 else 0) + (if (price != null) 1 else 0)
 
     // MARK: Loading
 
@@ -215,6 +217,7 @@ class ShopListingModel private constructor(
             category?.let { add("category" to it) }
             subcategory?.let { add("subcategory" to it) }
             if (inStock) add("inStock" to "1")
+            addAll(PriceFilter.catalogQuery(price))
         }
         return api.get<ProductsPage>("$baseUrl/api/catalog/products", query)
     }
@@ -248,9 +251,19 @@ class ShopListingModel private constructor(
         reload()
     }
 
-    /** "Clear filters": the stock toggle and the subcategory; the category and sort stay. */
+    /** The Price sheet's Apply (null clears the range). */
+    @JvmName("applyPrice")
+    fun setPrice(value: PriceFilterValue?) {
+        val next = value?.takeUnless { it.range.isEmpty }
+        if (next == price) return
+        price = next
+        reload()
+    }
+
+    /** "Clear filters": the stock toggle, the price range and the subcategory; the category and sort stay. */
     fun clearFilters() {
         inStock = false
+        price = null
         subcategory = null
         reload()
     }

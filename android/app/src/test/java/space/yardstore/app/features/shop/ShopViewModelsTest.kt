@@ -128,6 +128,23 @@ class ShopViewModelsTest {
         assertEquals(ShopSort.PriceDesc, model.sort)
     }
 
+    @Test fun listingPriceFilterGoesOnTheQueryAndClears() {
+        route("/api/catalog/categories") { ShopJson.ok(ShopJson.categories) }
+        route("/api/catalog/products") { ShopJson.ok(ShopJson.page(listOf("p1"), total = 1, nextOffset = null)) }
+        val model = ShopListingModel(null, api, base)
+        model.start()
+        awaitUntil { model.isLoaded }
+        model.setPrice(PriceFilterValue(PriceFilterRange(25_000.0, 50_000.0), "NGN"))
+        awaitUntil { !model.isRefreshing && productRequests().last().path!!.contains("minPrice=25000") }
+        val last = productRequests().last().path!!
+        assertTrue(last, last.contains("maxPrice=50000") && last.contains("cur=NGN"))
+        assertEquals(1, model.panelFilterCount)
+        assertEquals("₦25K–₦50K", PriceFilter.chipLabel(model.price, "NGN"))
+        model.clearFilters()
+        awaitUntil { !model.isRefreshing && !productRequests().last().path!!.contains("minPrice") }
+        assertNull(model.price)
+    }
+
     @Test fun listingWholeShopCategoryChipResetsSubcategory() {
         route("/api/catalog/categories") { ShopJson.ok(ShopJson.categories) }
         route("/api/catalog/products") { ShopJson.ok(ShopJson.page(listOf("p1"), total = 1, nextOffset = null)) }

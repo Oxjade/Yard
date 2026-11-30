@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import space.yardstore.app.features.shop.PriceFilter
+import space.yardstore.app.features.shop.PriceFilterValue
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.models.ProductsPage
 import space.yardstore.app.core.networking.APIClient
@@ -32,6 +34,8 @@ class SearchResultsModel(query: String, private val api: APIClient = APIClient.s
     var category by mutableStateOf<String?>(null)
     var inStockOnly by mutableStateOf(false)
     var sort by mutableStateOf(SearchSort.Relevance)
+    /** The Price chip's range (null: any price); sent as `min` / `max` in minor units of the search currency. */
+    var price by mutableStateOf<PriceFilterValue?>(null)
 
     var phase by mutableStateOf<Phase>(Phase.Loading); private set
     var products by mutableStateOf<List<Product>>(emptyList()); private set
@@ -56,14 +60,15 @@ class SearchResultsModel(query: String, private val api: APIClient = APIClient.s
     /** The reload key the current content belongs to (so coming back to the screen doesn't refetch). */
     private var loadedKey: String? = null
 
-    val hasFilters: Boolean get() = category != null || inStockOnly
+    val hasFilters: Boolean get() = category != null || inStockOnly || price != null
 
     /** Changes whenever a reload is needed; drive `LaunchedEffect` with it. */
-    fun reloadKey(currency: String): String = "${category ?: "-"}|$inStockOnly|${sort.name}|$currency"
+    fun reloadKey(currency: String): String = "${category ?: "-"}|$inStockOnly|${sort.name}|$currency" + (price?.let { "|${it.cur}:${it.range.min}-${it.range.max}" } ?: "")
 
     fun clearFilters() {
         category = null
         inStockOnly = false
+        price = null
     }
 
     /** Loads the first page unless the content already matches the filters, sort and currency. */
@@ -152,6 +157,7 @@ class SearchResultsModel(query: String, private val api: APIClient = APIClient.s
         if (query.isNotEmpty()) items += "q" to query
         category?.let { items += "category" to it }
         if (inStockOnly) items += "inStock" to "1"
+        items += PriceFilter.searchQuery(price, currency)
         if (cursor != null) items += "cursor" to cursor
         return api.get<SearchResponse>("/api/search", items)
     }

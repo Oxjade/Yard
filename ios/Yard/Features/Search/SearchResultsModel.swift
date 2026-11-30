@@ -20,6 +20,8 @@ final class SearchResultsModel {
     var category: String? = nil
     var inStockOnly: Bool = false
     var sort: SearchSort = .relevance
+    /// The Price chip's range (nil: any price); sent as `min` / `max` in minor units of the search currency.
+    var price: PriceFilterValue? = nil
 
     private(set) var phase: Phase = .loading
     private(set) var products: [Product] = []
@@ -44,16 +46,18 @@ final class SearchResultsModel {
         self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    var hasFilters: Bool { category != nil || inStockOnly }
+    var hasFilters: Bool { category != nil || inStockOnly || price != nil }
 
     /// Changes whenever a reload is needed; drive `.task(id:)` with it.
     func reloadKey(currency: String) -> String {
-        "\(category ?? "-")|\(inStockOnly)|\(sort.rawValue)|\(currency)"
+        let priceKey: String = price.map { "|\($0.cur):\($0.range.min ?? -1)-\($0.range.max ?? -1)" } ?? ""
+        return "\(category ?? "-")|\(inStockOnly)|\(sort.rawValue)|\(currency)\(priceKey)"
     }
 
     func clearFilters() {
         category = nil
         inStockOnly = false
+        price = nil
     }
 
     /// Loads the first page with the current filters. `refreshing` (pull to refresh) keeps the
@@ -120,6 +124,7 @@ final class SearchResultsModel {
         if !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
         if let category { items.append(URLQueryItem(name: "category", value: category)) }
         if inStockOnly { items.append(URLQueryItem(name: "inStock", value: "1")) }
+        items.append(contentsOf: PriceFilter.searchQuery(price, currency: currency))
         if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await APIClient.shared.get("/api/search", query: items, as: SearchResponse.self)
     }

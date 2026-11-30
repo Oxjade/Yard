@@ -47,6 +47,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import space.yardstore.app.features.shop.PriceFilter
+import space.yardstore.app.features.shop.PriceSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +120,18 @@ fun SearchResultsView(model: SearchResultsModel) {
     LaunchedEffect(model.query) { SearchRecents.record(model.query) }
 
     fun selectionChanged() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    var showsPrice by rememberSaveable { mutableStateOf(false) }
+    if (showsPrice) {
+        PriceSheet(
+            value = model.price,
+            currency = currency,
+            onDismiss = { showsPrice = false },
+            onApply = {
+                if (it != model.price) selectionChanged()
+                model.price = it
+            },
+        )
+    }
 
     val phase = model.phase
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxl
@@ -164,6 +179,8 @@ fun SearchResultsView(model: SearchResultsModel) {
                             model,
                             Modifier.searchFullBleed(Spacing.gridGap).padding(bottom = Spacing.s),
                             onChange = ::selectionChanged,
+                            currency = currency,
+                            onPrice = { showsPrice = true },
                         )
                     }
                     when (phase) {
@@ -273,7 +290,13 @@ private fun SearchResultsBrandsRow(brands: List<SearchBrandHit>, modifier: Modif
 // region Filters and sort
 
 @Composable
-private fun SearchResultsFilterChips(model: SearchResultsModel, modifier: Modifier = Modifier, onChange: () -> Unit) {
+private fun SearchResultsFilterChips(
+    model: SearchResultsModel,
+    modifier: Modifier = Modifier,
+    onChange: () -> Unit,
+    currency: String = "NGN",
+    onPrice: () -> Unit = {},
+) {
     ChipRow(modifier) {
         Chip(
             "In stock",
@@ -284,6 +307,7 @@ private fun SearchResultsFilterChips(model: SearchResultsModel, modifier: Modifi
             onChange()
             model.inStockOnly = !model.inStockOnly
         }
+        Chip(PriceFilter.chipLabel(model.price, currency), isSelected = model.price != null, onClick = onPrice)
         Chip("All", isSelected = model.category == null) {
             if (model.category != null) onChange()
             model.category = null

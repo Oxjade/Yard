@@ -8,6 +8,7 @@ struct SearchResultsView: View {
     @Environment(CartStore.self) private var cart
 
     @State private var model: SearchResultsModel
+    @State private var showsPrice: Bool = false
 
     init(query: String) {
         _model = State(initialValue: SearchResultsModel(query: query))
@@ -49,6 +50,11 @@ struct SearchResultsView: View {
         }
         .onAppear {
             SearchRecents.record(model.query)
+        }
+        .sheet(isPresented: $showsPrice) {
+            PriceSheet(value: model.price, currency: cart.currency) { value in
+                model.price = value
+            }
         }
     }
 
@@ -132,6 +138,9 @@ struct SearchResultsView: View {
                 count: model.inStockCount
             ) {
                 model.inStockOnly.toggle()
+            }
+            Chip(PriceFilter.chipLabel(model.price, currency: cart.currency), isSelected: model.price != nil) {
+                showsPrice = true
             }
             Chip("All", isSelected: model.category == nil) {
                 model.category = nil
