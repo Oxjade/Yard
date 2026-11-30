@@ -31,6 +31,7 @@ struct InboxThreadScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.yard.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     if model.isSupport { supportHeader } else { header }
@@ -39,7 +40,6 @@ struct InboxThreadScreen: View {
                     if !model.isSupport { menu }
                 }
             }
-            .toolbarBackground(Color.yard.bg, for: .navigationBar)
             .task { await model.load() }
             .task(id: model.conversationId) {
                 guard model.conversationId != nil else { return }
@@ -111,6 +111,7 @@ struct InboxThreadScreen: View {
                 .padding(.horizontal, Spacing.gutter)
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.m)
+                .yardScrollEdgeProbe()
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -119,7 +120,7 @@ struct InboxThreadScreen: View {
                     InboxOrderContextBar(card: order) { router.push(.order(id: order.orderId)) }
                         .padding(.horizontal, Spacing.gutter)
                         .padding(.vertical, Spacing.s)
-                        .background(Color.yard.bg)
+                        .yardPinnedSubheader()
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {

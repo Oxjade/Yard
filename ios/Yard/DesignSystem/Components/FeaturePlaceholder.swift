@@ -17,5 +17,6 @@ struct FeaturePlaceholder: View {
             .background(Color.yard.bg.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
     }
 }

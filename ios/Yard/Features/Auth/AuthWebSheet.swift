@@ -127,6 +127,7 @@ struct AuthWebSheet: View {
             .animation(Motion.fade, value: isLoading)
             .navigationTitle("Continue with \(flow.label)")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { finish(.cancelled) }

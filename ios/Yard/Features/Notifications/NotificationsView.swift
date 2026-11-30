@@ -29,6 +29,7 @@ struct NotificationsView: View {
             .yardScreenBackground()
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .toolbar {
                 if session.isSignedIn && !model.items.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -123,6 +124,7 @@ struct NotificationsView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxl)
@@ -314,6 +316,7 @@ private struct NotificationsSkeleton: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
         }

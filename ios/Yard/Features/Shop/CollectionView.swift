@@ -166,6 +166,7 @@ struct CollectionView: View {
             .yardScreenBackground()
             .navigationTitle(model.collection?.name ?? "Collection")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if model.isLoaded {
@@ -215,6 +216,7 @@ struct CollectionView: View {
                         .padding(.top, Spacing.xxl)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)

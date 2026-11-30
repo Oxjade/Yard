@@ -37,11 +37,13 @@ struct ShopView: View {
                 }
             }
             .padding(.bottom, Spacing.xxl)
+            .yardScrollEdgeProbe()
         }
         .scrollIndicators(.hidden)
         .yardScreenBackground()
         .navigationTitle(model.categoryName ?? "Shop")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task { await model.start() }
         .refreshable { await model.refresh() }
     }
@@ -221,7 +223,7 @@ struct ShopView: View {
 
 // MARK: - Sticky filter bar
 
-/// Pinned under the navigation bar: category chips (whole shop), subcategory chips,
+/// Pinned under the navigation bar (same surface as the bar, `.yardPinnedSubheader()`): category chips (whole shop), subcategory chips,
 /// then the piece count, the "In stock" toggle and the sort menu.
 @MainActor
 struct ShopFilterBar: View {
@@ -266,10 +268,7 @@ struct ShopFilterBar: View {
         }
         .padding(.vertical, Spacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.yard.bg)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Color.yard.line).frame(height: 1)
-        }
+        .yardPinnedSubheader()
         .animation(Motion.snappy, value: model.subcategories)
         .sensoryFeedback(.selection, trigger: model.sort)
         .sensoryFeedback(.selection, trigger: model.inStock)

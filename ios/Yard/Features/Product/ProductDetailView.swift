@@ -46,7 +46,7 @@ struct ProductDetailView: View {
             .background(Color.yard.bg.ignoresSafeArea())
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(Color.yard.bg, for: .navigationBar)
+            .yardTopChrome()
             .toolbar { toolbarContent }
             .task(id: slug) {
                 if model.product == nil {
@@ -134,6 +134,7 @@ struct ProductDetailView: View {
 
                 rails(product)
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxl)
         }
@@ -882,6 +883,7 @@ struct ProductDetailSkeleton: View {
                 }
                 .padding(.horizontal, Spacing.gutter)
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.s)
         }
         .scrollDisabled(true)

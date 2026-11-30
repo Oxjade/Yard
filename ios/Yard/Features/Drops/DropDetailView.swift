@@ -44,6 +44,7 @@ struct DropDetailView: View {
         .yardScreenBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let drop = model.drop {
@@ -98,6 +99,7 @@ struct DropDetailView: View {
                     pieces(drop, phase: phase)
                         .id("pieces")
                 }
+                .yardScrollEdgeProbe()
                 .padding(.bottom, Spacing.xxxl)
             }
             .refreshable { await model.load() }
@@ -458,6 +460,7 @@ struct DropDetailSkeleton: View {
                 }
                 .padding(.horizontal, Spacing.gutter)
             }
+            .yardScrollEdgeProbe()
         }
         .scrollDisabled(true)
         .accessibilityLabel(Text("Loading drop"))

@@ -57,6 +57,7 @@ struct PlaceDetailView: View {
         .background(Color.yard.bg)
         .navigationTitle(place?.brand.name ?? "Place")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: Config.webURL("/around?place=\(placeId)")) {

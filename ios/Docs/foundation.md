@@ -220,6 +220,7 @@ Components (init signatures):
 - `BrandAvatar(name: String, logoURL: URL? = nil, size: CGFloat = 40, verified: Bool = false)` (monogram fallback)
 - `PriceText(minor:currency:compareAtMinor:font:color:)`, `PriceText(money:…)`, `PriceText(product:font:color:)`
 - `SectionHeader(_ title: String, subtitle: String? = nil, display: Bool = false, actionTitle: String? = nil, action: (() -> Void)? = nil)` (has gutter padding)
+- **Top chrome** (`Components/TopChrome.swift`): every screen with a visible nav bar adds `.yardTopChrome()` right after `.navigationBarTitleDisplayMode`. The bar is then a solid `Color.yard.bg` surface (never the system's translucent material or the iOS 26 scroll-edge blur) and content disappears under it cleanly. Put `.yardScrollEdgeProbe()` on the outer container of the ScrollView's content so a hairline + short fade appear at the bar's bottom edge only once content scrolls under it. A strip pinned under the bar (pinned section header, top `safeAreaInset`) uses `.yardPinnedSubheader()` instead of its own background/divider: same surface, no seam, and it carries the edge while pinned. Don't use `.toolbarBackground` yourself.
 - `GlassIconButton(systemImage: String, accessibilityLabel: String, size: 40, tint: Color? = nil, action:)` (× and … over photos)
 - `SegmentedPill(selection: Binding<Value>, options: [Value]) { title(for: $0) }`
 - `EmptyState(title:message:systemImage:actionTitle:action:)`, `EmptyState.error(error) { await reload() }`, `EmptyState.error(message:retry:)`, `EmptyState.signedOut(title:message:signIn:)`

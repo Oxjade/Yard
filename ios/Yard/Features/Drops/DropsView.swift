@@ -30,6 +30,7 @@ struct DropsView: View {
         .yardScreenBackground()
         .navigationTitle("Drops")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -72,6 +73,7 @@ struct DropsView: View {
                         systemImage: "calendar.badge.clock"
                     )
                 }
+                .yardScrollEdgeProbe()
             }
             .refreshable { await model.reload(signedIn: session.isSignedIn) }
         } else {
@@ -109,6 +111,7 @@ struct DropsView: View {
 
                     howDropsWork
                 }
+                .yardScrollEdgeProbe()
                 .padding(.bottom, Spacing.xxxl)
             }
             .refreshable { await model.reload(signedIn: session.isSignedIn) }

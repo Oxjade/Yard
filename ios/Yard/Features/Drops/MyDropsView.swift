@@ -47,6 +47,7 @@ struct MyDropsView: View {
         .yardScreenBackground()
         .navigationTitle("Your drops")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task(id: session.isSignedIn) {
             if session.isSignedIn { await model.load() } else { model.reset() }
         }
@@ -126,6 +127,7 @@ struct MyDropsView: View {
                 }
                 .padding(.horizontal, Spacing.gutter)
             }
+            .yardScrollEdgeProbe()
             .padding(.bottom, Spacing.xxxl)
         }
         .refreshable { await model.load() }

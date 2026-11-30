@@ -39,12 +39,14 @@ struct ChartsView: View {
                 howChartsWork
                     .padding(.horizontal, Spacing.gutter)
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxxl)
         }
         .yardScreenBackground()
         .navigationTitle("Charts")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .refreshable { await model.load() }
         .task {
             await model.loadScopes()

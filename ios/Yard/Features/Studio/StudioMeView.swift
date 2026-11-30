@@ -76,6 +76,7 @@ struct StudioMeView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xl)
@@ -277,6 +278,7 @@ struct StudioBrandPicker: View {
                         .disabled(!brand.canOpenStudio)
                     }
                 }
+                .yardScrollEdgeProbe()
                 .padding(.horizontal, Spacing.gutter)
             }
         }
@@ -369,12 +371,14 @@ struct StudioPayoutsView: View {
                     StudioRowsSkeleton(count: 3)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
         .yardScreenBackground()
         .navigationTitle("Payouts")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .refreshable { await load() }
         .task { await load() }
         .youWebPage($webPage)
@@ -448,12 +452,14 @@ struct StudioNotificationSettingsView: View {
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
         .yardScreenBackground()
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task {
             let status = await NotificationsPermission.status()
             systemAllowed = status == .authorized || status == .provisional || status == .ephemeral

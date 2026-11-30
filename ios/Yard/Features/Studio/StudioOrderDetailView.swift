@@ -163,6 +163,7 @@ struct StudioOrderDetailView: View {
                     StudioRowsSkeleton(count: 3)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
@@ -170,6 +171,7 @@ struct StudioOrderDetailView: View {
         .yardScreenBackground()
         .navigationTitle(model.order?.summary.reference ?? "Order")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .refreshable { await model.load(studio: studio) }
         .task { await model.load(studio: studio) }
         .sensoryFeedback(.error, trigger: model.actionError) { _, new in new != nil }

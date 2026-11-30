@@ -43,12 +43,14 @@ struct StudioInboxView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
         .yardScreenBackground()
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .refreshable { await load() }
         .task(id: "\(filter)|\(studio.dataVersion)") { await load() }
     }
@@ -137,6 +139,7 @@ struct StudioThreadView: View {
                             .id(message.id)
                     }
                 }
+                .yardScrollEdgeProbe()
                 .padding(.horizontal, Spacing.gutter)
                 .padding(.vertical, Spacing.l)
             }
@@ -149,6 +152,7 @@ struct StudioThreadView: View {
         .yardScreenBackground()
         .navigationTitle(isSupport ? "Yard Support" : (conversation?.title ?? "Conversation"))
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task { await load() }
         .refreshable { await load() }
     }

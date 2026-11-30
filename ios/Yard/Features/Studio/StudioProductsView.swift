@@ -108,6 +108,7 @@ struct StudioProductsView: View {
                 }
                 content
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xl)
@@ -400,12 +401,14 @@ struct StudioProductDetailView: View {
                     StudioRowsSkeleton(count: 2)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
         .yardScreenBackground()
         .navigationTitle(model.product?.title ?? "Product")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             if let product = model.product, product.isLive {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -694,12 +697,14 @@ struct StudioWebsitePiecesView: View {
                     StudioRowsSkeleton(count: 4)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.vertical, Spacing.l)
         }
         .yardScreenBackground()
         .navigationTitle("New from your website")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             if let data = model.data, data.mayAdd, data.items.contains(where: { !$0.taken }) {
                 ToolbarItem(placement: .topBarTrailing) {

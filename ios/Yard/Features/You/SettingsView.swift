@@ -96,6 +96,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xxl)
@@ -103,6 +104,7 @@ struct SettingsView: View {
         .yardScreenBackground()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task(id: session.shopper?.id) {
             YouRegion.restore(into: cart)
             if session.isSignedIn {

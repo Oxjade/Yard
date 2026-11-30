@@ -34,7 +34,7 @@ struct BagView: View {
             .yardScreenBackground()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.hidden, for: .navigationBar)
+            .yardTopChrome()
             .onAppear {
                 // The checkout may have changed the country (CheckoutModel.changeCountry).
                 let saved: String = BagMarkets.shipTo
@@ -647,6 +647,7 @@ struct BagSkeleton: View {
                     .yardCard()
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
         }
         .scrollDisabled(true)

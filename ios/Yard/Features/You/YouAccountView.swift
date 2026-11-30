@@ -415,6 +415,7 @@ struct YouAccountView: View {
             .yardScreenBackground()
             .navigationTitle("Your details")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .task(id: session.shopper?.id) {
                 guard !isPreview, session.isSignedIn else { return }
                 await model.load()
@@ -486,6 +487,7 @@ struct YouAccountView: View {
                 nameSection(account)
                 emailSection(account)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xxl)

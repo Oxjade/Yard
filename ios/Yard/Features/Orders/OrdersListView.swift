@@ -133,6 +133,7 @@ struct OrdersListView: View {
             .yardScreenBackground()
             .navigationTitle("Orders")
             .navigationBarTitleDisplayMode(.large)
+            .yardTopChrome()
             .task(id: session.shopper?.id ?? "") {
                 guard !isPreview else { return }
                 guard session.isSignedIn else {
@@ -226,6 +227,7 @@ struct OrdersListView: View {
                     .padding(.horizontal, Spacing.gutter)
                     .padding(.top, Spacing.s)
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxxl)
         }
@@ -348,6 +350,7 @@ private struct OrdersListSkeleton: View {
                     Skeleton(cornerRadius: Radius.card).frame(height: 190)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
         }

@@ -234,6 +234,7 @@ struct NotificationSettingsView: View {
             .yardScreenBackground()
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .task(id: session.shopper?.id) {
                 if session.isSignedIn { await model.load() }
             }
@@ -257,6 +258,7 @@ struct NotificationSettingsView: View {
                             YouSkeletonRow()
                         }
                     }
+                    .yardScrollEdgeProbe()
                     .padding(.horizontal, Spacing.gutter)
                     .padding(.top, Spacing.m)
                 }
@@ -363,6 +365,7 @@ struct NotificationSettingsView: View {
                 .padding(.horizontal, Spacing.xs)
                 .animation(Motion.fade, value: model.lastChange)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xxl)

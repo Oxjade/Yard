@@ -42,6 +42,7 @@ struct AddressesView: View {
                     .buttonStyle(.plain)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xxl)
@@ -49,6 +50,7 @@ struct AddressesView: View {
         .yardScreenBackground()
         .navigationTitle("Addresses")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .onAppear { YouRegion.restore(into: cart) }
         .sheet(item: $regionSheet) { mode in
             YouRegionSheet(mode: mode) { shipTo = YouRegion.storedShipTo }

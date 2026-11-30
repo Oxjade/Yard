@@ -40,6 +40,7 @@ struct AppearanceView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.m)
             .padding(.bottom, Spacing.xxl)
@@ -47,6 +48,7 @@ struct AppearanceView: View {
         .yardScreenBackground()
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .sensoryFeedback(.selection, trigger: appearance)
     }
 }

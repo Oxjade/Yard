@@ -29,11 +29,13 @@ struct SearchResultsView: View {
                 content
                     .yardCrossfade(model.phase)
             }
+            .yardScrollEdgeProbe()
             .padding(.bottom, Spacing.xxl)
         }
         .background(Color.yard.bg.ignoresSafeArea())
         .navigationTitle(model.query)
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 sortMenu

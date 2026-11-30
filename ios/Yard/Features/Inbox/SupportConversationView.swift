@@ -40,6 +40,7 @@ struct SupportConversationView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.yard.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
         }
     }
 }

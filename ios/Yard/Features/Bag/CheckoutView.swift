@@ -35,6 +35,7 @@ struct CheckoutView: View {
             .yardScreenBackground()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .task {
                 model.displayCurrency = cartStore.currency
                 if model.name.isEmpty, let shopper = session.shopper { model.name = shopper.name }
@@ -154,6 +155,7 @@ struct CheckoutView: View {
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.bottom, Spacing.xl)
         }
@@ -1038,6 +1040,7 @@ struct CheckoutSkeleton: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
         }
         .scrollDisabled(true)

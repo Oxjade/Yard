@@ -55,6 +55,7 @@ struct LegalView: View {
         .yardScreenBackground()
         .navigationTitle(page.title)
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Link(destination: siteURL) {

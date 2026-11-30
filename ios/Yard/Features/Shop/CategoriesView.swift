@@ -67,12 +67,14 @@ struct CategoriesView: View {
                 content
                     .yardCrossfade(model.phase.crossfadeKey)
             }
+            .yardScrollEdgeProbe()
             .padding(.bottom, Spacing.xxl)
         }
         .scrollIndicators(.hidden)
         .yardScreenBackground()
         .navigationTitle("Categories")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task { await model.load() }
         .refreshable { await model.load(force: true) }
     }

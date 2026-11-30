@@ -124,6 +124,7 @@ struct OrderConfirmationView: View {
             .yardScreenBackground()
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .navigationBarBackButtonHidden(true)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -198,6 +199,7 @@ struct OrderConfirmationView: View {
                     .foregroundStyle(Color.yard.ink3)
                     .multilineTextAlignment(.center)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.bottom, Spacing.xxxl)
         }
@@ -436,6 +438,7 @@ private struct OrderConfirmationSkeleton: View {
                 Skeleton(cornerRadius: Radius.card).frame(height: 320).padding(.top, Spacing.l)
                 Skeleton(shape: .capsule).frame(height: 52)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
         }
         .scrollDisabled(true)

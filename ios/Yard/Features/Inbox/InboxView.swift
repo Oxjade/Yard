@@ -176,6 +176,7 @@ struct InboxView: View {
             .background(Color.yard.bg.ignoresSafeArea())
             .navigationTitle("Inbox")
             .navigationBarTitleDisplayMode(.large)
+            .yardTopChrome()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     if session.isSignedIn { filterMenu }
@@ -258,6 +259,7 @@ struct InboxView: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.xxxl)
             .frame(maxWidth: .infinity)
         }
@@ -534,6 +536,7 @@ struct InboxListSkeleton: View {
                     }
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.l)
         }

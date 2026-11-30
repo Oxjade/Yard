@@ -150,6 +150,7 @@ struct SavedView: View {
         .yardScreenBackground()
         .navigationTitle("Wishlist")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .task(id: session.shopper?.id) {
             guard session.isSignedIn else { return }
             await model.load(saved: saved)
@@ -172,6 +173,7 @@ struct SavedView: View {
                     MasonrySkeleton(count: 6)
                         .padding(.horizontal, Spacing.gridGap)
                 }
+                .yardScrollEdgeProbe()
                 .padding(.top, Spacing.l)
             }
             .scrollDisabled(true)
@@ -221,6 +223,7 @@ struct SavedView: View {
                         .padding(.horizontal, Spacing.gutter)
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.top, Spacing.l)
             .padding(.bottom, Spacing.xxl)
         }

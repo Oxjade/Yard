@@ -151,6 +151,7 @@ struct BrandsDirectoryView: View {
             .yardScreenBackground()
             .navigationTitle("Brands")
             .navigationBarTitleDisplayMode(.large)
+            .yardTopChrome()
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search brands or cities")
             .task(id: model.requestKey) {
                 if didFirstLoad && !model.trimmedQuery.isEmpty {
@@ -177,6 +178,7 @@ struct BrandsDirectoryView: View {
                     countLine
                     results
                 }
+                .yardScrollEdgeProbe()
                 .padding(.top, Spacing.s)
                 .padding(.bottom, Spacing.xxl)
             }

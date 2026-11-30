@@ -128,6 +128,7 @@ struct StudioSuggestionsView: View {
                         }
                     }
                 }
+                .yardScrollEdgeProbe()
                 .padding(.horizontal, Spacing.gutter)
                 .padding(.vertical, Spacing.l)
             }
@@ -146,6 +147,7 @@ struct StudioSuggestionsView: View {
         .yardScreenBackground()
         .navigationTitle("Suggestions from Yard")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             if canPublish && !model.items.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {

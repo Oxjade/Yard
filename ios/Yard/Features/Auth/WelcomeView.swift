@@ -63,6 +63,7 @@ struct WelcomeView: View {
         .yardScreenBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .navigationBarBackButtonHidden(session.isSignedIn)
         .toolbar {
             if session.isSignedIn {
@@ -108,6 +109,7 @@ struct WelcomeView: View {
                         removal: .opacity
                     ))
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xl)

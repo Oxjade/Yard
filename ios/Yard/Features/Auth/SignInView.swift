@@ -52,6 +52,7 @@ struct SignInView: View {
                     modeSwitch
                 }
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.l)
             .padding(.bottom, Spacing.xxxl)
@@ -62,6 +63,7 @@ struct SignInView: View {
         .yardScreenBackground()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .yardTopChrome()
         .toolbar {
             if router.sheet != nil {
                 ToolbarItem(placement: .topBarTrailing) {

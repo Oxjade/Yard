@@ -45,6 +45,7 @@ struct AroundView: View {
             .background(Color.yard.bg)
             .navigationTitle("Around")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .sheet(isPresented: $showSheet) { sheetContent }
             .task {
                 await model.load()

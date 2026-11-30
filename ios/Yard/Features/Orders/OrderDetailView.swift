@@ -91,6 +91,7 @@ struct OrderDetailView: View {
             .yardScreenBackground()
             .navigationTitle("Your order")
             .navigationBarTitleDisplayMode(.inline)
+            .yardTopChrome()
             .task(id: "\(id)|\(session.isSignedIn)") {
                 guard !isPreview, session.isSignedIn else { return }
                 await reload()
@@ -175,6 +176,7 @@ struct OrderDetailView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, Spacing.l)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxxl)
@@ -688,6 +690,7 @@ struct OrderReturnSheet: View {
                         .font(.yardCaption)
                         .foregroundStyle(Color.yard.ink3)
                 }
+                .yardScrollEdgeProbe()
                 .padding(Spacing.gutter)
             }
         }
@@ -766,6 +769,7 @@ private struct OrderDetailSkeleton: View {
                 Skeleton(cornerRadius: Radius.card).frame(height: 230).padding(.top, Spacing.m)
                 Skeleton(cornerRadius: Radius.card).frame(height: 320)
             }
+            .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
         }
         .scrollDisabled(true)
