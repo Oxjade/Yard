@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils"
  * - Multi-select chips, and single-select rows where nothing has to be chosen (price band,
  *   brand country), are toggle buttons (aria-pressed): each is its own tab stop and a second
  *   click clears it.
+ * - A chip that opens a sheet (the listing's Price chip) passes `popup` (whether it is open);
+ *   `selected` then only shows that its filter is set.
  * - A row where exactly one option is always chosen (category, subcategory, sort) is a radio
  *   group: wrap it in <ChipRadioGroup> and pass `radio`. The group is one tab stop (the checked
  *   chip), and the arrow keys, Home and End move the choice. Pass `layoutId` so the fill slides
@@ -23,6 +25,7 @@ export function Chip({
   count,
   layoutId,
   radio = false,
+  popup,
   size = "default",
   disabled,
   className,
@@ -35,6 +38,8 @@ export function Chip({
   layoutId?: string
   /** One option of a <ChipRadioGroup>: role="radio" with aria-checked and a roving tab stop. */
   radio?: boolean
+  /** Opens a dialog (a sheet): aria-haspopup and aria-expanded (this value) in place of aria-pressed. */
+  popup?: boolean
   size?: "sm" | "default"
   disabled?: boolean
   className?: string
@@ -43,7 +48,11 @@ export function Chip({
   return (
     <button
       type="button"
-      {...(radio ? { role: "radio", "aria-checked": selected, tabIndex: selected ? 0 : -1 } : { "aria-pressed": selected })}
+      {...(radio
+        ? { role: "radio", "aria-checked": selected, tabIndex: selected ? 0 : -1 }
+        : popup !== undefined
+          ? { "aria-haspopup": "dialog" as const, "aria-expanded": popup }
+          : { "aria-pressed": selected })}
       aria-label={ariaLabel}
       disabled={disabled}
       onClick={onClick}

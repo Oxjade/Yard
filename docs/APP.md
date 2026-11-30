@@ -317,6 +317,53 @@ strategies, so `etaDate` is a **Date's default encoding: seconds since 2001-01-0
 (APNs). Settings: docs/DEPLOY.md › iOS Live Activity pushes. Code: `src/server/push/apns-core.ts`,
 `apns.ts`, `live-activity*.ts`; table `live_activity_tokens` (migration `0038_live_activity_tokens`).
 
+## Shop: price filter
+
+`GET /api/catalog/products` (public, no session; 120 a minute per IP; cached 30 s) filters by price
+alongside its other filters (`brand`, `category`, `subcategory`, `collection`, `tag`, `drop`, `ids`,
+`inStock=1`, `sort=new|price_asc|price_desc|title`, `limit` 1–60, `offset` 0–5000):
+
+| Param | Value | Notes |
+|---|---|---|
+| `minPrice` | decimal, major units, `0`–`1000000000` | e.g. `10000` (₦10,000), `49.99`; at most the currency's minor digits (none for JPY/KRW) |
+| `maxPrice` | same | must be ≥ `minPrice` |
+| `cur` | `NGN` (default), `USD`, `GBP`, `EUR`, `GHS`, `KES`, `ZAR`, `JPY`, `KRW`, `MXN` | currency of `minPrice`/`maxPrice` and of `priceRange`; case-insensitive |
+
+- Both ends are **included**. A product matches when its price (`priceMinor` in its own
+  `currency`, the price its card shows) converted to `cur` at Yard's reference rates is within the
+  range. The bounds are converted to each catalogue currency (lower rounded up, upper down), so a
+  mixed-currency catalogue filters correctly. A product in a currency Yard doesn't list never
+  matches a price filter.
+- `total` and `nextOffset` count what the price filter keeps (the "N pieces" line).
+- Errors: 400 `validation` with `fields.minPrice` / `fields.maxPrice` / `fields.cur` for a negative,
+  malformed or over-precise amount, `maxPrice` below `minPrice`, an unknown currency, or a parameter
+  sent twice.
+
+Response (the existing shape plus `priceRange`):
+
+```json
+{ "products": [PublicProductDto & { "brand": { … } }],
+  "total": 37,
+  "nextOffset": 24 | null,
+  "priceRange": { "currency": "NGN",
+                  "minMinor": 1511602, "maxMinor": 79304348,
+                  "min": 15116, "max": 793044 } | null }
+```
+
+- `priceRange` is the lowest and highest price, in `cur`, of everything the **other** filters match
+  (the price filter is left out, so a slider keeps its full track while a range is set). `minMinor`
+  / `maxMinor` are minor units at the reference rates; `min` / `max` are whole major units containing
+  them (min rounded down, max up): use them as the slider's bounds and send what the shopper picks
+  back as `minPrice` / `maxPrice`. It is `null` when nothing matches, and for an `ids=` lookup.
+- Quick ranges on the website, for the same look in the app: in NGN **Under ₦10K** (`maxPrice=10000`),
+  **₦10K–₦25K**, **₦25K–₦50K**, **₦50K+** (`minPrice=50000`). In another currency the same naira
+  edges are converted and rounded to a round number (USD: under $6, $6–$15, $15–$30, $30+);
+  `src/lib/price-filter.ts` `pricePresets()` is the rule.
+- Show amounts in the shopper's currency and send that as `cur`. Prices themselves stay in each
+  product's currency; checkout charges the brand's price.
+- Website links: `/shop?minPrice=10000&maxPrice=25000` (and `&cur=USD` when not naira) open the shop
+  with the filter set; category pages and searches take the same parameters.
+
 ## Environment
 
 - `FCM_SERVICE_ACCOUNT_FILE`: path to the Firebase service-account JSON on the server (e.g.

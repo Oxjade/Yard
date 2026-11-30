@@ -36,37 +36,12 @@ export function FilterSheet({
   initialFacets: CatalogFacets
 }) {
   const sampleData = usePageSampleDataState()
-  const searchKey = JSON.stringify(catalogSearchQuery(draft, currency, undefined, 1))
-  const [result, setResult] = useState<{ key: string; response: CatalogSearchResponse } | null>(null)
-  const [requestError, setRequestError] = useState<{ key: string; message: string } | null>(null)
-  const [retry, setRetry] = useState(0)
-  const currentResult = result?.key === searchKey ? result.response : null
-  const count = currentResult?.total
+  const { response: currentResult, count, searchError, retry } = useDraftResults(open, draft, currency)
   const facets = currentResult ? catalogFacetsFromSearch(currentResult.facets, draft, sampleData) : initialFacets
-  const searchError = requestError?.key === searchKey ? requestError.message : null
   const active = panelFilterCount(draft)
   const [priceValid, setPriceValid] = useState(true)
   // Bumped by "Clear filters" so a typed (not yet valid) range empties too.
   const [clears, setClears] = useState(0)
-
-  useEffect(() => {
-    if (!open) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      void api<CatalogSearchResponse>("/api/search", { query: catalogSearchQuery(draft, currency, undefined, 1), signal: controller.signal })
-        .then((result) => {
-          setResult({ key: searchKey, response: result })
-          setRequestError(null)
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) setRequestError({ key: searchKey, message: errorMessage(error, "Filter results couldn't be checked.") })
-        })
-    }, 120)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [open, draft, currency, retry, searchKey])
 
   return (
     <PhoneSheet
@@ -94,7 +69,7 @@ export function FilterSheet({
             Clear filters
           </Button>
           {/* Acid only while it can apply; a held footer is the quiet secondary, not a dimmed acid slab. */}
-          <Button variant={count === 0 || !priceValid || count === undefined ? "secondary" : "primary"} size="lg" onClick={searchError ? () => setRetry((value) => value + 1) : onApply} disabled={count === 0 || !priceValid || (count === undefined && !searchError)} className="tabular">
+          <Button variant={count === 0 || !priceValid || count === undefined ? "secondary" : "primary"} size="lg" onClick={searchError ? retry : onApply} disabled={count === 0 || !priceValid || (count === undefined && !searchError)} className="tabular">
             {!priceValid ? "Check the price range" : searchError ? "Retry results" : count === undefined ? "Checking results…" : count === 0 ? "No pieces match" : `Show ${count} ${count === 1 ? "piece" : "pieces"}`}
           </Button>
         </>
@@ -113,4 +88,42 @@ export function FilterSheet({
       {searchError ? <p role="alert" className="mt-4 text-sm text-danger">{searchError}</p> : null}
     </PhoneSheet>
   )
+}
+
+/**
+ * What a sheet's draft would list, while the sheet is open: one search (debounced) per draft, for
+ * the footer's "Show N pieces". A failed check offers a retry.
+ */
+export function useDraftResults(open: boolean, draft: CatalogState, currency: CurrencyCode) {
+  const searchKey = JSON.stringify(catalogSearchQuery(draft, currency, undefined, 1))
+  const [result, setResult] = useState<{ key: string; response: CatalogSearchResponse } | null>(null)
+  const [requestError, setRequestError] = useState<{ key: string; message: string } | null>(null)
+  const [retries, setRetries] = useState(0)
+  const response = result?.key === searchKey ? result.response : null
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void api<CatalogSearchResponse>("/api/search", { query: catalogSearchQuery(draft, currency, undefined, 1), signal: controller.signal })
+        .then((result) => {
+          setResult({ key: searchKey, response: result })
+          setRequestError(null)
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) setRequestError({ key: searchKey, message: errorMessage(error, "Filter results couldn't be checked.") })
+        })
+    }, 120)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [open, draft, currency, retries, searchKey])
+
+  return {
+    response,
+    count: response?.total,
+    searchError: requestError?.key === searchKey ? requestError.message : null,
+    retry: () => setRetries((n) => n + 1),
+  }
 }

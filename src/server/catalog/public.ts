@@ -15,6 +15,8 @@ import { brandForSaleSql, brandListedSql, getSellableVariants, productPublicWher
 import { inStockFirstOrder, productInStockSql } from "./availability"
 import { brandPageVisibility, productPageVisibility } from "@/lib/page-visibility"
 import { demoSampleBrand, refusedSampleBrand } from "./sample-guard"
+import { priceRangeFacet, priceRangeSql } from "./price-sql"
+import { PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
 
 /**
  * Public catalogue reads. Every read goes through productPublicWhere (published, not hidden,
@@ -45,11 +47,17 @@ const brandSummary = {
   logoSrc: publicLogoSrcSql(brands.logoMediaId),
 }
 
-export async function listPublicProducts(q: PublicProductsQuery) {
+/**
+ * A page of public products. `opts.priceRange` (the public API) adds the `priceRange` facet: the
+ * lowest and highest price, in `cur`, of everything the other filters match (the price filter left
+ * out, so a slider keeps its full bounds). It is null for an `ids` lookup or when nothing matches.
+ */
+export async function listPublicProducts(q: PublicProductsQuery, opts: { priceRange?: boolean } = {}) {
   await requestScope()
-  const key = `catalog:list:${JSON.stringify(q)}`
+  const key = `catalog:list:${opts.priceRange ? "r:" : ""}${JSON.stringify(q)}`
   return memo(key, TTL, async () => {
     const d = await db()
+    const cur = q.cur ?? PRICE_FILTER_DEFAULT_CURRENCY
     const where: (SQL | undefined)[] = [productPublicWhere()]
     if (q.brand) where.push(or(eq(catalogProducts.brandId, q.brand), eq(brands.handle, q.brand)))
     if (q.category) where.push(eq(catalogProducts.categorySlug, q.category))
@@ -68,6 +76,9 @@ export async function listPublicProducts(q: PublicProductsQuery) {
         ),
       )
     if (q.inStock === "1") where.push(productInStockSql())
+    // Everything but the price: what the priceRange facet spans.
+    const facetWhere = and(...where)
+    where.push(priceRangeSql({ min: q.minPrice, max: q.maxPrice }, cur))
     // Pieces a shopper can buy first, sold out last; the asked-for sort applies within each group.
     const order = [
       inStockFirstOrder(brandForSaleSql()),
@@ -79,25 +90,42 @@ export async function listPublicProducts(q: PublicProductsQuery) {
             ? [asc(catalogProducts.title), asc(catalogProducts.id)]
             : [desc(sql`coalesce(${catalogProducts.publishedAt}, ${catalogProducts.createdAt})`), asc(catalogProducts.id)]),
     ]
-    const rows = await d
-      .select({ p: catalogProducts, brand: brandSummary, total: sql<number>`count(*) over ()`.mapWith(Number) })
-      .from(catalogProducts)
-      .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
-      .where(and(...where))
-      .orderBy(...order)
-      .limit(q.limit)
-      .offset(q.offset)
+    const [rows, range] = await Promise.all([
+      d
+        .select({ p: catalogProducts, brand: brandSummary, total: sql<number>`count(*) over ()`.mapWith(Number) })
+        .from(catalogProducts)
+        .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
+        .where(and(...where))
+        .orderBy(...order)
+        .limit(q.limit)
+        .offset(q.offset),
+      opts.priceRange && !q.ids?.length
+        ? d
+            .select({ currency: catalogProducts.currency, lo: sql<number | null>`min(${catalogProducts.priceMinor})`.mapWith(Number), hi: sql<number | null>`max(${catalogProducts.priceMinor})`.mapWith(Number) })
+            .from(catalogProducts)
+            .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
+            .where(facetWhere)
+            .groupBy(catalogProducts.currency)
+        : Promise.resolve(null),
+    ])
+    // Past the last page the window count is gone with the rows: count again so `total` stays true.
+    const total = rows[0]?.total ?? (q.offset > 0 ? await countWhere(d, and(...where)) : 0)
     const kids = await loadChildren(
       d,
       rows.map((r) => r.p.id),
     )
-    const total = rows[0]?.total ?? 0
     return {
       products: rows.map((r) => ({ ...toPublicProduct(r.p, kids), brand: r.brand })),
       total,
       nextOffset: q.offset + rows.length < total ? q.offset + rows.length : null,
+      ...(opts.priceRange ? { priceRange: range ? priceRangeFacet(range, cur) : null } : {}),
     }
   })
+}
+
+async function countWhere(d: Awaited<ReturnType<typeof db>>, where: SQL | undefined) {
+  const [row] = await d.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(catalogProducts).innerJoin(brands, eq(brands.id, catalogProducts.brandId)).where(where)
+  return row?.n ?? 0
 }
 
 /** One public product by slug or id; 404 for anything not public. */

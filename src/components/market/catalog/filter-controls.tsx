@@ -11,23 +11,19 @@ import { Switch } from "@/components/ui/switch"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { api } from "@/lib/api/client"
 import { errorMessage } from "@/lib/api/errors"
-import { convert, formatMoney, toMajor, toMinor } from "@/lib/money"
+import { convertRange, PRICE_FILTER_MAX_MAJOR, pricePresets, priceRangeLabel } from "@/lib/price-filter"
 import { cn } from "@/lib/utils"
 import { Chip, ChipRadioGroup } from "./chip"
-import { brandFacetEntries, catalogSearchKey, catalogSearchQuery, priceBands, sortOptions, type CatalogBrandFacet, type CatalogFacets, type CatalogSearchResponse, type CatalogState } from "./catalog-state"
+import { brandFacetEntries, catalogSearchKey, catalogSearchQuery, sortOptions, type CatalogBrandFacet, type CatalogFacets, type CatalogSearchResponse, type CatalogState } from "./catalog-state"
 
 /* ---------- price labels in the shopper's currency ---------- */
 
-function money(usd: number, currency: CurrencyCode) {
-  return formatMoney(convert(toMinor(usd, "USD"), "USD", currency), currency, { compact: currency !== "USD" })
-}
-
-/** "Under $50", "$50–$100", "Over $300", or a custom range. */
-export function priceLabel(min: number | undefined, max: number | undefined, currency: CurrencyCode) {
-  if (min !== undefined && max !== undefined) return `${money(min, currency)}–${money(max, currency)}`
-  if (max !== undefined) return priceBands.some((b) => b.max === max && b.min === undefined) ? `Under ${money(max, currency)}` : `Up to ${money(max, currency)}`
-  if (min !== undefined) return priceBands.some((b) => b.min === min && b.max === undefined) ? `Over ${money(min, currency)}` : `From ${money(min, currency)}`
-  return ""
+/**
+ * "Under ₦10K", "₦10K–₦25K", "₦50K+", or a typed range ("From ₦12K"), in the shopper's currency
+ * (`currency`). The range itself is in `cur`, the currency it was set in.
+ */
+export function priceLabel(min: number | undefined, max: number | undefined, cur: CurrencyCode, currency: CurrencyCode) {
+  return priceRangeLabel(convertRange({ min, max }, cur, currency), currency)
 }
 
 /* ---------- the controls ---------- */
@@ -112,36 +108,8 @@ export function FilterControls({
         </FilterSection>
       ) : null}
 
-      <FilterSection title="Price" note={currency !== "USD" ? `Shown in ${currency} at an indicative rate.` : undefined}>
-        {/* At most one band, and none is a valid choice: toggles (a second press clears it). */}
-        <div role="group" aria-label="Price band" className="flex flex-wrap gap-2">
-          {facets.priceFacet.map((band) => {
-            const selected = state.min === band.min && state.max === band.max
-            const label = priceLabel(band.min, band.max, currency)
-            return (
-              <Chip
-                key={`${band.min}-${band.max}`}
-                size="sm"
-                selected={selected}
-                count={band.count}
-                disabled={!selected && band.count === 0}
-                onClick={() => onChange(selected ? { min: undefined, max: undefined } : { min: band.min, max: band.max })}
-                aria-label={`${label}, ${pieces(band.count)}`}
-              >
-                {label}
-              </Chip>
-            )
-          })}
-        </div>
-        <PriceRange
-          min={state.min}
-          max={state.max}
-          currency={currency}
-          mode={priceMode}
-          resetKey={resetKey}
-          onApply={(min, max) => onChange({ min, max })}
-          onValidityChange={onPriceValidityChange}
-        />
+      <FilterSection title="Price" note={PRICE_NOTE}>
+        <PriceFilterFields state={state} onChange={onChange} currency={currency} mode={priceMode} resetKey={resetKey} onValidityChange={onPriceValidityChange} />
       </FilterSection>
 
       {brandList.length ? (
@@ -267,6 +235,62 @@ function FilterSection({ title, count, note, children }: { title: string; count?
   )
 }
 
+/* ---------- price: quick ranges and a typed range ---------- */
+
+/** Prices are each brand's own; a range in another currency matches at Yard's reference rates. */
+export const PRICE_NOTE = "Brands in other currencies are matched at an indicative rate."
+
+/**
+ * The price filter's fields, in the side panel, the phone filter sheet and the Price sheet: four
+ * quick ranges for the shopper's currency (at most one; a second press clears it) and a typed
+ * min and max. Both set the range in the shopper's currency.
+ */
+export function PriceFilterFields({
+  state,
+  onChange,
+  currency,
+  mode,
+  resetKey,
+  onValidityChange,
+}: {
+  state: Pick<CatalogState, "min" | "max" | "cur">
+  onChange: (patch: FilterPatch) => void
+  currency: CurrencyCode
+  mode: "apply" | "live"
+  resetKey?: number
+  onValidityChange?: (valid: boolean) => void
+}) {
+  return (
+    <>
+      <div role="group" aria-label="Quick price ranges" className="flex flex-wrap gap-2">
+        {pricePresets(currency).map((band) => {
+          const selected = state.cur === currency && state.min === band.min && state.max === band.max
+          return (
+            <Chip
+              key={`${band.min}-${band.max}`}
+              size="sm"
+              selected={selected}
+              onClick={() => onChange(selected ? { min: undefined, max: undefined } : { min: band.min, max: band.max, cur: currency })}
+            >
+              {priceRangeLabel(band, currency)}
+            </Chip>
+          )
+        })}
+      </div>
+      <PriceRange
+        min={state.min}
+        max={state.max}
+        cur={state.cur}
+        currency={currency}
+        mode={mode}
+        resetKey={resetKey}
+        onApply={(min, max) => onChange({ min, max, cur: currency })}
+        onValidityChange={onValidityChange}
+      />
+    </>
+  )
+}
+
 /* ---------- custom price range (validated) ---------- */
 
 type RangeErrors = { lo?: string; hi?: string }
@@ -280,6 +304,8 @@ function validateRange(lo: string, hi: string): { errors: RangeErrors; crossFiel
   const errors: RangeErrors = {}
   if (a !== undefined && (!Number.isFinite(a) || a < 0)) errors.lo = "Enter an amount of zero or more."
   if (b !== undefined && (!Number.isFinite(b) || b <= 0)) errors.hi = "Enter an amount above zero."
+  if (!errors.lo && a !== undefined && a > PRICE_FILTER_MAX_MAJOR) errors.lo = "Enter a smaller amount."
+  if (!errors.hi && b !== undefined && b > PRICE_FILTER_MAX_MAJOR) errors.hi = "Enter a smaller amount."
   let crossField = false
   if (!errors.lo && !errors.hi && a !== undefined && b !== undefined && a > b) {
     errors.hi = "Max must be higher than min."
@@ -291,6 +317,7 @@ function validateRange(lo: string, hi: string): { errors: RangeErrors; crossFiel
 function PriceRange({
   min,
   max,
+  cur,
   currency,
   mode,
   resetKey = 0,
@@ -299,6 +326,9 @@ function PriceRange({
 }: {
   min?: number
   max?: number
+  /** The currency of `min` and `max`. */
+  cur: CurrencyCode
+  /** The shopper's currency: what the fields show and what is typed. */
   currency: CurrencyCode
   mode: "apply" | "live"
   resetKey?: number
@@ -307,23 +337,30 @@ function PriceRange({
 }) {
   const id = useId()
   const live = mode === "live"
-  const toDisplay = (usd?: number) => (usd === undefined ? "" : String(Math.round(toMajor(convert(toMinor(usd, "USD"), "USD", currency), currency))))
-  const toUsd = (value: number | undefined, round: (n: number) => number) =>
-    value === undefined ? undefined : round(toMajor(convert(toMinor(value, currency), currency, "USD"), "USD"))
-  const keyOf = (lo?: number, hi?: number) => `${lo}|${hi}|${currency}|${resetKey}`
+  // Shown with thousands separators ("10,000"); typed separators and spaces are ignored.
+  const grouped = (n: number) => new Intl.NumberFormat("en-US", { maximumFractionDigits: currencies[currency].minor }).format(n)
+  const shownRange = convertRange({ min, max }, cur, currency)
+  const toDisplay = (n?: number) => (n === undefined ? "" : grouped(n))
+  const regroup = (v: string) => {
+    const n = parseAmount(v)
+    return n !== undefined && Number.isFinite(n) && n >= 0 ? grouped(n) : v
+  }
+  // To the currency's minor digits, so the URL carries an amount the currency can hold.
+  const roundAmount = (n?: number) => (n === undefined ? undefined : Math.round(n * 10 ** currencies[currency].minor) / 10 ** currencies[currency].minor)
+  const keyOf = (lo?: number, hi?: number, c: CurrencyCode = cur) => `${lo}|${hi}|${c}|${currency}|${resetKey}`
 
   // Keep the inputs in step with the URL or draft (a band chip or "Clear filters" changes min/max).
   const key = keyOf(min, max)
   const [synced, setSynced] = useState(key)
-  const [lo, setLo] = useState(toDisplay(min))
-  const [hi, setHi] = useState(toDisplay(max))
+  const [lo, setLo] = useState(toDisplay(shownRange.min))
+  const [hi, setHi] = useState(toDisplay(shownRange.max))
   const [errors, setErrors] = useState<RangeErrors>({})
   // Live mode: errors show once a field has been left (or at once for a malformed amount).
   const [touched, setTouched] = useState<{ lo?: boolean; hi?: boolean }>({})
   if (synced !== key) {
     setSynced(key)
-    setLo(toDisplay(min))
-    setHi(toDisplay(max))
+    setLo(toDisplay(shownRange.min))
+    setHi(toDisplay(shownRange.max))
     setErrors({})
     setTouched({})
   }
@@ -348,11 +385,11 @@ function PriceRange({
   function commitLive(nextLo: string, nextHi: string) {
     const next = validateRange(nextLo, nextHi)
     if (next.errors.lo || next.errors.hi) return
-    const usdMin = toUsd(next.a, Math.floor)
-    const usdMax = toUsd(next.b, Math.ceil)
-    if (usdMin === min && usdMax === max) return
-    setSynced(keyOf(usdMin, usdMax))
-    onApply(usdMin, usdMax)
+    const nextMin = roundAmount(next.a) || undefined
+    const nextMax = roundAmount(next.b)
+    if (cur === currency && nextMin === min && nextMax === max) return
+    setSynced(keyOf(nextMin, nextMax, currency))
+    onApply(nextMin, nextMax)
   }
 
   /**
@@ -371,7 +408,7 @@ function PriceRange({
     if (live) return
     setErrors(check.errors)
     if (invalid) return
-    onApply(toUsd(check.a, Math.floor), toUsd(check.b, Math.ceil))
+    onApply(roundAmount(check.a) || undefined, roundAmount(check.b))
   }
 
   const symbol = currencies[currency].symbol
@@ -388,7 +425,7 @@ function PriceRange({
           </span>
           <Input
             id={fid}
-            inputMode="numeric"
+            inputMode={currencies[currency].minor ? "decimal" : "numeric"}
             enterKeyHint={live ? "done" : "go"}
             autoComplete="off"
             value={value}
@@ -400,7 +437,11 @@ function PriceRange({
               // A shown error follows the value, so it clears the moment the amount is fixed.
               else if (errors[which]) setErrors(validateRange(which === "lo" ? v : lo, which === "hi" ? v : hi).errors)
             }}
-            onBlur={() => live && setTouched((t) => ({ ...t, [which]: true }))}
+            onBlur={() => {
+              if (which === "lo") setLo(regroup(lo))
+              else setHi(regroup(hi))
+              if (live) setTouched((t) => ({ ...t, [which]: true }))
+            }}
             onKeyDown={finishTyping}
             placeholder={which === "lo" ? "0" : "Any"}
             aria-invalid={error ? true : undefined}

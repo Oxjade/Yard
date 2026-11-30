@@ -1,5 +1,6 @@
 import { countries, type CountryCode, type CurrencyCode } from "@/config/markets"
 import { convert, toMinor } from "@/lib/money"
+import { isCurrencyCode, parsePriceBound, PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
 import { brandByHandle, brandById, categoryBySlug, type ProductSort } from "@/lib/data"
 import { SAMPLE_BRAND_HANDLES } from "@/lib/data/sample-ids"
 import type { Brand, CategorySlug, Product } from "@/lib/data/types"
@@ -21,9 +22,11 @@ export type CatalogState = {
   category?: CategorySlug
   sub?: string
   brands: string[]
-  /** USD major units */
+  /** Price range in major units of `cur` (URL minPrice, maxPrice, cur). */
   min?: number
   max?: number
+  /** The currency `min` and `max` are in: the shopper's when they set it. */
+  cur: CurrencyCode
   sizes: string[]
   inStock: boolean
   country?: CountryCode
@@ -39,15 +42,6 @@ export const sortOptions: { value: ProductSort; label: string }[] = [
   { value: "newest", label: "Newest" },
   { value: "price-asc", label: "Price low–high" },
   { value: "price-desc", label: "Price high–low" },
-]
-
-/** USD bands. The labels are converted to the shopper's currency where they are shown. */
-export const priceBands: { min?: number; max?: number }[] = [
-  { max: 50 },
-  { min: 50, max: 100 },
-  { min: 100, max: 200 },
-  { min: 200, max: 300 },
-  { min: 300 },
 ]
 
 export const sizeGroups = [
@@ -94,7 +88,6 @@ export type CatalogFacets = {
   brandFacet: CatalogBrandFacet[]
   /** More brands match than brandFacet holds: load them with /api/search?brandCursor=. */
   brandsNextCursor: string | null
-  priceFacet: { min?: number; max?: number; count: number }[]
   sizeFacet: { id: string; label: string; values: { value: string; count: number }[] }[]
   countryFacet: { code: CountryCode; name: string; count: number }[]
   inStockCount: number
@@ -103,13 +96,11 @@ export type CatalogFacets = {
 export const EMPTY_CATALOG_FACETS: CatalogFacets = {
   brandFacet: [],
   brandsNextCursor: null,
-  priceFacet: [],
   sizeFacet: [],
   countryFacet: [],
   inStockCount: 0,
 }
 
-/** Build the server query from URL state; price bounds stay USD-major in the URL. */
 /**
  * The currency the server renders the first page in, and the browser uses before hydrating: the
  * default shopper currency (session.ts defaults to NGN), so for most visitors the hydrated search
@@ -123,8 +114,8 @@ export function catalogSearchQuery(state: CatalogState, currency: CurrencyCode, 
     category: state.category,
     subcategory: state.sub,
     brandHandles: state.brands.length ? state.brands.join(",") : undefined,
-    min: state.min === undefined ? undefined : convert(toMinor(state.min, "USD"), "USD", currency),
-    max: state.max === undefined ? undefined : convert(toMinor(state.max, "USD"), "USD", currency),
+    min: state.min === undefined ? undefined : convert(toMinor(state.min, state.cur), state.cur, currency),
+    max: state.max === undefined ? undefined : convert(toMinor(state.max, state.cur), state.cur, currency),
     currency,
     inStock: state.inStock ? "1" : undefined,
     sizes: state.sizes.length ? state.sizes.join(",") : undefined,
@@ -201,7 +192,6 @@ export function catalogFacetsFromSearch(payload: SearchFacetPayload, state: Cata
   return {
     brandFacet,
     brandsNextCursor: payload.brandsNextCursor ?? null,
-    priceFacet: priceBands.map((band, index) => ({ ...band, count: payload.price.buckets[index]?.count ?? 0 })),
     sizeFacet,
     countryFacet,
     inStockCount: payload.inStockCount,
@@ -212,6 +202,7 @@ export const emptyState = (scope: CatalogScope): CatalogState => ({
   q: "",
   category: scope.category,
   brands: [],
+  cur: PRICE_FILTER_DEFAULT_CURRENCY,
   sizes: [],
   inStock: false,
   sort: "trending",
@@ -224,10 +215,20 @@ function list(value: string | null) {
   return value ? value.split(",").map((v) => v.trim()).filter(Boolean) : []
 }
 
-function amount(value: string | null) {
-  if (value === null || value.trim() === "") return undefined
-  const n = Number(value)
-  return Number.isFinite(n) && n >= 0 ? n : undefined
+/**
+ * The price range in the URL: minPrice and maxPrice in major units of `cur` (NGN when absent), as
+ * the catalogue API takes them. Links from before it (min, max in US dollars) still open.
+ * A malformed bound is dropped; a reversed range is put the right way round.
+ */
+export function parsePriceParams(params: ParamsLike): Pick<CatalogState, "min" | "max" | "cur"> {
+  const legacy = params.get("minPrice") === null && params.get("maxPrice") === null && (params.get("min") !== null || params.get("max") !== null)
+  const rawCur = params.get("cur")?.trim().toUpperCase() ?? ""
+  const cur = legacy ? "USD" : isCurrencyCode(rawCur) ? rawCur : PRICE_FILTER_DEFAULT_CURRENCY
+  let min = parsePriceBound(params.get(legacy ? "min" : "minPrice"), cur) ?? undefined
+  let max = parsePriceBound(params.get(legacy ? "max" : "maxPrice"), cur) ?? undefined
+  if (min !== undefined && max !== undefined && min > max) [min, max] = [max, min]
+  if (min === 0) min = undefined
+  return { min, max, cur }
 }
 
 /** Reads the URL. Anything unknown or malformed is ignored rather than breaking the page. */
@@ -236,9 +237,6 @@ export function parseCatalogParams(params: ParamsLike, scope: CatalogScope, know
   const category = scope.category ?? (rawCategory && categoryBySlug.has(rawCategory) ? rawCategory : undefined)
   const rawSub = params.get("sub")
   const sub = category && rawSub && categoryBySlug.get(category)!.subcategories.includes(rawSub) ? rawSub : undefined
-  let min = amount(params.get("min"))
-  let max = amount(params.get("max"))
-  if (min !== undefined && max !== undefined && min > max) [min, max] = [max, min]
   const rawCountry = params.get("country") as CountryCode | null
   const rawSort = params.get("sort") as ProductSort | null
   const page = Math.floor(Number(params.get("page") ?? 1))
@@ -247,8 +245,7 @@ export function parseCatalogParams(params: ParamsLike, scope: CatalogScope, know
     category,
     sub,
     brands: [...new Set(list(params.get("brands")).filter((h) => knownBrandHandles.includes(h) || /^[a-z0-9][a-z0-9-]{0,62}$/.test(h)))],
-    min,
-    max,
+    ...parsePriceParams(params),
     sizes: [...new Set(list(params.get("size")).filter((s) => knownSizes.has(s)))],
     inStock: params.get("stock") === "1",
     country: rawCountry && rawCountry in countries ? rawCountry : undefined,
@@ -263,8 +260,9 @@ export function serializeCatalogParams(state: CatalogState, scope: CatalogScope)
   if (state.category && !scope.category) p.set("category", state.category)
   if (state.sub) p.set("sub", state.sub)
   if (state.brands.length) p.set("brands", state.brands.join(","))
-  if (state.min !== undefined) p.set("min", String(state.min))
-  if (state.max !== undefined) p.set("max", String(state.max))
+  if (state.min !== undefined) p.set("minPrice", String(state.min))
+  if (state.max !== undefined) p.set("maxPrice", String(state.max))
+  if ((state.min !== undefined || state.max !== undefined) && state.cur !== PRICE_FILTER_DEFAULT_CURRENCY) p.set("cur", state.cur)
   if (state.sizes.length) p.set("size", state.sizes.join(","))
   if (state.inStock) p.set("stock", "1")
   if (state.country) p.set("country", state.country)

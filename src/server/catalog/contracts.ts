@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { humanCheckFields } from "@/lib/api/contracts/human-check"
-import { currencyCodes } from "@/config/markets"
+import { currencies, currencyCodes } from "@/config/markets"
+import { toMinor } from "@/lib/money"
+import { PRICE_FILTER_DEFAULT_CURRENCY, PRICE_FILTER_MAX_MAJOR } from "@/lib/price-filter"
 import { safeId, safeLine, safeText } from "@/lib/api/contracts/common"
 import { PROPOSAL_STATUSES } from "@/lib/api/contracts/proposals"
 
@@ -133,6 +135,14 @@ export const collectionProductsBody = z.strictObject({ productIds: z.array(safeI
 
 /* ---------- Public reads ---------- */
 
+/** One price bound in major units: a plain decimal number, 0 to PRICE_FILTER_MAX_MAJOR. */
+const priceBound = z
+  .string()
+  .trim()
+  .regex(/^\d{1,10}(?:\.\d{1,4})?$/, { error: "Use a plain amount like 10000 or 49.99." })
+  .transform(Number)
+  .pipe(z.number().min(0).max(PRICE_FILTER_MAX_MAJOR, { error: "That amount is too high." }))
+
 export const publicProductsQuery = z.object({
   brand: safeId().optional(),
   category: safeId().optional(),
@@ -145,6 +155,19 @@ export const publicProductsQuery = z.object({
   sort: z.enum(["new", "price_asc", "price_desc", "title"]).default("new"),
   limit: z.coerce.number().int().min(1).max(60).default(24),
   offset: z.coerce.number().int().min(0).max(5000).default(0),
+  /** Price range in major units of `cur` (both ends included), e.g. minPrice=10000&maxPrice=25000. */
+  minPrice: priceBound.optional(),
+  maxPrice: priceBound.optional(),
+  /** The currency of minPrice/maxPrice and of the `priceRange` facet (default NGN). */
+  cur: z.string().trim().toUpperCase().pipe(z.enum(currencyCodes, { error: `Use one of ${currencyCodes.join(", ")}.` })).optional(),
+}).superRefine((q, ctx) => {
+  // Bounds are checked against the currency's minor digits (no ¥0.5).
+  const cur = q.cur ?? PRICE_FILTER_DEFAULT_CURRENCY
+  for (const key of ["minPrice", "maxPrice"] as const) {
+    const v = q[key]
+    if (v !== undefined && toMinor(v, cur) / 10 ** currencies[cur].minor !== v) ctx.addIssue({ code: "custom", path: [key], message: `Use at most ${currencies[cur].minor} decimal places for ${cur}.` })
+  }
+  if (q.minPrice !== undefined && q.maxPrice !== undefined && q.maxPrice < q.minPrice) ctx.addIssue({ code: "custom", path: ["maxPrice"], message: "maxPrice must be at least minPrice." })
 })
 export type PublicProductsQuery = z.output<typeof publicProductsQuery>
 

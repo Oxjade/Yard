@@ -4,7 +4,7 @@ import { usePageSampleDataState } from "@/components/sample/sample-data-context"
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { MagnifyingGlassMinusIcon as SearchX, SlidersHorizontalIcon as SlidersHorizontal, StorefrontIcon, XIcon as X } from "@phosphor-icons/react"
+import { CaretDownIcon as CaretDown, MagnifyingGlassMinusIcon as SearchX, SlidersHorizontalIcon as SlidersHorizontal, StorefrontIcon, XIcon as X } from "@phosphor-icons/react"
 import { AnimatePresence, motion, useInView } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -46,13 +46,14 @@ import {
 import { Chip, ChipRadioGroup } from "./chip"
 import { FilterControls, priceLabel, type FilterPatch } from "./filter-controls"
 import { FilterSheet } from "./filter-sheet"
+import { PriceSheet } from "./price-sheet"
 
 /** Panel filters (what the desktop panel and the phone sheet change), all cleared. */
 const NO_PANEL_FILTERS = { brands: [], min: undefined, max: undefined, sizes: [], inStock: false, country: undefined } satisfies FilterPatch
 
 /**
  * The product listing shared by /shop and /categories/[slug]. All state is in the URL
- * (q, category, sub, brands, min, max, size, stock, country, sort, page), read with
+ * (q, category, sub, brands, minPrice, maxPrice, cur, size, stock, country, sort, page), read with
  * useSearchParams, so this must render inside <Suspense>. Search results and facets come from
  * the search API; changes are written with history.replaceState to keep the URL authoritative.
  * `initial` is the first page read on the server (CatalogListingServer), so the HTML carries
@@ -193,6 +194,14 @@ export function CatalogListing({ category, initial }: { category?: CategorySlug;
     setSheetOpen(true)
   }
 
+  // The Price chip's sheet: the price filter on its own, over the listing's other filters.
+  const [priceOpen, setPriceOpen] = useState(false)
+  const [priceDraft, setPriceDraft] = useState<CatalogState>(state)
+  function openPrice() {
+    setPriceDraft(state)
+    setPriceOpen(true)
+  }
+
   const cat = category ? categoryBySlug.get(category)! : undefined
   const activeCount = activeFilterCount(state, scope)
   const panelCount = panelFilterCount(state)
@@ -206,7 +215,9 @@ export function CatalogListing({ category, initial }: { category?: CategorySlug;
   if (state.category && !scope.category) chips.push({ key: "category", label: categoryBySlug.get(state.category)!.name, without: { category: undefined, sub: undefined } })
   if (state.sub) chips.push({ key: "sub", label: state.sub, without: { sub: undefined } })
   for (const h of state.brands) chips.push({ key: `b-${h}`, label: facets.brandFacet.find(({ brand }) => brand.handle === h)?.brand.name ?? catalogProducts.find((p) => p.brandSummary?.handle === h)?.brandSummary?.name ?? unknownBrandLabel(h), without: { brands: state.brands.filter((x) => x !== h) } })
-  if (state.min !== undefined || state.max !== undefined) chips.push({ key: "price", label: priceLabel(state.min, state.max, currency), without: { min: undefined, max: undefined } })
+  const priced = state.min !== undefined || state.max !== undefined
+  const priceChipLabel = priced ? priceLabel(state.min, state.max, state.cur, currency) : ""
+  if (priced) chips.push({ key: "price", label: priceChipLabel, without: { min: undefined, max: undefined } })
   for (const s of state.sizes) chips.push({ key: `s-${s}`, label: sizeChipLabel(s), without: { sizes: state.sizes.filter((x) => x !== s) } })
   if (state.inStock) chips.push({ key: "stock", label: "In stock", without: { inStock: false } })
   if (state.country) chips.push({ key: "country", label: `Brands from ${countries[state.country].name}`, without: { country: undefined } })
@@ -300,20 +311,28 @@ export function CatalogListing({ category, initial }: { category?: CategorySlug;
                 </span>
               ) : null}
             </h2>
-            {/* Phones sort in the "Filter and sort" sheet, so the page has one sort control per size. */}
-            <Select value={state.sort} onValueChange={(v) => patch({ sort: v as ProductSort })}>
-              <SelectTrigger aria-label="Sort" className="hidden h-11 min-w-44 rounded-md border-line bg-surface px-3 text-sm transition-colors hover:border-ink-3/60 data-[size=default]:h-11 lg:flex">
-                <span className="text-ink-3">Sort</span>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent align="end" position="popper">
-                {sortOptions.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
-                    {o.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex shrink-0 items-center gap-2">
+              {/* Price, one tap away at every size: it opens the Price sheet (the full panel and the
+                  phone's "Filter and sort" sheet have it too). Filled while a range is set. */}
+              <Chip selected={priced} popup={priceOpen} onClick={openPrice} className="lg:h-11" aria-label={priced ? `Price: ${priceChipLabel}. Change price filter` : "Filter by price"}>
+                {priced ? <span className="max-w-40 truncate tabular">{priceChipLabel}</span> : "Price"}
+                <CaretDown className="size-3.5 shrink-0 opacity-70" aria-hidden />
+              </Chip>
+              {/* Phones sort in the "Filter and sort" sheet, so the page has one sort control per size. */}
+              <Select value={state.sort} onValueChange={(v) => patch({ sort: v as ProductSort })}>
+                <SelectTrigger aria-label="Sort" className="hidden h-11 min-w-44 rounded-md border-line bg-surface px-3 text-sm transition-colors hover:border-ink-3/60 data-[size=default]:h-11 lg:flex">
+                  <span className="text-ink-3">Sort</span>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end" position="popper">
+                  {sortOptions.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {/* Active filters */}
@@ -484,6 +503,17 @@ export function CatalogListing({ category, initial }: { category?: CategorySlug;
         }}
         currency={currency}
         initialFacets={facets}
+      />
+      <PriceSheet
+        open={priceOpen}
+        onOpenChange={setPriceOpen}
+        draft={priceDraft}
+        onDraftChange={(p) => setPriceDraft((d) => ({ ...d, ...p }))}
+        onApply={() => {
+          apply({ ...state, min: priceDraft.min, max: priceDraft.max, cur: priceDraft.cur })
+          setPriceOpen(false)
+        }}
+        currency={currency}
       />
     </div>
   )
