@@ -3,7 +3,8 @@ import { describe, it } from "node:test"
 import { keepCoordsIfSamePlace } from "../../components/market/checkout/rules"
 import { quoteBody } from "../../lib/api/contracts/shipping"
 import { reverseBody } from "../../lib/api/contracts/geo"
-import { validateAddressBody } from "../shipping/providers/shipbubble-core"
+import { CourierError } from "../shipping/providers/courier-types"
+import { validateAddressBody, validateWithCoordsFallback } from "../shipping/providers/shipbubble-core"
 import { CELL_DEG, cellOf, createLru, createThrottle, gazetteerAddress, gazetteerCitiesWithoutRegion, geocoderMode, mapNominatim, nominatimUrl, nominatimUserAgent, normaliseRegion, QueueFull, validCoords } from "./reverse-core"
 
 /* Fixtures shaped like Nominatim's jsonv2 /reverse answers (addressdetails=1). */
@@ -166,6 +167,51 @@ describe("Shipbubble address validation body", () => {
     assert.deepEqual(validateAddressBody({ ...a, lat: 6.4969, lng: 3.3537 }), { ...a, latitude: 6.4969, longitude: 3.3537 })
     assert.deepEqual(validateAddressBody({ ...a, lat: null, lng: null }), a)
     assert.deepEqual(validateAddressBody({ ...a, lat: 0, lng: 0 }), a)
+  })
+
+  const addr = { ...a, country: "NG" }
+  const ok = { code: "123", formatted: "12 Bode Thomas St", lat: null, lng: null }
+  it("refused with coordinates → retried once without them", async () => {
+    const bodies: object[] = []
+    let told = 0
+    const r = await validateWithCoordsFallback(
+      { ...addr, lat: 6.4969, lng: 3.3537 },
+      async (body) => {
+        bodies.push(body)
+        if ("latitude" in body) throw new CourierError("latitude is not allowed", "refused", 422)
+        return ok
+      },
+      () => told++,
+    )
+    assert.deepEqual(r, ok)
+    assert.equal(told, 1)
+    assert.deepEqual(bodies, [{ ...a, latitude: 6.4969, longitude: 3.3537 }, a])
+  })
+  it("a validation error naming lat/long also retries, even when not a 4xx", async () => {
+    let calls = 0
+    const r = await validateWithCoordsFallback({ ...addr, lat: 6.4969, lng: 3.3537 }, async (body) => {
+      calls++
+      if ("latitude" in body) throw new CourierError("Invalid longitude value", "bad_response")
+      return ok
+    }, () => {})
+    assert.deepEqual(r, ok)
+    assert.equal(calls, 2)
+  })
+  it("no retry for an outage, a refusal without coordinates, or a second refusal", async () => {
+    let calls = 0
+    await assert.rejects(
+      validateWithCoordsFallback({ ...addr, lat: 6.4969, lng: 3.3537 }, async () => (calls++, Promise.reject(new CourierError("Shipbubble didn't answer (timeout)", "unavailable"))), () => {}),
+      (e: unknown) => e instanceof CourierError && e.kind === "unavailable",
+    )
+    assert.equal(calls, 1)
+    calls = 0
+    await assert.rejects(validateWithCoordsFallback(addr, async () => (calls++, Promise.reject(new CourierError("Address not found", "refused", 400))), () => {}), CourierError)
+    assert.equal(calls, 1)
+    calls = 0
+    let told = 0
+    await assert.rejects(validateWithCoordsFallback({ ...addr, lat: 6.4969, lng: 3.3537 }, async () => (calls++, Promise.reject(new CourierError("Address not found", "refused", 400))), () => told++), CourierError)
+    assert.equal(calls, 2)
+    assert.equal(told, 1)
   })
 })
 

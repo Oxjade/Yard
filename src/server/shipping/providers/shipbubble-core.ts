@@ -1,5 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto"
-import type { CourierBooking, CourierQuote, CourierRate, CourierStatus, CourierTracking, CourierWebhook, ValidatedAddress, WalletBalance } from "./courier-types"
+import { CourierError, type CourierAddress, type CourierBooking, type CourierQuote, type CourierRate, type CourierStatus, type CourierTracking, type CourierWebhook, type ValidatedAddress, type WalletBalance } from "./courier-types"
 
 /**
  * Shipbubble, the pure half: request bodies, response parsing, status mapping and the webhook
@@ -94,6 +94,29 @@ export class ShipbubbleParseError extends Error {
 export function validateAddressBody(a: { name: string; email: string; phone: string; address: string; lat?: number | null; lng?: number | null }) {
   const at = coordsOf({ latitude: a.lat ?? undefined, longitude: a.lng ?? undefined })
   return { name: a.name, email: a.email, phone: a.phone, address: a.address, ...(at ? { latitude: at.lat, longitude: at.lng } : {}) }
+}
+
+/** A refusal that may be about the coordinates: a definite "no" (4xx, not success), or any error naming lat/long. */
+export function refusedCoords(e: unknown): boolean {
+  return e instanceof CourierError && (e.kind === "refused" || /\blat(itude)?\b|\blong(itude)?\b|\blng\b/i.test(e.message))
+}
+
+/**
+ * Address validation with the device coordinates, falling back once to the words alone when
+ * Shipbubble refuses the call that carried them (the docs say lat/long are optional, but the field
+ * names aren't confirmed against the live API). `send` posts one body; `onCoordsRefused` is told
+ * when the fallback was needed. A call without coordinates is never retried.
+ */
+export async function validateWithCoordsFallback(a: CourierAddress, send: (body: ReturnType<typeof validateAddressBody>) => Promise<ValidatedAddress>, onCoordsRefused: () => void): Promise<ValidatedAddress> {
+  const body = validateAddressBody(a)
+  if (!("latitude" in body)) return send(body)
+  try {
+    return await send(body)
+  } catch (e) {
+    if (!refusedCoords(e)) throw e
+    onCoordsRefused()
+    return send(validateAddressBody({ ...a, lat: null, lng: null }))
+  }
 }
 
 /**

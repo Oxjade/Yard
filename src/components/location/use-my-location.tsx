@@ -49,8 +49,9 @@ export function useMyLocation(as: "shopper" | "brand", onFix: (fix: LocationFix)
     }
     // "asking" only while the browser shows its own permission prompt; already allowed → straight to locating.
     let permission: PermissionState | "unknown" = "unknown"
+    let status: PermissionStatus | undefined
     try {
-      const status = await navigator.permissions?.query({ name: "geolocation" as PermissionName })
+      status = await navigator.permissions?.query({ name: "geolocation" as PermissionName })
       if (status) permission = status.state
     } catch {
       /* no Permissions API (older Safari): the browser asks if it needs to */
@@ -61,9 +62,14 @@ export function useMyLocation(as: "shopper" | "brand", onFix: (fix: LocationFix)
       return
     }
     setState({ kind: permission === "granted" ? "locating" : "asking" })
+    // The moment the person allows it in the browser's prompt, the line moves on to "Finding your location…".
+    const onPermission = () => {
+      if (live() && status?.state === "granted") setState((s) => (s.kind === "asking" ? { kind: "locating" } : s))
+    }
+    status?.addEventListener("change", onPermission)
     const pos = await new Promise<GeolocationPosition | GeolocationPositionError>((resolve) => {
       navigator.geolocation.getCurrentPosition(resolve, resolve, { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 })
-    })
+    }).finally(() => status?.removeEventListener("change", onPermission))
     if (!live()) return
     if (!("coords" in pos)) {
       setState(pos.code === pos.PERMISSION_DENIED ? { kind: "denied" } : { kind: "failed", message: pos.code === pos.TIMEOUT ? "Finding your location took too long — type your address instead, or try again." : FAILED })
@@ -71,6 +77,7 @@ export function useMyLocation(as: "shopper" | "brand", onFix: (fix: LocationFix)
     }
     const lat = pos.coords.latitude
     const lng = pos.coords.longitude
+    // The position is in (so permission was given, prompt or not): never "Allow location…" from here on.
     setState({ kind: "looking-up" })
     try {
       const address = await reverseGeocode(lat, lng, as)

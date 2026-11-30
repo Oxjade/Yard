@@ -1,4 +1,5 @@
 import "server-only"
+import { log } from "../../log"
 import { CourierError, type CourierProvider } from "./courier-types"
 import {
   bookingBody,
@@ -13,7 +14,7 @@ import {
   ShipbubbleParseError,
   SHIPBUBBLE_SIGNATURE_HEADER,
   SHIPBUBBLE_TOKEN_TTL_MS,
-  validateAddressBody,
+  validateWithCoordsFallback,
   verifyShipbubbleSignature,
 } from "./shipbubble-core"
 
@@ -76,8 +77,15 @@ export function shipbubbleProvider(cfg: { apiKey: string; apiBase: string; webho
     sandbox: cfg.sandbox,
     tokenTtlMs: SHIPBUBBLE_TOKEN_TTL_MS,
     async validateAddress(a) {
-      const json = await call("POST", "/shipping/address/validate", validateAddressBody(a))
-      return read(() => parseValidatedAddress(json))
+      // Receiver and pickup alike: refused with coordinates → once more without (callers keep Yard's own coordinates).
+      return validateWithCoordsFallback(
+        a,
+        async (body) => {
+          const json = await call("POST", "/shipping/address/validate", body)
+          return read(() => parseValidatedAddress(json))
+        },
+        () => log.once("shipbubble:coords-refused", "warn", "[yard] shipbubble: address check refused coordinates; retried without"),
+      )
     },
     async quote(input) {
       let categoryId = input.categoryId ?? null
