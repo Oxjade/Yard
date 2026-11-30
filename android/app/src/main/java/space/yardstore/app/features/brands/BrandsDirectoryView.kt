@@ -107,6 +107,7 @@ import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardScreenBackground
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // The brands directory (website: /brands, LiveBrandDirectory). Mirrors BrandsDirectoryView.swift.
 //
@@ -317,6 +318,7 @@ private fun BrandsDirectoryList(model: BrandsDirectoryModel, gridState: androidx
     val error = model.loadError
     val showsError = error != null && (model.brands.isEmpty() || !model.isLoading)
 
+    YardScrollEdgeReporter(gridState)
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
         state = gridState,

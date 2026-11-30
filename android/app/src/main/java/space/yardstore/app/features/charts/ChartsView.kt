@@ -109,6 +109,8 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardCard
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 /**
  * Yard's Charts (website /charts): what's moving on Yard right now. A board rail (Top brands,
@@ -178,8 +180,11 @@ fun ChartsView() {
                 )
             },
         ) {
+            val listState = rememberLazyListState()
+            YardScrollEdgeReporter(listState)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(top = Spacing.s, bottom = bottomPadding),
             ) {
                 item(key = "header", contentType = "header") {

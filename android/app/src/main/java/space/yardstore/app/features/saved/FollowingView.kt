@@ -114,6 +114,8 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
 import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // Following feed, mirroring the website's production /following
 // (src/components/market/account/live-following-feed.tsx). Mirrors FollowingView.swift.
@@ -410,9 +412,12 @@ private fun FollowingLoaded(
             )
         },
     ) {
+        val gridState = rememberLazyStaggeredGridState()
+        YardScrollEdgeReporter(gridState)
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(window.gridColumns),
             modifier = Modifier.fillMaxSize(),
+            state = gridState,
             contentPadding = PaddingValues(start = gap, end = gap, top = Spacing.l, bottom = Spacing.xxl + bottomPadding),
             verticalItemSpacing = gap,
             horizontalArrangement = Arrangement.spacedBy(gap),

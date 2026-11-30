@@ -49,13 +49,14 @@ import space.yardstore.app.features.you.SettingsView
 import space.yardstore.app.features.you.YouAccountView
 import space.yardstore.app.features.you.YouView
 import kotlin.reflect.typeOf
+import space.yardstore.app.designsystem.components.YardTopChromeScope
 
 /**
  * Maps a [Route] to its feature screen. Mirrors `RouteView` in `Router.swift`. Feature agents
  * implement the named composables; never change a function name or parameter used here.
  */
 @Composable
-fun RouteView(route: Route) {
+fun RouteView(route: Route) = YardTopChromeScope {
     when (route) {
         Route.BrandsDirectory -> BrandsDirectoryView()
         is Route.Brand -> BrandProfileView(handle = route.handle)

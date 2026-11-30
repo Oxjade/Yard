@@ -136,6 +136,7 @@ import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.yard
 import kotlin.coroutines.cancellation.CancellationException
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // region Model
 
@@ -515,6 +516,7 @@ private fun InboxList(model: InboxListModel, selectedId: String?, onOpen: (Strin
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    YardScrollEdgeReporter(listState)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     // Cursor paging: when the last row shows, fetch the next page.

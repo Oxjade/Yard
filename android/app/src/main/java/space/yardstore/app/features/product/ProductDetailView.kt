@@ -145,6 +145,8 @@ import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.yard
 import java.time.Instant
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 /**
  * Product detail (`Route.Product(slug)`), mirroring ios/Yard/Features/Product/ProductDetailView.swift
@@ -438,8 +440,11 @@ private fun ProductDetailList(
     onMessageBrand: (BrandSummary) -> Unit,
 ) {
     val router = LocalRouter.current
+    val listState = rememberLazyListState()
+    YardScrollEdgeReporter(listState)
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = listState,
         contentPadding = PaddingValues(top = Spacing.s, bottom = Spacing.xxl),
         verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {

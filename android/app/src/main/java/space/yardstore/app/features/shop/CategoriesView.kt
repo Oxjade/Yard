@@ -76,6 +76,8 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.yard
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // The category index (website: /categories). Big photo cards, one per category, with live
 // piece/brand counts from GET /api/catalog/categories, then a "Shop everything" call to action.
@@ -165,8 +167,11 @@ internal fun CategoriesScreen(model: CategoriesModel) {
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
         YardTopBar("Categories")
         ShopRefreshBox(isRefreshing = model.isPullRefreshing, onRefresh = { model.refresh() }, modifier = Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState()
+            YardScrollEdgeReporter(listState)
             LazyColumn(
                 Modifier.fillMaxSize(),
+                state = listState,
                 contentPadding = PaddingValues(bottom = bottom),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.isSpecified
 import kotlinx.coroutines.launch
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // Small Android helpers private to the orders feature (not in the foundation).
 
@@ -104,6 +105,7 @@ internal fun OrderReadableList(
     content: LazyListScope.() -> Unit,
 ) {
     val maxWidth = LocalYardWindow.current.contentMaxWidth
+    YardScrollEdgeReporter(state)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val side = orderReadableInset(this.maxWidth, maxWidth) + horizontal
         LazyColumn(

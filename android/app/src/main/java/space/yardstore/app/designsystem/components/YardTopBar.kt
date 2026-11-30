@@ -1,5 +1,6 @@
 package space.yardstore.app.designsystem.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,8 @@ data class BackAction(
 val LocalBackAction = compositionLocalOf<BackAction?> { null }
 
 /**
- * ANDROID-ONLY addition (iOS gets this from NavigationStack's bar): a transparent top bar with a
+ * ANDROID-ONLY addition (iOS gets this from NavigationStack's bar): a solid top bar (the screen
+ * colour, the same surface as a strip pinned under it, see TopChrome.kt) with a
  * glass back (or × in a sheet) button, a centred inline title and trailing actions. It pads for
  * the status bar itself. iOS `.navigationTitle(title)` + `.navigationBarTitleDisplayMode(.inline)`.
  *
@@ -55,11 +57,15 @@ fun YardTopBar(
     title: String?,
     modifier: Modifier = Modifier,
     back: BackAction? = LocalBackAction.current,
+    /** Content is scrolled under the bar: show the hairline + fade edge (see TopChrome.kt). */
+    scrolledUnder: Boolean = LocalTopChrome.current?.isScrolled == true,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Box(
         modifier
             .fillMaxWidth()
+            .yardChromeEdge(scrolledUnder)
+            .background(Color.yard.bg)
             .statusBarsPadding()
             .heightIn(min = 52.dp)
             .padding(horizontal = Spacing.s),

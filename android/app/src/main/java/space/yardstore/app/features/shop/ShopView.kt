@@ -39,8 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,6 +73,7 @@ import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonSize
 import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.YardTopBar
+import space.yardstore.app.designsystem.components.yardChromeEdge
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.yard
@@ -105,7 +104,8 @@ internal fun ShopScreen(model: ShopListingModel) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxl
 
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
-        YardTopBar(model.categoryName ?: "Shop")
+        // One surface: the bar's edge shows while content is under it, then moves to the pinned strip.
+        YardTopBar(model.categoryName ?: "Shop", scrolledUnder = gridState.canScrollBackward && !pinned)
         ShopRefreshBox(
             isRefreshing = model.isPullRefreshing,
             onRefresh = { model.refresh() },
@@ -138,7 +138,7 @@ internal fun ShopScreen(model: ShopListingModel) {
                 )
             }
             if (pinned) {
-                ShopFilterBar(model, Modifier.align(Alignment.TopCenter))
+                ShopFilterBar(model, Modifier.align(Alignment.TopCenter), pinned = true)
             }
         }
     }
@@ -303,21 +303,18 @@ private fun ShopEmptyState(model: ShopListingModel, modifier: Modifier = Modifie
 // MARK: - Sticky filter bar
 
 /**
- * Pinned under the top bar: category chips (whole shop), subcategory chips,
+ * Pinned under the top bar (same surface; `yardChromeEdge` while pinned): category chips (whole shop), subcategory chips,
  * then the piece count, the "In stock" toggle and the sort menu.
  */
 @Composable
-internal fun ShopFilterBar(model: ShopListingModel, modifier: Modifier = Modifier) {
+internal fun ShopFilterBar(model: ShopListingModel, modifier: Modifier = Modifier, pinned: Boolean = false) {
     val haptics = LocalHapticFeedback.current
-    val line = Color.yard.line
     Column(
         modifier
             .fillMaxWidth()
+            // Same surface as the top bar; carries the chrome's hairline + fade while pinned.
+            .yardChromeEdge(visible = pinned)
             .background(Color.yard.bg)
-            .drawBehind {
-                val stroke = 1.dp.toPx()
-                drawLine(line, Offset(0f, size.height - stroke / 2), Offset(size.width, size.height - stroke / 2), stroke)
-            }
             .padding(vertical = Spacing.s)
             .animateContentSize(Motion.snappy()),
         verticalArrangement = Arrangement.spacedBy(Spacing.s),

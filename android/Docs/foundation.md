@@ -96,6 +96,12 @@ encoding, body encoding, error envelope, decoding errors, cookie persistence).
 - **Added for Android**: `YardTopBar` + `LocalBackAction` (iOS gets a navigation bar for free),
   `LocalTabPillClearance` (iOS `.safeAreaPadding` on tab roots), `YardSwitch`, `YardDivider`,
   `Modifier.pressableClick`, `WebPages` (Custom Tabs), `SessionStore.addSignOutListener`.
+- **Top chrome** (`designsystem/components/TopChrome.kt`, mirrors iOS `TopChrome.swift`): `YardTopBar` is a
+  solid `Color.yard.bg` surface; a strip pinned under it uses `Modifier.yardChromeEdge(visible = pinned)` on the
+  same background (no own divider), so bar + strip read as one surface. The hairline + short fade at the bottom
+  edge show only once content scrolls under it: `RouteView` wraps every destination in `YardTopChromeScope`,
+  and each vertical scrollable calls `YardScrollEdgeReporter(state)` (`MasonryGrid` and `OrderReadableList` do it
+  themselves). A screen with a pinned strip passes `YardTopBar(…, scrolledUnder = …)` explicitly (see Shop).
 - **Not wired yet (iOS wires these in `YardApp`, features own them)**:
   - Push notifications: now FCM (firebase-bom 33.16.0 + firebase-messaging; google-services plugin
     4.4.3 applied only when `app/google-services.json` exists). See `Docs/connect.md`.

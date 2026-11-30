@@ -73,6 +73,8 @@ import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 import java.time.Instant
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 /**
  * "Your drops": every draw the shopper entered (with results and purchase windows) and every
@@ -146,7 +148,9 @@ private fun MyDropsList(model: MyDropsViewModel, response: MyDropsResponse) {
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+    val listState = rememberLazyListState()
+    YardScrollEdgeReporter(listState)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottom)) {
         item(key = "header") {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.gutter).padding(top = Spacing.s),

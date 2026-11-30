@@ -96,6 +96,8 @@ import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
 import java.time.Instant
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 /**
  * In-app notifications: orders, drops, messages and news from followed brands.
@@ -215,8 +217,11 @@ private fun NotificationsList(model: NotificationsViewModel) {
             )
         },
     ) {
+        val listState = rememberLazyListState()
+        YardScrollEdgeReporter(listState)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(
                 start = Spacing.gutter,
                 end = Spacing.gutter,

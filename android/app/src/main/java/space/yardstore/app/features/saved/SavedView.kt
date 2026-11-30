@@ -105,6 +105,8 @@ import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
 import java.text.Collator
 import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // Wishlist ("Saved"), mirroring the website's /wishlist (src/components/market/account/wishlist-view.tsx).
 // Mirrors ios/Yard/Features/Saved/SavedView.swift.
@@ -395,9 +397,12 @@ private fun SavedLoaded(
             )
         },
     ) {
+        val gridState = rememberLazyStaggeredGridState()
+        YardScrollEdgeReporter(gridState)
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(window.gridColumns),
             modifier = Modifier.fillMaxSize(),
+            state = gridState,
             contentPadding = PaddingValues(start = gap, end = gap, top = Spacing.l, bottom = Spacing.xxl + bottomPadding),
             verticalItemSpacing = gap,
             horizontalArrangement = Arrangement.spacedBy(gap),

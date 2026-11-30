@@ -110,6 +110,7 @@ import space.yardstore.app.designsystem.components.YardToastHost
 import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 // You › Settings, in the style of reference 08 (grouped rounded cards, icon tile per row).
 // Mirrors SettingsView.swift.
@@ -227,10 +228,12 @@ fun SettingsView() {
         list = {
             Column(Modifier.fillMaxSize().yardScreenBackground()) {
                 YardTopBar("Settings")
+                val scroll = rememberScrollState()
+                YardScrollEdgeReporter(scroll)
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scroll)
                         .navigationBarsPadding(),
                 ) {
                     Column(

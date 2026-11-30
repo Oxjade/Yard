@@ -73,6 +73,8 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import java.time.Instant
+import androidx.compose.foundation.lazy.rememberLazyListState
+import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 
 /**
  * Drops: Live now (big cards with the live pulse), Entries open, Upcoming (a calendar grouped by
@@ -154,7 +156,9 @@ private fun DropsLoaded(model: DropsViewModel, groups: DropsViewModel.Groups, no
     }
 
     if (groups.isEmpty && model.feed(DropsViewModel.Source.Upcoming).cursor == null && model.feed(DropsViewModel.Source.Live).cursor == null) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
+        val listState = rememberLazyListState()
+        YardScrollEdgeReporter(listState)
+        LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = bottom)) {
             item(key = "header") { DropsHeader() }
             item(key = "empty") {
                 EmptyState(

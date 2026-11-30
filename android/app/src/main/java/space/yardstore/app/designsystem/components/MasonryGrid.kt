@@ -85,6 +85,7 @@ fun <T> MasonryGrid(
         items(items, key = key) { item -> content(item) }
         footer?.invoke(this)
     }
+    YardScrollEdgeReporter(state)
     if (onLoadMore != null) {
         val latest by rememberUpdatedState(onLoadMore)
         LaunchedEffect(state, items.size) {
