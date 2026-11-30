@@ -95,7 +95,7 @@ export function AddressStep({
     ({ lat, lng, address: a }: LocationFix) => {
       if (a.country && a.country !== country) {
         const where = countries[a.country as CountryCode]?.name
-        return { ok: false as const, message: `Your location is ${where ? `in ${where}` : "outside"} ${countries[country].name}. Change the country above if you're sending it there, or type your address.` }
+        return { ok: false as const, message: `Your location is ${where ? `in ${where}, not` : "outside"} ${countries[country].name}. Change the country above if you're sending it there, or type your address.` }
       }
       const region = a.region && (!rules.region.options || rules.region.options.includes(a.region)) ? a.region : null
       const postcode = a.postcode && rules.postcode.pattern.test(a.postcode) ? a.postcode : null
