@@ -1,8 +1,10 @@
 "use client"
 
-import type { CurrencyCode } from "@/config/markets"
+import { useMemo } from "react"
+import type { CountryCode, CurrencyCode } from "@/config/markets"
 import { api } from "@/lib/api/client"
 import { DEFAULT_CHARGES, type ChargesConfig } from "@/lib/charges"
+import { deliveryCountriesFrom } from "@/lib/delivery-area"
 import type { CheckoutOptions } from "@/lib/api/contracts/checkout"
 import { useApi } from "@/lib/api/use-api"
 
@@ -29,15 +31,18 @@ export const providerDisplayName = (p: PaymentProviderId) => (p === "bachs" ? "B
 /**
  * The deployment's payment mode, provider and the currencies its provider account can charge in.
  * Until the options load (or if they fail) the mode is null and the currencies are NGN alone, the
- * live-safe answer; the server refuses any other currency anyway. `ready` is true once the request
- * has settled (loaded or failed).
+ * live-safe answer; the server refuses any other currency anyway. `deliveryCountries` is where Yard
+ * delivers (Nigeria alone until the options say more; the server refuses anywhere else anyway).
+ * `ready` is true once the request has settled (loaded or failed).
  */
-export function useCheckoutOptions(): { mode: CheckoutOptions["mode"] | null; provider: PaymentProviderId; providerName: string; currencies: readonly CurrencyCode[]; charges: ChargesConfig; ready: boolean } {
+export function useCheckoutOptions(): { mode: CheckoutOptions["mode"] | null; provider: PaymentProviderId; providerName: string; currencies: readonly CurrencyCode[]; charges: ChargesConfig; deliveryCountries: readonly CountryCode[]; ready: boolean } {
   const q = useOptions()
   const data = q.error ? undefined : q.data
   const currencies = data?.currencies?.length ? (data.currencies as CurrencyCode[]) : SAFE_CURRENCIES
   const provider: PaymentProviderId = data?.provider === "bachs" ? "bachs" : "paystack"
-  return { mode: data?.mode ?? null, provider, providerName: providerDisplayName(provider), currencies, charges: data?.charges ?? DEFAULT_CHARGES, ready: !!data || !!q.error }
+  const deliveryKey = (data?.deliveryCountries ?? []).join(",")
+  const deliveryCountries = useMemo(() => deliveryCountriesFrom(deliveryKey ? deliveryKey.split(",") : null), [deliveryKey])
+  return { mode: data?.mode ?? null, provider, providerName: providerDisplayName(provider), currencies, charges: data?.charges ?? DEFAULT_CHARGES, deliveryCountries, ready: !!data || !!q.error }
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { CountryCode, CurrencyCode } from "@/config/markets"
 import type { EstimateDto, QuoteGroupDto, QuoteOptionDto } from "@/lib/api/contracts/shipping"
 import { computeCharges, DEFAULT_CHARGES, type ChargesConfig } from "@/lib/charges"
+import { deliveryAreaLine, deliveryCountriesFrom } from "@/lib/delivery-area"
 import { brandById } from "@/lib/data/brands"
 import { availableStock, variantById } from "@/lib/data/products"
 import { convert } from "@/lib/money"
@@ -45,9 +46,15 @@ export type BrandGroup = {
   quote: QuoteGroupDto | null
   /** The options the brand offers to this destination (available ones only); null without a quote. */
   options: QuoteOptionDto[] | null
-  /** The quote says nothing ships to this destination ("Doesn't ship to Japan"). */
+  /** The quote says this brand ships nothing to this destination ("Doesn't ship to Japan"). */
   unavailable: boolean
   reason?: string
+  /**
+   * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES): the line to show
+   * ("Delivers within Nigeria only for now"). Not `unavailable` and not `blocked`: the bag keeps
+   * working, shipping is priced at checkout for an address inside the area. Null otherwise.
+   */
+  outsideDelivery: string | null
   /**
    * The option the bag prices by default (standard, else the first available parcel option; store
    * pickup when a courier brand's parcel couldn't be priced for the address).
@@ -95,7 +102,7 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     const priced: PricedLine = { line, product, variant, unit, total: unit * line.quantity, maxQty: notForSale ? line.quantity : Math.max(1, Math.min(10, availableStock(variant))), notForSale }
     const g =
       groups.get(brand.id) ??
-      ({ brand, lines: [], subtotal: 0, notForSale: true, quote: null, options: null, unavailable: false, option: null, estimate: null, shipping: 0, freeShipping: false, toFreeShipping: 0, days: [0, 0], shippingKnown: false } satisfies BrandGroup)
+      ({ brand, lines: [], subtotal: 0, notForSale: true, quote: null, options: null, unavailable: false, outsideDelivery: null, option: null, estimate: null, shipping: 0, freeShipping: false, toFreeShipping: 0, days: [0, 0], shippingKnown: false } satisfies BrandGroup)
     g.lines.push(priced)
     if (!notForSale) {
       g.subtotal += priced.total
@@ -108,7 +115,13 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     const q = quotes?.[g.brand.id] ?? null
     // A quote only counts for exactly these lines (a stale one would price another bag).
     const fits = !!q && q.subtotal.currency === currency && q.subtotal.amount === g.subtotal
-    if (q && fits) {
+    if (q && fits && q.outsideDelivery) {
+      // Outside Yard's delivery area: information, not a broken brand. Nothing is priced here.
+      g.quote = q
+      g.options = []
+      g.reason = q.reason
+      g.outsideDelivery = deliveryAreaLine(deliveryCountriesFrom(q.outsideDelivery.countries))
+    } else if (q && fits) {
       g.quote = q
       g.options = q.options.filter((o) => o.available)
       g.unavailable = q.unavailable
@@ -152,8 +165,10 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     /** Items + delivery + service fee + VAT: what checkout charges. Null until shipping is known. */
     total: shipping === null ? null : charges.totalMinor,
     count,
-    /** Brands that don't ship to this destination. */
+    /** Brands that don't ship to this destination (inside Yard's delivery area). */
     blocked: list.filter((g) => g.quote && g.unavailable),
+    /** "Delivers within Nigeria only for now" when Yard doesn't deliver to this destination at all, else null. */
+    outsideDelivery: list.find((g) => g.outsideDelivery)?.outsideDelivery ?? null,
     /** Lines from brands that aren't selling yet (checkout refuses them). */
     notForSale,
     /** Why Checkout is off: a line in the cart isn't for sale (null when the cart can check out). */

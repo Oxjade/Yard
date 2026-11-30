@@ -26,6 +26,7 @@ import { chargeCurrencies, chargesConfig, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_
 import { recordProviderEvent, processEvent } from "./events"
 import { bachsCorridorsFor } from "./bachs-core"
 import { getProvider, ProviderError } from "./providers"
+import { assertDeliversTo } from "../shipping/delivery-area"
 import { randomBytes } from "node:crypto"
 
 /* ---------- Request contracts ---------- */
@@ -264,6 +265,9 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // Payments off (no provider connected): refuse before anything is read or written, so no order,
   // stock hold or payment row exists that nobody can pay for.
   assertPaymentsOpen()
+  // Outside Yard's delivery area (YARD_DELIVERY_COUNTRIES): 409 "Yard delivers within Nigeria only
+  // for now." before anything is read, held or charged, a retry of an earlier checkout included.
+  assertDeliversTo(body.shipTo.country)
   const hash = requestHash(body)
   const existing = await findByKey(actor.userId, body.idempotencyKey)
   if (existing) {

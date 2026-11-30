@@ -23,10 +23,10 @@ import { CheckoutError, useOrders } from "@/lib/stores/orders"
 import { useSession } from "@/lib/stores/session"
 import { WarningCircleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
-import { countries } from "@/config/markets"
 import { Notice } from "./fields"
 import { OrderSummaryAside, OrderSummaryDisclosure, type CheckoutTotals } from "./order-summary"
 import {
+  brandGapMessage,
   chargeCurrencyFor,
   cityLine,
   coordsOf,
@@ -45,6 +45,7 @@ import {
   type PaymentMethod,
 } from "./rules"
 import { useCheckoutOptions } from "./payment-options"
+import { deliveryCountryFor } from "@/lib/delivery-area"
 import { CheckoutSkeleton } from "./skeletons"
 import { clearCheckoutDraft, readCheckoutDraft, writeCheckoutDraft } from "./draft"
 import { checkoutSteps, StepIndicator } from "./step-indicator"
@@ -155,14 +156,18 @@ const nextLabel = ["Continue to delivery", "Continue to shipping", "Continue to 
 function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; userEmail: string; onPlaced: (groupId: string, authorizationUrl: string | null) => void }) {
   const lines = useCart((s) => s.lines)
   const displayCurrency = useSession((s) => s.currency)
-  const country = useSession((s) => s.shipTo)
+  const shopperCountry = useSession((s) => s.shipTo)
   const shipToCity = useSession((s) => s.shipToCity)
   const setShipTo = useSession((s) => s.setShipTo)
   const placeCheckout = useOrders((s) => s.placeCheckout)
   const removeLine = useCart((s) => s.remove)
   const syncCart = useCart((s) => s.syncFromServer)
   const reduceMotion = useReducedMotion()
-  const { mode: paymentsMode, provider: payProvider, providerName, currencies: chargeable, charges, ready: optionsReady } = useCheckoutOptions()
+  const { mode: paymentsMode, provider: payProvider, providerName, currencies: chargeable, charges, deliveryCountries, ready: optionsReady } = useCheckoutOptions()
+  // Checkout delivers only inside Yard's delivery area (GET /api/checkout/options
+  // `deliveryCountries`, Nigeria alone for now): the shopper's own country when it's in the area,
+  // else the first one. Their market and currency for the rest of the site stay as they were.
+  const country = deliveryCountryFor(shopperCountry, deliveryCountries)
   // No payment provider yet (YARD_PAYMENTS=off): everything up to Review works and is saved, but
   // Place order stays off; the server refuses with the same words if it's reached anyway.
   const paymentsClosed = paymentsMode === "off"
@@ -233,10 +238,12 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
     ? "Shipping is still being calculated."
     : quoteFailed
       ? "Couldn't calculate shipping. Retry to continue."
+      : bag.outsideDelivery
+        ? (bag.groups.find((g) => g.outsideDelivery)?.reason ?? `${bag.outsideDelivery}.`)
       : bag.blocked.length
         ? bag.blocked[0].quote?.courierAtCheckout
           ? `${bag.blocked[0].brand.name} ships by courier. ${bag.blocked[0].reason ?? "Its courier price isn't ready yet."}`
-          : `${bag.blocked[0].brand.name} doesn't ship to ${countries[country].name}. Remove its pieces or change the delivery country.`
+          : brandGapMessage(bag.blocked[0].brand.name, country, deliveryCountries)
         : bag.shipping === null
           ? "Shipping isn't ready for every brand yet."
           : null
@@ -445,12 +452,13 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
                   {step === 0 ? (
                     <ContactStep value={contact} onChange={setContact} errors={shownErrors} country={country} />
                   ) : step === 1 ? (
-                    <AddressStep value={address} onChange={setAddress} errors={shownErrors} country={country} onCountryChange={changeCountry} />
+                    <AddressStep value={address} onChange={setAddress} errors={shownErrors} country={country} deliveryCountries={deliveryCountries} onCountryChange={changeCountry} />
                   ) : step === 2 ? (
                     <ShippingStep
                       groups={bag.groups}
                       currency={currency}
                       country={country}
+                      deliveryCountries={deliveryCountries}
                       onChange={(b, m) => setShipping((s) => ({ ...s, [b]: m }))}
                       quote={quote}
                       onRemoveBrand={(b) => bag.groups.find((g) => g.brand.id === b)?.lines.forEach((l) => removeLine(l.variant.id))}

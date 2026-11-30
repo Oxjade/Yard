@@ -18,6 +18,7 @@ import { Bone } from "@/components/feedback/skeletons"
 import { countries } from "@/config/markets"
 import { priceCart } from "@/lib/cart"
 import { vatLabel, vatNote } from "@/lib/charges"
+import { deliveryAreaNames } from "@/lib/delivery-area"
 import { productById, productStock, variantById, variantLabel } from "@/lib/data/products"
 import { duration, ease } from "@/lib/motion"
 import { useCart } from "@/lib/stores/cart"
@@ -25,7 +26,7 @@ import { useSaved } from "@/lib/stores/saved"
 import { useSession } from "@/lib/stores/session"
 import type { Product } from "@/lib/data/types"
 import { Notice } from "./fields"
-import { useCharges } from "./payment-options"
+import { useCheckoutOptions } from "./payment-options"
 import { BagSkeleton } from "./skeletons"
 import { useStoresReady } from "./use-stores-ready"
 
@@ -44,7 +45,7 @@ export function BagView() {
   // Shipping comes only from the server's quote (§6.5): a Bone while it loads, "Shipping not
   // included" when it couldn't load.
   const quote = useShippingQuote(lines, shipTo, shipToCity, currency, { enabled: ready })
-  const charges = useCharges()
+  const { charges, deliveryCountries } = useCheckoutOptions()
   const bag = useMemo(() => priceCart(lines, shipTo, currency, quote.quotes, undefined, charges), [lines, shipTo, currency, quote.quotes, charges])
   const quoteFailed = !quote.isLoading && !!quote.error
 
@@ -137,10 +138,15 @@ export function BagView() {
                 <div className="flex min-h-5 items-center justify-between gap-4">
                   <dt className="text-ink-2">Shipping, {plural(brandCount, "brand")}</dt>
                   <dd>
-                    <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout ? "At checkout" : null} />
+                    <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout || bag.outsideDelivery ? "At checkout" : null} />
                   </dd>
                 </div>
-                {quoteFailed ? (
+                {bag.outsideDelivery ? (
+                  // Outside Yard's delivery area: one quiet line, not a broken brand per row. Checkout takes an address inside it.
+                  <p role="status" className="mt-2 border-l border-line pl-3 text-xs text-ink-2">
+                    {bag.outsideDelivery}
+                  </p>
+                ) : quoteFailed ? (
                   <p role="status" className="mt-2 flex flex-wrap items-center gap-x-2 border-l border-line pl-3 text-xs text-ink-2">
                     Shipping is calculated at checkout
                     <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
@@ -225,7 +231,7 @@ export function BagView() {
               </Button>
             </div>
             <ul className="mt-5 grid gap-1.5 text-xs leading-relaxed text-ink-3">
-              <li>{quoteFailed || bag.shippingAtCheckout ? `Shipping to ${countries[shipTo].name} is priced at checkout.` : `Shipping priced for delivery to ${countries[shipTo].name}.`} You can change the address at checkout.</li>
+              <li>{bag.outsideDelivery ? `Shipping is priced at checkout, for a delivery address in ${deliveryAreaNames(deliveryCountries)}.` : quoteFailed || bag.shippingAtCheckout ? `Shipping to ${countries[shipTo].name} is priced at checkout.` : `Shipping priced for delivery to ${countries[shipTo].name}.`}{bag.outsideDelivery ? "" : " You can change the address at checkout."}</li>
               <li>
                 {minReturns === maxReturns
                   ? `Returns accepted within ${minReturns} days of delivery.`

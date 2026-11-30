@@ -83,4 +83,5 @@ export type CheckoutOrdersPage = { items: CheckoutOrderSummary[]; nextCursor: st
 /** GET /api/checkout/options: how this deployment takes payments. */
 /** `provider`: whose hosted page takes the payment (absent from an older server: treat as Paystack). */
 /** `charges`: VAT and the buyer service fee the server charges (src/lib/charges.ts); absent from an older server. */
-export type CheckoutOptions = { mode: "off" | "stub" | "test" | "live"; provider?: "paystack" | "bachs" | "stub" | "off"; currencies: string[]; charges?: ChargesConfig }
+/** `deliveryCountries`: where Yard delivers (YARD_DELIVERY_COUNTRIES, src/lib/delivery-area.ts); absent from an older server: ["NG"]. */
+export type CheckoutOptions = { mode: "off" | "stub" | "test" | "live"; provider?: "paystack" | "bachs" | "stub" | "off"; currencies: string[]; charges?: ChargesConfig; deliveryCountries?: string[] }

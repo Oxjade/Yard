@@ -9,15 +9,18 @@ import { Price } from "@/components/market/price"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { countries, countryCodes, type CountryCode, type CurrencyCode } from "@/config/markets"
+import { countries, type CountryCode, type CurrencyCode } from "@/config/markets"
 import { duration, ease } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import type { BrandGroup } from "@/lib/cart"
 import { describedBy, Field, inputClass, Notice, OptionCard, OptionGroup } from "./fields"
 import { fillEmpty, UseMyLocation, useMyLocation, type LocationFix } from "@/components/location/use-my-location"
 import {
+  brandGapMessage,
+  checkoutCountryField,
   cityLine,
   countryRules,
+  locationElsewhereMessage,
   keepCoordsIfSamePlace,
   parsePhone,
   paymentMethodCopy,
@@ -79,23 +82,27 @@ export function AddressStep({
   onChange,
   errors,
   country,
+  deliveryCountries,
   onCountryChange,
 }: {
   value: AddressDraft
   onChange: (v: AddressDraft) => void
   errors: FieldErrors
   country: CountryCode
+  /** Yard's delivery area (GET /api/checkout/options `deliveryCountries`): the only countries offered. */
+  deliveryCountries: readonly CountryCode[]
   onCountryChange: (c: CountryCode) => void
 }) {
   const rules = countryRules[country]
+  const countryField = checkoutCountryField(deliveryCountries)
   const change = (next: AddressDraft) => onChange(keepCoordsIfSamePlace(next))
   const set = (k: keyof AddressDraft) => (e: React.ChangeEvent<HTMLInputElement>) => change({ ...value, [k]: e.target.value })
   // "Use my current location": fills the empty fields only, and keeps the coordinates for the courier.
   const fill = useCallback(
     ({ lat, lng, address: a }: LocationFix) => {
       if (a.country && a.country !== country) {
-        const where = countries[a.country as CountryCode]?.name
-        return { ok: false as const, message: `Your location is ${where ? `in ${where}, not` : "outside"} ${countries[country].name}. Change the country above if you're sending it there, or type your address.` }
+        const where = a.country in countries ? (a.country as CountryCode) : null
+        return { ok: false as const, message: locationElsewhereMessage(where, country, deliveryCountries) }
       }
       const region = a.region && (!rules.region.options || rules.region.options.includes(a.region)) ? a.region : null
       const postcode = a.postcode && rules.postcode.pattern.test(a.postcode) ? a.postcode : null
@@ -109,24 +116,29 @@ export function AddressStep({
       onChange(samePlace ? { ...next, lat, lng, geoCity: next.city } : next)
       return { ok: true as const, message: samePlace ? message : `${message} Your location is in another city, so it isn't sent with this address.` }
     },
-    [country, rules, value, onChange],
+    [country, deliveryCountries, rules, value, onChange],
   )
   const locate = useMyLocation("shopper", fill)
   return (
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-      <Field id="ad-country" label="Country" hint="Changing the country updates shipping prices and payment options." className="sm:col-span-2">
-        <Select value={country} onValueChange={(v) => onCountryChange(v as CountryCode)}>
-          <SelectTrigger id="ad-country" aria-describedby="ad-country-hint" className={selectClass}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" className="max-h-72">
-            {countryCodes.map((c) => (
-              <SelectItem key={c} value={c}>
-                {countries[c].name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <Field id="ad-country" label="Country" hint={countryField.note} className="sm:col-span-2">
+        {countryField.fixed ? (
+          // One country in Yard's delivery area: a fixed value with the note under it, never a one-item dropdown.
+          <Input id="ad-country" aria-describedby="ad-country-hint" value={countries[countryField.fixed].name} readOnly className={inputClass} />
+        ) : (
+          <Select value={country} onValueChange={(v) => onCountryChange(v as CountryCode)}>
+            <SelectTrigger id="ad-country" aria-describedby="ad-country-hint" className={selectClass}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" className="max-h-72">
+              {countryField.options.map((c) => (
+                <SelectItem key={c} value={c}>
+                  {countries[c].name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
       </Field>
       <UseMyLocation state={locate.state} busy={locate.busy} onStart={() => void locate.start()} className="sm:col-span-2" />
       <Field id="ad-line1" label="Street address" error={errors["ad-line1"]} className="sm:col-span-2">
@@ -192,6 +204,7 @@ export function ShippingStep({
   groups,
   currency,
   country,
+  deliveryCountries,
   onChange,
   quote,
   onRemoveBrand,
@@ -199,6 +212,7 @@ export function ShippingStep({
   groups: BrandGroup[]
   currency: CurrencyCode
   country: CountryCode
+  deliveryCountries: readonly CountryCode[]
   onChange: (brandId: string, choice: ShippingChoice) => void
   quote: QuoteStatus
   onRemoveBrand: (brandId: string) => void
@@ -251,6 +265,11 @@ export function ShippingStep({
               ) : failed ? null : (
                 <p className="mt-4 text-sm text-ink-2">Shipping for {g.brand.name} couldn&apos;t be calculated.</p>
               )
+            ) : g.outsideDelivery ? (
+              // Outside Yard's delivery area (the server's list changed under this checkout): the reason, not a broken brand.
+              <p role="status" className="mt-4 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink-2">
+                {g.reason ?? `${g.outsideDelivery}.`}
+              </p>
             ) : g.unavailable || !option ? (
               <div role="alert" className="mt-4 grid gap-3 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink">
                 {g.quote.courierAtCheckout ? (
@@ -260,9 +279,7 @@ export function ShippingStep({
                     <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
                   </p>
                 ) : (
-                  <p>
-                    {g.brand.name} doesn&apos;t ship to {countries[country].name}. Remove its pieces or change the delivery country.
-                  </p>
+                  <p>{brandGapMessage(g.brand.name, country, deliveryCountries)}</p>
                 )}
                 <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => onRemoveBrand(g.brand.id)}>
                   Remove {g.brand.name}&apos;s pieces
@@ -463,7 +480,7 @@ export function ReviewStep({
                     {o.free ? "free" : <Price amount={o.price.amount} currency={currency} className="text-ink-2" />}
                   </span>
                 ) : (
-                  <span className="text-ink-2">{g.quote ? `Doesn't ship to ${countries[country].name}` : "Shipping not calculated yet"}</span>
+                  <span className="text-ink-2">{g.outsideDelivery ?? (g.quote ? `Doesn't ship to ${countries[country].name}` : "Shipping not calculated yet")}</span>
                 )}
               </li>
             )

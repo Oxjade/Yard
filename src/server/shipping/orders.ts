@@ -22,6 +22,7 @@ import { channels } from "../realtime/channels"
 import { loadBrandShipping, type BrandShipping } from "./profile"
 import { zoneFor } from "./providers"
 import { brandForSale, notForSaleMessage } from "../catalog/sellable"
+import { assertDeliversTo } from "./delivery-area"
 import { calendarsFor, citySlugFor, staticProduct, destTimeZone, isCountry, isCurrency, lineKey, quoteBrand, resolveLines, verifyQuote, type PricedLine } from "./quote"
 import { markFor, recordScreen, screenBrandText, screensFor } from "./screen"
 import { courierSettings, courierShipments } from "../db/schema/courier"
@@ -254,6 +255,8 @@ export async function registerOrders(actor: ShopperActor, body: RegisterOrderBod
   if (!isCountry(body.shipTo.country)) fields["shipTo.country"] = "Choose one of Yard's markets."
   if (!isCurrency(body.currency)) fields.currency = "Choose one of Yard's currencies."
   if (Object.keys(fields).length) throw badRequest(fields)
+  // Outside Yard's delivery area: the same 409 as checkout, before anything is written.
+  assertDeliversTo(body.shipTo.country)
   const to = body.shipTo.country as CountryCode
   const currency = body.currency as CurrencyCode
 

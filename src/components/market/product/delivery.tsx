@@ -12,6 +12,7 @@ import { getDemoAnchor, useNow } from "@/hooks/use-now"
 import type { EstimateResponse, QuoteOptionDto } from "@/lib/api/contracts/shipping"
 import { estimateKey, getEstimate } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
+import { deliveryAreaLine, deliveryCountriesFrom } from "@/lib/delivery-area"
 import { dropWindow } from "@/lib/drops"
 import { dateIn } from "@/lib/shipping/calendar"
 import { businessDays, formatDay, formatDayShort, formatRange, formatShortRange } from "@/lib/shipping/format"
@@ -80,7 +81,8 @@ export function DutiesNote({ brand, product, className }: { brand: Brand; produc
   if (!hydrated) return null
   const to = (data?.destination.country as CountryCode | undefined) ?? shipTo
   const from = (data?.brand.originCountry as CountryCode | undefined) ?? brand.shipsFrom
-  if (!to || !from || to === from) return null
+  // Outside Yard's delivery area nothing ships there, so no duties either.
+  if (!to || !from || to === from || data?.outsideDelivery) return null
   return <p className={className}>Duties and taxes are confirmed at checkout.</p>
 }
 
@@ -107,6 +109,8 @@ export function DeliverySummary({ brand, product, drop, status = "available", va
         <RetryButton onRetry={e.retry} retrying={e.retrying} />
       </span>
     )
+  // Outside Yard's delivery area: information ("Delivers within Nigeria only for now"), not a fault of this piece.
+  else if (d?.outsideDelivery) truck = <span className="text-ink-2">{deliveryAreaLine(deliveryCountriesFrom(d.outsideDelivery.countries))}</span>
   else if (!d || d.unavailable || !std) truck = <span className="text-ink">{d?.reason ?? "Doesn't ship here"}</span>
   else if (status === "unreleased" && e.releaseAt)
     truck = (
@@ -245,7 +249,7 @@ export function ShippingDetails({ brand, product }: { brand: Brand; product: Pro
         </dl>
       ) : null}
       <p className="text-xs text-ink-3">Prices are for this piece alone. Checkout prices shipping once for everything in your cart from {brand.name}. Delivery dates are estimates, not guarantees.</p>
-      {to && d && to !== d.brand.originCountry ? <p>Import duties for {countryInSentence(to)}, if any, are collected by the courier on delivery.</p> : null}
+      {to && d && to !== d.brand.originCountry && !d.outsideDelivery ? <p>Import duties for {countryInSentence(to)}, if any, are collected by the courier on delivery.</p> : null}
       <div>
         <p className="mb-2 text-xs text-ink-3">Shipping somewhere else? Change your country and the estimate updates.</p>
         <LocaleSelect />

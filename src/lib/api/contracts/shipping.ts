@@ -110,6 +110,13 @@ export const estimateResponse = z.object({
   unavailable: z.boolean(),
   reason: z.string().optional(),
   /**
+   * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES): the countries it
+   * delivers to. `unavailable` is true and `reason` reads "Yard delivers within Nigeria only for
+   * now." Show it as information ("Delivers within Nigeria only for now"), not as a broken brand.
+   * Absent for a destination inside the area (a brand's own gap there keeps "Doesn't ship to …").
+   */
+  outsideDelivery: z.object({ countries: z.array(z.string()) }).optional(),
+  /**
    * Today's order cutoff as an instant, when today is a working day at the origin and the cutoff
    * hasn't passed at `computedAt`: before it, an order counts from today. Null otherwise.
    */
@@ -163,6 +170,13 @@ export const quoteGroupDto = z.object({
   options: z.array(quoteOptionDto),
   unavailable: z.boolean(),
   reason: z.string().optional(),
+  /**
+   * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES): the countries it
+   * delivers to. `unavailable` is true and `reason` reads "Yard delivers within Nigeria only for
+   * now." Show it as information ("Delivers within Nigeria only for now"), not as a broken brand.
+   * Absent for a destination inside the area (a brand's own gap there keeps "Doesn't ship to …").
+   */
+  outsideDelivery: z.object({ countries: z.array(z.string()) }).optional(),
   /** Signed over brand, destination, lines, subtotal and the option prices; expires in 30 minutes. */
   quoteToken: z.string(),
   /** This brand ships with a live courier: its prices appear once the delivery address is in (checkout). */

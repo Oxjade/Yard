@@ -168,7 +168,7 @@ export function BagDrawer() {
                         <div className="flex min-h-5 items-center justify-between gap-3 text-ink-2">
                           <dt>Shipping, {bag.groups.length} {bag.groups.length === 1 ? "brand" : "brands"}</dt>
                           <dd className="tabular text-ink">
-                            <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout ? "At checkout" : null} />
+                            <ShippingAmount amount={bag.shipping} currency={currency} state={quote} unavailable={bag.blocked.length > 0} pending={bag.shippingAtCheckout || bag.outsideDelivery ? "At checkout" : null} />
                           </dd>
                         </div>
                         {bag.serviceFee > 0 ? (

@@ -18,6 +18,7 @@ import { keys } from "../security/keys"
 import { holidaysFor, loadBrandShipping, toRef, type BrandShipping } from "./profile"
 import { courierDelivery } from "./courier-core"
 import { courierOptionsFor, type ShopperAddress } from "./courier-quote"
+import { deliveryCountries, outsideDeliveryReason } from "./delivery-area"
 import { getProvider, zoneFor, type QuoteOption } from "./providers"
 
 export const QUOTE_TTL_MS = 30 * 60_000
@@ -99,6 +100,11 @@ export type BrandQuote = {
   courierPending: boolean
   /** Server-side details of each courier option, by option key (the quote id never reaches the browser). */
   courier: Map<string, NonNullable<QuoteOption["courier"]>>
+  /**
+   * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES, delivery-area.ts):
+   * the countries it does deliver to. `reason` then reads "Yard delivers within Nigeria only for now."
+   */
+  outsideDelivery?: { countries: CountryCode[] }
 }
 
 /**
@@ -109,6 +115,25 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
   const s = await loadBrandShipping(input.brandId)
   if (!s) throw notConfigured("Delivery estimates aren't set up for this brand yet.")
   if (!brandListed(s.brand)) throw notFound()
+  const handling = groupHandling([s.profile.handlingMin, s.profile.handlingMax], input.lines.map((l) => ({ processingDays: l.product.processingDays })))
+  // Outside Yard's delivery area: one reason for every brand, and no provider or courier is asked.
+  const outside = outsideDeliveryReason(input.to)
+  if (outside) {
+    return {
+      s,
+      handling,
+      options: [{ methodId: "none", service: "standard", label: "Standard", available: false, reason: outside, price: { amount: 0, currency: input.currency }, free: false, transit: [0, 0], providerId: "manual", guaranteed: false, key: "standard" }],
+      unavailable: true,
+      reason: outside,
+      subtotal: { amount: subtotalIn(input.lines, input.currency), currency: input.currency },
+      calendars: await calendarsFor(s, input.to),
+      cutoffAt: null,
+      courierAtCheckout: false,
+      courierPending: false,
+      courier: new Map(),
+      outsideDelivery: { countries: deliveryCountries() },
+    }
+  }
   const brandCur = s.profile.currency as CurrencyCode
   const subtotalBrand = subtotalIn(input.lines, brandCur)
   const provider = getProvider(s.profile.providerId)
@@ -142,7 +167,6 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
   const raw: QuoteOption[] = delivery.options
   const courier = new Map(live.options.filter((o) => o.courier && o.key).map((o) => [o.key!, o.courier!]))
   const calendars = await calendarsFor(s, input.to)
-  const handling = groupHandling([s.profile.handlingMin, s.profile.handlingMax], input.lines.map((l) => ({ processingDays: l.product.processingDays })))
   const options: QuoteOptionDto[] = raw.map((o) => {
     const price = { amount: o.free ? 0 : convert(o.price.amount, o.price.currency, input.currency), currency: input.currency }
     const estimate = o.available
@@ -243,6 +267,7 @@ export async function productEstimate(q: { product: string; to: string; city?: s
     options: quote.options,
     unavailable: quote.unavailable,
     reason: quote.reason,
+    ...(quote.outsideDelivery ? { outsideDelivery: quote.outsideDelivery } : {}),
     cutoffAt: releaseAtMs ? null : quote.cutoffAt,
     calendarCountries: [...new Set([quote.s.profile.originCountry, q.to])],
     providerKind: getProvider(quote.s.profile.providerId).kind,
@@ -328,6 +353,7 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
       options: q.options,
       unavailable: q.unavailable,
       reason: q.reason,
+      ...(q.outsideDelivery ? { outsideDelivery: q.outsideDelivery } : {}),
       ...(q.courierAtCheckout ? { courierAtCheckout: true } : {}),
       ...(q.courierPending ? { courierPending: true } : {}),
       quoteToken: signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub: q.subtotal.amount, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o: prices, exp }),

@@ -160,6 +160,26 @@ and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (
 The values reach the bag and checkout through `GET /api/checkout/options` (`charges`), so a change
 applies after a restart with no new build. Orders placed before the change keep what they charged.
 
+## Delivery area
+
+Yard delivers only to the countries in `YARD_DELIVERY_COUNTRIES` (in `/etc/yard.env`):
+
+| Variable | Default | |
+|---|---|---|
+| `YARD_DELIVERY_COUNTRIES` | `NG` | Comma separated two-letter codes from `src/config/markets.ts` (NG, GH, KE, ZA, GB, FR, DE, US, MX, JP, KR). Unknown codes are ignored with a warning at boot; nothing valid left means `NG`. |
+
+- Quotes, estimates and checkouts to any other country are refused with one reason, generated from
+  the list: "Yard delivers within Nigeria only for now." (several countries: "Yard delivers to
+  Nigeria and Ghana only for now."). `POST /api/checkout` answers 409 before anything is held or
+  charged.
+- Inside the list, each brand's own shipping zones still decide ("Doesn't ship to …" for a brand
+  with no zone there).
+- The list reaches the website and the apps through `GET /api/checkout/options`
+  (`deliveryCountries`), so a change applies after a restart with no new build or app release.
+- Before adding a country, check the brands have zones (or couriers) for it and that the payment
+  provider charges in a currency shoppers there can pay in (`PAYSTACK_CHARGE_CURRENCIES` /
+  `BACHS_CHARGE_CURRENCIES`).
+
 ## Courier handling charge and courier wallet top-ups
 
 With couriers on (`YARD_SHIPPING_PROVIDER=shipbubble`, docs/SHIPPING.md), Yard adds a **courier

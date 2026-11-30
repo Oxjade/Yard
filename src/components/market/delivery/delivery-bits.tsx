@@ -106,13 +106,20 @@ export function ShippingAmount({ amount, currency, state, className, unavailable
 /**
  * Each brand's estimated arrival in the bag: a chip once the quote has loaded, a Bone while it
  * loads, "Doesn't ship to Japan" for a brand that can't deliver there, and one line with Retry
- * when the quote couldn't load.
+ * when the quote couldn't load. Outside Yard's delivery area, one quiet line for the whole bag:
+ * "Delivers within Nigeria only for now".
  */
 export function BrandDeliveryList({ groups, state, className, title = "Delivery" }: { groups: BrandGroup[]; state: QuoteState; className?: string; title?: string }) {
   const failed = !state.isLoading && !!state.error && groups.every((g) => !g.quote)
+  const outside = groups.find((g) => g.outsideDelivery)?.outsideDelivery ?? null
   return (
     <section aria-label={title} className={cn("grid gap-2", className)}>
-      {failed ? (
+      {outside ? (
+        <p role="status" className="flex items-center gap-2 text-xs text-ink-2">
+          <TruckIcon className="size-3.5 shrink-0" aria-hidden />
+          <span>{outside}</span>
+        </p>
+      ) : failed ? (
         <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
           <TruckIcon className="size-3.5 shrink-0" aria-hidden />
           <span>Shipping is calculated at checkout</span>

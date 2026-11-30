@@ -7,6 +7,7 @@ import { z } from "zod"
 import { googleVerificationFile, indexNowKey, siteVerificationWarnings, verificationTokens } from "../lib/seo/site-verification"
 import { yardSocials, yardSocialWarnings, type YardSocial } from "../lib/socials"
 import { chargesConfigFrom, type ChargesConfig } from "../lib/charges"
+import { parseDeliveryCountries } from "../lib/delivery-area"
 import { seedDemoFrom } from "./demo-switch"
 import { courierConfigProblems } from "./shipping/providers/courier-config"
 import { log } from "./log"
@@ -306,6 +307,11 @@ function parse(): Env {
   // payment keys (it changes what shoppers are charged); elsewhere the default is used.
   const charges = chargesConfigFrom(e)
   problems.push(...charges.problems)
+
+  // Where Yard delivers (YARD_DELIVERY_COUNTRIES, src/lib/delivery-area.ts): unknown codes are
+  // ignored with a warning; nothing valid left means Nigeria alone.
+  const delivery = parseDeliveryCountries(process.env.YARD_DELIVERY_COUNTRIES)
+  if (delivery.invalid.length) log.once("env:delivery-countries", "warn", `[yard] YARD_DELIVERY_COUNTRIES lists codes that aren't Yard markets (${delivery.invalid.join(", ")}): ignored. Delivering to ${delivery.countries.join(", ")}.`)
 
   // Search engines: optional, so a typo is a warning (the site keeps running), never a boot failure.
   for (const w of siteVerificationWarnings(e)) log.once(`env:seo:${w}`, "warn", `[yard] ${w}.`)

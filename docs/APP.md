@@ -13,6 +13,33 @@ prices delivery by courier — update the Yard app to order from it." An app bui
 service fee and VAT (and sends them in `expectedTotalMinor`) and picks courier options by `option`
 key sends **`X-Yard-Client: 2`** on every request. The website sends `2`.
 
+## Delivery area: Nigeria only for now
+
+Yard delivers only inside one list of countries, set on the server (`YARD_DELIVERY_COUNTRIES`,
+default `NG`; docs/DEPLOY.md › Delivery area). Browsing, the bag, wishlists and follows work for
+every market; only the **delivery address** has to be inside the area.
+
+- **`GET /api/checkout/options` → `deliveryCountries: ["NG"]`.** The checkout's country picker offers
+  only these. One country: show it as a fixed value ("Nigeria") with the note **"Yard delivers within
+  Nigeria only for now."** under it, never a one-item dropdown. Several: a picker with just those.
+  An older server leaves the field out: treat it as `["NG"]`. When the shopper's own country
+  (their market setting) isn't in the list, checkout starts on the first one; their market and
+  currency elsewhere stay as they were.
+- **Quotes and estimates outside the area** (`POST /api/shipping/quote`, `GET /api/shipping/estimate`,
+  `GET /api/cart?to=`) answer every brand with `unavailable: true`, `reason: "Yard delivers within
+  Nigeria only for now."` and **`outsideDelivery: { countries: ["NG"] }`**. Show it as information,
+  not as a broken bag: the bag, bag drawer and product page read **"Delivers within Nigeria only for
+  now"**, shipping shows "At checkout", and Checkout stays enabled (the shopper may be buying for
+  someone in Nigeria). No "Remove its pieces" and no red error for it.
+- **A brand's own gap inside the area** is unchanged: no `outsideDelivery`, `reason` "Doesn't ship
+  to Nigeria", and the brand blocks checkout ("Lagos Uniform doesn't ship to Nigeria. Remove its
+  pieces to continue.").
+- **`POST /api/checkout`** (and `POST /api/orders/register`) with `shipTo.country` outside the area:
+  **409 `conflict`**, message "Yard delivers within Nigeria only for now.", `fields["shipTo.country"]`
+  the same. Refused before anything is priced, held or charged.
+- The words come from the list: one country → "within Nigeria"; several → "to Nigeria and Ghana"
+  (src/lib/delivery-area.ts).
+
 ## Courier delivery: Standard / Express, and "how far away is your order"
 
 **Checkout options (`POST /api/shipping/quote` → `groups[].options[]`).** For a brand that ships by

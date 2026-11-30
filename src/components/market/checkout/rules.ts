@@ -1,5 +1,6 @@
 import { countries, type CountryCode, type CurrencyCode } from "@/config/markets"
 import type { CheckoutInput } from "@/lib/stores/orders"
+import { deliveryAreaNames, deliveryAreaReason } from "@/lib/delivery-area"
 
 /*
  * Checkout rules per ship-to country: phone format, region and postcode requirements, and
@@ -215,4 +216,33 @@ export function paymentSummary(method: PaymentMethod, country: CountryCode) {
   if (method === "bank_transfer") return country === "ZA" ? "Instant EFT" : "Bank transfer"
   if (method === "ussd") return "USSD"
   return "Mobile money"
+}
+
+/* ---------- Delivery area ---------- */
+
+/**
+ * A brand that doesn't ship to the checkout's country, inside Yard's delivery area: "Lagos Uniform
+ * doesn't ship to Nigeria. Remove its pieces to continue." With more than one country in the area
+ * the shopper can also change the delivery country.
+ */
+export function brandGapMessage(brand: string, country: CountryCode, area: readonly CountryCode[]): string {
+  return area.length > 1 ? `${brand} doesn't ship to ${countries[country].name}. Remove its pieces or change the delivery country.` : `${brand} doesn't ship to ${countries[country].name}. Remove its pieces to continue.`
+}
+
+/**
+ * The checkout's Country field: the countries it offers (Yard's delivery area only) and the note
+ * under it. One country: a fixed value with "Yard delivers within Nigeria only for now." Several: a
+ * select with the area and that prices and payment options follow the choice.
+ */
+export function checkoutCountryField(area: readonly CountryCode[]): { options: CountryCode[]; fixed: CountryCode | null; note: string } {
+  const options = [...area]
+  if (options.length <= 1) return { options, fixed: options[0] ?? "NG", note: deliveryAreaReason(options) }
+  return { options, fixed: null, note: `${deliveryAreaReason(options)} Changing the country updates shipping prices and payment options.` }
+}
+
+/** "Your location is in Ghana, not Nigeria…" for Use my current location outside the checkout's country. */
+export function locationElsewhereMessage(where: CountryCode | null, country: CountryCode, area: readonly CountryCode[]): string {
+  const place = where ? `in ${countries[where].name}, not` : "outside"
+  if (!where || !area.includes(where)) return `Your location is ${place} ${countries[country].name}. ${deliveryAreaReason(area)} Type the delivery address in ${deliveryAreaNames(area)} instead.`
+  return `Your location is ${place} ${countries[country].name}. Change the country above if you're sending it there, or type your address.`
 }
