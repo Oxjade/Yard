@@ -35,6 +35,8 @@ function toDto(row: Row | null, blocker: string | null): CourierSettingsDto {
           city: row.city,
           state: row.state,
           country: row.country,
+          lat: row.pickupLat,
+          lng: row.pickupLng,
           parcelWeightGrams: row.parcelWeightGrams,
           parcelLengthCm: row.parcelLengthCm,
           parcelWidthCm: row.parcelWidthCm,
@@ -75,7 +77,7 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
   let unverifiedReason: string | null = null
   if (p) {
     try {
-      verified = await p.validateAddress({ name: body.contactName, email: body.email, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country })
+      verified = await p.validateAddress({ name: body.contactName, email: body.email, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country, lat: body.lat ?? null, lng: body.lng ?? null })
     } catch (e) {
       // A definite "no" from the provider: the address is wrong. Anything else: it couldn't answer.
       if (e instanceof CourierError && e.kind === "refused") throw badRequest({ address: `${p.label} couldn't verify this address (${e.message.replace(/\.$/, "").slice(0, 120)}). Check the street, area and city.` })
@@ -84,6 +86,8 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     }
   }
   const now = new Date()
+  // The pickup point: where the provider geocoded it, else the device location the brand filled it from.
+  const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : null
   const values = {
     contactName: body.contactName,
     phone: body.phone,
@@ -96,9 +100,9 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     providerAddressCode: verified?.code ?? null,
     formattedAddress: verified?.formatted ?? null,
     verifiedAt: verified ? now : null,
-    // Where the provider geocoded it, when it said (the order page's "about 12 km away").
-    pickupLat: verified && verified.lat !== null && verified.lng !== null ? verified.lat : null,
-    pickupLng: verified && verified.lat !== null && verified.lng !== null ? verified.lng : null,
+    // The order page's "about 12 km away" measures from here.
+    pickupLat: point?.lat ?? null,
+    pickupLng: point?.lng ?? null,
     parcelWeightGrams: body.parcelWeightGrams,
     parcelLengthCm: body.parcelLengthCm,
     parcelWidthCm: body.parcelWidthCm,
@@ -120,7 +124,7 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     subjectId: actor.brandId,
     brandId: actor.brandId,
     ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country },
+    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined },
   })
   const dto = await studioCourierSettings(actor)
   return { ...dto, notice: unverifiedReason }

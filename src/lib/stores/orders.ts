@@ -45,7 +45,8 @@ export type CheckoutInput = {
   /** The delivery city (matches a brand's pickup point; never a street address). */
   shipToCity?: string | null
   contact: { name: string; email: string; phone?: string }
-  address: { line1: string; city: string; postcode?: string; country: CountryCode }
+  /** `lat`/`lng`: the device location the address was filled from, for the courier (never stored on the order). */
+  address: { line1: string; city: string; postcode?: string; country: CountryCode; lat?: number; lng?: number }
   /** brandId → the shipping option chosen (its key: the service, or a live courier rate's "c:…"). */
   shipping: Record<string, string>
   /** The server's quote per brand (its signed token goes with the order). */
@@ -262,6 +263,7 @@ export const useOrders = create<OrdersState>()(
             country: input.address.country,
             ...(input.address.postcode ? { postalCode: input.address.postcode } : {}),
             ...(input.contact.phone ? { phone: input.contact.phone } : {}),
+            ...(input.address.lat !== undefined && input.address.lng !== undefined ? { lat: input.address.lat, lng: input.address.lng } : {}),
           },
           shipping: bag.groups.map((g) => ({ brandId: g.brand.id, service: g.option!.service, ...(g.option!.key && g.option!.key !== g.option!.service ? { option: g.option!.key } : {}) })),
           expectedTotalMinor: bag.total ?? undefined,

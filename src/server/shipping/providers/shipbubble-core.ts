@@ -87,7 +87,14 @@ export class ShipbubbleParseError extends Error {
 
 /* ---------- Addresses ---------- */
 
-export const validateAddressBody = (a: { name: string; email: string; phone: string; address: string }) => ({ name: a.name, email: a.email, phone: a.phone, address: a.address })
+/**
+ * The validate body. `latitude` / `longitude` are optional in the docs: sent only when the person
+ * used their device's location, so Shipbubble places the address exactly instead of geocoding the text.
+ */
+export function validateAddressBody(a: { name: string; email: string; phone: string; address: string; lat?: number | null; lng?: number | null }) {
+  const at = coordsOf({ latitude: a.lat ?? undefined, longitude: a.lng ?? undefined })
+  return { name: a.name, email: a.email, phone: a.phone, address: a.address, ...(at ? { latitude: at.lat, longitude: at.lng } : {}) }
+}
 
 /**
  * A latitude/longitude pair from an answer (numbers or numeric strings; `latitude`/`longitude` or

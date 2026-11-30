@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import { useCallback } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { CreditCardIcon as CreditCard, HashIcon as Hash, BankIcon as Landmark, PackageIcon as Package, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone, TruckIcon as Truck } from "@phosphor-icons/react"
 import { BrandMark } from "@/components/market/brand-mark"
@@ -13,9 +14,11 @@ import { duration, ease } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import type { BrandGroup } from "@/lib/cart"
 import { describedBy, Field, inputClass, Notice, OptionCard, OptionGroup } from "./fields"
+import { fillEmpty, UseMyLocation, useMyLocation, type LocationFix } from "@/components/location/use-my-location"
 import {
   cityLine,
   countryRules,
+  keepCoordsIfSamePlace,
   parsePhone,
   paymentMethodCopy,
   paymentMethodNext,
@@ -85,7 +88,30 @@ export function AddressStep({
   onCountryChange: (c: CountryCode) => void
 }) {
   const rules = countryRules[country]
-  const set = (k: keyof AddressDraft) => (e: React.ChangeEvent<HTMLInputElement>) => onChange({ ...value, [k]: e.target.value })
+  const change = (next: AddressDraft) => onChange(keepCoordsIfSamePlace(next))
+  const set = (k: keyof AddressDraft) => (e: React.ChangeEvent<HTMLInputElement>) => change({ ...value, [k]: e.target.value })
+  // "Use my current location": fills the empty fields only, and keeps the coordinates for the courier.
+  const fill = useCallback(
+    ({ lat, lng, address: a }: LocationFix) => {
+      if (a.country && a.country !== country) {
+        const where = countries[a.country as CountryCode]?.name
+        return { ok: false as const, message: `Your location is ${where ? `in ${where}` : "outside"} ${countries[country].name}. Change the country above if you're sending it there, or type your address.` }
+      }
+      const region = a.region && (!rules.region.options || rules.region.options.includes(a.region)) ? a.region : null
+      const postcode = a.postcode && rules.postcode.pattern.test(a.postcode) ? a.postcode : null
+      const { values, message } = fillEmpty(
+        { line1: { label: "Street address", current: value.line1, next: a.line1 }, city: { label: "City", current: value.city, next: a.city }, region: { label: rules.region.label, current: value.region, next: region }, postcode: { label: rules.postcode.label, current: value.postcode, next: postcode } },
+        a.approximate,
+      )
+      const next = { ...value, ...values }
+      // The coordinates go with the address only when it's the place they were taken (same city).
+      const samePlace = !a.city || next.city.trim().toLowerCase() === a.city.trim().toLowerCase()
+      onChange(samePlace ? { ...next, lat, lng, geoCity: next.city } : next)
+      return { ok: true as const, message: samePlace ? message : `${message} Your location is in another city, so it isn't sent with this address.` }
+    },
+    [country, rules, value, onChange],
+  )
+  const locate = useMyLocation("shopper", fill)
   return (
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
       <Field id="ad-country" label="Country" hint="Changing the country updates shipping prices and payment options." className="sm:col-span-2">
@@ -102,6 +128,7 @@ export function AddressStep({
           </SelectContent>
         </Select>
       </Field>
+      <UseMyLocation state={locate.state} busy={locate.busy} onStart={() => void locate.start()} className="sm:col-span-2" />
       <Field id="ad-line1" label="Street address" error={errors["ad-line1"]} className="sm:col-span-2">
         <Input {...describedBy("ad-line1", errors["ad-line1"])} autoComplete="address-line1" value={value.line1} onChange={set("line1")} className={inputClass} />
       </Field>
@@ -113,7 +140,7 @@ export function AddressStep({
       </Field>
       <Field id="ad-region" label={rules.region.label} optional={!rules.region.required} error={errors["ad-region"]}>
         {rules.region.options ? (
-          <Select value={rules.region.options.includes(value.region) ? value.region : ""} onValueChange={(v) => onChange({ ...value, region: v })}>
+          <Select value={rules.region.options.includes(value.region) ? value.region : ""} onValueChange={(v) => change({ ...value, region: v })}>
             <SelectTrigger {...describedBy("ad-region", errors["ad-region"])} className={selectClass}>
               <SelectValue placeholder={`Choose a ${rules.region.label.toLowerCase()}`} />
             </SelectTrigger>

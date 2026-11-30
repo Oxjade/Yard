@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { isoDate } from "./common"
+import { bothOrNeither, optionalCoords } from "./geo"
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, ESTIMATE_BASES, SHIPMENT_SOURCES, SHIPMENT_STATUSES, SHIPPING_SERVICES, ZONE_KINDS } from "./enums"
 
 /**
@@ -141,8 +142,14 @@ export const quoteBody = z
         city: safeLine().trim().min(1).max(80),
         region: safeLine().trim().max(80).optional(),
         postcode: safeLine().trim().max(20).optional(),
+        /**
+         * The device location, when the shopper filled the address from it ("Use my current
+         * location"): sent to the courier with the address so it places it exactly. Both or neither.
+         */
+        ...optionalCoords,
       })
       .strict()
+      .superRefine(bothOrNeither)
       .optional(),
   })
   .strict()
@@ -441,8 +448,11 @@ export const courierSettingsBody = z
     parcelLengthCm: z.number().int().min(1).max(300),
     parcelWidthCm: z.number().int().min(1).max(300),
     parcelHeightCm: z.number().int().min(1).max(300),
+    /** The pickup point from the device's location ("Use my current location"), sent with address validation. Both or neither. */
+    ...optionalCoords,
   })
   .strict()
+  .superRefine(bothOrNeither)
 export type CourierSettingsBody = z.infer<typeof courierSettingsBody>
 
 export type CourierSettingsDto = {
@@ -453,7 +463,7 @@ export type CourierSettingsDto = {
   currency: string
   originCountries: string[]
   settings:
-    | (Omit<CourierSettingsBody, "state"> & { state: string; verified: boolean; formattedAddress: string | null; verifiedAt: string | null; updatedAt: string })
+    | (Omit<CourierSettingsBody, "state" | "lat" | "lng"> & { state: string; lat: number | null; lng: number | null; verified: boolean; formattedAddress: string | null; verifiedAt: string | null; updatedAt: string })
     | null
   /** Why shoppers don't see courier rates for this brand yet, when they don't. */
   blocker: string | null

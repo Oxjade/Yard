@@ -29,6 +29,7 @@ import { OrderSummaryAside, OrderSummaryDisclosure, type CheckoutTotals } from "
 import {
   chargeCurrencyFor,
   cityLine,
+  coordsOf,
   isChargeCurrency,
   parsePhone,
   paymentSummary,
@@ -36,6 +37,7 @@ import {
   validateAddress,
   validateContact,
   validatePayment,
+  withoutCoords,
   type AddressDraft,
   type ContactDraft,
   type FieldErrors,
@@ -216,9 +218,9 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   const quoteAddress = useMemo(
     () =>
       step >= 2 && contactOk && addressOk && quotePhone.length >= 6
-        ? { name: contact.name.trim(), phone: quotePhone, line1: [address.line1.trim(), address.line2.trim()].filter(Boolean).join(", "), city: cityLine(address.city, address.region), ...(address.postcode.trim() ? { postcode: address.postcode.trim().toUpperCase() } : {}) }
+        ? { name: contact.name.trim(), phone: quotePhone, line1: [address.line1.trim(), address.line2.trim()].filter(Boolean).join(", "), city: cityLine(address.city, address.region), ...(address.postcode.trim() ? { postcode: address.postcode.trim().toUpperCase() } : {}), ...(address.lat !== undefined && address.lng !== undefined ? { lat: address.lat, lng: address.lng } : {}) }
         : null,
-    [step, contactOk, addressOk, quotePhone, contact.name, address.line1, address.line2, address.city, address.region, address.postcode],
+    [step, contactOk, addressOk, quotePhone, contact.name, address.line1, address.line2, address.city, address.region, address.postcode, address.lat, address.lng],
   )
   const quote = useShippingQuote(lines, country, quoteCity, currency, { address: quoteAddress })
   const methodFor = (brandId: string): ShippingChoice => shipping[brandId] ?? "standard"
@@ -317,7 +319,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   function changeCountry(c: CountryCode) {
     if (c === country) return
     setShipTo(c)
-    setAddress((a) => ({ ...a, region: "", postcode: "" }))
+    // Coordinates were taken in the old country: they go too.
+    setAddress((a) => ({ ...withoutCoords(a), region: "", postcode: "" }))
   }
 
   function changeMethod(m: PaymentMethod) {
@@ -349,6 +352,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
           city: cityLine(address.city, address.region),
           postcode: address.postcode.trim().toUpperCase() || undefined,
           country,
+          ...coordsOf(address),
         },
         shipping: Object.fromEntries(bag.groups.map((g) => [g.brand.id, g.option ? (g.option.key ?? g.option.service) : methodFor(g.brand.id)])),
         quotes: quote.quotes ?? {},

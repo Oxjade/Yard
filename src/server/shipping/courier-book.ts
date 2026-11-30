@@ -170,7 +170,10 @@ async function rateToBook(provider: CourierProvider, order: OrderRow, choice: Co
   invalidateCourierSettings(order.brandId)
   const settings = await courierSettingsFor(order.brandId)
   if (!settings?.providerAddressCode) throw rule("Add and verify your pickup address in Studio › Shipping first.")
-  const to = await receiverFor(order)
+  const found = await receiverFor(order)
+  // The point the checkout quote placed the shopper at (their device location or the courier's
+  // geocode): a re-quote validates the same spot, not just the words.
+  const to = found && choice.receiver ? { ...found, lat: choice.receiver.lat, lng: choice.receiver.lng } : found
   if (!to) throw rule("This order's delivery address is incomplete, so the courier can't be booked. Add tracking by hand.")
   const items = ((order.items ?? []) as { productId: string; qty: number; unitMinor: number }[]).map((i) => ({ productId: i.productId, qty: i.qty, unitMinor: i.unitMinor, currency: order.currency }))
   const q = await quoteFor(provider, settings, s, items, to, now, { reuse: false })

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { CheckCircleIcon, TruckIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/dashboard/status-badge"
@@ -13,6 +13,8 @@ import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contract
 import { errorMessage, fieldErrors } from "@/lib/api/errors"
 import { getCourierSettings, saveCourierSettings, STUDIO_COURIER_KEY } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
+import { withoutCoords } from "@/components/market/checkout/rules"
+import { fillEmpty, UseMyLocation, useMyLocation, type LocationFix } from "@/components/location/use-my-location"
 
 /**
  * Studio › Shipping › Delivery providers › Courier pickup (docs/SHIPPING.md): where the courier
@@ -21,7 +23,17 @@ import { useApi } from "@/lib/api/use-api"
  * Enter in its fields saves it instead of the shipping settings.
  */
 
-type Draft = { contactName: string; phone: string; email: string; address: string; city: string; state: string; country: string; weight: string; length: string; width: string; height: string }
+/**
+ * `lat`/`lng`: the pickup point (from "Use my current location", or saved), sent with address
+ * validation; `geoCity` is the city they belong to, so typing another city drops them.
+ */
+type Draft = { contactName: string; phone: string; email: string; address: string; city: string; state: string; country: string; weight: string; length: string; width: string; height: string; lat?: number; lng?: number; geoCity?: string }
+
+/** Drops the coordinates once the address no longer matches where they were taken. */
+function keepCoords(d: Draft): Draft {
+  if (d.lat === undefined || d.lng === undefined) return d
+  return (d.geoCity ?? "").trim().toLowerCase() === d.city.trim().toLowerCase() && d.address.trim() ? d : withoutCoords(d)
+}
 
 const toDraft = (d: CourierSettingsDto | undefined): Draft => {
   const s = d?.settings
@@ -37,6 +49,7 @@ const toDraft = (d: CourierSettingsDto | undefined): Draft => {
     length: String(s?.parcelLengthCm ?? 30),
     width: String(s?.parcelWidthCm ?? 25),
     height: String(s?.parcelHeightCm ?? 10),
+    ...(s && s.lat !== null && s.lng !== null ? { lat: s.lat, lng: s.lng, geoCity: s.city } : {}),
   }
 }
 
@@ -65,6 +78,7 @@ function toBody(d: Draft): { body: CourierSettingsBody | null; errors: Record<st
       parcelLengthCm: dims[0],
       parcelWidthCm: dims[1],
       parcelHeightCm: dims[2],
+      ...(d.lat !== undefined && d.lng !== undefined ? { lat: d.lat, lng: d.lng } : {}),
     },
     errors,
   }
@@ -76,6 +90,21 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  // "Use my current location": fills the empty address fields only and keeps the point for the courier.
+  const fill = useCallback(
+    ({ lat, lng, address: a }: LocationFix) => {
+      if (a.country && a.country !== draft.country) {
+        return { ok: false as const, message: `Your location is outside ${countries[draft.country as CountryCode]?.name ?? draft.country}, where couriers collect. Type the pickup address instead.` }
+      }
+      const { values, message } = fillEmpty({ address: { label: "Street address", current: draft.address, next: a.line1 }, city: { label: "City", current: draft.city, next: a.city }, state: { label: "State", current: draft.state, next: a.region } }, a.approximate)
+      const next = { ...draft, ...values }
+      const samePlace = !a.city || next.city.trim().toLowerCase() === a.city.trim().toLowerCase()
+      setDraft(samePlace ? { ...next, lat, lng, geoCity: next.city } : next)
+      return { ok: true as const, message: samePlace ? message : `${message} Your location is in another city, so it isn't sent with this address.` }
+    },
+    [draft],
+  )
+  const locate = useMyLocation("brand", fill)
 
   // The saved values fill the fields once (and again after each save).
   const stamp = q.data ? `${brandId}:${q.data.settings?.updatedAt ?? "none"}` : null
@@ -94,7 +123,7 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
     )
   }
   const d = q.data
-  const set = (patch: Partial<Draft>) => setDraft((x) => ({ ...x, ...patch }))
+  const set = (patch: Partial<Draft>) => setDraft((x) => keepCoords({ ...x, ...patch }))
   const disabled = !canManage || saving
 
   async function save() {
@@ -171,6 +200,7 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
         <Field id="cp-country" label="Country" hint={`Couriers collect in ${d.originCountries.map((c) => countries[c as CountryCode]?.name ?? c).join(", ")}.`}>
           <Input id="cp-country" value={countries[draft.country as CountryCode]?.name ?? draft.country} readOnly className={inputClass} />
         </Field>
+        {canManage ? <UseMyLocation state={locate.state} busy={locate.busy} onStart={() => void locate.start()} disabled={disabled} className="md:col-span-2" /> : null}
         <Field id="cp-address" label="Street address" error={errors.address} className="md:col-span-2" hint="Street, number and area, as a courier would find it. Shoppers never see it.">
           <Input {...control("cp-address", errors.address, true)} value={draft.address} onChange={(e) => set({ address: e.target.value })} maxLength={300} autoComplete="street-address" className={inputClass} />
         </Field>

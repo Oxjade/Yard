@@ -18,6 +18,12 @@ export type CourierAddress = {
   city?: string
   state?: string
   country: string
+  /**
+   * Where the address is, when the person used their device's location (WGS84). Sent with address
+   * validation so the provider geocodes the exact spot, which is what gets local couriers offered.
+   */
+  lat?: number | null
+  lng?: number | null
 }
 
 /**

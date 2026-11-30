@@ -62,6 +62,60 @@ it is."), and say "about" when `approximate`. `message` is the website's sentenc
 build your own from the fields. It refreshes with the delivery (the `order.estimate` realtime event,
 or a re-read). The Live Activity payload is unchanged.
 
+## "Use my current location" for addresses
+
+Checkout's delivery address and Studio's courier pickup address have a **Use my current location**
+button. Ask for the location **only when it is tapped** (never on screen load), with high accuracy
+and a ~10 s timeout, then:
+
+**Reverse geocode: `POST /api/geo/reverse?as=shopper|brand`** (signed in: the shopper session, or a
+member of the active brand; same headers as every write). Body, strict:
+
+```json
+{ "lat": 6.4969, "lng": 3.3537 }   // WGS84 decimal degrees, JSON numbers, finite, -90..90 / -180..180, not 0,0
+```
+
+200:
+
+```json
+{
+  "line1": "12 Bode Thomas Street, Surulere" | null,  // street and number, then the area; null when unknown
+  "city": "Lagos" | null,
+  "region": "Lagos" | null,          // state / region as the address forms list it ("Federal Capital Territory")
+  "postcode": "101283" | null,
+  "country": "NG" | null,            // ISO 3166-1 alpha-2
+  "approximate": false               // true: no street known (area or city only) — ask the person to type the street
+}
+```
+
+Errors: 400 `validation` (bad coordinates, `fields.lat`/`fields.lng`), 401, 404 `not_found` "We
+couldn't find an address at your location. Type your address instead.", 429 (10 a minute and 100 a
+day per person). Fill **only empty fields** and say so ("Filled from your location — check it."),
+never overwrite what the person typed. If `country` differs from the chosen delivery country, don't
+fill: tell them. Show the states: asking permission, locating, looking up, denied ("Location is off
+— type your address instead."), failed, filled.
+
+**Send the coordinates with the address** (optional; both or neither, same validation as above), so
+the courier places it exactly — that is what gets local bike couriers offered:
+
+- `POST /api/shipping/quote` → `address.lat`, `address.lng`;
+- `POST /api/checkout` → `shipTo.lat`, `shipTo.lng` (send exactly what the quote sent, or the held
+  courier price isn't found again);
+- `PUT /api/studio/shipping/courier` → `lat`, `lng` (the pickup point); `GET` returns
+  `settings.lat`/`settings.lng` (null when unknown) — send them back on a re-save unless the city changed.
+
+Drop the coordinates when the person changes the city or clears the street afterwards. Older
+servers refuse unknown fields with 400, so only send them to a server that has this endpoint.
+
+**Privacy.** The device location is used only when the person taps the button. The server sends
+an approximate point (snapped to a ~50 m grid) to OpenStreetMap Nominatim to look up the address
+words (`YARD_GEOCODER=off` turns this off; Yard's own city list answers instead), caches the answer
+per grid cell, and doesn't store or log the coordinates with the person. Coordinates sent with an
+address go to the courier service (Shipbubble) with that address, and are kept only where courier
+delivery needs them: the courier quote (`courier_quotes.receiver_lat/lng`) and the order's courier
+choice for the shopper; `courier_settings.pickup_lat/lng` for a brand's pickup point. The order's
+stored delivery address doesn't include them.
+
 ## Google / Apple / Auth0 sign-in (Custom Tab hand-off)
 
 Google refuses OAuth inside embedded WebViews, so the app signs in through a Custom Tab, whose

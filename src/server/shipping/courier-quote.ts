@@ -23,7 +23,8 @@ import type { QuoteOption } from "./providers/types"
  * the price shown is the price charged.
  */
 
-export type ShopperAddress = { name: string; email: string; phone: string; line1: string; city: string; region?: string; postcode?: string; country: string }
+/** `lat`/`lng`: the shopper's device location, when they filled the address from it ("Use my current location"). */
+export type ShopperAddress = { name: string; email: string; phone: string; line1: string; city: string; region?: string; postcode?: string; country: string; lat?: number; lng?: number }
 
 type SettingsRow = typeof courierSettings.$inferSelect
 
@@ -59,12 +60,16 @@ export const oneLineAddress = (a: { line1: string; city: string; region?: string
 
 /** The provider's code for the shopper's address, and where it geocoded it (when it said). */
 async function receiverCode(p: CourierProvider, a: CourierAddress, fresh = false): Promise<ReceiverHit> {
-  const key = quoteCacheKey([p.id, a.name.toLowerCase(), a.email.toLowerCase(), a.phone.replace(/\D/g, ""), a.address.toLowerCase().replace(/\s+/g, " ")])
+  // Coordinates are part of the address: the same words at another spot validate (and price) again.
+  const at = a.lat != null && a.lng != null ? `${a.lat.toFixed(5)},${a.lng.toFixed(5)}` : ""
+  const key = quoteCacheKey([p.id, a.name.toLowerCase(), a.email.toLowerCase(), a.phone.replace(/\D/g, ""), a.address.toLowerCase().replace(/\s+/g, " "), at])
   const hit = receiverCodes.get(key)
   if (hit && !fresh && Date.now() - hit.at < RECEIVER_TTL) return hit
   const v = await p.validateAddress(a)
   if (receiverCodes.size > 5000) receiverCodes.clear()
-  const next = { code: v.code, lat: v.lat ?? null, lng: v.lng ?? null, at: Date.now() }
+  // Where the provider geocoded it, else where the shopper's device said they are.
+  const geo = v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : { lat: null, lng: null }
+  const next = { code: v.code, ...geo, at: Date.now() }
   receiverCodes.set(key, next)
   return next
 }
@@ -172,7 +177,7 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
 }
 
 /** The receiver as the provider takes it. */
-export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name, email: a.email, phone: a.phone, address: oneLineAddress(a), city: a.city, state: a.region, country: a.country })
+export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name, email: a.email, phone: a.phone, address: oneLineAddress(a), city: a.city, state: a.region, country: a.country, ...(a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : {}) })
 
 /** A fresh stored quote for the same request, else a new one from the provider (stored). */
 export async function quoteFor(provider: CourierProvider, settings: SettingsRow, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean } = {}): Promise<StoredQuote> {

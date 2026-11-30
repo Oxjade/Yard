@@ -11,6 +11,9 @@ export type StartCheckoutRequest = {
     postalCode?: string
     country: string
     phone?: string
+    /** The device location, when the address was filled from it ("Use my current location"): sent to the courier, not stored on the order. Both or neither. */
+    lat?: number
+    lng?: number
   }
   /** `option`: the chosen option's key when it isn't the service itself (a live courier rate, "c:{courier}:{service}"). */
   shipping: { brandId: string; service: "standard" | "express" | "pickup"; option?: string }[]

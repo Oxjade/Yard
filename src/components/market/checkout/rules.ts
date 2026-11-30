@@ -40,7 +40,31 @@ export const countryRules: Record<CountryCode, CountryRules> = {
 /* ---------- Draft shapes ---------- */
 
 export type ContactDraft = { name: string; email: string; phone: string }
-export type AddressDraft = { line1: string; line2: string; city: string; region: string; postcode: string; landmark: string }
+/**
+ * `lat`/`lng`: the device location, kept with the address when the shopper filled it from there
+ * ("Use my current location") and sent on to the courier; `geoCity` is the city they were filled
+ * with, so typing another city (or clearing the street) drops coordinates that no longer match.
+ */
+export type AddressDraft = { line1: string; line2: string; city: string; region: string; postcode: string; landmark: string; lat?: number; lng?: number; geoCity?: string }
+
+/** The address with its coordinates dropped once it no longer matches where they were taken. */
+export function keepCoordsIfSamePlace(a: AddressDraft): AddressDraft {
+  if (a.lat === undefined || a.lng === undefined) return a
+  const sameCity = (a.geoCity ?? "").trim().toLowerCase() === a.city.trim().toLowerCase()
+  return sameCity && a.line1.trim() ? a : withoutCoords(a)
+}
+
+/** The address without device coordinates. */
+export function withoutCoords<T extends { lat?: number; lng?: number; geoCity?: string }>(a: T): T {
+  const rest = { ...a }
+  delete rest.lat
+  delete rest.lng
+  delete rest.geoCity
+  return rest
+}
+
+/** `{ lat, lng }` when the address carries device coordinates, else `{}` (spread into request bodies). */
+export const coordsOf = (a: AddressDraft): { lat?: number; lng?: number } => (a.lat !== undefined && a.lng !== undefined ? { lat: a.lat, lng: a.lng } : {})
 export type PaymentMethod = CheckoutInput["paymentMethod"]
 /** Only how the shopper will pay: card details are typed on the provider's page (Paystack or Bachs), never on Yard. */
 export type PaymentDraft = { method: PaymentMethod }

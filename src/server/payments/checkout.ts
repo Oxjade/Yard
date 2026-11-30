@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, lt, ne } from "drizzle-orm"
 import { z } from "zod"
 import { safeId, safeLine } from "@/lib/api/contracts/common"
 import { SHIPPING_SERVICES } from "@/lib/api/contracts/enums"
+import { bothOrNeither, optionalCoords } from "@/lib/api/contracts/geo"
 import type { ShopperActor } from "../auth/dal"
 import { chargesConfigForClient, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
 import { checkDropLimit, releaseDropClaims } from "../drops"
@@ -96,8 +97,11 @@ export const startCheckoutBody = z
           .trim()
           .regex(/^\+?[0-9 ()-]{6,24}$/, { error: "Enter a phone number." })
           .optional(),
+        /** The device location, when the shopper filled the address from it: goes to the courier, not onto the order. Both or neither. */
+        ...optionalCoords,
       })
-      .strict(),
+      .strict()
+      .superRefine(bothOrNeither),
     /** One delivery choice per brand in the cart. */
     shipping: z
       .array(
@@ -302,7 +306,13 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // The address as checkout's delivery step quoted it, so a live courier price held for this
   // shopper is found again (docs/SHIPPING.md). No phone: no courier rates.
   const t = body.shipTo
-  const address = t.phone ? { name: t.name, email: actor.email, phone: t.phone, line1: [t.line1, t.line2].filter(Boolean).join(", "), city: t.city, region: t.region, postcode: t.postalCode, country: to } : null
+  const at = t.lat !== undefined && t.lng !== undefined ? { lat: t.lat, lng: t.lng } : {}
+  const address = t.phone ? { name: t.name, email: actor.email, phone: t.phone, line1: [t.line1, t.line2].filter(Boolean).join(", "), city: t.city, region: t.region, postcode: t.postalCode, country: to, ...at } : null
+  // The order keeps the address, not the coordinates: they reach the courier through the quote
+  // (courier_quotes.receiver_lat/lng and the order's courier choice).
+  const shipTo = { ...t }
+  delete shipTo.lat
+  delete shipTo.lng
   const priced = await Promise.all(
     groups.map(async (g) => {
       const q = await quoteGroup(g, to, body.shipTo.city, currency, now, address)
@@ -373,7 +383,7 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
         totalMinor,
         holdKey: checkoutId,
         groups: groupsWithCharges,
-        shipTo: body.shipTo,
+        shipTo,
         cartId,
         expiresAt: new Date(now + cfg.holdMinutes * 60_000),
       })
@@ -405,7 +415,7 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       customerId: actor.userId,
       currency,
       groups: groupsWithCharges.map(({ brandName: _n, ...g }) => g),
-      shipTo: body.shipTo,
+      shipTo,
     })
     const [c] = await tx.update(checkouts).set({ orderIds: orders.orderIds, reference: orders.reference, updatedAt: new Date() }).where(eq(checkouts.id, checkoutId)).returning()
     await tx.insert(payments).values({
