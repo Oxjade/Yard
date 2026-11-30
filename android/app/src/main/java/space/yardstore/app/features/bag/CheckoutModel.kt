@@ -167,6 +167,8 @@ class CheckoutModel(
             postcode = draft.postcode
             if (BagMarkets.isSupported(draft.country)) country = draft.country.uppercase()
         }
+        // Checkout delivers only inside Yard's delivery area: a shopper browsing as the US starts on Nigeria.
+        country = DeliveryArea.checkoutCountry(country, deliveryCountries)
     }
 
     // endregion
@@ -174,6 +176,13 @@ class CheckoutModel(
     // region Derived
 
     val countryInfo: BagCountry get() = BagMarkets.country(country)
+    /** Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads). */
+    val deliveryCountries: List<String> get() = options?.area ?: BagCheckoutOptions.cached?.area ?: DeliveryArea.DEFAULT
+    /** The Country field: a fixed "Nigeria" with its note, or a picker of the area's countries. */
+    val countryField: DeliveryArea.CountryField get() = DeliveryArea.countryField(deliveryCountries)
+
+    /** "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (a brand's own gap inside the area). */
+    fun brandGapMessage(brand: String): String = DeliveryArea.brandGapMessage(brand, countryInfo.name, deliveryCountries)
     val provider: String get() = options?.provider ?: "paystack"
     val providerName: String get() = BagMarkets.providerName(provider)
     val optionsReady: Boolean get() = options != null || optionsFailed
@@ -301,7 +310,7 @@ class CheckoutModel(
                 val q = quote(g.brandId) ?: return "Shipping isn't ready for every brand yet."
                 if (q.unavailable || q.option(choices[g.brandId]) == null) {
                     if (q.shipsByCourier) return "$brand ships by courier. ${q.reason ?: "Its courier price isn't ready yet."}"
-                    return "$brand doesn't ship to ${countryInfo.name}. Remove its pieces or change the delivery country."
+                    return brandGapMessage(brand)
                 }
             }
             return null
@@ -390,7 +399,7 @@ class CheckoutModel(
      * the courier when the city is the found one. Returns what to say.
      */
     fun fillFromLocation(fix: GeoFix): LocateFill {
-        val result = AddressLocate.fillCheckout(fix, countryInfo, line1, city, region, postcode)
+        val result = AddressLocate.fillCheckout(fix, countryInfo, line1, city, region, postcode, area = deliveryCountries)
         if (result is LocateFill.Filled) {
             result.values["line1"]?.let { line1Value = it }
             result.values["city"]?.let { cityValue = it }
@@ -408,7 +417,7 @@ class CheckoutModel(
     }
 
     fun changeCountry(code: String) {
-        if (code == country) return
+        if (code == country || !DeliveryArea.deliversTo(code, deliveryCountries)) return
         clearCoords()
         country = code
         region = ""
@@ -422,8 +431,18 @@ class CheckoutModel(
 
     suspend fun loadOptions() {
         try {
-            options = api.get<BagCheckoutOptions>("/api/checkout/options")
+            val loaded = api.get<BagCheckoutOptions>("/api/checkout/options")
+            options = loaded
+            BagCheckoutOptions.cached = loaded
             optionsFailed = false
+            // The area may differ from what checkout started with: keep the country inside it.
+            val inArea = DeliveryArea.checkoutCountry(country, loaded.area)
+            if (inArea != country) {
+                clearCoords()
+                country = inArea
+                region = ""
+                postcode = ""
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

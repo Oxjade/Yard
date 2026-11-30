@@ -43,6 +43,7 @@ class CheckoutModelTest {
     private val models = mutableListOf<CheckoutModel>()
 
     @Before fun setUp() {
+        BagCheckoutOptions.cached = null
         Dispatchers.setMain(dispatcher)
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -73,6 +74,7 @@ class CheckoutModelTest {
     }
 
     @After fun tearDown() {
+        BagCheckoutOptions.cached = null
         models.forEach { it.cancelPolling() }
         server.shutdown()
         Dispatchers.resetMain()
@@ -116,7 +118,10 @@ class CheckoutModelTest {
     private fun bodiesFor(path: String) = synchronized(requests) { requests.filter { it.first.path.orEmpty().substringBefore('?') == path }.map { it.second } }
 
     @Test fun validationFollowsCountryRules() = runTest(dispatcher) {
+        // A deployment that delivers to the UK too, so the checkout can switch to it.
+        options = MockResponse().setBody("""{"mode":"live","provider":"paystack","currencies":["NGN"],"deliveryCountries":["NG","GB"]}""")
         val m = newModel()
+        m.loadOptions()
         assertEquals(setOf("name", "phone", "line1", "city", "region"), m.localErrors.keys)
         assertNull(m.error("name")) // nothing shows before the first attempt
         m.fillNigeria()
@@ -154,7 +159,8 @@ class CheckoutModelTest {
     @Test fun unavailableBrandBlocksPay() = runTest(dispatcher) {
         cart = MockResponse().setBody(BagFixtures.CART_NG)
         val m = ready()
-        assertEquals("Lagos Uniform doesn't ship to Nigeria. Remove its pieces or change the delivery country.", m.shippingBlock)
+        // A brand's own gap inside Yard's delivery area (Nigeria alone): "doesn't ship to Nigeria".
+        assertEquals("Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue.", m.shippingBlock)
         m.pay()
         waitFor { m.placeError != null }
         assertEquals(m.shippingBlock, m.placeError)
@@ -462,7 +468,7 @@ class CheckoutModelTest {
         val m = newModel()
         val fix = GeoFix(5.6, -0.19, GeoAddress("Oxford Street", "Accra", "Greater Accra", null, "GH"))
         val r = m.fillFromLocation(fix)
-        assertEquals(LocateFill.Refused("Your location is in Ghana, not Nigeria. Change the country above if you're sending it there, or type your address."), r)
+        assertEquals(LocateFill.Refused("Your location is in Ghana, not Nigeria. Yard delivers within Nigeria only for now. Type the delivery address in Nigeria instead."), r)
         assertEquals("", m.line1)
         assertNull(m.lat)
     }

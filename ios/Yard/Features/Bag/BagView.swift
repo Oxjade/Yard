@@ -18,6 +18,8 @@ struct BagView: View {
     @State private var removedTaps: Int = 0
     /// VAT and the buyer service fee the server charges (GET /api/checkout/options `charges`).
     @State private var charges: ChargesConfig = .defaults
+    /// Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads).
+    @State private var deliveryCountries: [String] = DeliveryArea.defaultCountries
 
     init() {
         _quotes = State(initialValue: BagQuoteLoader())
@@ -41,7 +43,11 @@ struct BagView: View {
                 if saved != shipTo { shipTo = saved }
             }
             .task { await cart.load() }
-            .task { charges = await BagCheckoutOptions.loadCharges() }
+            .task {
+                let options = await BagCheckoutOptions.loadShared()
+                charges = options?.charges ?? .defaults
+                deliveryCountries = options?.deliveryCountries ?? DeliveryArea.defaultCountries
+            }
             .task(id: quoteKey) { await loadQuotes() }
             .onChange(of: shipTo) { _, newValue in
                 BagMarkets.shipTo = newValue
@@ -115,7 +121,8 @@ struct BagView: View {
                         currency: c.currency,
                         quote: quote,
                         isLoading: quotes.isLoading,
-                        countryName: BagMarkets.country(shipTo).name
+                        countryName: BagMarkets.country(shipTo).name,
+                        outsideLine: outsideLine
                     )
                     .listRowBackground(Color.yard.surface)
                     .listRowSeparatorTint(Color.yard.line)
@@ -234,6 +241,12 @@ struct BagView: View {
         Charges.compute(itemsMinor: c.subtotalMinor, deliveryMinor: shippingTotal(c) ?? 0, currency: c.currency, country: shipTo, config: charges)
     }
 
+    /// "Delivers within Nigeria only for now" when Yard doesn't deliver to the bag's country, else nil.
+    /// Information, not an error: the bag keeps working and checkout takes an address inside the area.
+    private var outsideLine: String? {
+        DeliveryArea.outsideLine(country: shipTo, area: deliveryCountries)
+    }
+
     /// A courier brand's parcel waits for the address (priced at checkout).
     private func shippingAtCheckout(_ c: Cart) -> Bool {
         c.groups.contains { quotes.quote(for: $0.brandId)?.isPricedAtCheckout == true }
@@ -255,7 +268,7 @@ struct BagView: View {
                     }
                 } else if quotes.isLoading {
                     Skeleton(shape: .capsule).frame(width: 56, height: 14)
-                } else if shippingAtCheckout(c) {
+                } else if shippingAtCheckout(c) || outsideLine != nil {
                     Text("At checkout").font(.yardCallout).foregroundStyle(Color.yard.ink2)
                 } else {
                     Text("—").font(.yardBodyEmphasis).foregroundStyle(Color.yard.ink3)
@@ -279,7 +292,9 @@ struct BagView: View {
         let b = breakdown(c)
         let vat = Charges.vatNote(applies: b.vatRateBps > 0, configuredBps: charges.vatRateBps).map { $0 + " " } ?? ""
         let country = BagMarkets.country(shipTo).name
-        let where_ = shippingAtCheckout(c) ? "Shipping to \(country) is priced at checkout." : "Shipping priced for delivery to \(country)."
+        let where_ = outsideLine != nil
+            ? "Shipping is priced at checkout, for a delivery address in \(DeliveryArea.names(deliveryCountries))."
+            : shippingAtCheckout(c) ? "Shipping to \(country) is priced at checkout." : "Shipping priced for delivery to \(country)."
         return "\(vat)\(where_) Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees."
     }
 
@@ -502,6 +517,8 @@ struct BagGroupFooter: View {
     let quote: BagGroupQuote?
     let isLoading: Bool
     let countryName: String
+    /// "Delivers within Nigeria only for now" when Yard doesn't deliver to the bag's country.
+    var outsideLine: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
@@ -519,7 +536,13 @@ struct BagGroupFooter: View {
 
     @ViewBuilder
     private var shipping: some View {
-        if let quote {
+        if let outsideLine {
+            // Outside Yard's delivery area: a quiet line, never "Doesn't ship to …" or "Remove its pieces".
+            Label(outsideLine, systemImage: "truck.box")
+                .font(.yardCaption)
+                .foregroundStyle(Color.yard.ink2)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let quote {
             if quote.isPricedAtCheckout && quote.option(for: nil) == nil {
                 // Ships by courier: the courier prices the parcel once the address is in.
                 HStack {

@@ -39,7 +39,8 @@
 - `GET /api/cart?currency=&to=&city=` (via `CartStore` for lines; again via `BagQuoteLoader` for the
   per-brand quote with estimates — the shared `ShippingOption` has no `estimate`)
 - `PATCH /api/cart/lines/{variantId}`, `DELETE /api/cart/lines/{variantId}` (through `CartStore`)
-- `GET /api/checkout/options` (mode, provider, charge currencies, `charges`: VAT + service fee config)
+- `GET /api/checkout/options` (mode, provider, charge currencies, `charges`: VAT + service fee config,
+  `deliveryCountries`: where Yard delivers, `["NG"]` when absent — see DeliveryArea.swift)
 - `POST /api/shipping/quote` (to, city, currency, groups[] of the courier brands, `address` = the
   same name/phone/line1/city/postcode Pay sends as `shipTo`, so the courier price held is the one charged)
 - `POST /api/checkout` (idempotencyKey, currency, shipTo, shipping[] = { brandId, service, option? }
@@ -73,3 +74,11 @@ postcode rules, charge currency, payment methods, arrival formatting, persisted 
 - No "Saved for later" strip under the bag (website has one) and no landmark field (not sent to the server).
 - Paystack's callback is an https page, so `ASWebAuthenticationSession` can't auto-close on iOS 17.0;
   SFSafariViewController + polling is used instead.
+
+## Delivery area (Nigeria only for now)
+
+`DeliveryArea.swift` ports the website's `src/lib/delivery-area.ts`. Outside `deliveryCountries` the bag
+and product page show "Delivers within Nigeria only for now" (shipping "At checkout", never "Doesn't ship
+to …" or "Remove its pieces"); checkout offers only the area's countries — one country is a fixed
+"Nigeria" with "Yard delivers within Nigeria only for now." under it. A brand's own gap inside the area
+keeps "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue."

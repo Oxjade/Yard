@@ -201,11 +201,17 @@ struct CheckoutView: View {
 
     private var addressSection: some View {
         let rules = model.countryInfo
-        return CheckoutSection(title: "Delivery address", subtitle: "Changing the country updates shipping prices and payment options.") {
-            CheckoutMenuField(label: "Country", value: rules.name, error: nil) {
-                Picker("Country", selection: Binding(get: { model.country }, set: { model.changeCountry($0) })) {
-                    ForEach(BagMarkets.countries) { c in
-                        Text(c.name).tag(c.code)
+        let countryField = model.countryField
+        return CheckoutSection(title: "Delivery address", subtitle: nil) {
+            if let fixed = countryField.fixed {
+                // One country in Yard's delivery area: a fixed value with the note under it, never a one-item menu.
+                CheckoutFixedField(label: "Country", value: BagMarkets.country(fixed).name, hint: countryField.note)
+            } else {
+                CheckoutMenuField(label: "Country", value: rules.name, error: nil, hint: countryField.note) {
+                    Picker("Country", selection: Binding(get: { model.country }, set: { model.changeCountry($0) })) {
+                        ForEach(countryField.options, id: \.self) { code in
+                            Text(BagMarkets.country(code).name).tag(code)
+                        }
                     }
                 }
             }
@@ -280,6 +286,7 @@ struct CheckoutView: View {
                     selected: model.choices[group.brandId],
                     isLoading: model.quotes.isLoading,
                     countryName: model.countryInfo.name,
+                    gapMessage: model.brandGapMessage(model.brandName(for: group)),
                     courier: model.courierState(for: group.brandId),
                     onSelect: { key in
                         withAnimation(Motion.snappy) { model.choices[group.brandId] = key }
@@ -647,14 +654,16 @@ struct CheckoutMenuField<Options: View>: View {
     var isPlaceholder: Bool = false
     var optional: Bool = false
     let error: String?
+    var hint: String? = nil
     @ViewBuilder let picker: () -> Options
 
-    init(label: String, value: String, isPlaceholder: Bool = false, optional: Bool = false, error: String?, @ViewBuilder picker: @escaping () -> Options) {
+    init(label: String, value: String, isPlaceholder: Bool = false, optional: Bool = false, error: String?, hint: String? = nil, @ViewBuilder picker: @escaping () -> Options) {
         self.label = label
         self.value = value
         self.isPlaceholder = isPlaceholder
         self.optional = optional
         self.error = error
+        self.hint = hint
         self.picker = picker
     }
 
@@ -684,7 +693,30 @@ struct CheckoutMenuField<Options: View>: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(Text("\(label), \(value)"))
-            CheckoutFieldMessage(error: error, hint: nil)
+            CheckoutFieldMessage(error: error, hint: hint)
+        }
+    }
+}
+
+/// Label + a value that can't be changed here (the checkout's only delivery country), with a note.
+struct CheckoutFixedField: View {
+    let label: String
+    let value: String
+    let hint: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            CheckoutFieldLabel(label: label, optional: false)
+            Text(value)
+                .font(.yardBody)
+                .foregroundStyle(Color.yard.ink)
+                .lineLimit(1)
+                .padding(.horizontal, Spacing.m)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("\(label), \(value)"))
+            CheckoutFieldMessage(error: nil, hint: hint)
         }
     }
 }
@@ -856,6 +888,8 @@ struct CheckoutBrandShipping: View {
     let selected: String?
     let isLoading: Bool
     let countryName: String
+    /// "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (CheckoutModel.brandGapMessage).
+    var gapMessage: String? = nil
     var courier: BagCourierState = .notCourier
     let onSelect: (String) -> Void
     var onRetry: () -> Void = {}
@@ -913,7 +947,7 @@ struct CheckoutBrandShipping: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             YardButton("Retry", style: .secondary, size: .small, fullWidth: false, action: onRetry)
                         } else {
-                            Text("\(brandName) doesn't ship to \(countryName). Remove its pieces or change the delivery country.")
+                            Text(gapMessage ?? "\(brandName) doesn't ship to \(countryName). Remove its pieces or change the delivery country.")
                                 .font(.yardCallout)
                                 .foregroundStyle(Color.yard.ink)
                             if let reason = quote.reason, !reason.isEmpty {

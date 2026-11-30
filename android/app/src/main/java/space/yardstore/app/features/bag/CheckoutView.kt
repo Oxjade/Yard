@@ -405,20 +405,28 @@ internal fun CheckoutAddressSection(model: CheckoutModel, locateState: LocateSta
     val focus = LocalFocusManager.current
     val next = { focus.moveFocus(FocusDirection.Down); Unit }
     val errors = model.localErrors
+    val countryField = model.countryField
     CheckoutSection(
         title = "Delivery address",
-        subtitle = "Changing the country updates shipping prices and payment options.",
+        subtitle = null,
         step = 2,
         done = listOf("line1", "city", "region", "postcode").none { it in errors },
     ) {
-        CheckoutMenuField(
-            label = "Country",
-            value = rules.name,
-            error = null,
-            options = BagMarkets.countries.map { it.code to it.name },
-            selected = model.country,
-            onSelect = model::changeCountry,
-        )
+        val fixed = countryField.fixed
+        if (fixed != null) {
+            // One country in Yard's delivery area: a fixed value with the note under it, never a one-item menu.
+            CheckoutFixedField(label = "Country", value = BagMarkets.country(fixed).name, hint = countryField.note)
+        } else {
+            CheckoutMenuField(
+                label = "Country",
+                value = rules.name,
+                error = null,
+                options = countryField.options.map { it to BagMarkets.country(it).name },
+                selected = model.country,
+                onSelect = model::changeCountry,
+                hint = countryField.note,
+            )
+        }
         if (locateState != null) {
             UseMyLocationRow(locateState, onStart = {})
         } else {
@@ -483,6 +491,7 @@ private fun CheckoutShippingSection(model: CheckoutModel, cart: Cart, onRemoveBr
                     selected = model.choices[group.brandId],
                     isLoading = model.quotes.isLoading,
                     countryName = model.countryInfo.name,
+                    gapMessage = model.brandGapMessage(model.brandName(group)),
                     courier = model.courierState(group.brandId),
                     onSelect = { model.choose(group.brandId, it) },
                     onRetry = { scope.launch { model.loadCourierQuotes() } },
@@ -764,6 +773,7 @@ fun CheckoutMenuField(
     onSelect: (String) -> Unit,
     isPlaceholder: Boolean = false,
     optional: Boolean = false,
+    hint: String? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radius.small)
@@ -797,7 +807,28 @@ fun CheckoutMenuField(
                 onSelect(it)
             })
         }
-        CheckoutFieldMessage(error, null)
+        CheckoutFieldMessage(error, hint)
+    }
+}
+
+/** Label + a value that can't be changed here (the checkout's only delivery country), with a note. */
+@Composable
+fun CheckoutFixedField(label: String, value: String, hint: String?) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        CheckoutFieldLabel(label, false)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(Radius.small))
+                .background(Color.yard.surface2)
+                .padding(horizontal = Spacing.m)
+                .semantics(mergeDescendants = true) { contentDescription = "$label, $value" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(value, style = YardFonts.body, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        CheckoutFieldMessage(null, hint)
     }
 }
 
@@ -912,6 +943,8 @@ fun CheckoutBrandShipping(
     onRemove: () -> Unit,
     courier: BagCourierState = BagCourierState.NotCourier,
     onRetry: () -> Unit = {},
+    /** "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (CheckoutModel.brandGapMessage). */
+    gapMessage: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -956,7 +989,7 @@ fun CheckoutBrandShipping(
                             Text("$brandName ships by courier. ${quote.reason.orEmpty()}", style = YardFonts.callout, color = Color.yard.ink)
                             YardButton("Retry", style = YardButtonStyle.Secondary, size = YardButtonSize.Small, fullWidth = false, onClick = onRetry)
                         } else {
-                            Text("$brandName doesn't ship to $countryName. Remove its pieces or change the delivery country.", style = YardFonts.callout, color = Color.yard.ink)
+                            Text(gapMessage ?: "$brandName doesn't ship to $countryName. Remove its pieces or change the delivery country.", style = YardFonts.callout, color = Color.yard.ink)
                             val reason = quote.reason
                             if (!reason.isNullOrEmpty()) Text(reason, style = YardFonts.caption, color = Color.yard.ink3)
                         }

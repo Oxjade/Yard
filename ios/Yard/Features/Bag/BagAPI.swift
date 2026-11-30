@@ -374,33 +374,50 @@ struct BagCheckoutOptions: Decodable, Sendable {
     /// The VAT rate and buyer service fee the server charges (src/lib/charges.ts); an older server
     /// sends none: the defaults.
     let charges: ChargesConfig
+    /// Where Yard delivers (DeliveryArea.swift); an older server sends none: Nigeria.
+    let deliveryCountries: [String]
 
-    enum CodingKeys: String, CodingKey { case mode, provider, currencies, charges }
+    enum CodingKeys: String, CodingKey { case mode, provider, currencies, charges, deliveryCountries }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mode = c.lenient(.mode, "live")
         provider = c.lenient(.provider, "paystack")
         currencies = c.lenient(.currencies, ["NGN"])
         charges = c.lenient(.charges, ChargesConfig.defaults)
+        deliveryCountries = DeliveryArea.countries(from: c.lenientOptional(.deliveryCountries, as: [String].self))
     }
 
-    init(mode: String, provider: String, currencies: [String], charges: ChargesConfig = .defaults) {
+    init(mode: String, provider: String, currencies: [String], charges: ChargesConfig = .defaults, deliveryCountries: [String] = DeliveryArea.defaultCountries) {
         self.mode = mode
         self.provider = provider
         self.currencies = currencies
         self.charges = charges
+        self.deliveryCountries = DeliveryArea.countries(from: deliveryCountries)
     }
 
-    /// The charges config for the bag (no payment state needed); the defaults when it can't load.
+    /// The options for the bag and product page (no payment state needed), loaded once; nil when they can't load.
+    @MainActor
+    static func loadShared() async -> BagCheckoutOptions? {
+        if let cached { return cached }
+        guard let options = try? await APIClient.shared.get("/api/checkout/options", as: BagCheckoutOptions.self) else { return nil }
+        cached = options
+        return options
+    }
+
+    /// The charges config for the bag; the defaults when it can't load.
     @MainActor
     static func loadCharges() async -> ChargesConfig {
-        if let cached = cachedCharges { return cached }
-        guard let options = try? await APIClient.shared.get("/api/checkout/options", as: BagCheckoutOptions.self) else { return .defaults }
-        cachedCharges = options.charges
-        return options.charges
+        await loadShared()?.charges ?? .defaults
     }
 
-    @MainActor private static var cachedCharges: ChargesConfig?
+    /// Where Yard delivers; Nigeria when the options can't load (the server refuses anywhere else anyway).
+    @MainActor
+    static func loadDeliveryCountries() async -> [String] {
+        await loadShared()?.deliveryCountries ?? DeliveryArea.defaultCountries
+    }
+
+    /// The last options loaded (the checkout refreshes it).
+    @MainActor static var cached: BagCheckoutOptions?
 
     /// The server's PAYMENTS_OFF_MESSAGE (src/server/payments/config.ts); POST /api/checkout answers
     /// 503 with the same words while payments are off.

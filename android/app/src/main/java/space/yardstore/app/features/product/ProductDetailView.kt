@@ -832,7 +832,7 @@ private fun ProductDeliveryCard(product: Product, model: ProductDetailModel, onM
             }
 
             val e = model.estimate
-            if (e != null && !e.unavailable) {
+            if (e != null && !e.unavailable && model.outsideDeliveryLine == null) {
                 Text("Estimates, not guarantees. They skip weekends and public holidays.", style = YardFonts.caption, color = Color.yard.ink3)
             }
         }
@@ -844,7 +844,10 @@ private fun ColumnScope.ProductDeliveryEstimateRows(product: Product, model: Pro
     val cart = LocalCartStore.current
     val country = ProductDetailModel.countryName(model.estimateCountry)
     val e = model.estimate
+    val outside = model.outsideDeliveryLine
     when {
+        // Outside Yard's delivery area: information, not "Doesn't ship to United States".
+        outside != null && !model.estimateLoading -> ProductDetailRow(Icons.Outlined.LocalShipping, outside)
         model.estimateLoading && e == null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             Icon(Icons.Outlined.LocalShipping, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(18.dp))
             Skeleton(Modifier.size(width = 200.dp, height = 14.dp), cornerRadius = 6.dp)

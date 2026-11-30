@@ -100,11 +100,17 @@ final class CheckoutModel {
             postcode = draft.postcode
             if BagMarkets.isSupported(draft.country) { country = draft.country }
         }
+        // Checkout delivers only inside Yard's delivery area: a shopper browsing as the US starts on Nigeria.
+        country = DeliveryArea.checkoutCountry(country, area: deliveryCountries)
     }
 
     // MARK: Derived
 
     var countryInfo: BagCountry { BagMarkets.country(country) }
+    /// Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads).
+    var deliveryCountries: [String] { options?.deliveryCountries ?? BagCheckoutOptions.cached?.deliveryCountries ?? DeliveryArea.defaultCountries }
+    /// The Country field: a fixed "Nigeria" with its note, or a picker of the area's countries.
+    var countryField: (options: [String], fixed: String?, note: String) { DeliveryArea.countryField(deliveryCountries) }
     var provider: String { options?.provider ?? "paystack" }
     var providerName: String { BagMarkets.providerName(provider) }
     var optionsReady: Bool { options != nil || optionsFailed }
@@ -223,10 +229,15 @@ final class CheckoutModel {
                 if q.courierAtCheckout {
                     return "\(brand) ships by courier. \(q.reason ?? "Its courier price isn't ready yet.")"
                 }
-                return "\(brand) doesn't ship to \(countryInfo.name). Remove its pieces or change the delivery country."
+                return brandGapMessage(brand)
             }
         }
         return nil
+    }
+
+    /// "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (a brand's own gap inside the area).
+    func brandGapMessage(_ brand: String) -> String {
+        DeliveryArea.brandGapMessage(brand: brand, countryName: countryInfo.name, area: deliveryCountries)
     }
 
     func brandName(for group: CartGroup) -> String {
@@ -314,7 +325,7 @@ final class CheckoutModel {
     /// "Use my current location": fills the empty address fields only and keeps the coordinates for
     /// the courier when the city is the found one. Returns what to say.
     func fillFromLocation(_ fix: GeoFix) -> LocateFill {
-        let result = AddressLocate.fillCheckout(fix, country: countryInfo, line1: line1, city: city, region: region, postcode: postcode)
+        let result = AddressLocate.fillCheckout(fix, country: countryInfo, line1: line1, city: city, region: region, postcode: postcode, area: deliveryCountries)
         if case .filled(let values, let keepsCoords, let foundCity, _) = result {
             if let v = values["line1"] { line1 = v }
             if let v = values["city"] { city = v }
@@ -332,7 +343,7 @@ final class CheckoutModel {
     }
 
     func changeCountry(_ code: String) {
-        guard code != country else { return }
+        guard code != country, DeliveryArea.delivers(to: code, area: deliveryCountries) else { return }
         clearCoords()
         country = code
         region = ""
@@ -344,8 +355,18 @@ final class CheckoutModel {
 
     func loadOptions() async {
         do {
-            options = try await APIClient.shared.get("/api/checkout/options", as: BagCheckoutOptions.self)
+            let loaded = try await APIClient.shared.get("/api/checkout/options", as: BagCheckoutOptions.self)
+            options = loaded
+            BagCheckoutOptions.cached = loaded
             optionsFailed = false
+            // The area may differ from what checkout started with: keep the country inside it.
+            let inArea = DeliveryArea.checkoutCountry(country, area: loaded.deliveryCountries)
+            if inArea != country {
+                clearCoords()
+                country = inArea
+                region = ""
+                postcode = ""
+            }
         } catch {
             if let api = error as? APIError, api.isCancelled { return }
             optionsFailed = true

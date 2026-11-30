@@ -194,9 +194,16 @@ enum AddressLocate {
     /// The checkout's delivery address from a fix (website `AddressStep` fill): a location in another
     /// country fills nothing; the state must be one the form lists; the postcode must fit the
     /// country's pattern. The coordinates go with the address only when its city is the found one.
-    static func fillCheckout(_ fix: GeoFix, country: BagCountry, line1: String, city: String, region: String, postcode: String) -> LocateFill {
+    /// `area` is Yard's delivery area (DeliveryArea.swift): a location outside it says where Yard
+    /// delivers instead of "change the country above".
+    static func fillCheckout(_ fix: GeoFix, country: BagCountry, line1: String, city: String, region: String, postcode: String, area: [String]? = nil) -> LocateFill {
         let a = fix.address
         if let found = a.country, found != country.code {
+            if let area, !DeliveryArea.delivers(to: found, area: area) {
+                let known = BagMarkets.countries.first(where: { $0.code == found })
+                let place = known.map { "in \($0.name), not" } ?? "outside"
+                return .refused(message: "Your location is \(place) \(country.name). \(DeliveryArea.reason(area)) Type the delivery address in \(DeliveryArea.names(area)) instead.")
+            }
             if let known = BagMarkets.countries.first(where: { $0.code == found }) {
                 return .refused(message: "Your location is in \(known.name), not \(country.name). Change the country above if you're sending it there, or type your address.")
             }

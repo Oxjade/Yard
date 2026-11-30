@@ -143,10 +143,16 @@ object AddressLocate {
         region: String,
         postcode: String,
         countryName: (String) -> String? = { code -> BagMarkets.countries.firstOrNull { it.code == code }?.name },
+        /** Yard's delivery area (DeliveryArea.kt): a location outside it says where Yard delivers instead of "change the country above". */
+        area: List<String>? = null,
     ): LocateFill {
         val a = fix.address
         if (a.country != null && a.country != country.code) {
             val where = countryName(a.country)
+            if (area != null && !DeliveryArea.deliversTo(a.country, area)) {
+                val place = if (where != null) "in $where, not" else "outside"
+                return LocateFill.Refused("Your location is $place ${country.name}. ${DeliveryArea.reason(area)} Type the delivery address in ${DeliveryArea.names(area)} instead.")
+            }
             return LocateFill.Refused(
                 if (where != null) "Your location is in $where, not ${country.name}. Change the country above if you're sending it there, or type your address."
                 else "Your location is outside ${country.name}. Change the country above if you're sending it there, or type your address.",

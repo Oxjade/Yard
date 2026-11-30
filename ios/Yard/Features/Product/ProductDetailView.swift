@@ -464,7 +464,7 @@ struct ProductDetailView: View {
                 }
                 .padding(.top, Spacing.xs)
 
-                if let e = model.estimate, !e.unavailable {
+                if let e = model.estimate, !e.unavailable, model.outsideDeliveryLine == nil {
                     Text("Estimates, not guarantees. They skip weekends and public holidays.")
                         .font(.yardCaption)
                         .foregroundStyle(Color.yard.ink3)
@@ -477,7 +477,10 @@ struct ProductDetailView: View {
     @ViewBuilder
     private func deliveryEstimateRows(_ product: Product, action: ProductBuyAction, brandName: String) -> some View {
         let country = ProductDetailView.countryName(model.estimateCountry)
-        if model.estimateLoading && model.estimate == nil {
+        if let outside = model.outsideDeliveryLine, !model.estimateLoading {
+            // Outside Yard's delivery area: information, not "Doesn't ship to United States".
+            detailRow(systemImage: "truck.box", text: outside)
+        } else if model.estimateLoading && model.estimate == nil {
             HStack(spacing: Spacing.m) {
                 Image(systemName: "truck.box")
                     .font(.system(size: 14, weight: .medium))

@@ -61,6 +61,10 @@ final class ProductDetailModel {
     private(set) var estimateLoading: Bool = false
     private(set) var estimateFailed: Bool = false
     private(set) var estimateCountry: String = "NG"
+    /// Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads).
+    private(set) var deliveryCountries: [String] = DeliveryArea.defaultCountries
+    /// "Delivers within Nigeria only for now" when Yard doesn't deliver to the estimate's country, else nil.
+    var outsideDeliveryLine: String? { DeliveryArea.outsideLine(country: estimateCountry, area: deliveryCountries) }
 
     /// Back-in-stock watch state for a variant id.
     private(set) var watching: [String: Bool] = [:]
@@ -157,6 +161,7 @@ final class ProductDetailModel {
             ?? "NG"
         estimateCountry = candidate
         estimateLoading = true
+        deliveryCountries = await BagCheckoutOptions.loadDeliveryCountries()
         estimateFailed = false
         defer { estimateLoading = false }
         do {

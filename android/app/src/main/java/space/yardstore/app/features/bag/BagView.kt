@@ -157,7 +157,13 @@ fun BagView(quotes: BagQuoteLoader) {
     var shipTo by rememberSaveable { mutableStateOf(BagMarkets.shipTo) }
     // VAT and the buyer service fee the server charges (GET /api/checkout/options `charges`).
     var charges by remember { mutableStateOf(ChargesConfig.DEFAULTS) }
-    LaunchedEffect(Unit) { charges = BagCheckoutOptions.loadCharges() }
+    // Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads).
+    var deliveryCountries by remember { mutableStateOf(DeliveryArea.DEFAULT) }
+    LaunchedEffect(Unit) {
+        val options = BagCheckoutOptions.loadShared()
+        charges = options?.charges ?: ChargesConfig.DEFAULTS
+        deliveryCountries = options?.area ?: DeliveryArea.DEFAULT
+    }
 
     // iOS `.task { await cart.load() }` runs whenever the bag appears. Tab roots stay composed while
     // hidden on Android, so key the reload on the bag being on screen.
@@ -232,6 +238,7 @@ fun BagView(quotes: BagQuoteLoader) {
                 quotes = quotes,
                 shipTo = shipTo,
                 charges = charges,
+                deliveryCountries = deliveryCountries,
                 busyVariantIds = cart.busyVariantIds,
                 onShipTo = ::changeShipTo,
                 onRefresh = {
@@ -281,6 +288,7 @@ private fun BagList(
     quotes: BagQuoteLoader,
     shipTo: String,
     charges: ChargesConfig,
+    deliveryCountries: List<String>,
     busyVariantIds: Set<String>,
     onShipTo: (String) -> Unit,
     onRefresh: suspend () -> Unit,
@@ -292,14 +300,17 @@ private fun BagList(
     val window = LocalYardWindow.current
     val shipping = bagShippingTotal(c, quotes)
     val breakdown = bagCharges(c, shipTo, shipping, charges)
-    val atCheckout = bagShippingAtCheckout(c, quotes::quote)
+    // Outside Yard's delivery area: "Delivers within Nigeria only for now", shipping "At checkout", never broken.
+    val outsideLine = DeliveryArea.outsideLine(shipTo, deliveryCountries)
+    val atCheckout = bagShippingAtCheckout(c, quotes::quote) || outsideLine != null
     val lines: @Composable (Modifier, Dp) -> Unit = { modifier, bottom ->
         BagLinesPane(
             c = c,
             quotes = quotes,
             shipTo = shipTo,
+            outsideLine = outsideLine,
             summary = if (window.isExpanded) null else BagSummary(shipping, breakdown, atCheckout, quotes.isLoading),
-            footnote = bagFootnote(breakdown, charges, shipTo, atCheckout),
+            footnote = bagFootnote(breakdown, charges, shipTo, atCheckout, outsideArea = if (outsideLine != null) deliveryCountries else null),
             busyVariantIds = busyVariantIds,
             onShipTo = onShipTo,
             onRefresh = onRefresh,
@@ -349,6 +360,8 @@ private fun BagLinesPane(
     c: Cart,
     quotes: BagQuoteLoader,
     shipTo: String,
+    /** "Delivers within Nigeria only for now" when Yard doesn't deliver to [shipTo], else null. */
+    outsideLine: String?,
     /** The phone's Summary card (null on tablets: the side panel shows it). */
     summary: BagSummary?,
     footnote: String,
@@ -436,6 +449,7 @@ private fun BagLinesPane(
                             quote = quote,
                             isLoading = quotes.isLoading,
                             countryName = countryName,
+                            outsideLine = outsideLine,
                             modifier = Modifier.padding(Spacing.m),
                         )
                     }
@@ -577,10 +591,14 @@ internal fun bagTotalMinor(c: Cart, shippingMinor: Int?, b: ChargeBreakdown): In
     if (shippingMinor != null) b.totalMinor.toInt() else c.subtotalMinor + (b.serviceFeeMinor + b.vatMinor).toInt()
 
 /** The VAT note, where shipping is priced, duties and the estimates line. */
-internal fun bagFootnote(b: ChargeBreakdown, config: ChargesConfig, shipTo: String, atCheckout: Boolean): String {
+internal fun bagFootnote(b: ChargeBreakdown, config: ChargesConfig, shipTo: String, atCheckout: Boolean, outsideArea: List<String>? = null): String {
     val vat = Charges.vatNote(b.vatRateBps > 0, config.vatRateBps)?.let { "$it " }.orEmpty()
     val country = BagMarkets.country(shipTo).name
-    val where = if (atCheckout) "Shipping to $country is priced at checkout." else "Shipping priced for delivery to $country."
+    val where = when {
+        outsideArea != null -> "Shipping is priced at checkout, for a delivery address in ${DeliveryArea.names(outsideArea)}."
+        atCheckout -> "Shipping to $country is priced at checkout."
+        else -> "Shipping priced for delivery to $country."
+    }
     return "$vat$where Import duties, if any, are collected by the courier on delivery. Delivery dates are estimates, not guarantees."
 }
 
@@ -909,6 +927,8 @@ fun BagGroupFooter(
     isLoading: Boolean,
     countryName: String,
     modifier: Modifier = Modifier,
+    /** "Delivers within Nigeria only for now" when Yard doesn't deliver to the bag's country. */
+    outsideLine: String? = null,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -916,6 +936,8 @@ fun BagGroupFooter(
             PriceText(minor = subtotalMinor, currency = currency, style = YardFonts.bodyEmphasis)
         }
         when {
+            // Outside Yard's delivery area: a quiet line, never "Doesn't ship to …" or "Remove its pieces".
+            outsideLine != null -> Text(outsideLine, style = YardFonts.caption, color = Color.yard.ink2)
             quote != null && quote.isPricedAtCheckout && quote.option(null) == null -> {
                 // Ships by courier: the courier prices the parcel once the address is in.
                 Row(verticalAlignment = Alignment.CenterVertically) {

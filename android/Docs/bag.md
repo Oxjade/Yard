@@ -23,7 +23,7 @@ error; shipping total across brands; tablet column widths).
 ## Endpoints
 
 Same as iOS: `GET /api/cart?currency=&to=&city=` (CartStore + `BagQuoteLoader`), `PATCH`/`DELETE /api/cart/lines/{variantId}`
-(CartStore), `GET /api/checkout/options` (incl. `charges`), `POST /api/shipping/quote` (courier brands, with the
+(CartStore), `GET /api/checkout/options` (incl. `charges` and `deliveryCountries`, `["NG"]` when absent), `POST /api/shipping/quote` (courier brands, with the
 address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`), `GET /api/checkout/{id}`,
 `POST /api/checkout/{id}/verify`.
 
@@ -85,3 +85,11 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 - Checkout stages are numbered (1 Contact, 2 Delivery address, 3 Shipping, 4 Payment); a stage's number turns into
   an acid check when its fields pass the form's own rules (`localErrors`) or, for shipping, when every brand has a
   priced option (`shippingMinor`). Reduced-motion aware.
+
+## Delivery area (Nigeria only for now)
+
+`DeliveryArea.kt` ports the website's `src/lib/delivery-area.ts`. Outside `deliveryCountries` the bag
+and product page show "Delivers within Nigeria only for now" (shipping "At checkout", never "Doesn't ship
+to …" or "Remove its pieces"); checkout offers only the area's countries — one country is a fixed
+"Nigeria" with "Yard delivers within Nigeria only for now." under it. A brand's own gap inside the area
+keeps "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue."

@@ -321,21 +321,33 @@ data class BagCheckoutOptions(
     val currencies: List<String> = listOf("NGN"),
     /** The VAT rate and buyer service fee the server charges (src/lib/charges.ts); an older server sends none: the defaults. */
     val charges: ChargesConfig = ChargesConfig.DEFAULTS,
+    /** Where Yard delivers (DeliveryArea.kt); an older server sends none: Nigeria. Read through [area]. */
+    val deliveryCountries: List<String>? = null,
 ) {
-    companion object {
-        @Volatile private var cachedCharges: ChargesConfig? = null
+    /** The delivery area, checked against Yard's markets (Nigeria when missing). */
+    val area: List<String> get() = DeliveryArea.countries(deliveryCountries)
 
-        /** The charges config for the bag (no payment state needed); the defaults when it can't load. */
-        suspend fun loadCharges(api: APIClient = APIClient.shared): ChargesConfig {
-            cachedCharges?.let { return it }
+    companion object {
+        /** The last options loaded (the checkout refreshes it). */
+        @Volatile var cached: BagCheckoutOptions? = null
+
+        /** The options for the bag and product page (no payment state needed), loaded once; null when they can't load. */
+        suspend fun loadShared(api: APIClient = APIClient.shared): BagCheckoutOptions? {
+            cached?.let { return it }
             return try {
-                api.get<BagCheckoutOptions>("/api/checkout/options").charges.also { cachedCharges = it }
+                api.get<BagCheckoutOptions>("/api/checkout/options").also { cached = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                ChargesConfig.DEFAULTS
+                null
             }
         }
+
+        /** The charges config for the bag; the defaults when it can't load. */
+        suspend fun loadCharges(api: APIClient = APIClient.shared): ChargesConfig = loadShared(api)?.charges ?: ChargesConfig.DEFAULTS
+
+        /** Where Yard delivers; Nigeria when the options can't load (the server refuses anywhere else anyway). */
+        suspend fun loadDeliveryCountries(api: APIClient = APIClient.shared): List<String> = loadShared(api)?.area ?: DeliveryArea.DEFAULT
 
         /**
          * The server's PAYMENTS_OFF_MESSAGE (src/server/payments/config.ts); POST /api/checkout answers

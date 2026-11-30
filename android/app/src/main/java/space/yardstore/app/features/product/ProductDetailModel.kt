@@ -20,6 +20,8 @@ import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.HTTPMethod
 import space.yardstore.app.core.stores.CartStore
+import space.yardstore.app.features.bag.BagCheckoutOptions
+import space.yardstore.app.features.bag.DeliveryArea
 import java.util.Locale
 
 /**
@@ -72,6 +74,10 @@ class ProductDetailModel(
     var estimateLoading: Boolean by mutableStateOf(false); private set
     var estimateFailed: Boolean by mutableStateOf(false); private set
     var estimateCountry: String by mutableStateOf("NG"); private set
+    /** Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads). */
+    var deliveryCountries: List<String> by mutableStateOf(DeliveryArea.DEFAULT); private set
+    /** "Delivers within Nigeria only for now" when Yard doesn't deliver to the estimate's country, else null. */
+    val outsideDeliveryLine: String? get() = DeliveryArea.outsideLine(estimateCountry, deliveryCountries)
 
     /** Back-in-stock watch state per variant id. */
     var watching: Map<String, Boolean> by mutableStateOf(emptyMap()); private set
@@ -191,6 +197,7 @@ class ProductDetailModel(
         estimateCountry = candidate
         estimateLoading = true
         estimateFailed = false
+        deliveryCountries = BagCheckoutOptions.loadDeliveryCountries(api)
         try {
             estimate = api.get<ProductEstimate>(
                 "/api/shipping/estimate",
