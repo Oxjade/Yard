@@ -31,7 +31,7 @@ const OFF = "Location is off — type your address instead."
 const FAILED = "Couldn't get your location — type your address instead."
 
 /** Position → address. `onFix` returns the success line to show ("Filled from your location — check it."), or a refusal. */
-export function useMyLocation(as: "shopper" | "brand", onFix: (fix: LocationFix) => { ok: true; message: string } | { ok: false; message: string }) {
+export function useMyLocation(as: "shopper" | "brand" | "admin", onFix: (fix: LocationFix) => { ok: true; message: string } | { ok: false; message: string }) {
   const [state, setState] = useState<LocateState>({ kind: "idle" })
   const run = useRef(0)
   // The latest onFix: the person may type while the location is found, and the fill must see that.

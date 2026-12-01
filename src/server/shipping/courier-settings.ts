@@ -1,6 +1,7 @@
 import "server-only"
 import { eq } from "drizzle-orm"
 import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contracts/shipping"
+import { courierReadiness } from "@/lib/courier-readiness"
 import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
 import { db } from "../db"
@@ -58,10 +59,11 @@ async function read(brandId: string) {
 }
 
 export async function studioCourierSettings(actor: BrandActor): Promise<CourierSettingsDto> {
-  const row = await read(actor.brandId)
-  const s = await loadBrandShipping(actor.brandId)
-  return toDto(row, s ? courierBlocker(s, row, getCourier()) : "Set up your shipping profile first.")
+  return courierSettingsDtoFor(actor.brandId)
 }
+
+/** Who saved a pickup address, for courier_settings.updated_by and the audit row. */
+export type PickupSaver = { userId: string; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" }
 
 /**
  * Saves the pickup address and parcel. With a provider connected the address is validated there
@@ -69,6 +71,30 @@ export async function studioCourierSettings(actor: BrandActor): Promise<CourierS
  * saves it unverified (shoppers keep the brand's own rates until it's verified).
  */
 export async function saveCourierSettings(actor: BrandActor, body: CourierSettingsBody, ipHash: string | null): Promise<CourierSettingsDto> {
+  const { notice } = await savePickupFor({ id: actor.brandId, name: actor.brand.name }, body, ipHash, {
+    userId: actor.userId,
+    audit: { kind: "brand", id: actor.userId, name: actor.name, role: actor.role },
+    action: "shipping.courier_pickup_saved",
+    via: "studio",
+  })
+  const dto = await studioCourierSettings(actor)
+  return { ...dto, notice }
+}
+
+/** The courier settings of any brand, as Studio shows them (Admin › Delivery › Courier readiness reads this too). */
+export async function courierSettingsDtoFor(brandId: string): Promise<CourierSettingsDto> {
+  const row = await read(brandId)
+  const s = await loadBrandShipping(brandId)
+  const p = getCourier()
+  const readiness = courierReadiness({ provider: p?.id ?? null, originCountries: courierConfig().originCountries, originCountry: s?.profile.originCountry ?? null, settings: row })
+  return { ...toDto(row, s ? courierBlocker(s, row, p) : "Set up your shipping profile first."), readiness }
+}
+
+/**
+ * The one save path, for Studio (the brand) and Admin (Yard, for a founding brand nobody has
+ * claimed yet): the same provider validation, coordinates and unverified fallback, one audit row.
+ */
+export async function savePickupFor(brand: { id: string; name: string }, body: CourierSettingsBody, ipHash: string | null, by: PickupSaver): Promise<{ notice: string | null; verified: boolean }> {
   const cfg = courierConfig()
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
@@ -81,12 +107,12 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     } catch (e) {
       // A definite "no" from the provider: the address is wrong. Anything else: it couldn't answer.
       if (e instanceof CourierError && e.kind === "refused") throw badRequest({ address: `${p.label} couldn't verify this address (${e.message.replace(/\.$/, "").slice(0, 120)}). Check the street, area and city.` })
-      await noteCourierFailure(p.id, "quote_failed", e, { brandId: actor.brandId })
+      await noteCourierFailure(p.id, "quote_failed", e, { brandId: brand.id })
       unverifiedReason = `${p.label} couldn't be reached, so the address is saved but not verified yet. Save again in a few minutes.`
     }
   }
   const now = new Date()
-  // The pickup point: where the provider geocoded it, else the device location the brand filled it from.
+  // The pickup point: where the provider geocoded it, else the device location it was filled from.
   const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : null
   const values = {
     contactName: body.contactName,
@@ -107,25 +133,24 @@ export async function saveCourierSettings(actor: BrandActor, body: CourierSettin
     parcelLengthCm: body.parcelLengthCm,
     parcelWidthCm: body.parcelWidthCm,
     parcelHeightCm: body.parcelHeightCm,
-    updatedBy: actor.userId,
+    updatedBy: by.userId,
     updatedAt: now,
   }
   const d = await db()
   await d
     .insert(courierSettings)
-    .values({ brandId: actor.brandId, ...values })
+    .values({ brandId: brand.id, ...values })
     .onConflictDoUpdate({ target: courierSettings.brandId, set: values })
-  invalidateCourierSettings(actor.brandId)
+  invalidateCourierSettings(brand.id)
   await writeAudit({
-    actor: { kind: "brand", id: actor.userId, name: actor.name, role: actor.role },
-    action: "shipping.courier_pickup_saved",
-    target: actor.brand.name,
+    actor: by.audit,
+    action: by.action,
+    target: brand.name,
     subjectType: "brand",
-    subjectId: actor.brandId,
-    brandId: actor.brandId,
+    subjectId: brand.id,
+    brandId: brand.id,
     ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined },
+    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via === "admin" ? { via: "admin" } : {}) },
   })
-  const dto = await studioCourierSettings(actor)
-  return { ...dto, notice: unverifiedReason }
+  return { notice: unverifiedReason, verified: !!verified }
 }

@@ -1,6 +1,8 @@
 import { api } from "./client"
 import type {
+  AdminCourierReadinessDto,
   AdminCourierTopupsDto,
+  CourierPickupRemindDto,
   AdminCouriersDto,
   CourierTopupBanksDto,
   CourierTopupDestinationBody,
@@ -107,4 +109,20 @@ export function checkCourierTopupDestination(body: CourierTopupDestinationBody) 
 }
 export function saveCourierTopupSettings(body: CourierTopupSettingsBody) {
   return api<AdminCourierTopupsDto>("/api/admin/delivery/couriers/topups", { method: "PUT", body })
+}
+
+/* Courier readiness (Admin › Delivery): which brands' shoppers get live courier prices */
+export const ADMIN_COURIER_READINESS_KEY = "admin:delivery:couriers:readiness"
+export function getAdminCourierReadiness() {
+  return api<AdminCourierReadinessDto>("/api/admin/delivery/couriers/readiness")
+}
+export const adminPickupKey = (brandId: string) => `admin:delivery:couriers:readiness:${brandId}`
+export function getAdminPickup(brandId: string) {
+  return api<CourierSettingsDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}`)
+}
+export function saveAdminPickup(brandId: string, body: CourierSettingsBody) {
+  return api<CourierSettingsDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}`, { method: "PUT", body })
+}
+export function remindPickupOwner(brandId: string) {
+  return api<CourierPickupRemindDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}/remind`, { body: {} })
 }

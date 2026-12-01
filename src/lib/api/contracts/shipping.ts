@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { isoDate } from "./common"
 import { bothOrNeither, optionalCoords } from "./geo"
+import type { CourierReadiness } from "../../courier-readiness"
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, ESTIMATE_BASES, SHIPMENT_SOURCES, SHIPMENT_STATUSES, SHIPPING_SERVICES, ZONE_KINDS } from "./enums"
 
 /**
@@ -481,6 +482,8 @@ export type CourierSettingsDto = {
     | null
   /** Why shoppers don't see courier rates for this brand yet, when they don't. */
   blocker: string | null
+  /** The same, as a state (lib/courier-readiness.ts): "ready" when shoppers get live courier prices. */
+  readiness?: CourierReadiness
   /** After a save: something the brand should know (the address was saved but couldn't be verified yet). */
   notice?: string | null
 }
@@ -612,3 +615,31 @@ export const courierTopupSettingsBody = z
   .strict()
   .refine((b) => b.enabled !== undefined || b.destinationId !== undefined, { error: "Nothing to save." })
 export type CourierTopupSettingsBody = z.infer<typeof courierTopupSettingsBody>
+
+/* ---------- Courier readiness (Admin › Delivery, docs/SHIPPING.md › Courier readiness) ---------- */
+
+/** GET /api/admin/delivery/couriers/readiness: every public brand and whether its shoppers get live courier prices. */
+export type AdminCourierReadinessDto = {
+  provider: { id: string; label: string; sandbox: boolean } | null
+  originCountries: string[]
+  brands: CourierReadinessRowDto[]
+}
+
+export type CourierReadinessRowDto = {
+  id: string
+  name: string
+  handle: string
+  /** The brand's own city (its profile), and the pickup address's city when one is saved. */
+  city: string
+  pickupCity: string | null
+  founding: boolean
+  claimStatus: "none" | "unclaimed" | "claimed"
+  status: CourierReadiness
+  verifiedAt: string | null
+  /** When an admin last reminded the brand's owners (the last 30 days), else null. */
+  remindedAt: string | null
+}
+
+/** POST /api/admin/delivery/couriers/readiness/{brandId}/remind {} → the reminder sent. */
+export const remindPickupBody = z.object({}).strict()
+export type CourierPickupRemindDto = { remindedAt: string; emailed: number }

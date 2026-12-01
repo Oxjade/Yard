@@ -64,6 +64,9 @@ export const serverActionLabels: Record<string, string> = {
   "dev.cleanup": "Removed test data (development)",
   "dev.reseeded": "Reseeded sample data (development)",
   "shipping.profile_saved": "Saved shipping settings",
+  "shipping.courier_pickup_saved": "Saved courier pickup address",
+  "shipping.courier_pickup_set_by_yard": "Set a founding brand's courier pickup address",
+  "shipping.courier_pickup_reminded": "Reminded a brand to add its pickup address",
   "location.published": "Published place",
   "block.added": "Blocked a customer",
 }

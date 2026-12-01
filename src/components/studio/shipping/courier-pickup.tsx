@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useId, useState } from "react"
 import { CheckCircleIcon, TruckIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/dashboard/status-badge"
@@ -13,6 +13,7 @@ import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contract
 import { errorMessage, fieldErrors } from "@/lib/api/errors"
 import { getCourierSettings, saveCourierSettings, STUDIO_COURIER_KEY } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
+import { cn } from "@/lib/utils"
 import { withoutCoords } from "@/components/market/checkout/rules"
 import { fillEmpty, UseMyLocation, useMyLocation, type LocationFix } from "@/components/location/use-my-location"
 
@@ -86,10 +87,56 @@ function toBody(d: Draft): { body: CourierSettingsBody | null; errors: Record<st
 
 export function CourierPickup({ brandId, canManage }: { brandId: string | null; canManage: boolean }) {
   const q = useApi<CourierSettingsDto>(brandId ? `${STUDIO_COURIER_KEY}:${brandId}` : null, () => getCourierSettings(), { revalidateOnFocus: false })
-  const [draft, setDraft] = useState<Draft>(() => toDraft(undefined))
-  const [loadedFor, setLoadedFor] = useState<string | null>(null)
+  const loaded = !!q.data
+  // Links to /studio/shipping#courier-pickup (the readiness banner, the reminder email) land here once it has loaded.
+  useEffect(() => {
+    if (loaded && window.location.hash === `#${PICKUP_ANCHOR}`) document.getElementById(PICKUP_ANCHOR)?.scrollIntoView({ block: "start" })
+  }, [loaded])
+
+  if (!q.data) {
+    if (q.error) return <p className="text-sm text-ink-2">{errorMessage(q.error, "Couldn't load the courier settings.")}</p>
+    return (
+      <div role="status" aria-label="Loading courier settings" className="grid gap-2">
+        <Bone className="h-4 w-48" />
+        <Bone className="h-9 w-full" />
+      </div>
+    )
+  }
+  return <CourierPickupForm key={brandId} id={PICKUP_ANCHOR} data={q.data} canManage={canManage} locateAs="brand" onSave={saveCourierSettings} onSaved={(r) => q.mutate(r)} />
+}
+
+const PICKUP_ANCHOR = "courier-pickup"
+
+/**
+ * The pickup form itself, shared by Studio (the brand's own address) and Admin › Delivery › Courier
+ * readiness (Yard sets it for a founding brand nobody has claimed). `onSave` is the caller's PUT;
+ * both reach the same server save, so validation with the courier service is the same.
+ */
+export function CourierPickupForm({
+  id,
+  data: d,
+  canManage,
+  locateAs,
+  onSave,
+  onSaved,
+  audience = "brand",
+  className,
+}: {
+  id?: string
+  data: CourierSettingsDto
+  canManage: boolean
+  locateAs: "brand" | "admin"
+  onSave: (body: CourierSettingsBody) => Promise<CourierSettingsDto>
+  onSaved: (dto: CourierSettingsDto) => void
+  /** "admin": Yard is setting it for the brand (the intro says so). */
+  audience?: "brand" | "admin"
+  className?: string
+}) {
+  const [draft, setDraft] = useState<Draft>(() => toDraft(d))
+  const [loadedFor, setLoadedFor] = useState<string>(() => d.settings?.updatedAt ?? "none")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
+  const uid = useId()
   // "Use my current location": fills the empty address fields only and keeps the point for the courier.
   const fill = useCallback(
     ({ lat, lng, address: a }: LocationFix) => {
@@ -104,25 +151,15 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
     },
     [draft],
   )
-  const locate = useMyLocation("brand", fill)
+  const locate = useMyLocation(locateAs, fill)
 
-  // The saved values fill the fields once (and again after each save).
-  const stamp = q.data ? `${brandId}:${q.data.settings?.updatedAt ?? "none"}` : null
-  if (stamp && stamp !== loadedFor) {
-    setDraft(toDraft(q.data))
+  // The saved values fill the fields again after each save.
+  const stamp = d.settings?.updatedAt ?? "none"
+  if (stamp !== loadedFor) {
+    setDraft(toDraft(d))
     setLoadedFor(stamp)
   }
 
-  if (!q.data) {
-    if (q.error) return <p className="text-sm text-ink-2">{errorMessage(q.error, "Couldn't load the courier settings.")}</p>
-    return (
-      <div role="status" aria-label="Loading courier settings" className="grid gap-2">
-        <Bone className="h-4 w-48" />
-        <Bone className="h-9 w-full" />
-      </div>
-    )
-  }
-  const d = q.data
   const set = (patch: Partial<Draft>) => setDraft((x) => keepCoords({ ...x, ...patch }))
   const disabled = !canManage || saving
 
@@ -137,8 +174,8 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
     }
     setSaving(true)
     try {
-      const r = await saveCourierSettings(body)
-      q.mutate(r)
+      const r = await onSave(body)
+      onSaved(r)
       if (r.notice) toast.warning("Pickup address saved, not verified yet", { description: r.notice })
       else toast.success(r.settings?.verified ? `Pickup address verified with ${r.provider?.label ?? "the courier service"}` : "Pickup address saved")
     } catch (e) {
@@ -158,18 +195,22 @@ export function CourierPickup({ brandId, canManage }: { brandId: string | null; 
   const s = d.settings
 
   return (
-    <div role="group" aria-labelledby="courier-pickup-title" className="grid gap-4 border-t border-line-soft pt-4">
+    <div id={id} role="group" aria-labelledby={`${uid}-title`} className={cn("grid scroll-mt-24 gap-4", audience === "brand" && "border-t border-line-soft pt-4", className)}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <TruckIcon className={d.available ? "mt-0.5 size-4 shrink-0 text-violet" : "mt-0.5 size-4 shrink-0 text-ink-3"} aria-hidden />
           <div className="min-w-0">
-            <h3 id="courier-pickup-title" className="text-sm text-ink">
+            <h3 id={`${uid}-title`} className="text-sm text-ink">
               Courier pickup{d.provider ? ` with ${d.provider.label}` : ""}
             </h3>
             <p className="text-xs text-ink-2">
-              {d.available
-                ? `Shoppers paying in ${d.currency} see live courier prices at checkout. You book the pickup from the order; Yard pays the courier, and the shipping the shopper paid never counts toward your earnings.`
-                : "No courier service is connected on Yard yet. Save your pickup address now and it's checked when one is."}
+              {audience === "admin"
+                ? d.available
+                  ? `Where couriers collect for this brand. Once ${d.provider?.label ?? "the courier service"} verifies it, shoppers paying in ${d.currency} see live courier prices at checkout. Saved as Yard; the owner can change it after claiming.`
+                  : "No courier service is connected on Yard yet. Save the pickup address now and it's checked when one is."
+                : d.available
+                  ? `Shoppers paying in ${d.currency} see live courier prices at checkout. You book the pickup from the order; Yard pays the courier, and the shipping the shopper paid never counts toward your earnings.`
+                  : "No courier service is connected on Yard yet. Save your pickup address now and it's checked when one is."}
             </p>
           </div>
         </div>

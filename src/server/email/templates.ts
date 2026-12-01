@@ -2,7 +2,7 @@ import "server-only"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
-import { applicationRejectedCopy, brandMessageCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
+import { applicationRejectedCopy, brandMessageCopy, courierPickupCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
 import { decodeWelcomeBrands, welcomeCopy } from "@/lib/welcome-email"
@@ -457,6 +457,13 @@ export const templates = {
     category: "payouts",
     required: ["brand", "owed"],
     build: (x) => brandCopy(payoutNeededCopy({ brand: v(x, "brand"), owed: v(x, "owed"), sales: Number(x.sales) || 1, reference: has(x, "reference") ? v(x, "reference") : undefined, variant: x.variant === "reminder" ? "reminder" : "sale" })),
+  },
+  // "Add your pickup address" (shipping/courier-readiness.ts remindPickup): an admin's reminder from Admin ›
+  // Delivery › Courier readiness, at most one a day per brand. `provider`: the courier service's name.
+  brand_courier_pickup: {
+    category: "account",
+    required: ["brand"],
+    build: (x) => brandCopy(courierPickupCopy({ brand: v(x, "brand"), provider: has(x, "provider") ? v(x, "provider") : undefined })),
   },
   // An application sent back (catalog/onboarding.ts reviewOnboarding). `reason`: the admin's note.
   brand_rejected: {

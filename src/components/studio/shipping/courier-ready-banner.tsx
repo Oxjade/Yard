@@ -1,0 +1,72 @@
+"use client"
+
+import { useState } from "react"
+import Link from "next/link"
+import { TruckIcon, XIcon } from "@phosphor-icons/react"
+import { Button } from "@/components/ui/button"
+import { surfaceClass } from "@/components/dashboard/insight/insight-panel"
+import type { CourierSettingsDto } from "@/lib/api/contracts/shipping"
+import { getCourierSettings, STUDIO_COURIER_KEY } from "@/lib/api/shipping"
+import { useApi } from "@/lib/api/use-api"
+import { COURIER_PICKUP_PATH } from "@/lib/brand-emails"
+import { useServerSession } from "@/lib/session/use-server-session"
+import type { CourierReadiness } from "@/lib/courier-readiness"
+import { cn } from "@/lib/utils"
+
+/**
+ * Studio Overview and Shipping: "Add your pickup address so shoppers get live courier prices at
+ * checkout." while couriers are on and the brand isn't courier-ready (lib/courier-readiness.ts, the
+ * rule checkout uses). Shown to members who can change shipping settings; it reads the same request
+ * as Shipping's courier pickup form (one GET per brand). Dismissed for this browser session only, and
+ * gone for good once the address is verified.
+ */
+
+const FIXABLE = new Set<CourierReadiness>(["no_pickup", "unverified", "no_profile"])
+const dismissKey = (brandId: string) => `yard:courier-ready-banner:${brandId}`
+
+function readDismissed(brandId: string) {
+  try {
+    return window.sessionStorage.getItem(dismissKey(brandId)) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function CourierReadyBanner({ className }: { className?: string }) {
+  const member = useServerSession((s) => s.brand)
+  const brandId = member?.brand.id ?? null
+  const canManage = !!member?.permissions.includes("shipping.manage")
+  const q = useApi<CourierSettingsDto>(brandId && canManage ? `${STUDIO_COURIER_KEY}:${brandId}` : null, () => getCourierSettings(), { revalidateOnFocus: false })
+  // sessionStorage lasts for the tab's session: a reload keeps it dismissed, a new session shows it again.
+  const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
+  const d = q.data
+  // Only states a pickup address fixes (no pickup, not verified, no shipping settings): never "ready",
+  // "couriers off" or "ships from outside the provider's area".
+  if (!brandId || !d || !d.available || !d.blocker || !d.readiness || !FIXABLE.has(d.readiness)) return null
+  if (dismissed[brandId] ?? (typeof window !== "undefined" && readDismissed(brandId))) return null
+  const dismiss = () => {
+    try {
+      window.sessionStorage.setItem(dismissKey(brandId), "1")
+    } catch {
+      /* private mode: dismissed for this page view only */
+    }
+    setDismissed((x) => ({ ...x, [brandId]: true }))
+  }
+  return (
+    <section role="status" aria-label="Courier pickup address needed" className={cn(surfaceClass, "relative flex flex-col gap-3 border-purple p-4 pr-12 sm:flex-row sm:items-center", className)}>
+      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-purple/20 text-violet">
+        <TruckIcon className="size-5" aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-ink">Add your pickup address so shoppers get live courier prices at checkout.</span>
+        <span className="mt-0.5 block text-xs text-ink-2">{d.readiness === "no_pickup" ? "" : `${d.blocker} `}Until then, checkout shows your own delivery prices.</span>
+      </span>
+      <Button asChild variant="secondary" size="sm" className="h-9 shrink-0 rounded-full px-4">
+        <Link href={COURIER_PICKUP_PATH}>Add pickup address</Link>
+      </Button>
+      <button type="button" onClick={dismiss} aria-label="Dismiss for now" className="absolute top-2.5 right-2.5 inline-flex size-9 items-center justify-center rounded-full text-ink-3 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet">
+        <XIcon className="size-4" aria-hidden />
+      </button>
+    </section>
+  )
+}

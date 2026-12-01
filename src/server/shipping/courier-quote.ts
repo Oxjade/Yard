@@ -1,6 +1,7 @@
 import "server-only"
 import { and, desc, eq, gt, inArray, lt } from "drizzle-orm"
 import type { CurrencyCode } from "@/config/markets"
+import { courierReadiness, type CourierReadiness } from "@/lib/courier-readiness"
 import { convert } from "@/lib/money"
 import { memo, invalidateMemo } from "../cache"
 import { db } from "../db"
@@ -40,14 +41,29 @@ export function courierSettingsFor(brandId: string): Promise<SettingsRow | null>
   })
 }
 
-/** Why this brand's shoppers get no courier rates (null when they can, given an address). */
+/** Why this brand's shoppers get no courier rates (null when they can, given an address). One rule: src/lib/courier-readiness.ts. */
 export function courierBlocker(s: Pick<BrandShipping, "profile">, settings: SettingsRow | null, provider: CourierProvider | null): string | null {
   const cfg = courierConfig()
-  if (!provider) return "No courier service is connected on Yard yet."
-  if (!settings) return "Add your pickup address so couriers can collect."
-  if (!settings.providerAddressCode || settings.provider !== provider.id || !settings.verifiedAt) return `Your pickup address isn't verified with ${provider.label} yet. Save it again to verify it.`
-  if (!cfg.originCountries.includes(s.profile.originCountry) || !cfg.originCountries.includes(settings.country)) return `${provider.label} collects in ${cfg.originCountries.join(", ")} only.`
-  return null
+  const state = courierReadiness({ provider: provider?.id ?? null, originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settings })
+  return courierBlockerText(state, provider?.label ?? "", cfg.originCountries)
+}
+
+/** The sentence Studio shows for a readiness state (null when ready). */
+export function courierBlockerText(state: CourierReadiness, providerLabel: string, originCountries: readonly string[]): string | null {
+  switch (state) {
+    case "ready":
+      return null
+    case "couriers_off":
+      return "No courier service is connected on Yard yet."
+    case "no_profile":
+      return "Set up your shipping profile first."
+    case "no_pickup":
+      return "Add your pickup address so couriers can collect."
+    case "unverified":
+      return `Your pickup address isn't verified with ${providerLabel} yet. Save it again to verify it.`
+    case "outside_area":
+      return `${providerLabel} collects in ${originCountries.join(", ")} only.`
+  }
 }
 
 /* ---------- Receiver address codes (cached a day per address) ---------- */

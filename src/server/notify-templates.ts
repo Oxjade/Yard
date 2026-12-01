@@ -75,6 +75,8 @@ export const templates = {
   // Courier shipping (docs/SHIPPING.md): the courier's own updates.
   "delivery.delivered": { category: "delivery_update", build: (v) => ({ title: `Your order from ${s(v.brand, "the brand")} was delivered`, body: `${s(v.courier, "The courier")} marked it delivered. Something wrong? Tell the brand from your order.` }) },
   "delivery.courier_wallet_low": { category: "shipping_issue", build: (v) => ({ title: `Courier wallet low: ${s(v.amount)}`, body: `Top up ${s(v.provider, "the courier wallet")} so brands can keep booking pickups.` }) },
+  // Admin › Delivery › Courier readiness "Remind owner": the brand has no verified courier pickup address.
+  "delivery.courier_pickup_needed": { category: "delivery_update", build: () => ({ title: "Add your pickup address", body: "Shoppers get live courier prices at checkout once couriers know where to collect. Until then they see your own delivery prices." }) },
   // To the brand: `step` is "picked up", "delivered" or "cancelled by the courier".
   // Courier wallet top-ups (docs/SHIPPING.md): a pickup Yard was going to book by itself after paying the courier money in.
   "delivery.courier_not_booked": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: pickup not booked`, body: "Yard couldn't book the courier for this order by itself. Open the order to book it again, or add tracking by hand." }) },

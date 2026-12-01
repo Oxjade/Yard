@@ -223,6 +223,33 @@ export function shopLiveCopy(x: { brand: string; handle: string; shop: string; v
   }
 }
 
+/** Where a brand adds its courier pickup address (Studio › Shipping › Delivery providers). */
+export const COURIER_PICKUP_PATH = "/studio/shipping#courier-pickup"
+
+/**
+ * "Add your pickup address" (`brand_courier_pickup`, server/shipping/courier-readiness.ts): Yard
+ * reminds a brand's owners and admins from Admin › Delivery › Courier readiness, at most once a day
+ * per brand. Couriers are on, but the brand has no verified pickup address, so its shoppers see the
+ * brand's own fixed delivery prices instead of live courier prices.
+ */
+export function courierPickupCopy(x: { brand: string; provider?: string }): BrandEmailCopy {
+  const courier = x.provider?.trim() || "our courier partner"
+  return {
+    subject: `${x.brand}, add your pickup address for live delivery prices`,
+    preheader: "Shoppers get live courier prices at checkout once couriers know where to collect.",
+    eyebrow: "Yard Studio",
+    heading: "Where should couriers collect?",
+    greeting: `Hey ${x.brand},`,
+    paragraphs: [
+      `Yard now books couriers through ${courier}. Once your pickup address is verified, shoppers see live courier prices at checkout, and you book the pickup from the order.`,
+      "Until then, checkout shows your own fixed delivery prices. Add your pickup address in Studio › Shipping; it takes a minute, and shoppers never see it.",
+      SUPPORT_LINE,
+    ],
+    action: { label: "Add my pickup address", url: COURIER_PICKUP_PATH },
+    why: `You're getting this because you run ${x.brand} on Yard and its pickup address isn't set up yet.`,
+  }
+}
+
 /**
  * "Add your payout account" (`brand_payout_needed`, ledger/payout-needed-db.ts). A brand sells
  * without a payout account and Yard holds its earnings in the ledger. `variant` "sale": an order of
@@ -483,6 +510,7 @@ export const brandEmailHistoryLabels: Record<string, string> = {
   "brand_email.draft_nudge": "Reminder: still in drafts",
   "brand_email.storefront_nudge": "Reminder: publish your storefront",
   "brand_email.website_pieces": "New from your website",
+  "shipping.courier_pickup_reminded": "Reminder: add your pickup address",
   "brand.storefront_published_by_yard": "Your shop is live (Yard published it)",
   "founding.claim_went_live": "You claimed it and you're live",
   "onboarding.rejected": "Application: changes needed",

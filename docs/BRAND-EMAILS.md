@@ -10,7 +10,7 @@ development, prints each email to the server log.
 - Copy and rules: `src/lib/brand-emails.ts` (pure, unit-tested in `src/lib/brand-emails.test.ts`).
 - Templates: `src/server/email/templates.ts` (`brand_draft_nudge`, `brand_storefront_nudge`,
   `brand_rejected`, `listing_held`, `listing_back`, `brand_message`, `brand_shop_live`,
-  `brand_website_pieces`, `brand_payout_needed`).
+  `brand_website_pieces`, `brand_payout_needed`, `brand_courier_pickup`).
 - Recipients: the brand's active **owners and admins** (`brandLeads` in
   `src/server/orders/brand-email.ts`); Yard setup is never a recipient. An application email goes to
   the applicant.
@@ -19,6 +19,11 @@ development, prints each email to the server log.
 
 Tone: warm, playful, short, streetwear energy. At most one emoji, in the heading. Never sarcastic,
 never fake urgency. Decisions stay kind and say exactly what to do next.
+
+**Add your pickup address** (`brand_courier_pickup`): sent only when an admin taps **Remind owner** in
+Admin › Delivery › Courier readiness (`brands.email`), at most once per brand in any 24 hours, with a
+Studio notification. Operational (category `account`), so it doesn't follow Emails from Yard. Audited
+`shipping.courier_pickup_reminded` with `meta.emailed`. docs/SHIPPING.md › Courier readiness.
 
 ## Automatic reminders (opt-out-able)
 

@@ -27,6 +27,7 @@ import { useServerSession } from "@/lib/session/use-server-session"
 import { formatDay, formatRange } from "@/lib/shipping/format"
 import { cn } from "@/lib/utils"
 import { CourierPickup } from "./courier-pickup"
+import { CourierReadyBanner } from "./courier-ready-banner"
 import { countriesLabel, DAYS, freeCountries, fromDto, newKey, previewEstimate, serviceName, toBody, validate, type MethodForm, type ShippingForm, type ZoneForm } from "./model"
 
 const sections = [
@@ -45,6 +46,7 @@ export function ShippingView() {
     <div className="grid gap-6">
       <PageHeader title="Shipping & fulfilment" description={shippingDescription} />
       <SessionGate surface="studio" feature="Shipping & fulfilment">
+        <CourierReadyBanner />
         <ShippingSettings />
       </SessionGate>
     </div>

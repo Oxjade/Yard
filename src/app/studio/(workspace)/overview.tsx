@@ -42,6 +42,7 @@ import { orderCustomerName } from "@/components/studio/business/model"
 import { SetupCard } from "@/components/studio/setup/setup-card"
 import { SuggestionsCard } from "@/components/proposals/studio-proposals"
 import { LiveOverview } from "@/components/studio/business/live-overview"
+import { CourierReadyBanner } from "@/components/studio/shipping/courier-ready-banner"
 import { SessionGate } from "@/components/session/session-gate"
 import { usePageSampleData } from "@/components/sample/sample-data-context"
 import { useHydrated } from "@/hooks/use-hydrated"
@@ -234,6 +235,8 @@ function SampleOverview() {
         </div>
       </header>
 
+      {/* Couriers on and no verified pickup address (real server data, like the cards below). */}
+      <CourierReadyBanner className="mt-6" />
       {/* Server-backed guidance for the v2 features; nothing when signed out, dismissed or all done (§7.4). */}
       <SetupCard className="mt-6" />
       {/* Yard's suggestions are real server data even on a demo account. */}

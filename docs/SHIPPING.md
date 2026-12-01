@@ -140,6 +140,54 @@ webhook) before the live key goes on production.
   handling" / "Courier top-up fees" once there are any), and the Bachs reconciliation counts
   collected courier shipping as money held at Bachs.
 
+## Courier readiness
+
+A brand's shoppers get live courier prices only when the brand is **courier-ready**; otherwise
+checkout offers the brand's own fixed Standard/Express prices. One rule decides it, shared by
+checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readiness.ts`
+`courierReadiness`), checked in this order:
+
+| State | Admin label | When |
+| - | - | - |
+| `couriers_off` | Couriers off | No courier service connected (`YARD_SHIPPING_PROVIDER=off`). |
+| `no_profile` | No shipping settings | The brand has no shipping profile. |
+| `no_pickup` | No pickup address | No `courier_settings` row. |
+| `unverified` | Address not verified | No provider address code, no verified date, or verified with another provider (it was saved while the provider was down, or before a provider switch). |
+| `outside_area` | Ships from outside provider area | The brand's origin country or the pickup country isn't one the provider collects in (`originCountries`, NG). |
+| `ready` | Ready | Everything above passes. |
+
+- **Admin › Delivery › Courier readiness** (`shipping.view`): every public brand (listed, the
+  storefront rule `brandListedSql`), with status, city, pickup city, last verified date and the last
+  reminder. "12 of 18 brands use live courier prices" at the top; **Not ready** (default) / **All**.
+  One database read when an admin opens the page; no provider calls.
+  - **Set pickup address**, for a founding brand nobody has claimed (Yard runs it): `brands.founding`
+    (the Owner role). Opens the brand's tray with Studio's own pickup form, "Use my current location"
+    included (`POST /api/geo/reverse?as=admin`), and saves through Studio's save (`savePickupFor` in
+    `courier-settings.ts`): the same Shipbubble validation, coordinates and saved-unverified fallback.
+    Audited as `shipping.courier_pickup_set_by_yard` (Studio's own save stays `shipping.courier_pickup_saved`).
+    Once claimed, the owner changes it in Studio.
+  - **Remind owner**, for a brand with an owner (claimed founding brands and ordinary brands):
+    `brands.email` (Owner, Trust & safety, Support). Admin never sets a claimed brand's pickup address:
+    "Owner sets this in Studio". The reminder is an in-app Studio notification
+    (`delivery.courier_pickup_needed`, to `/studio/shipping#courier-pickup`) and an email
+    (`brand_courier_pickup`) to the brand's active owners and admins. **One per brand in any 24 hours**,
+    whoever sends it (the brand row is locked while the audit log is checked; a second answers 429).
+    Audited as `shipping.courier_pickup_reminded`, which Admin › Brands lists in the brand's email history.
+    It is an operational message, so it doesn't follow the brand's reminder-email switch.
+  - Nothing to do for Ready, Couriers off and outside-area brands (no address fixes those).
+- **Studio banner** (Overview and the top of Shipping, members with `shipping.manage`): "Add your
+  pickup address so shoppers get live courier prices at checkout." with **Add pickup address**
+  (`/studio/shipping#courier-pickup`), while couriers are on and the brand is `no_pickup`,
+  `unverified` or `no_profile`. Dismissible for the browser session (sessionStorage); gone once ready.
+  It reads `GET /api/studio/shipping/courier` (`readiness` on the DTO), the request Shipping's pickup
+  form already makes.
+- APIs: `GET /api/admin/delivery/couriers/readiness` (`shipping.view`), `GET`/`PUT
+  /api/admin/delivery/couriers/readiness/{brandId}` (`brands.founding`; 403 for a brand with an owner),
+  `POST /api/admin/delivery/couriers/readiness/{brandId}/remind` `{}` (`brands.email`; 403 for an
+  unclaimed founding brand or one already ready; 429 within 24 hours).
+- Cost: the list and the reminder are database reads and writes only. A save calls Shipbubble's
+  address validation once, as a Studio save does (no per-call fee documented).
+
 ## Courier wallet top-ups
 
 Yard is cash-constrained, so the Shipbubble wallet can be funded **per order, just in time**, from
@@ -280,13 +328,14 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
+| Courier readiness | `src/lib/courier-readiness.ts` (the rule and who may act, pure), `src/server/shipping/courier-readiness.ts`, `GET /api/admin/delivery/couriers/readiness`, `GET`/`PUT …/readiness/{brandId}`, `POST …/readiness/{brandId}/remind`, `src/components/admin/trust/courier-readiness-panel.tsx`, `src/components/studio/shipping/courier-ready-banner.tsx` |
 | Wallet top-ups | `src/server/shipping/courier-topup-core.ts` (pure rules), `courier-topup.ts`, `src/server/payments/bachs-payouts-core.ts` (pure), `bachs-payouts.ts` (HTTP), `GET`/`PUT /api/admin/delivery/couriers/topups`, `GET …/topups/banks`, `POST …/topups/destination`, `src/components/admin/trust/courier-topups-panel.tsx`, Bachs `payout.*` events in `src/server/payments/events.ts` |
 | Ledger | `postPaymentCaptured` (courierShippingMinor, courierHandlingMinor), `postRefund`, `postCourierBooked`, `postCourierTopup` in `src/server/ledger/postings.ts` |
 | Data | `drizzle/0036_courier_shipping.sql`: `courier_settings`, `courier_quotes`, `courier_shipments`, `courier_events`, `catalog_products.weight_grams`, ledger account and transaction kinds, `ledger_order_money.courier_shipping_*` |
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
 | Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 
