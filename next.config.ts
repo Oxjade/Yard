@@ -89,6 +89,19 @@ const nextConfig = (phase: string): NextConfig => {
     // Every page and route except /api/media/*, which sets its own stricter headers. No page frames
     // our own origin (the Studio PreviewFrame is a div), so frame-ancestors 'none' breaks nothing.
     // HSTS is set by the reverse proxy (deploy/), so a local http:// run isn't pinned to https.
+    // One address: www.<domain> sends everyone (pages and API) to the bare domain. Sign-in and every
+    // other write only trust the bare origin (src/server/http/csrf.ts), so a visitor who landed on
+    // www. from a search result would otherwise see "This request didn't come from Yard".
+    async redirects() {
+      return [
+        {
+          source: "/:path*",
+          has: [{ type: "host", value: "www\\.(?<domain>.+)" }],
+          destination: "https://:domain/:path*",
+          permanent: true,
+        },
+      ]
+    },
     async headers() {
       // Cache-Control for public/ files can't be set here (Next overwrites it in production): Caddy
       // sets it for /site, /brand and /media (server-scripts/yard-quickstart.sh).
