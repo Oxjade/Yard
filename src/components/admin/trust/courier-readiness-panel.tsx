@@ -72,10 +72,14 @@ export function CourierReadinessPanel() {
           <span className="block max-w-[44vw] truncate text-[11.5px] text-ink-3 sm:max-w-[220px]">
             {r.city} · {ownerWords(r)}
           </span>
+          {/* Phones: the status sits under the name (the Status column folds away). */}
+          <span className="mt-1 block sm:hidden">
+            <StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge>
+          </span>
         </button>
       ),
     },
-    { key: "status", header: "Status", sortValue: (r) => r.status, cell: (r) => <StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge> },
+    { key: "status", header: "Status", hideBelow: "sm", sortValue: (r) => r.status, cell: (r) => <StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge> },
     { key: "pickup", header: "Pickup city", hideBelowContainer: "3xl", cell: (r) => <span className={r.pickupCity ? "text-ink-2" : "text-ink-3"}>{r.pickupCity ?? "Not set"}</span> },
     { key: "verified", header: "Last verified", hideBelow: "md", sortValue: (r) => r.verifiedAt ?? "", cell: (r) => <span className={r.verifiedAt ? "whitespace-nowrap text-ink-2" : "text-ink-3"}>{r.verifiedAt ? formatDate(r.verifiedAt) : "Never"}</span> },
     {
