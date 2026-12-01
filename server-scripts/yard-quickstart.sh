@@ -126,6 +126,11 @@ $HOST {
 		lb_try_interval 250ms
 	}
 }
+
+# One address for search engines: www. sends everyone to the bare domain (permanent redirect).
+www.$HOST {
+	redir https://$HOST{uri} permanent
+}
 EOF
 systemctl daemon-reload
 systemctl enable --now yard
