@@ -97,3 +97,51 @@ export function readinessSummary(rows: { status: CourierReadiness }[]) {
   const ready = rows.filter((r) => r.status === "ready").length
   return { ready, total: rows.length, line: `${ready} of ${rows.length} ${rows.length === 1 ? "brand uses" : "brands use"} live courier prices` }
 }
+
+/* ---------- Location link (docs/SHIPPING.md › Courier readiness › Location link) ---------- */
+
+/** What a brand's own pickup address fixes: the location link is offered for these states only. */
+export const PICKUP_LINK_STATUSES: readonly CourierReadiness[] = ["no_pickup", "unverified"]
+/** A location link works once and for this many days. */
+export const PICKUP_LINK_DAYS = 7
+
+/**
+ * Sending or copying a brand's location link. A founding brand nobody has claimed is Yard's to set
+ * up, so the link (which sets its address) needs the founding-brand permission, as setting it
+ * yourself does; every other brand needs the permission to email brands.
+ */
+export const pickupLinkPermission = (b: { founding: boolean; claimStatus: string }): AdminPermission => (yardRunsBrand(b) ? PICKUP_SET_PERMISSION : PICKUP_REMIND_PERMISSION)
+
+export type PickupLinkAction =
+  | { offered: false }
+  | { offered: true; permission: AdminPermission; send: { disabledReason?: string; nextAt?: string }; copy: { disabledReason?: string } }
+
+/**
+ * "Send location link" and "Copy link" on a brand's row. Offered while the brand has no verified
+ * pickup address. Sending needs an email on file and shares the one-email-a-day-per-brand window
+ * with "Remind owner"; copying makes a new link (it never re-shows an old one, which is stored only
+ * as a hash) and has no daily window.
+ */
+export function pickupLinkFor(b: { founding: boolean; claimStatus: string; status: CourierReadiness; remindedAt?: string | null; contacts: number; shipsFromArea?: boolean }, role: AdminRole | null, now = Date.now()): PickupLinkAction {
+  // A brand shipping from outside the courier area reads "no pickup" first (checkout's order), but no address fixes it.
+  if (!PICKUP_LINK_STATUSES.includes(b.status) || b.shipsFromArea === false) return { offered: false }
+  const permission = pickupLinkPermission(b)
+  const blocked = !role ? "Sign in with an admin account." : !canAdmin(role, permission) ? needsRole(permission) : null
+  if (blocked) return { offered: true, permission, send: { disabledReason: blocked }, copy: { disabledReason: blocked } }
+  const at = b.remindedAt ? Date.parse(b.remindedAt) : NaN
+  const send: { disabledReason?: string; nextAt?: string } =
+    b.contacts < 1
+      ? { disabledReason: "There's no email address on file for this brand. Copy the link and send it another way." }
+      : Number.isFinite(at) && now - at < PICKUP_REMIND_COOLDOWN_MS
+        ? { disabledReason: "Emailed in the last 24 hours. One email a day per brand.", nextAt: new Date(at + PICKUP_REMIND_COOLDOWN_MS).toISOString() }
+        : {}
+  return { offered: true, permission, send, copy: {} }
+}
+
+/** "Link sent 2 Dec, 14:05 to 2 people · expires 9 Dec" (or copied, used, expired), for the brand's tray. */
+export function pickupLinkLine(l: { via: "email" | "copy"; at: string; emailed: number; expiresAt: string; state: "active" | "used" | "expired"; usedAt: string | null }, fmt: (iso: string) => string, fmtDay: (iso: string) => string): string {
+  const sent = l.via === "email" ? `Link sent ${fmt(l.at)} to ${l.emailed === 1 ? "1 person" : `${l.emailed} people`}` : `Link copied ${fmt(l.at)}`
+  if (l.state === "used") return `${sent} · used ${l.usedAt ? fmt(l.usedAt) : ""}`.trimEnd()
+  if (l.state === "expired") return `${sent} · expired or replaced`
+  return `${sent} · expires ${fmtDay(l.expiresAt)}`
+}

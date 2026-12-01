@@ -18,7 +18,7 @@ import {
 } from "../db/schema/catalog"
 import { chartEntries, chartEvents, chartFlags, shopperFollows, shopperReminders, shopperWishlist } from "../db/schema/charts"
 import { backInStockRequests, dropClaims, dropEntries, dropItems, drops, productWatchState, searchBrands, searchProducts, studioPushPreferences } from "../db/schema/engagement"
-import { authAppHandoffs, authOauthStates, brandInvites } from "../db/schema/identity"
+import { authAppHandoffs, authOauthStates, authTokens, brandInvites } from "../db/schema/identity"
 import { catalogImportItems, catalogImports, catalogSitePieces, catalogWatches } from "../db/schema/imports"
 import { blocks, conversations, quickReplies } from "../db/schema/inbox"
 import { brandPayoutAccounts, ledgerAccounts, ledgerBrandSettings, ledgerEntries, ledgerOrderMoney, ledgerTransactions, payouts } from "../db/schema/ledger"
@@ -255,6 +255,7 @@ export async function planBrandRemoval(d: Db, brandId: string): Promise<BrandRem
 export const BRAND_FK_COLUMNS = [
   "auth_app_handoffs.brand_id",
   "auth_oauth_states.brand_id",
+  "auth_tokens.brand_id",
   "brand_invites.brand_id",
   "brand_locations.brand_id",
   "brand_members.brand_id",
@@ -422,6 +423,8 @@ export async function eraseBrandRows(d: Db, brandId: string): Promise<EraseResul
   r("invites", await gone(d.delete(brandInvites).where(eq(brandInvites.brandId, brandId)).returning({ id: brandInvites.id })))
   await d.delete(authOauthStates).where(eq(authOauthStates.brandId, brandId))
   await d.delete(authAppHandoffs).where(eq(authAppHandoffs.brandId, brandId))
+  // Location links (shipping/pickup-link.ts): bound to this brand only.
+  await d.delete(authTokens).where(eq(authTokens.brandId, brandId))
   const ended = await d.delete(sessions).where(and(eq(sessions.activeBrandId, brandId), eq(sessions.actor, "brand"))).returning({ id: sessions.id })
   await d.update(sessions).set({ activeBrandId: null }).where(eq(sessions.activeBrandId, brandId))
   r("members", await gone(d.delete(brandMembers).where(eq(brandMembers.brandId, brandId)).returning({ id: brandMembers.id })))
@@ -487,6 +490,8 @@ export async function closeBrandRows(d: Db, brandId: string, by: { userId: strin
   r("invitesRevoked", await gone(d.update(brandInvites).set({ status: "revoked", revokedAt: now, revokedBy: by.userId }).where(and(eq(brandInvites.brandId, brandId), eq(brandInvites.status, "pending"))).returning({ id: brandInvites.id })))
   await d.delete(studioPushPreferences).where(eq(studioPushPreferences.brandId, brandId))
   await d.delete(authAppHandoffs).where(eq(authAppHandoffs.brandId, brandId))
+  // Location links stop working (shipping/pickup-link.ts also refuses a closed brand).
+  await d.delete(authTokens).where(eq(authTokens.brandId, brandId))
   // Courier pickup details (contact, address) and cached rates: nothing ships from a closed brand.
   // Booked courier shipments stay with their orders.
   await d.delete(courierQuotes).where(eq(courierQuotes.brandId, brandId))

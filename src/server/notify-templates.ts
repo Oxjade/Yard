@@ -77,6 +77,16 @@ export const templates = {
   "delivery.courier_wallet_low": { category: "shipping_issue", build: (v) => ({ title: `Courier wallet low: ${s(v.amount)}`, body: `Top up ${s(v.provider, "the courier wallet")} so brands can keep booking pickups.` }) },
   // Admin › Delivery › Courier readiness "Remind owner": the brand has no verified courier pickup address.
   "delivery.courier_pickup_needed": { category: "delivery_update", build: () => ({ title: "Add your pickup address", body: "Shoppers get live courier prices at checkout once couriers know where to collect. Until then they see your own delivery prices." }) },
+  // The brand saved its pickup address from Yard's location link (shipping/pickup-link.ts). `ready` 1: live courier prices are on.
+  "delivery.courier_pickup_set_by_link": {
+    category: "delivery_update",
+    build: (v) => ({ title: "Pickup address added", body: v.ready === 1 || v.ready === "1" ? `Added from Yard's location link${v.city ? ` (${s(v.city)})` : ""}. Shoppers now get live courier prices at checkout.` : `Added from Yard's location link${v.city ? ` (${s(v.city)})` : ""}. Check it in Studio › Shipping.` }),
+  },
+  // To admins with shipping.view: a brand used its location link.
+  "delivery.courier_pickup_link_used": {
+    category: "shipping_issue",
+    build: (v) => ({ title: v.ready === 1 || v.ready === "1" ? `${s(v.brand, "A brand")} added its pickup address — live courier prices are on` : `${s(v.brand, "A brand")} added its pickup address`, body: v.ready === 1 || v.ready === "1" ? "From the location link. Admin › Delivery › Courier readiness shows it as Ready." : "From the location link. It isn't verified yet: see Admin › Delivery › Courier readiness." }),
+  },
   // To the brand: `step` is "picked up", "delivered" or "cancelled by the courier".
   // Courier wallet top-ups (docs/SHIPPING.md): a pickup Yard was going to book by itself after paying the courier money in.
   "delivery.courier_not_booked": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: pickup not booked`, body: "Yard couldn't book the courier for this order by itself. Open the order to book it again, or add tracking by hand." }) },

@@ -36,6 +36,7 @@ export const PRIVATE_PAGE_PREFIXES = [
   "/following",
   "/welcome",
   "/unsubscribe",
+  "/pickup",
   "/sign-in",
   "/dev",
 ] as const

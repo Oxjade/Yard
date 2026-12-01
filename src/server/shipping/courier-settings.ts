@@ -63,7 +63,7 @@ export async function studioCourierSettings(actor: BrandActor): Promise<CourierS
 }
 
 /** Who saved a pickup address, for courier_settings.updated_by and the audit row. */
-export type PickupSaver = { userId: string; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" }
+export type PickupSaver = { userId: string | null; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" | "link"; meta?: Record<string, unknown> }
 
 /**
  * Saves the pickup address and parcel. With a provider connected the address is validated there
@@ -91,8 +91,9 @@ export async function courierSettingsDtoFor(brandId: string): Promise<CourierSet
 }
 
 /**
- * The one save path, for Studio (the brand) and Admin (Yard, for a founding brand nobody has
- * claimed yet): the same provider validation, coordinates and unverified fallback, one audit row.
+ * The one save path, for Studio (the brand), Admin (Yard, for a founding brand nobody has claimed
+ * yet) and the brand's location link (/pickup/{token}, no sign-in; `userId` null): the same provider
+ * validation, coordinates and unverified fallback, one audit row.
  */
 export async function savePickupFor(brand: { id: string; name: string }, body: CourierSettingsBody, ipHash: string | null, by: PickupSaver): Promise<{ notice: string | null; verified: boolean }> {
   const cfg = courierConfig()
@@ -150,7 +151,7 @@ export async function savePickupFor(brand: { id: string; name: string }, body: C
     subjectId: brand.id,
     brandId: brand.id,
     ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via === "admin" ? { via: "admin" } : {}) },
+    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...by.meta },
   })
   return { notice: unverifiedReason, verified: !!verified }
 }

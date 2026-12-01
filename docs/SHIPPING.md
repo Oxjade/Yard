@@ -174,6 +174,9 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
     whoever sends it (the brand row is locked while the audit log is checked; a second answers 429).
     Audited as `shipping.courier_pickup_reminded`, which Admin › Brands lists in the brand's email history.
     It is an operational message, so it doesn't follow the brand's reminder-email switch.
+  - **Send location link** (replaces "Remind owner" while the brand is `no_pickup` or `unverified`):
+    see [Location link](#location-link) below. "Remind owner" stays for a brand with an owner but no
+    shipping settings (`no_profile`), which a pickup address alone can't fix.
   - Nothing to do for Ready, Couriers off and outside-area brands (no address fixes those).
 - **Studio banner** (Overview and the top of Shipping, members with `shipping.manage`): "Add your
   pickup address so shoppers get live courier prices at checkout." with **Add pickup address**
@@ -184,9 +187,77 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
 - APIs: `GET /api/admin/delivery/couriers/readiness` (`shipping.view`), `GET`/`PUT
   /api/admin/delivery/couriers/readiness/{brandId}` (`brands.founding`; 403 for a brand with an owner),
   `POST /api/admin/delivery/couriers/readiness/{brandId}/remind` `{}` (`brands.email`; 403 for an
-  unclaimed founding brand or one already ready; 429 within 24 hours).
+  unclaimed founding brand or one already ready; 429 within 24 hours), and the location-link routes below.
 - Cost: the list and the reminder are database reads and writes only. A save calls Shipbubble's
   address validation once, as a Studio save does (no per-call fee documented).
+
+### Location link
+
+The owner taps one button in Admin and the brand sets its pickup address from its phone, at the
+shop, without signing in to Studio (`src/server/shipping/pickup-link.ts`).
+
+- **Send location link** (tray action and row action) emails a one-time link to `/pickup/{token}`
+  (`brand_pickup_link`, "A shopper wants to order from {Brand} — share your pickup spot") to the
+  brand's active owners and admins, or, for a founding brand nobody has claimed, to the address on
+  its pending claim link (and the pickup contact email, if one was saved). A brand with an owner also
+  gets the Studio notification `delivery.courier_pickup_needed`. **One email per brand in any 24
+  hours, shared with Remind owner** (either audit action counts; a second answers 429). No address on
+  file: 409, copy the link instead. Audited `shipping.courier_pickup_link_sent` (`meta.emailed`,
+  `linkId`, `expiresAt`), listed in Admin › Brands email history. Operational: sent whatever the
+  brand's reminder-email switch says.
+- **Copy link** makes a new link and returns it once, to send on WhatsApp or by text (Yard stores
+  only its hash, so an old link can't be shown again). While a link is live the tray asks first
+  (inline: "Make a new link? The link emailed 2 Dec stops working."). No daily window; audited
+  `shipping.courier_pickup_link_copied`.
+- **Send to all not-ready brands with an email** (above the table): an inline confirm says how many
+  brands and people get one and who's left out (emailed in the last 24 hours, no email on file, or a
+  founding brand only an Owner can send to); the server applies the same rules per brand.
+- The tray shows "Link sent 2 Dec, 14:05 UTC to 2 people · expires 9 Dec" (or copied / used / expired
+  or replaced). The **Emailed** column and "Last emailed" show the latest reminder or link email.
+- Who: `brands.email` (Owner, Trust & safety, Support); for a founding brand nobody has claimed
+  `brands.founding` (Owner), because the link sets an address that is Yard's to set. Copying needs
+  the same permission as sending. Offered only for `no_pickup` and `unverified`, and never for a brand
+  whose shipping profile ships from outside the courier area (it reads `no_pickup` first, but no
+  address fixes it; the row's `shipsFromArea` is false and the server answers 403).
+
+The token: an `auth_tokens` row of purpose `pickup_location` (migration 0042), 32 random bytes
+base64url in the URL, only its sha256 stored; `brand_id` binds it to one brand (cascade on delete),
+`user_id` records the admin who made it; 7 days; single use (compare-and-set on `used_at`). A new
+link, sent or copied, expires the brand's earlier live one (its `expires_at` is set to now, so the
+page says "expired or replaced", not "used"). Rows go a day after use or expiry (`purgeTokens`).
+The email outbox drops the link from the row once it's sent (`SECRET_TEMPLATES`).
+
+The page, `/pickup/{token}` (no sign-in, no marketplace chrome: the logo and the form; `noindex`,
+`Referrer-Policy: no-referrer` from next.config.ts and the page metadata, nothing loaded from
+another site):
+
+1. The brand's name and a big **Use my current location** button (the `UseMyLocation` component;
+   location is asked for on the tap only). It looks the address up through
+   `POST /api/pickup/reverse { token, lat, lng }`: the link authorises it, the same geocoder and cache
+   as `/api/geo/reverse`, 10 a minute per IP and per link, 100 a day per link.
+2. Street address, city, state (filled from the location, never over what was typed), the contact
+   the rider asks for, phone and email, prefilled from the brand's saved pickup settings, else from
+   the person the link was emailed to. The phone is always the brand's to type (Yard has none on file).
+3. **Save pickup address** → `POST /api/pickup/save { token, contactName, phone, email, address, city,
+   state?, country, lat?, lng? }` (same-origin only; 10 a minute per IP, 5 a minute and 30 a day per
+   link). It runs `savePickupFor`, Studio's save: Shipbubble validation, the coordinates, the
+   saved-unverified fallback; the parcel stays as saved (or Yard's default 0.5 kg, 30×25×10 cm).
+   Audited `shipping.courier_pickup_set_by_link` (actor: system, "{Brand} (location link)", `meta.linkId`,
+   `meta.linkBy`).
+   - Verified (or no courier service connected): the link is used up, the brand's members get
+     "Pickup address added" in Studio and admins with `shipping.view` get "{Brand} added its pickup
+     address — live courier prices are on". The page says "Done — shoppers now get live courier
+     prices for {Brand}."
+   - Shipbubble refused the address: a field error on the street address; the link keeps working.
+   - Shipbubble didn't answer: saved unverified, "try again in a few minutes with this same link";
+     the link keeps working.
+   - Used, expired, replaced or unknown link (410 / 404 with `fields.link`): a plain message and
+     **Ask Yard for a new link** (mailto support).
+4. The page reads only the link's own brand: its name and its saved pickup settings. The save body
+   has no brand field (strict schema); the brand comes from the token alone.
+
+Cost: emails through the existing provider (one per recipient), database reads and writes, one
+Shipbubble address validation per save and one geocoder lookup per tap (cached), as in Studio.
 
 ## Courier wallet top-ups
 
@@ -329,6 +400,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
 | Courier readiness | `src/lib/courier-readiness.ts` (the rule and who may act, pure), `src/server/shipping/courier-readiness.ts`, `GET /api/admin/delivery/couriers/readiness`, `GET`/`PUT …/readiness/{brandId}`, `POST …/readiness/{brandId}/remind`, `src/components/admin/trust/courier-readiness-panel.tsx`, `src/components/studio/shipping/courier-ready-banner.tsx` |
+| Location link | `src/server/shipping/pickup-link.ts`, `POST …/readiness/{brandId}/link`, `POST …/readiness/links`, `POST /api/pickup/reverse`, `POST /api/pickup/save`, `src/app/pickup/[token]/page.tsx`, `src/components/pickup/pickup-link-form.tsx` |
 | Wallet top-ups | `src/server/shipping/courier-topup-core.ts` (pure rules), `courier-topup.ts`, `src/server/payments/bachs-payouts-core.ts` (pure), `bachs-payouts.ts` (HTTP), `GET`/`PUT /api/admin/delivery/couriers/topups`, `GET …/topups/banks`, `POST …/topups/destination`, `src/components/admin/trust/courier-topups-panel.tsx`, Bachs `payout.*` events in `src/server/payments/events.ts` |
 | Ledger | `postPaymentCaptured` (courierShippingMinor, courierHandlingMinor), `postRefund`, `postCourierBooked`, `postCourierTopup` in `src/server/ledger/postings.ts` |
 | Data | `drizzle/0036_courier_shipping.sql`: `courier_settings`, `courier_quotes`, `courier_shipments`, `courier_events`, `catalog_products.weight_grams`, ledger account and transaction kinds, `ledger_order_money.courier_shipping_*` |

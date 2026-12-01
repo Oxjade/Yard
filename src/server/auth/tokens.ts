@@ -18,6 +18,7 @@ export const TOKEN_TTL_MIN: Record<TokenPurpose, number> = {
   magic_link: 15,
   mfa_challenge: 10,
   change_email: 24 * 60,
+  pickup_location: 7 * 24 * 60,
 }
 
 /** Issues a token. `replace` voids the user's other unused tokens of the same purpose first. */
@@ -36,6 +37,39 @@ export async function issueToken(userId: string, purpose: TokenPurpose, meta: Re
 }
 
 const shapeOk = (token: string) => /^[\w-]{40,64}$/.test(token)
+
+/**
+ * A token bound to a brand rather than to the person holding it (pickup_location: the brand's
+ * "share your pickup spot" link). `issuedBy` is the admin who created it (user_id). The brand's
+ * other live tokens of the purpose stop working first: they are expired now, not marked used, so
+ * the page can tell "replaced or expired" from "already used". Runs in the caller's transaction.
+ */
+export async function issueBrandToken(brandId: string, issuedBy: string, purpose: TokenPurpose, meta: Record<string, unknown> = {}, now = new Date()) {
+  const d = await db()
+  const replaced = await d
+    .update(authTokens)
+    .set({ expiresAt: now })
+    .where(and(eq(authTokens.brandId, brandId), eq(authTokens.purpose, purpose), isNull(authTokens.usedAt), gt(authTokens.expiresAt, now)))
+    .returning({ id: authTokens.id })
+  const token = randomToken(32)
+  const ttl = TOKEN_TTL_MIN[purpose]
+  const expiresAt = new Date(now.getTime() + ttl * 60_000)
+  const id = newId("atk")
+  await d.insert(authTokens).values({ id, userId: issuedBy, brandId, purpose, tokenHash: sha256hex(token), meta, expiresAt, createdAt: now })
+  return { id, token, expiresAt, replaced: replaced.length }
+}
+
+/** A token's row whatever its state (used, expired or live), for a page that explains which; null when unknown. */
+export async function findToken(token: string, purpose: TokenPurpose) {
+  if (!shapeOk(token)) return null
+  const d = await db()
+  const [row] = await d
+    .select()
+    .from(authTokens)
+    .where(and(eq(authTokens.tokenHash, sha256hex(token)), eq(authTokens.purpose, purpose)))
+    .limit(1)
+  return row ?? null
+}
 
 /** The live (unused, unexpired) row for a token, without consuming it. */
 export async function peekToken(token: string, purpose: TokenPurpose) {

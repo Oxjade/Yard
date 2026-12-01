@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 
 /**
  * "Use my current location" for address forms (checkout's delivery address, Studio's courier
- * pickup address). Location is asked for only on a tap, never on load. The fix goes to Yard's
+ * pickup address, a brand's location-link page). Location is asked for only on a tap, never on load. The fix goes to Yard's
  * reverse geocoder (POST /api/geo/reverse) for the address words; the form keeps the coordinates
  * with the address, so the courier can place it exactly. Filling never overwrites what the person
  * typed: the form fills empty fields only and says which it kept.
@@ -30,15 +30,20 @@ export type LocationFix = { lat: number; lng: number; address: ReverseDto }
 const OFF = "Location is off — type your address instead."
 const FAILED = "Couldn't get your location — type your address instead."
 
-/** Position → address. `onFix` returns the success line to show ("Filled from your location — check it."), or a refusal. */
-export function useMyLocation(as: "shopper" | "brand" | "admin", onFix: (fix: LocationFix) => { ok: true; message: string } | { ok: false; message: string }) {
+/**
+ * Position → address. `onFix` returns the success line to show ("Filled from your location — check it."), or a refusal.
+ * `as` "pickup": a brand's location-link page (/pickup/{token}), signed out; `lookup` asks POST /api/pickup/reverse with the link.
+ */
+export function useMyLocation(as: "shopper" | "brand" | "admin" | "pickup", onFix: (fix: LocationFix) => { ok: true; message: string } | { ok: false; message: string }, lookup?: (lat: number, lng: number) => Promise<ReverseDto>) {
   const [state, setState] = useState<LocateState>({ kind: "idle" })
   const run = useRef(0)
   // The latest onFix: the person may type while the location is found, and the fill must see that.
   const fixRef = useRef(onFix)
+  const lookupRef = useRef(lookup)
   useEffect(() => {
     fixRef.current = onFix
-  }, [onFix])
+    lookupRef.current = lookup
+  }, [onFix, lookup])
 
   const start = useCallback(async () => {
     const id = ++run.current
@@ -80,7 +85,7 @@ export function useMyLocation(as: "shopper" | "brand" | "admin", onFix: (fix: Lo
     // The position is in (so permission was given, prompt or not): never "Allow location…" from here on.
     setState({ kind: "looking-up" })
     try {
-      const address = await reverseGeocode(lat, lng, as)
+      const address = as === "pickup" ? await lookupRef.current!(lat, lng) : await reverseGeocode(lat, lng, as)
       if (!live()) return
       const r = fixRef.current({ lat, lng, address })
       setState(r.ok ? { kind: "done", message: r.message } : { kind: "failed", message: r.message })
@@ -102,7 +107,7 @@ const STATUS: Record<"asking" | "locating" | "looking-up", string> = {
 }
 
 /** The button and its status line, in the form's own field styles. */
-export function UseMyLocation({ state, busy, onStart, disabled, className }: { state: LocateState; busy: boolean; onStart: () => void; disabled?: boolean; className?: string }) {
+export function UseMyLocation({ state, busy, onStart, disabled, className, size = "sm" }: { state: LocateState; busy: boolean; onStart: () => void; disabled?: boolean; className?: string; size?: "sm" | "lg" }) {
   const line =
     state.kind === "asking" || state.kind === "locating" || state.kind === "looking-up"
       ? { tone: "muted" as const, text: STATUS[state.kind] }
@@ -115,11 +120,11 @@ export function UseMyLocation({ state, busy, onStart, disabled, className }: { s
             : null
   return (
     <div className={cn("grid content-start gap-1.5", className)}>
-      <Button type="button" variant="secondary" size="sm" className="w-fit" loading={busy} disabled={disabled} onClick={onStart}>
+      <Button type="button" variant={size === "lg" ? "primary" : "secondary"} size={size} className={size === "lg" ? "w-full" : "w-fit"} loading={busy} disabled={disabled} onClick={onStart}>
         <NavigationArrowIcon aria-hidden />
         Use my current location
       </Button>
-      <p role="status" aria-live="polite" className={cn("flex items-start gap-1.5 text-xs", line?.tone === "warn" ? "text-ink" : "text-ink-2", !line && "sr-only")}>
+      <p role="status" aria-live="polite" className={cn("flex items-start gap-1.5", size === "lg" ? "text-sm" : "text-xs", line?.tone === "warn" ? "text-ink" : "text-ink-2", !line && "sr-only")}>
         {line?.tone === "warn" ? <WarningCircleIcon className="mt-px size-3.5 shrink-0 text-danger" aria-hidden /> : line?.tone === "ok" ? <CheckCircleIcon className="mt-px size-3.5 shrink-0 text-violet" aria-hidden /> : null}
         {line?.text ?? ""}
       </p>

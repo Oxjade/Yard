@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { isoDate } from "./common"
-import { bothOrNeither, optionalCoords } from "./geo"
+import { bothOrNeither, latitude, longitude, optionalCoords } from "./geo"
 import type { CourierReadiness } from "../../courier-readiness"
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, ESTIMATE_BASES, SHIPMENT_SOURCES, SHIPMENT_STATUSES, SHIPPING_SERVICES, ZONE_KINDS } from "./enums"
 
@@ -448,8 +448,8 @@ export const shippingRealtimeEvents = {
 /* ---------- Courier shipping (docs/SHIPPING.md) ---------- */
 
 /** PUT /api/studio/shipping/courier: where couriers collect from, and the default parcel. */
-export const courierSettingsBody = z
-  .object({
+/** Who the courier calls and where it collects: shared by Studio's save and the brand's location link. */
+const pickupAddressFields = {
     contactName: safeLine().trim().min(1, { error: "Add a contact name." }).max(120),
     phone: safeLine()
       .trim()
@@ -459,12 +459,17 @@ export const courierSettingsBody = z
     city: safeLine().trim().min(1, { error: "Add the city." }).max(80),
     state: safeLine().trim().max(80).optional(),
     country: country,
+    /** The pickup point from the device's location ("Use my current location"), sent with address validation. Both or neither. */
+    ...optionalCoords,
+}
+
+export const courierSettingsBody = z
+  .object({
+    ...pickupAddressFields,
     parcelWeightGrams: z.number().int().min(10, { error: "At least 10 g." }).max(70_000, { error: "At most 70 kg." }),
     parcelLengthCm: z.number().int().min(1).max(300),
     parcelWidthCm: z.number().int().min(1).max(300),
     parcelHeightCm: z.number().int().min(1).max(300),
-    /** The pickup point from the device's location ("Use my current location"), sent with address validation. Both or neither. */
-    ...optionalCoords,
   })
   .strict()
   .superRefine(bothOrNeither)
@@ -636,10 +641,97 @@ export type CourierReadinessRowDto = {
   claimStatus: "none" | "unclaimed" | "claimed"
   status: CourierReadiness
   verifiedAt: string | null
-  /** When an admin last reminded the brand's owners (the last 30 days), else null. */
+  /** When Yard last emailed the brand about it (a reminder or a location link, the last 30 days), else null. One a day per brand. */
   remindedAt: string | null
+  /**
+   * How many people a location link email would reach: the owners and admins of a brand with an
+   * owner; the claim-link address (and pickup contact email) of a founding brand nobody has claimed.
+   */
+  contacts: number
+  /**
+   * The brand ships from a country the courier service collects in (or has no shipping settings yet).
+   * False: no pickup address can make it ready, so no location link is offered.
+   */
+  shipsFromArea: boolean
+  /** The brand's latest location link, while Yard still keeps it (a day past use or expiry), else null. */
+  link: PickupLinkStateDto | null
 }
 
 /** POST /api/admin/delivery/couriers/readiness/{brandId}/remind {} → the reminder sent. */
 export const remindPickupBody = z.object({}).strict()
 export type CourierPickupRemindDto = { remindedAt: string; emailed: number }
+
+/* ---------- Location links (docs/SHIPPING.md › Courier readiness › Location link) ---------- */
+
+/** The brand's latest location link, as Admin shows it ("Link sent 2 Dec to 2 people · expires 9 Dec"). */
+export type PickupLinkStateDto = {
+  /** "email": Yard emailed it; "copy": an admin copied it to send another way (WhatsApp). */
+  via: "email" | "copy"
+  at: string
+  /** People it was emailed to (0 for a copied link). */
+  emailed: number
+  expiresAt: string
+  /** "active": still works; "used": the brand saved its address with it; "expired": expired or replaced by a newer link. */
+  state: "active" | "used" | "expired"
+  usedAt: string | null
+}
+
+/** POST /api/admin/delivery/couriers/readiness/{brandId}/link { via } → the new link. Any earlier link of the brand stops working. */
+export const pickupLinkBody = z.object({ via: z.enum(["email", "copy"]) }).strict()
+export type PickupLinkBody = z.infer<typeof pickupLinkBody>
+export type PickupLinkSentDto = {
+  via: "email" | "copy"
+  at: string
+  emailed: number
+  expiresAt: string
+  /** "copy" only: the link itself, shown once (only its hash is stored). */
+  url?: string
+}
+
+/** POST /api/admin/delivery/couriers/readiness/links {} → one email per not-ready brand with an email on file, cooldowns respected. */
+export const pickupLinksBulkBody = z.object({}).strict()
+export type PickupLinksBulkDto = {
+  /** Brands emailed a link now, and how many people in all. */
+  sent: number
+  emailed: number
+  /** Not-ready brands left out, by reason. */
+  skipped: { cooldown: number; noEmail: number; notAllowed: number; failed: number }
+}
+
+/** The /pickup/{token} link's own token: 32 random bytes, base64url. */
+const pickupToken = z.string().regex(/^[\w-]{40,64}$/, { error: "This link isn't complete. Open the whole link from Yard's email again." })
+
+/** POST /api/pickup/reverse { token, lat, lng }: "Use my current location" on the location-link page. */
+export const pickupReverseBody = z.object({ token: pickupToken, lat: latitude, lng: longitude }).strict().superRefine(bothOrNeither)
+
+/** POST /api/pickup/save { token, ...address }: the brand saves its pickup address from the link. The parcel stays as saved (or Yard's default). */
+export const pickupLinkSaveBody = z
+  .object({ token: pickupToken, ...pickupAddressFields })
+  .strict()
+  .superRefine(bothOrNeither)
+export type PickupLinkSaveBody = z.infer<typeof pickupLinkSaveBody>
+
+/** What /pickup/{token} shows: the link's state, and while it works the brand's name and its own saved pickup details. */
+export type PickupLinkViewDto =
+  | { state: "invalid" | "expired" | "used"; brand: string | null }
+  | {
+      state: "ok"
+      brand: string
+      expiresAt: string
+      /** The courier service's name, or null when none is connected (the address is saved, checked later). */
+      provider: string | null
+      country: string
+      originCountries: string[]
+      prefill: { contactName: string; phone: string; email: string; address: string; city: string; state: string }
+    }
+
+export type PickupLinkSavedDto = {
+  brand: string
+  /** The link was used up: the address is saved (and verified, when a courier service is connected). */
+  done: boolean
+  verified: boolean
+  /** Shoppers now get live courier prices for this brand. */
+  ready: boolean
+  /** Saved but not verified yet (the courier service didn't answer): the link still works, try again shortly. */
+  notice: string | null
+}

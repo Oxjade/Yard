@@ -2,7 +2,7 @@ import "server-only"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
-import { applicationRejectedCopy, brandMessageCopy, courierPickupCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
+import { applicationRejectedCopy, brandMessageCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
 import { decodeWelcomeBrands, welcomeCopy } from "@/lib/welcome-email"
@@ -464,6 +464,18 @@ export const templates = {
     category: "account",
     required: ["brand"],
     build: (x) => brandCopy(courierPickupCopy({ brand: v(x, "brand"), provider: has(x, "provider") ? v(x, "provider") : undefined })),
+  },
+  // "Share your pickup spot" (shipping/pickup-link.ts): a one-time link to /pickup/{token} where the brand sets its
+  // pickup address from its phone, no sign-in. `url` carries the raw token (a SECRET_TEMPLATE in email/index.ts);
+  // `days`: how long it works. Operational ("account"), so it ignores the reminders opt-out.
+  brand_pickup_link: {
+    category: "account",
+    required: ["brand", "url"],
+    build: (x) => {
+      const url = v(x, "url")
+      if (!/\/pickup\/[\w-]{40,64}$/.test(url)) throw new Error("email template brand_pickup_link: the url isn't a location link")
+      return { ...brandCopy(pickupLinkCopy({ brand: v(x, "brand"), url, days: Number(x.days) || 7 })), showUrl: true }
+    },
   },
   // An application sent back (catalog/onboarding.ts reviewOnboarding). `reason`: the admin's note.
   brand_rejected: {

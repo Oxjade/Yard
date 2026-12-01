@@ -136,6 +136,11 @@ the courier places it exactly — that is what gets local bike couriers offered:
   so shoppers get live courier prices at checkout." when `available` is true and `readiness` is
   `no_pickup`, `unverified` or `no_profile`, to members with `shipping.manage`.
 
+A brand's **location link** (`https://<host>/pickup/{token}`, emailed by Yard) is a web page, not an
+app screen: open it in the browser. It uses `POST /api/pickup/reverse { token, lat, lng }` and
+`POST /api/pickup/save { token, … }` (same-origin only, no session; docs/SHIPPING.md › Courier
+readiness › Location link), so apps don't call these.
+
 Drop the coordinates when the person changes the city or clears the street afterwards. Older
 servers refuse unknown fields with 400, so only send them to a server that has this endpoint.
 

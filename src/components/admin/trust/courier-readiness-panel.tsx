@@ -1,31 +1,37 @@
 "use client"
 
-import { useState } from "react"
-import { BellRingingIcon, EyeIcon, MapPinIcon, StorefrontIcon } from "@phosphor-icons/react"
+import { useEffect, useId, useState } from "react"
+import { BellRingingIcon, EyeIcon, LinkSimpleIcon, MapPinIcon, PaperPlaneTiltIcon, StorefrontIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { DataTable, type Column, type RowAction } from "@/components/dashboard/data-table"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { Bone } from "@/components/feedback/skeletons"
-import { DetailSection, DetailSheet, EmptyLine, Facts } from "@/components/admin/marketplace/detail-sheet"
-import { formatDate } from "@/components/admin/marketplace/format"
+import { CopyValue } from "@/components/admin/marketplace/bits"
+import { DetailSection, DetailSheet, EmptyLine, Facts, insetClass } from "@/components/admin/marketplace/detail-sheet"
+import { formatDate, formatDateTime } from "@/components/admin/marketplace/format"
 import { useSearchParam, writeParams } from "@/components/admin/marketplace/url-state"
 import { useLast } from "@/components/admin/marketplace/use-last"
 import { Panel } from "@/components/admin/ui/panel"
 import { Segmented } from "@/components/admin/ui/segmented"
+import { Button } from "@/components/ui/button"
 import { CourierPickupForm } from "@/components/studio/shipping/courier-pickup"
-import type { AdminCourierReadinessDto, CourierReadinessRowDto, CourierSettingsDto } from "@/lib/api/contracts/shipping"
+import type { AdminCourierReadinessDto, CourierReadinessRowDto, CourierSettingsDto, PickupLinkSentDto } from "@/lib/api/contracts/shipping"
 import { errorMessage, isApiError } from "@/lib/api/errors"
-import { ADMIN_COURIER_READINESS_KEY, adminPickupKey, getAdminCourierReadiness, getAdminPickup, remindPickupOwner, saveAdminPickup } from "@/lib/api/shipping"
+import { ADMIN_COURIER_READINESS_KEY, adminPickupKey, createPickupLink, getAdminCourierReadiness, getAdminPickup, remindPickupOwner, saveAdminPickup, sendPickupLinksToAll } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
-import { courierReadinessLabels, courierReadinessTone, pickupActionFor, readinessSummary, yardRunsBrand, type PickupAction } from "@/lib/courier-readiness"
+import { courierReadinessLabels, courierReadinessTone, PICKUP_LINK_DAYS, pickupActionFor, pickupLinkFor, pickupLinkLine, readinessSummary, yardRunsBrand, type PickupAction, type PickupLinkAction } from "@/lib/courier-readiness"
+import { cn } from "@/lib/utils"
+import { ActionErrorNote, actionError, type ActionError } from "@/components/admin/finance/reauth"
 import { LoadError, TrustActionBar, useAdminSession, type TrustAction } from "./shared"
 
 /**
  * Admin › Delivery › Courier readiness (docs/SHIPPING.md › Courier readiness): every public brand
  * and whether its shoppers get live courier prices at checkout, by the rule checkout itself uses
  * (lib/courier-readiness.ts). A founding brand nobody has claimed gets its pickup address from Yard
- * here (brands.founding), through Studio's own form and save; a brand with an owner gets a
- * reminder instead (brands.email, one a day per brand).
+ * here (brands.founding), through Studio's own form and save. While a brand has no verified pickup
+ * address, Yard sends it a one-time location link (Send location link: the brand sets it from its
+ * phone, no sign-in) or copies one to send on WhatsApp; a brand with an owner but no shipping
+ * settings gets "Remind owner" instead. Emails share one window: one a day per brand.
  */
 
 type Row = CourierReadinessRowDto
@@ -45,6 +51,51 @@ export function CourierReadinessPanel() {
   const rows = d ? (filter === "all" ? d.brands : d.brands.filter((b) => b.status !== "ready")) : []
   const open = (r: Row) => writeParams({ pickup: r.id })
   const actionOf = (r: Row): PickupAction => pickupActionFor(r, role)
+  const linkOf = (r: Row): PickupLinkAction => pickupLinkFor(r, role)
+  // The link an admin just copied, shown in the brand's tray until it closes (it can't be shown again).
+  const [copied, setCopied] = useState<(PickupLinkSentDto & { brandId: string }) | null>(null)
+
+  async function sendLink(r: Row) {
+    if (busy) return
+    setBusy(r.id)
+    try {
+      const res = await createPickupLink(r.id, "email")
+      toast.success(`Location link sent to ${r.name}`, { description: `Emailed to ${res.emailed === 1 ? "1 person" : `${res.emailed} people`}. It works once and expires ${formatDate(res.expiresAt)}.` })
+      await q.revalidate()
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't send the location link."))
+      if (isApiError(e, "rate_limited")) void q.revalidate()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** A new link to send another way. Any earlier link stops working (the tray asks first when one is live). */
+  async function copyLink(r: Row): Promise<string | null> {
+    if (busy) return null
+    setBusy(r.id)
+    try {
+      const res = await createPickupLink(r.id, "copy")
+      setCopied({ ...res, brandId: r.id })
+      let onClipboard = false
+      try {
+        await navigator.clipboard.writeText(res.url ?? "")
+        onClipboard = true
+      } catch {
+        /* no clipboard (an insecure origin, or the browser refused): the tray shows the link to copy by hand */
+      }
+      if (onClipboard) toast.success(`Link for ${r.name} copied`, { description: `Paste it into WhatsApp. It works once and expires ${formatDate(res.expiresAt)}.` })
+      if (openId !== r.id) open(r)
+      void q.revalidate()
+      return null
+    } catch (e) {
+      const m = errorMessage(e, "Couldn't make a link.")
+      toast.error(m)
+      return m
+    } finally {
+      setBusy(null)
+    }
+  }
 
   async function remind(r: Row) {
     if (busy) return
@@ -84,7 +135,7 @@ export function CourierReadinessPanel() {
     { key: "verified", header: "Last verified", hideBelow: "md", sortValue: (r) => r.verifiedAt ?? "", cell: (r) => <span className={r.verifiedAt ? "whitespace-nowrap text-ink-2" : "text-ink-3"}>{r.verifiedAt ? formatDate(r.verifiedAt) : "Never"}</span> },
     {
       key: "reminded",
-      header: "Reminded",
+      header: "Emailed",
       hideBelowContainer: "4xl",
       cell: (r) => <span className={r.remindedAt ? "whitespace-nowrap text-ink-2" : "text-ink-3"}>{r.remindedAt ? formatDate(r.remindedAt) : yardRunsBrand(r) ? "Yard sets it" : "—"}</span>,
     },
@@ -92,7 +143,10 @@ export function CourierReadinessPanel() {
   const rowActions: RowAction<Row>[] = [
     { label: "Open", icon: EyeIcon, onSelect: open },
     { label: "Set pickup address", icon: MapPinIcon, separatorBefore: true, hidden: (r) => actionOf(r).kind !== "set", disabled: (r) => !!actionOf(r).disabledReason, disabledReason: (r) => actionOf(r).disabledReason, onSelect: open },
-    { label: "Remind owner", icon: BellRingingIcon, separatorBefore: true, hidden: (r) => actionOf(r).kind !== "remind", disabled: (r) => !!actionOf(r).disabledReason || busy === r.id, disabledReason: (r) => actionOf(r).disabledReason, onSelect: (r) => void remind(r) },
+    { label: "Send location link", icon: PaperPlaneTiltIcon, separatorBefore: true, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!sendBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => sendBlock(linkOf(r)), onSelect: (r) => void sendLink(r) },
+    { label: "Copy link", icon: LinkSimpleIcon, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!copyBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => copyBlock(linkOf(r)), onSelect: (r) => (r.link?.state === "active" ? open(r) : void copyLink(r)) },
+    // A brand with an owner but no shipping settings: the link can't fix that, the reminder points to Studio › Shipping.
+    { label: "Remind owner", icon: BellRingingIcon, separatorBefore: true, hidden: (r) => actionOf(r).kind !== "remind" || linkOf(r).offered, disabled: (r) => !!actionOf(r).disabledReason || busy === r.id, disabledReason: (r) => actionOf(r).disabledReason, onSelect: (r) => void remind(r) },
   ]
   const shown = d?.brands.find((b) => b.id === openId)
 
@@ -128,6 +182,7 @@ export function CourierReadinessPanel() {
             ]}
           />
         </div>
+        {d ? <BulkLinks rows={d.brands} linkOf={linkOf} onSent={() => void q.revalidate()} /> : null}
         {q.error && !d ? (
           <LoadError error={q.error} onRetry={() => void q.revalidate()} what="courier readiness" />
         ) : (
@@ -146,16 +201,66 @@ export function CourierReadinessPanel() {
           />
         )}
       </div>
-      <ReadinessSheet row={shown} provider={d?.provider?.label ?? null} action={shown ? actionOf(shown) : { kind: "none" }} busy={!!shown && busy === shown.id} onRemind={remind} onSaved={() => void q.revalidate()} onOpenChange={(o) => !o && writeParams({ pickup: null })} />
+      <ReadinessSheet
+        row={shown}
+        provider={d?.provider?.label ?? null}
+        action={shown ? actionOf(shown) : { kind: "none" }}
+        link={shown ? linkOf(shown) : { offered: false }}
+        copied={shown && copied?.brandId === shown.id ? copied : null}
+        busy={!!shown && busy === shown.id}
+        onRemind={remind}
+        onSendLink={sendLink}
+        onCopyLink={copyLink}
+        onSaved={() => void q.revalidate()}
+        onOpenChange={(o) => {
+          if (o) return
+          writeParams({ pickup: null })
+          setCopied(null)
+        }}
+      />
     </Panel>
   )
 }
 
-function ReadinessSheet({ row, provider, action, busy, onRemind, onSaved, onOpenChange }: { row?: Row; provider: string | null; action: PickupAction; busy: boolean; onRemind: (r: Row) => void; onSaved: () => void; onOpenChange: (o: boolean) => void }) {
+const sendBlock = (l: PickupLinkAction) => (l.offered ? l.send.disabledReason : undefined)
+const copyBlock = (l: PickupLinkAction) => (l.offered ? l.copy.disabledReason : undefined)
+
+function ReadinessSheet({
+  row,
+  provider,
+  action,
+  link,
+  copied,
+  busy,
+  onRemind,
+  onSendLink,
+  onCopyLink,
+  onSaved,
+  onOpenChange,
+}: {
+  row?: Row
+  provider: string | null
+  action: PickupAction
+  link: PickupLinkAction
+  copied: PickupLinkSentDto | null
+  busy: boolean
+  onRemind: (r: Row) => void
+  onSendLink: (r: Row) => void
+  onCopyLink: (r: Row) => Promise<string | null>
+  onSaved: () => void
+  onOpenChange: (o: boolean) => void
+}) {
   const last = useLast(row)
   const r = row ?? last
   if (!r) return null
-  const actions: TrustAction[] = action.kind === "remind" ? [{ key: "remind", label: busy ? "Sending…" : "Remind owner", icon: BellRingingIcon, variant: "primary", onSelect: () => onRemind(r), disabledReason: action.disabledReason ?? (busy ? "Sending the reminder." : undefined) }] : []
+  const actions: TrustAction[] = link.offered
+    ? [{ key: "send-link", label: busy ? "Sending…" : "Send location link", icon: PaperPlaneTiltIcon, variant: "primary", onSelect: () => onSendLink(r), disabledReason: link.send.disabledReason ?? (busy ? "Sending the link." : undefined) }]
+    : action.kind === "remind"
+      ? [{ key: "remind", label: busy ? "Sending…" : "Remind owner", icon: BellRingingIcon, variant: "primary", onSelect: () => onRemind(r), disabledReason: action.disabledReason ?? (busy ? "Sending the reminder." : undefined) }]
+      : []
+  const note = link.offered
+    ? `Emails ${yardRunsBrand(r) ? "the address on its claim link" : "the brand's owners and admins"} a link that sets the pickup address from a phone, no sign-in. It works once for ${PICKUP_LINK_DAYS} days; a new link replaces the old one. One email a day per brand.`
+    : "Sends a notification in Studio and an email to the brand's owners and admins. One reminder a day per brand."
   return (
     <DetailSheet
       open={!!row}
@@ -169,20 +274,167 @@ function ReadinessSheet({ row, provider, action, busy, onRemind, onSaved, onOpen
         </span>
       }
       badges={<StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge>}
-      actions={actions.length ? <TrustActionBar note="Sends a notification in Studio and an email to the brand's owners and admins. One reminder a day per brand." actions={actions} /> : undefined}
+      actions={actions.length ? <TrustActionBar note={note} actions={actions} /> : undefined}
     >
       <Facts
         items={[
           { label: "Status", value: courierReadinessLabels[r.status] },
           { label: "Pickup city", value: r.pickupCity ?? "Not set" },
           { label: "Last verified", value: r.verifiedAt ? formatDate(r.verifiedAt) : "Never" },
-          { label: "Last reminded", value: r.remindedAt ? formatDate(r.remindedAt) : "Not in 30 days" },
+          { label: "Last emailed", value: r.remindedAt ? formatDate(r.remindedAt) : "Not in 30 days" },
         ]}
       />
+      {link.offered || r.link ? <LinkSection r={r} link={link} copied={copied} busy={busy} onCopy={() => onCopyLink(r)} /> : null}
       <DetailSection title="Pickup address">
         <PickupBody r={r} provider={provider} action={action} onSaved={onSaved} />
       </DetailSection>
     </DetailSheet>
+  )
+}
+
+/**
+ * The brand's location link: what was sent and when it expires, and "Copy link" for sending it
+ * another way. Yard keeps only the link's hash, so copying always makes a new one; while a link is
+ * live that would cut it off, so the tray asks first (inline, never a dialog).
+ */
+function LinkSection({ r, link, copied, busy, onCopy }: { r: Row; link: PickupLinkAction; copied: PickupLinkSentDto | null; busy: boolean; onCopy: () => Promise<string | null> }) {
+  const id = useId()
+  const [confirming, setConfirming] = useState(false)
+  const [failure, setFailure] = useState<ActionError | null>(null)
+  useEffect(() => {
+    if (confirming) document.getElementById(`${id}-confirm`)?.focus()
+  }, [confirming, id])
+  const blocked = copyBlock(link)
+  const live = r.link?.state === "active"
+  async function copy() {
+    setFailure(null)
+    const err = await onCopy()
+    if (err) setFailure(actionError(new Error(err), err))
+    else setConfirming(false)
+  }
+  return (
+    <DetailSection title="Location link" aside={<span className="text-[11px] text-ink-3">Single use, {PICKUP_LINK_DAYS} days</span>}>
+      {r.link ? (
+        <p className={cn("flex min-w-0 items-start gap-2 px-3 py-2.5 text-[12.5px] text-ink-2", insetClass)}>
+          <LinkSimpleIcon className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+          <span className="min-w-0">{pickupLinkLine(r.link, formatDateTime, formatDate)}</span>
+        </p>
+      ) : (
+        <EmptyLine icon={LinkSimpleIcon}>No link out. Send one, or copy one to share on WhatsApp.</EmptyLine>
+      )}
+      {copied?.url ? (
+        <div className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5 px-3 py-2.5", insetClass)} role="status">
+          <p className="text-[12px] text-ink-2">New link, expires {formatDate(copied.expiresAt)}. This is the only time Yard shows it.</p>
+          <CopyValue value={copied.url} display={<span className="text-[12px]">{copied.url}</span>} label="Copy location link" className="w-full max-w-full min-w-0 text-ink-2" />
+        </div>
+      ) : null}
+      {link.offered ? (
+        confirming ? (
+          <div className={cn("grid gap-3 px-3 py-3", insetClass)} role="group" aria-labelledby={`${id}-title`}>
+            <p id={`${id}-title`} className="text-[13px] text-ink">
+              Make a new link for {r.name}?
+            </p>
+            <p className="text-[11.5px] text-ink-3">The link {r.link?.via === "email" ? "emailed" : "copied"} {r.link ? formatDate(r.link.at) : ""} stops working. Send the new one to the brand yourself.</p>
+            <ActionErrorNote error={failure} onReload={() => window.location.reload()} />
+            <div className="flex flex-wrap items-center justify-end gap-2 [&>*]:flex-1 sm:[&>*]:flex-none">
+              <Button type="button" size="sm" variant="secondary" className="h-10 sm:h-8" disabled={busy} onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+              <Button id={`${id}-confirm`} type="button" size="sm" variant="primary" className="h-10 sm:h-8" loading={busy} disabled={busy} onClick={() => void copy()}>
+                Make and copy new link
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-1.5">
+            <Button type="button" size="sm" variant="secondary" className="h-10 w-full sm:h-9 sm:w-fit" disabled={!!blocked || busy} aria-describedby={blocked ? `${id}-blocked` : undefined} onClick={() => (live ? setConfirming(true) : void copy())}>
+              <LinkSimpleIcon /> Copy link
+            </Button>
+            {blocked ? (
+              <p id={`${id}-blocked`} className="text-[11.5px] text-ink-3">
+                {blocked}
+              </p>
+            ) : (
+              <p className="text-[11.5px] text-ink-3">For WhatsApp or a text: a new link, shown once.</p>
+            )}
+            <ActionErrorNote error={confirming ? null : failure} onReload={() => window.location.reload()} />
+          </div>
+        )
+      ) : null}
+    </DetailSection>
+  )
+}
+
+/**
+ * "Send to all not-ready brands with an email": one location link email per brand that needs one,
+ * after an inline confirm that says how many go out and which are left out (emailed in the last 24
+ * hours, no email on file, or a founding brand this role can't send to).
+ */
+function BulkLinks({ rows, linkOf, onSent }: { rows: Row[]; linkOf: (r: Row) => PickupLinkAction; onSent: () => void }) {
+  const id = useId()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<ActionError | null>(null)
+  useEffect(() => {
+    if (confirming) document.getElementById(`${id}-confirm`)?.focus()
+  }, [confirming, id])
+  const offered = rows.map((r) => ({ r, l: linkOf(r) })).filter((x): x is { r: Row; l: Extract<PickupLinkAction, { offered: true }> } => x.l.offered)
+  if (!offered.length) return null
+  const allowed = offered.filter((x) => !x.l.copy.disabledReason)
+  if (!allowed.length) return null
+  const ready = allowed.filter((x) => !x.l.send.disabledReason)
+  const cooling = allowed.filter((x) => x.l.send.nextAt).length
+  const noEmail = allowed.filter((x) => x.r.contacts < 1).length
+  const notAllowed = offered.length - allowed.length
+  const people = ready.reduce((n, x) => n + x.r.contacts, 0)
+  const brandsWord = (n: number) => (n === 1 ? "1 brand" : `${n} brands`)
+  const skipped = [cooling ? `${brandsWord(cooling)} emailed in the last 24 hours` : null, noEmail ? `${brandsWord(noEmail)} with no email on file (copy their link instead)` : null, notAllowed ? `${brandsWord(notAllowed)} only an Owner can send to` : null].filter(Boolean)
+
+  async function send() {
+    setBusy(true)
+    setFailure(null)
+    try {
+      const res = await sendPickupLinksToAll()
+      const left = res.skipped.cooldown + res.skipped.noEmail + res.skipped.notAllowed + res.skipped.failed
+      if (res.sent) toast.success(`Location links sent to ${brandsWord(res.sent)}`, { description: `${res.emailed === 1 ? "1 person" : `${res.emailed} people`} emailed.${left ? ` ${brandsWord(left)} left out.` : ""}` })
+      else toast.info("No links sent", { description: "Every brand that needs one was emailed in the last 24 hours or has no email on file." })
+      setConfirming(false)
+      onSent()
+    } catch (e) {
+      setFailure(actionError(e, "The links couldn't be sent. Try again."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!confirming) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] text-ink-3">{ready.length ? `${brandsWord(ready.length)} can be sent a location link now.` : "No brand can be emailed a link right now."}</p>
+        <Button type="button" size="sm" variant="secondary" className="h-10 w-full sm:h-8 sm:w-fit" disabled={!ready.length} onClick={() => setConfirming(true)}>
+          <PaperPlaneTiltIcon /> Send to all not-ready brands with an email
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <div className={cn("grid gap-3 px-3 py-3", insetClass)} role="group" aria-labelledby={`${id}-title`}>
+      <p id={`${id}-title`} className="text-[13px] text-ink">
+        Email a location link to {brandsWord(ready.length)} ({people === 1 ? "1 person" : `${people} people`})?
+      </p>
+      <p className="text-[11.5px] text-ink-3">
+        Each brand&apos;s earlier link stops working. {skipped.length ? `Left out: ${skipped.join("; ")}.` : "No brand is left out."}
+      </p>
+      <ActionErrorNote error={failure} onReload={() => window.location.reload()} />
+      <div className="flex flex-wrap items-center justify-end gap-2 [&>*]:flex-1 sm:[&>*]:flex-none">
+        <Button type="button" size="sm" variant="secondary" className="h-10 sm:h-8" disabled={busy} onClick={() => setConfirming(false)}>
+          Cancel
+        </Button>
+        <Button id={`${id}-confirm`} type="button" size="sm" variant="primary" className="h-10 sm:h-8" loading={busy} disabled={busy} onClick={() => void send()}>
+          Send {ready.length === 1 ? "1 link" : `${ready.length} links`}
+        </Button>
+      </div>
+    </div>
   )
 }
 

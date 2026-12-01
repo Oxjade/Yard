@@ -121,6 +121,9 @@ const nextConfig = (phase: string): NextConfig => {
           source,
           headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
         })),
+        // A brand's location link (/pickup/{token}): the token is in the path, so the page never
+        // sends a Referer anywhere (this entry comes last, so it wins over the default above).
+        { source: "/pickup/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       ];
     },
     turbopack: {

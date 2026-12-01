@@ -1,8 +1,14 @@
+import type { ReverseDto } from "./contracts/geo"
 import { api } from "./client"
 import type {
   AdminCourierReadinessDto,
   AdminCourierTopupsDto,
   CourierPickupRemindDto,
+  PickupLinkBody,
+  PickupLinkSaveBody,
+  PickupLinkSavedDto,
+  PickupLinkSentDto,
+  PickupLinksBulkDto,
   AdminCouriersDto,
   CourierTopupBanksDto,
   CourierTopupDestinationBody,
@@ -125,4 +131,19 @@ export function saveAdminPickup(brandId: string, body: CourierSettingsBody) {
 }
 export function remindPickupOwner(brandId: string) {
   return api<CourierPickupRemindDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}/remind`, { body: {} })
+}
+/** "Send location link" (via email) or "Copy link" (via copy: the response carries the URL, once). */
+export function createPickupLink(brandId: string, via: PickupLinkBody["via"]) {
+  return api<PickupLinkSentDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}/link`, { body: { via } })
+}
+export function sendPickupLinksToAll() {
+  return api<PickupLinksBulkDto>("/api/admin/delivery/couriers/readiness/links", { body: {} })
+}
+
+/* The brand's location-link page (/pickup/{token}, signed out) */
+export function pickupLinkReverse(token: string, lat: number, lng: number) {
+  return api<ReverseDto>("/api/pickup/reverse", { body: { token, lat, lng } })
+}
+export function savePickupByLink(body: PickupLinkSaveBody) {
+  return api<PickupLinkSavedDto>("/api/pickup/save", { body })
 }

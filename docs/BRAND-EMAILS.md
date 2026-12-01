@@ -25,6 +25,16 @@ Admin › Delivery › Courier readiness (`brands.email`), at most once per bran
 Studio notification. Operational (category `account`), so it doesn't follow Emails from Yard. Audited
 `shipping.courier_pickup_reminded` with `meta.emailed`. docs/SHIPPING.md › Courier readiness.
 
+**Share your pickup spot** (`brand_pickup_link`): sent when an admin taps **Send location link** (or
+the bulk "Send to all not-ready brands with an email") in Admin › Delivery › Courier readiness
+(`brands.email`; `brands.founding` for a founding brand nobody has claimed, whose email goes to the
+address on its claim link). Subject "A shopper wants to order from {Brand} — share your pickup spot",
+button **Share pickup location** to a one-time `/pickup/{token}` link where the brand taps "Use my
+current location" and saves, no sign-in; "Link works once and expires in 7 days." Shares the
+once-a-day-per-brand window with "Add your pickup address". Operational (category `account`), so it
+doesn't follow Emails from Yard; the outbox drops the link once sent. Audited
+`shipping.courier_pickup_link_sent` with `meta.emailed`. docs/SHIPPING.md › Courier readiness › Location link.
+
 ## Automatic reminders (opt-out-able)
 
 Job `catalog.nudgeBrands` (`src/server/catalog/nudges.ts`), every 30 minutes (first run 9 minutes

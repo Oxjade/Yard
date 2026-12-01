@@ -251,6 +251,31 @@ export function courierPickupCopy(x: { brand: string; provider?: string }): Bran
 }
 
 /**
+ * "Share your pickup spot" (`brand_pickup_link`, server/shipping/pickup-link.ts): Yard emails a
+ * brand a one-time link (Admin › Delivery › Courier readiness › Send location link). The brand opens
+ * it at the shop, taps "Use my current location", checks the address and saves: no Studio sign-in.
+ * `url` is the link itself (/pickup/{token}); it works once and for `days` days. Operational: sent
+ * whether or not the brand switched reminders off.
+ */
+export function pickupLinkCopy(x: { brand: string; url: string; days?: number }): BrandEmailCopy {
+  const days = Math.max(1, Math.floor(x.days ?? 7))
+  return {
+    subject: `A shopper wants to order from ${x.brand} — share your pickup spot`,
+    preheader: "Open the link at your shop and tap “Use my current location”. It takes 10 seconds.",
+    eyebrow: "Yard delivery",
+    heading: "Share your pickup spot",
+    greeting: `Hey ${x.brand},`,
+    paragraphs: [
+      `Someone is trying to order from ${x.brand} on Yard, but we can't price delivery yet because we don't have your pickup spot.`,
+      "Open this link at your shop (or wherever a rider should collect parcels) and tap “Use my current location”. It takes 10 seconds. Shoppers only ever see your city.",
+    ],
+    action: { label: "Share pickup location", url: x.url },
+    note: `Link works once and expires in ${days === 1 ? "1 day" : `${days} days`}. No Yard sign-in needed. Not expecting this? Ignore it and nothing changes.`,
+    why: `You're getting this because ${x.brand} sells on Yard and couriers don't know where to collect from it yet.`,
+  }
+}
+
+/**
  * "Add your payout account" (`brand_payout_needed`, ledger/payout-needed-db.ts). A brand sells
  * without a payout account and Yard holds its earnings in the ledger. `variant` "sale": an order of
  * theirs was just paid (`reference`), at most one a day. "reminder": once, 3 days after the first such
@@ -511,6 +536,7 @@ export const brandEmailHistoryLabels: Record<string, string> = {
   "brand_email.storefront_nudge": "Reminder: publish your storefront",
   "brand_email.website_pieces": "New from your website",
   "shipping.courier_pickup_reminded": "Reminder: add your pickup address",
+  "shipping.courier_pickup_link_sent": "Share your pickup spot (location link)",
   "brand.storefront_published_by_yard": "Your shop is live (Yard published it)",
   "founding.claim_went_live": "You claimed it and you're live",
   "onboarding.rejected": "Application: changes needed",

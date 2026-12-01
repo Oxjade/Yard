@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core"
+import { boolean, check, index, integer, jsonb, pgTable, text, uniqueIndex } from "drizzle-orm/pg-core"
 import { INVITE_KINDS, TEAM_ROLES } from "../../../lib/api/contracts/enums"
 import { brands } from "./brands"
 import { oneOf, raw, tz } from "./columns"
@@ -16,8 +16,12 @@ import { sessions, users } from "./people"
 export const AUTH_METHODS = ["demo", "password", "google", "apple", "auth0", "magic_link", "invite", "email_verification", "yard_setup", "claim"] as const
 export const OAUTH_PROVIDERS = ["google", "apple", "auth0"] as const
 export const OAUTH_MODES = ["signin", "link", "reauth"] as const
-/** change_email: a link sent to the NEW address; meta { email: new, from: old }. */
-export const AUTH_TOKEN_PURPOSES = ["verify_email", "reset_password", "magic_link", "mfa_challenge", "change_email"] as const
+/**
+ * change_email: a link sent to the NEW address; meta { email: new, from: old }.
+ * pickup_location: a brand's "share your pickup spot" link (shipping/pickup-link.ts): `brand_id` is
+ * the brand it may set, `user_id` the admin who created it; meta { via: "email" | "copy", emailed }.
+ */
+export const AUTH_TOKEN_PURPOSES = ["verify_email", "reset_password", "magic_link", "mfa_challenge", "change_email", "pickup_location"] as const
 /** Native apps that sign in through a Custom Tab / ASWebAuthenticationSession hand-off. */
 export const APP_CLIENTS = ["android", "ios"] as const
 export const INVITE_STATUSES = ["pending", "accepted", "revoked", "expired"] as const
@@ -115,6 +119,8 @@ export const authTokens = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     purpose: text("purpose").notNull(),
     tokenHash: text("token_hash").notNull(),
+    /** pickup_location only: the one brand the link may set the pickup address of. */
+    brandId: text("brand_id").references(() => brands.id, { onDelete: "cascade" }),
     /** Wrong codes against an MFA challenge; the challenge dies at 5. */
     attempts: integer("attempts").notNull().default(0),
     meta: jsonb("meta").notNull().default(raw("'{}'::jsonb")),
@@ -126,6 +132,8 @@ export const authTokens = pgTable(
     uniqueIndex("auth_tokens_hash_ux").on(t.tokenHash),
     index("auth_tokens_user_purpose_ix").on(t.userId, t.purpose),
     index("auth_tokens_expires_ix").on(t.expiresAt),
+    index("auth_tokens_brand_purpose_ix").on(t.brandId, t.purpose).where(raw("brand_id is not null")),
+    check("auth_tokens_brand_ck", raw("(purpose = 'pickup_location') = (brand_id is not null)")),
     oneOf("auth_tokens_purpose_ck", "purpose", AUTH_TOKEN_PURPOSES),
   ],
 )
