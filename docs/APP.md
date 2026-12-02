@@ -628,9 +628,19 @@ should offer the same; until it does, a person can always use Forgot password.
   has nothing to re-confirm with: send it to Forgot password, whose link sets a password.
 - Forgot password finds the account by the same mailbox typed another way (Gmail dots, a `+tag`)
   and mails the address on the account. Reset links are always on the site's canonical origin
-  (`YARD_PUBLIC_URL`'s origin: `https://<site>/auth/reset?token=…`), work once, for 30 minutes, and
-  a newer link replaces an older one. Setting the password also verifies the email and ends every
-  session; the person then signs in with it.
+  (`YARD_PUBLIC_URL`'s origin: `https://<site>/auth/reset?token=…`), work once, for 2 hours
+  (`YARD_RESET_LINK_MINUTES`, 15–1440, docs/DEPLOY.md), and a newer link replaces an older one.
+  Setting the password also verifies the email and ends every session; the person then signs in with it.
+- The `/auth/reset` page asks first whether the link still works:
+  `POST /api/auth/password/reset/status { token }` → `{ state: "ok" | "expired" | "used" | "invalid",
+  email, ttlMinutes, expiresAt? }` (`email` masked, "j***@gmail.com", while Yard still has the link's
+  row: a day past use or expiry; `used` also covers a link a newer one replaced). An expired or used
+  link opens on "This link has expired" and **Send me a new link**:
+  `POST /api/auth/password/reset/resend { token }` → `{ ok, to (masked), ttlMinutes }`, Forgot
+  password for the address that link went to, under the same per-IP and per-address limits (3 an
+  hour per address, 429 with `Retry-After`). 409 while the link still works; 400 `fields.token` when
+  Yard no longer has the link (send the person to Forgot password). An app opening a reset link in
+  its own screen should do the same.
 
 ### Admin: Sign-in help (Control Center, `support.manage`: roles owner, support, trust & safety)
 
@@ -648,7 +658,7 @@ password, and sends them a reset email. Code: `src/server/auth/sign-in-help.ts`,
   Google only — no password set, …", "Last reset email failed: …").
 - `POST /api/admin/users/{id}/password-reset` `{ idempotencyKey }` → `{ help, sent: { to (masked),
   at, expiresAt, ttlMinutes, created } }`. The person's own reset flow: the same token, `reset`
-  email, 30-minute expiry and `/auth/reset` page; works for accounts without a password (they
+  email, expiry (`YARD_RESET_LINK_MINUTES`, 2 hours by default) and `/auth/reset` page; works for accounts without a password (they
   create one). The admin never sees the link or the password. Older unused reset links stop
   working. At most 3 per account per rolling hour across all admins (429 with `Retry-After`), on
   top of the person's own Forgot password limits; a retry with the same key sends nothing new.

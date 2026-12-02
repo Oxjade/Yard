@@ -12,7 +12,7 @@ import { errorMessage } from "@/lib/api/errors"
 import { actionKey } from "@/lib/api/founding"
 import { getSignInHelp, sendAdminPasswordReset, signInHelpKey } from "@/lib/api/sign-in-help"
 import { useApi } from "@/lib/api/use-api"
-import { resetEmailStatusLabels, resetLinkStateLabels, sentLine, type AdminResetResult, type ResetEmailStatus, type ResetLinkState, type SignInHelpDto } from "@/lib/sign-in-help"
+import { resetEmailStatusLabels, resetLinkStateLabels, sentLine, type AdminResetResult, type ResetEmailStatus, type ResetLinkState, type SignInHelpDto, durationWords } from "@/lib/sign-in-help"
 import { useNow } from "@/hooks/use-now"
 import { cn } from "@/lib/utils"
 import { DetailSection, EmptyLine, Facts, insetClass } from "./detail-sheet"
@@ -170,7 +170,7 @@ function Body({ help, now, sent, busy, failure, onSend }: { help: SignInHelpDto;
           </p>
         ) : null}
         <p className="text-[11.5px] text-ink-3">
-          Sends the same link as Forgot password, to {help.email}. It works once for {help.ttlMinutes} minutes and replaces any older link. They choose the password themselves; you never see it.
+          Sends the same link as Forgot password, to {help.email}. It works once for {durationWords(help.ttlMinutes)} and replaces any older link. They choose the password themselves; you never see it.
         </p>
         {!help.canSend.ok ? <p className="text-[11.5px] text-ink-2">{help.canSend.reason}{help.adminSends.nextAt && help.adminSends.lastHour >= help.adminSends.limit ? ` You can send again at ${hhmm(help.adminSends.nextAt)}.` : ""}</p> : null}
         <ActionErrorNote error={failure} onReload={() => window.location.reload()} className="text-[12.5px]" />

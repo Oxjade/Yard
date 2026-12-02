@@ -4,6 +4,7 @@ import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
 import { applicationRejectedCopy, brandMessageCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
+import { durationWords } from "@/lib/sign-in-help"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
 import { decodeWelcomeBrands, welcomeCopy } from "@/lib/welcome-email"
 import { layoutHtml, layoutText, type EmailContent, type Fact, type Receipt, type ReceiptGroup, type ReceiptLine } from "./layout"
@@ -220,7 +221,8 @@ export const templates = {
       greeting: hey(x),
       paragraphs: ["Someone asked to reset the password on your Yard account. If that was you, choose a new one below."],
       action: { label: "Choose a new password", url: v(x, "url") },
-      note: `The link works once and expires in ${minutes(x, "a little while")}. Not you? Ignore this: your password stays as it is.`,
+      // `expiresMinutes`: the link's real lifetime (YARD_RESET_LINK_MINUTES, 2 hours by default), in exact words ("90 minutes", not "2 hours").
+      note: `The link works once and expires in ${Number(x.expiresMinutes) > 0 ? durationWords(Number(x.expiresMinutes)) : "a little while"}. Not you? Ignore this: your password stays as it is.`,
       showUrl: true,
       why: "You're getting this because a password reset was requested for this Yard account.",
     }),

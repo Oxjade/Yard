@@ -201,6 +201,16 @@ shows it. Needs `YARD_PAYMENTS=bachs`, and the Bachs key's payout and balance sc
 ₦3,000 courier → the shopper pays ₦3,100 delivery; Bachs sends ₦3,000 and charges ₦50; Yard nets
 ₦50. Full rules in docs/SHIPPING.md › Courier wallet top-ups.
 
+## Password reset links
+
+A reset link (Forgot password, and Admin › Users › Sign-in › "Send password reset email") works
+once, for **2 hours** by default; a newer link voids the older one. `YARD_RESET_LINK_MINUTES` in
+`/etc/yard.env` changes that:
+
+| Variable | Default | |
+|---|---|---|
+| `YARD_RESET_LINK_MINUTES` | `120` | Whole minutes from `15` to `1440` (a day). Anything else fails the boot check ("YARD_RESET_LINK_MINUTES must be a whole number of minutes from 15 to 1440"). The reset email, the `/auth/reset` page and Admin's "expires in …" all say the configured time. Links already sent keep the expiry they were sent with. |
+
 ## Bot protection: Cloudflare Turnstile (optional)
 
 Sign-up, password reset, magic-link requests and brand applications always use a honeypot, a minimum

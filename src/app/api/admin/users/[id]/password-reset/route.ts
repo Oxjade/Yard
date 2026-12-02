@@ -7,7 +7,7 @@ const body = z.strictObject({ idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8
 
 /**
  * POST /api/admin/users/{id}/password-reset { idempotencyKey } (support.manage) → { help, sent }:
- * emails the person the same reset link Forgot password sends (30 minutes, /auth/reset), so they
+ * emails the person the same reset link Forgot password sends (YARD_RESET_LINK_MINUTES, 2 hours by default; /auth/reset), so they
  * choose their own password. Older unused links stop working. 3 per account per hour across all
  * admins (429), refused for demo, admin, suspended, restricted, deleting and bounced accounts (422).
  * Audited as users.password_reset_sent_by_admin.

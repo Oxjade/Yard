@@ -10,6 +10,40 @@
  * /auth/reset page the Forgot password link uses.
  */
 
+/* ---------- How long a reset link works (YARD_RESET_LINK_MINUTES) ---------- */
+
+/** A reset link works this long unless YARD_RESET_LINK_MINUTES says otherwise: 2 hours. */
+export const RESET_LINK_DEFAULT_MINUTES = 120
+/** YARD_RESET_LINK_MINUTES is a whole number of minutes in this range (15 minutes to a day). */
+export const RESET_LINK_MIN_MINUTES = 15
+export const RESET_LINK_MAX_MINUTES = 1440
+
+/** YARD_RESET_LINK_MINUTES → minutes, or the default and the boot check's complaint when it isn't usable. */
+export function parseResetLinkMinutes(raw: string | undefined | null): { minutes: number; problem: string | null } {
+  const v = raw?.trim()
+  if (!v) return { minutes: RESET_LINK_DEFAULT_MINUTES, problem: null }
+  const n = Number(v)
+  if (!/^\d+$/.test(v) || !Number.isInteger(n) || n < RESET_LINK_MIN_MINUTES || n > RESET_LINK_MAX_MINUTES)
+    return { minutes: RESET_LINK_DEFAULT_MINUTES, problem: `YARD_RESET_LINK_MINUTES must be a whole number of minutes from ${RESET_LINK_MIN_MINUTES} to ${RESET_LINK_MAX_MINUTES}` }
+  return { minutes: n, problem: null }
+}
+
+/** A link's lifetime in words: "30 minutes", "2 hours", "90 minutes", "1 day". Used by the reset email, the reset page and Admin. */
+export function durationWords(minutes: number): string {
+  const m = Math.max(1, Math.round(minutes))
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`
+  if (m % 1440 === 0) return plural(m / 1440, "day")
+  if (m % 60 === 0) return plural(m / 60, "hour")
+  return plural(m, "minute")
+}
+
+/**
+ * POST /api/auth/password/reset/status { token }: what the /auth/reset page shows. `email` is the
+ * address the link went to, masked ("j***@gmail.com"), when Yard still has the link's row.
+ * "used" also covers a link a newer one replaced.
+ */
+export type ResetLinkStatusDto = { state: "ok" | "expired" | "used" | "invalid"; email: string | null; ttlMinutes: number; expiresAt?: string }
+
 /** Reset emails admins may send one account in any rolling hour (on top of the person's own Forgot password limits). */
 export const ADMIN_RESETS_PER_HOUR = 3
 
@@ -103,15 +137,22 @@ export function signInSummary(x: Omit<SignInHelpDto, "summary" | "canSend">, now
     return { tone: "warn", text: "No password set: they've signed in with emailed sign-in links. A reset email lets them create one." }
   }
   const reset = x.resets[0]
-  if (reset?.state === "expired") return { tone: "warn", text: `Their last reset link expired unused (it worked for ${x.ttlMinutes} minutes). Send a fresh one.` }
+  if (reset?.state === "expired") return { tone: "warn", text: `Their last reset link expired unused (it worked for ${durationWords(x.ttlMinutes)}). Send a fresh one.` }
   if (!x.emailVerified) return { tone: "warn", text: "Has a password, but the email isn't verified yet. Opening a reset link verifies it too." }
   return { tone: "ok", text: `Signs in with a password${via ? ` and ${via}` : ""}. Nothing looks wrong: a reset email lets them choose a new password.` }
 }
 
-/** "Reset email sent to j***@gmail.com at 10:42 · expires in 30 minutes". */
+/** "Reset email sent to j***@gmail.com at 10:42 · expires in 2 hours" (from the link's real expiry: "1 hour 45 minutes" later on). */
 export function sentLine(sent: AdminResetResult["sent"], formatTime: (iso: string) => string, now = Date.now()) {
   const left = Math.round((Date.parse(sent.expiresAt) - now) / 60_000)
-  const expiry = left <= 0 ? "expired" : left >= 60 && left % 60 === 0 ? `expires in ${left / 60} hour${left === 60 ? "" : "s"}` : `expires in ${left} minute${left === 1 ? "" : "s"}`
+  const hours = Math.floor(left / 60)
+  const rest = left % 60
+  const expiry =
+    left <= 0
+      ? "expired"
+      : left < 60 || left % 1440 === 0 || rest === 0
+        ? `expires in ${durationWords(left)}`
+        : `expires in ${hours} hour${hours === 1 ? "" : "s"} ${rest} minute${rest === 1 ? "" : "s"}`
   return `Reset email sent to ${sent.to} at ${formatTime(sent.at)} · ${expiry}`
 }
 

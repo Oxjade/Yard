@@ -8,6 +8,7 @@ import { googleVerificationFile, indexNowKey, siteVerificationWarnings, verifica
 import { yardSocials, yardSocialWarnings, type YardSocial } from "../lib/socials"
 import { chargesConfigFrom, type ChargesConfig } from "../lib/charges"
 import { parseDeliveryCountries } from "../lib/delivery-area"
+import { parseResetLinkMinutes } from "../lib/sign-in-help"
 import { seedDemoFrom } from "./demo-switch"
 import { courierConfigProblems } from "./shipping/providers/courier-config"
 import { log } from "./log"
@@ -49,6 +50,8 @@ export type Env = {
   databaseUrl: string | null
   /** Connections in this process's Postgres pool (YARD_PG_POOL_MAX, default 5). */
   pgPoolMax: number
+  /** How long a password reset link works (YARD_RESET_LINK_MINUTES, 15–1440, default 120). */
+  resetLinkMinutes: number
   /** A label for logs and /api/health: YARD_ENV_NAME (production, staging…), else NODE_ENV. */
   envName: string
   /**
@@ -101,6 +104,7 @@ const raw = z.object({
   TIKTOK_USE_PKCE: z.string().optional(),
   DATABASE_URL: z.string().optional(),
   YARD_PG_POOL_MAX: z.string().optional(),
+  YARD_RESET_LINK_MINUTES: z.string().optional(),
   YARD_ENV_NAME: z.string().optional(),
   YARD_PAYMENTS: z.string().optional(),
   YARD_VAT_RATE_BPS: z.string().optional(),
@@ -258,6 +262,9 @@ function parse(): Env {
     problems.push("YARD_PG_POOL_MAX must be an integer from 1 to 50")
     pgPoolMax = 5
   }
+  const resetLink = parseResetLinkMinutes(e.YARD_RESET_LINK_MINUTES)
+  if (resetLink.problem) problems.push(resetLink.problem)
+  const resetLinkMinutes = resetLink.minutes
   // Operations knobs read where they're used (src/proxy.ts, shutdown.ts): checked here so a typo is
   // reported at boot instead of silently falling back to the default.
   const ops = [
@@ -369,6 +376,7 @@ function parse(): Env {
     mapStyleUrl: blank(e.NEXT_PUBLIC_MAP_STYLE_URL) ?? "https://tiles.openfreemap.org/styles/dark",
     databaseUrl,
     pgPoolMax,
+    resetLinkMinutes,
     envName,
     payments,
     charges: charges.config,

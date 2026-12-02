@@ -3,6 +3,7 @@ import { photoSrc } from "../media/dto"
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm"
 import { adminRolePermissions, brandRolePermissions, type AdminRole, type MemberRole } from "@/lib/permissions"
 import type { AdminProfile, BrandProfile, ShopperProfile } from "@/lib/api/contracts/session"
+import { maskEmail, type ResetLinkStatusDto } from "@/lib/sign-in-help"
 import { writeAudit } from "../audit"
 import { db, withTx, type Tx } from "../db"
 import { adminMembers, brandMembers, brands, sessions, users } from "../db/schema"
@@ -19,7 +20,7 @@ import { assertUsableEmail, findUserByCanonicalEmail } from "./email-dupes"
 import { hashPassword, needsRehash, passwordProblem, verifyPassword } from "./passwords"
 import { createSession, endCurrentSession, endSession, endSessionsForUser, type ActorKind } from "./session"
 import { recordSessionAuth, type AuthMethod } from "./session-auth"
-import { consumeToken, issueToken, voidTokens } from "./tokens"
+import { consumeToken, findToken, issueToken, tokenTtlMinutes, voidTokens } from "./tokens"
 
 /**
  * Real identities (v3): email + password with verification, reset and lockout; magic link;
@@ -389,6 +390,41 @@ export async function requestPasswordReset(emailRaw: string, meta: RequestMeta) 
     await sendAuthEmail(tx, AUTH_EMAIL_TEMPLATES.resetPassword, user.email, { name: user.name, url: authLinks.resetPassword(t.token), expiresMinutes: t.ttlMinutes }, `reset:${user.id}:${t.expiresAt.getTime()}`)
   })
   return { ok: true as const }
+}
+
+/**
+ * What the /auth/reset page shows before the form: whether the link still works, and when it
+ * doesn't (expired, used, or replaced by a newer one) the masked address a new link would go to,
+ * so the page can offer "Send me a new link" in one tap. The address comes from the link's own row
+ * (kept a day past use or expiry, tokens.ts purgeTokens); after that the page sends the person to
+ * Forgot password. Never returns the full address. Counted against the reset-link limits.
+ */
+export async function resetLinkStatus(token: string, meta: RequestMeta): Promise<ResetLinkStatusDto> {
+  await limitTokenConsume("reset-status", meta.ipHash)
+  const ttlMinutes = tokenTtlMinutes("reset_password")
+  const row = await findToken(token, "reset_password")
+  if (!row) return { state: "invalid", email: null, ttlMinutes }
+  const tokenEmail = (row.meta as { email?: string }).email ?? null
+  const email = tokenEmail ? maskEmail(tokenEmail) : null
+  if (row.usedAt) return { state: "used", email, ttlMinutes }
+  if (row.expiresAt.getTime() <= Date.now()) return { state: "expired", email, ttlMinutes }
+  return { state: "ok", email, ttlMinutes, expiresAt: row.expiresAt.toISOString() }
+}
+
+/**
+ * "Send me a new link" on an expired or used reset link: Forgot password for the address the link
+ * was sent to (requestPasswordReset: the same limits per IP and per address, the same email, the
+ * newer link voiding older ones), without typing it again. The answer never says whether the
+ * account still exists. A link that still works sends nothing (409: use it).
+ */
+export async function resendResetLink(token: string, meta: RequestMeta): Promise<{ ok: true; to: string; ttlMinutes: number }> {
+  await limitTokenConsume("reset-status", meta.ipHash)
+  const row = await findToken(token, "reset_password")
+  const tokenEmail = row ? (row.meta as { email?: string }).email : undefined
+  if (!row || !tokenEmail) throw badRequest({ token: "We can't tell where this link was sent. Use Forgot password on the sign-in page." })
+  if (!row.usedAt && row.expiresAt.getTime() > Date.now()) throw new HttpError(409, "conflict", "This link still works. Choose your new password below.")
+  await requestPasswordReset(tokenEmail, meta)
+  return { ok: true as const, to: maskEmail(tokenEmail), ttlMinutes: tokenTtlMinutes("reset_password") }
 }
 
 /**

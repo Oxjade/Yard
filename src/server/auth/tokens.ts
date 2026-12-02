@@ -1,6 +1,8 @@
 import "server-only"
 import { and, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { RESET_LINK_DEFAULT_MINUTES } from "@/lib/sign-in-help"
 import { db } from "../db"
+import { getEnv } from "../env"
 import { authTokens, AUTH_TOKEN_PURPOSES } from "../db/schema/identity"
 import { newId, randomToken } from "../ids"
 import { sha256hex } from "../security/crypto"
@@ -14,11 +16,21 @@ export type TokenPurpose = (typeof AUTH_TOKEN_PURPOSES)[number]
 
 export const TOKEN_TTL_MIN: Record<TokenPurpose, number> = {
   verify_email: 24 * 60,
-  reset_password: 30,
+  /** The default only: a reset link's lifetime is YARD_RESET_LINK_MINUTES (tokenTtlMinutes). */
+  reset_password: RESET_LINK_DEFAULT_MINUTES,
   magic_link: 15,
   mfa_challenge: 10,
   change_email: 24 * 60,
   pickup_location: 7 * 24 * 60,
+}
+
+/**
+ * How long a new token of this purpose works. A reset link reads YARD_RESET_LINK_MINUTES (2 hours
+ * by default, 15 minutes to a day; env.ts checks it at boot), so the email, the reset page and
+ * Admin all say what the token really does.
+ */
+export function tokenTtlMinutes(purpose: TokenPurpose): number {
+  return purpose === "reset_password" ? getEnv().resetLinkMinutes : TOKEN_TTL_MIN[purpose]
 }
 
 /** Issues a token. `replace` voids the user's other unused tokens of the same purpose first. */
@@ -30,7 +42,7 @@ export async function issueToken(userId: string, purpose: TokenPurpose, meta: Re
       .set({ usedAt: new Date() })
       .where(and(eq(authTokens.userId, userId), eq(authTokens.purpose, purpose), isNull(authTokens.usedAt)))
   const token = randomToken(32)
-  const ttl = opts.ttlMinutes ?? TOKEN_TTL_MIN[purpose]
+  const ttl = opts.ttlMinutes ?? tokenTtlMinutes(purpose)
   const expiresAt = new Date(Date.now() + ttl * 60_000)
   await d.insert(authTokens).values({ id: newId("atk"), userId, purpose, tokenHash: sha256hex(token), meta, expiresAt })
   return { token, expiresAt, ttlMinutes: ttl }
@@ -52,7 +64,7 @@ export async function issueBrandToken(brandId: string, issuedBy: string, purpose
     .where(and(eq(authTokens.brandId, brandId), eq(authTokens.purpose, purpose), isNull(authTokens.usedAt), gt(authTokens.expiresAt, now)))
     .returning({ id: authTokens.id })
   const token = randomToken(32)
-  const ttl = TOKEN_TTL_MIN[purpose]
+  const ttl = tokenTtlMinutes(purpose)
   const expiresAt = new Date(now.getTime() + ttl * 60_000)
   const id = newId("atk")
   await d.insert(authTokens).values({ id, userId: issuedBy, brandId, purpose, tokenHash: sha256hex(token), meta, expiresAt, createdAt: now })

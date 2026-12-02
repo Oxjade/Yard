@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { adminRolePermissions, ADMIN_PERMISSIONS } from "./permissions"
-import { ADMIN_RESETS_PER_HOUR, maskEmail, providerLabel, resetRefusal, sentLine, signInSummary, type SignInHelpDto } from "./sign-in-help"
+import { ADMIN_RESETS_PER_HOUR, durationWords, maskEmail, parseResetLinkMinutes, providerLabel, RESET_LINK_DEFAULT_MINUTES, resetRefusal, sentLine, signInSummary, type SignInHelpDto } from "./sign-in-help"
 
 /* Admin › Users › Sign-in: the wording of the diagnosis and who may send a reset (src/lib/sign-in-help.ts). */
 
@@ -86,5 +86,35 @@ describe("words", () => {
     const f = (iso: string) => iso.slice(11, 16)
     assert.equal(sentLine({ to: "j***@gmail.com", at: "2026-12-02T10:42:00Z", expiresAt: "2026-12-02T11:12:00Z", ttlMinutes: 30, created: true }, f, NOW), "Reset email sent to j***@gmail.com at 10:42 · expires in 30 minutes")
     assert.equal(sentLine({ to: "j***@gmail.com", at: "2026-12-02T10:42:00Z", expiresAt: "2026-12-02T11:42:00Z", ttlMinutes: 60, created: true }, f, NOW), "Reset email sent to j***@gmail.com at 10:42 · expires in 1 hour")
+  })
+})
+
+describe("reset link lifetime (YARD_RESET_LINK_MINUTES)", () => {
+  it("2 hours by default; 15 to 1440 whole minutes; anything else is a boot problem and falls back to the default", () => {
+    assert.equal(RESET_LINK_DEFAULT_MINUTES, 120)
+    assert.deepEqual(parseResetLinkMinutes(undefined), { minutes: 120, problem: null })
+    assert.deepEqual(parseResetLinkMinutes("  "), { minutes: 120, problem: null })
+    assert.deepEqual(parseResetLinkMinutes("15"), { minutes: 15, problem: null })
+    assert.deepEqual(parseResetLinkMinutes("1440"), { minutes: 1440, problem: null })
+    assert.deepEqual(parseResetLinkMinutes(" 90 "), { minutes: 90, problem: null })
+    for (const bad of ["14", "1441", "0", "-30", "60.5", "2h", "1e2"]) {
+      const r = parseResetLinkMinutes(bad)
+      assert.equal(r.minutes, 120, bad)
+      assert.match(r.problem ?? "", /YARD_RESET_LINK_MINUTES must be a whole number of minutes from 15 to 1440/, bad)
+    }
+  })
+  it("in words, exactly", () => {
+    assert.equal(durationWords(30), "30 minutes")
+    assert.equal(durationWords(60), "1 hour")
+    assert.equal(durationWords(120), "2 hours")
+    assert.equal(durationWords(90), "90 minutes")
+    assert.equal(durationWords(1440), "1 day")
+  })
+  it("the Admin tray and summary say the configured lifetime", () => {
+    const f = (iso: string) => iso.slice(11, 16)
+    assert.equal(sentLine({ to: "j***@gmail.com", at: "2026-12-02T10:42:00Z", expiresAt: "2026-12-02T12:42:00Z", ttlMinutes: 120, created: true }, f, NOW), "Reset email sent to j***@gmail.com at 10:42 · expires in 2 hours")
+    assert.equal(sentLine({ to: "j***@gmail.com", at: "2026-12-02T10:42:00Z", expiresAt: "2026-12-02T12:27:00Z", ttlMinutes: 120, created: true }, f, NOW), "Reset email sent to j***@gmail.com at 10:42 · expires in 1 hour 45 minutes")
+    const s = signInSummary(dto({ ttlMinutes: 120, resets: [{ id: "t", requestedAt: "2026-12-02T07:00:00Z", expiresAt: "2026-12-02T09:00:00Z", usedAt: null, state: "expired", by: "person", adminName: null }] }), NOW)
+    assert.equal(s.text, "Their last reset link expired unused (it worked for 2 hours). Send a fresh one.")
   })
 })

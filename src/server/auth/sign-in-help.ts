@@ -10,12 +10,12 @@ import { notFound, rateLimited, rule } from "../http/errors"
 import { authLinks } from "./auth-env"
 import type { AdminActor } from "./dal"
 import { AUTH_EMAIL_TEMPLATES, sendAuthEmail } from "./identity"
-import { issueToken, TOKEN_TTL_MIN, voidTokens } from "./tokens"
+import { issueToken, tokenTtlMinutes, voidTokens } from "./tokens"
 
 /**
  * Admin › Users › account › Sign-in (support.manage). Read-only diagnosis of how a person signs
  * in and what happened to their recent reset links and emails, and "Send password reset email",
- * which runs the person's own reset flow: the same reset_password token (30 minutes), the same
+ * which runs the person's own reset flow: the same reset_password token (YARD_RESET_LINK_MINUTES, 2 hours by default), the same
  * `reset` email, the same /auth/reset page. The admin never sees the link or the password.
  * Wording and refusals: src/lib/sign-in-help.ts.
  */
@@ -84,7 +84,7 @@ async function load(ex: Executor, userId: string, now = new Date()): Promise<Sig
     emails: outbox.map((r) => ({ id: r.id, at: r.createdAt.toISOString(), status: r.status as ResetEmailStatus, sentAt: iso(r.sentAt), error: r.lastError, attempts: r.attempts })),
     bounced: suppressions[0] ? { reason: suppressions[0].reason, at: suppressions[0].createdAt.toISOString() } : null,
     adminSends: { lastHour, limit: ADMIN_RESETS_PER_HOUR, nextAt: lastHour >= ADMIN_RESETS_PER_HOUR ? new Date(sends[0].at.getTime() + HOUR_MS).toISOString() : null },
-    ttlMinutes: TOKEN_TTL_MIN.reset_password,
+    ttlMinutes: tokenTtlMinutes("reset_password"),
   }
   const refusal = resetRefusal(base)
   return { ...base, canSend: refusal ? { ok: false, reason: refusal } : { ok: true }, summary: signInSummary(base, now.getTime()) }

@@ -28,6 +28,7 @@ type FlowResult = {
   google: { before: { summary: string; password: boolean; canSend: boolean }; reset: string; hashSet: boolean; verifies: boolean; verified: boolean; after: { summary: string; password: boolean; state: string | undefined; by: string | undefined } }
   failed: string
   canonical: { outboxTo: string[] }
+  link: { used: unknown; live: unknown; expired: string; invalid: string; liveResend: number; resends: number[]; resendTo: string; outboxAfter: number; newLinkWorks: string; note120: string; note90: string }
 }
 
 if (!CHILD) {
@@ -60,11 +61,11 @@ if (!CHILD) {
       assert.match(r.first.url, /^https:\/\/yard\.example\/auth\/reset\?token=[\w-]{40,64}$/)
     })
 
-    it("sends the user-facing reset email: same token purpose, template, 30-minute expiry; older links stop working; audited with the admin id", () => {
+    it("sends the user-facing reset email: same token purpose, template, 2-hour expiry (YARD_RESET_LINK_MINUTES default); older links stop working; audited with the admin id", () => {
       assert.equal(r.first.created, true)
       assert.equal(r.first.to, "p***@example.test")
-      assert.equal(r.first.ttl, 30)
-      assert.equal(r.first.expiresInMin, 30)
+      assert.equal(r.first.ttl, 120)
+      assert.equal(r.first.expiresInMin, 120)
       assert.equal(r.first.outbox, 1)
       assert.equal(r.first.oldState, "replaced", "the link the person asked for earlier is voided")
       assert.equal(r.first.liveTokens, 1)
@@ -111,6 +112,26 @@ if (!CHILD) {
       assert.equal(r.failed, "Last reset email failed: 550 5.1.1 mailbox unavailable.")
     })
 
+    it("the reset email says the link's real lifetime", () => {
+      assert.match(r.link.note120, /The link works once and expires in 2 hours\./)
+      assert.match(r.link.note90, /expires in 90 minutes\./)
+    })
+
+    it("the reset page's status: live, used (or replaced), expired, unknown; the address only ever masked", () => {
+      assert.deepEqual(r.link.live, { state: "ok", email: "g***@example.test", ttlMinutes: 120, hasExpiry: true })
+      assert.deepEqual(r.link.used, { state: "used", email: "g***@example.test", ttlMinutes: 120, hasExpiry: false })
+      assert.equal(r.link.expired, "expired")
+      assert.equal(r.link.invalid, "invalid")
+    })
+
+    it("Send me a new link: to the address the old link went to, under Forgot password's per-address limit; never for a link that still works", () => {
+      assert.equal(r.link.liveResend, 409)
+      assert.equal(r.link.resendTo, "g***@example.test")
+      assert.deepEqual(r.link.resends, [200, 200, 429], "3 reset emails per address per hour, shared with Forgot password (one was already sent)")
+      assert.equal(r.link.outboxAfter, 2)
+      assert.equal(r.link.newLinkWorks, "ok", "the new link opens on the form")
+    })
+
     it("Forgot password finds the account when the Gmail address is typed with dots or a +tag, and mails the account's own address", () => {
       assert.deepEqual(r.canonical.outboxTo, ["janedoe@gmail.com", "janedoe@gmail.com"])
     })
@@ -127,7 +148,8 @@ async function flow(): Promise<FlowResult> {
   const { HttpError } = await import("../http/errors")
   const { getEnv } = await import("../env")
   const { authLinks } = await import("./auth-env")
-  const { requestPasswordReset, resetPassword } = await import("./identity")
+  const { requestPasswordReset, resendResetLink, resetLinkStatus, resetPassword } = await import("./identity")
+  const { renderEmail } = await import("../email/templates")
   const { verifyPassword, hashPassword } = await import("./passwords")
   const { sendResetByAdmin, signInHelp } = await import("./sign-in-help")
 
@@ -238,6 +260,49 @@ async function flow(): Promise<FlowResult> {
   const [cred] = await d.select().from(userCredentials).where(eq(userCredentials.userId, "u_sh_goo"))
   const gAfter = await signInHelp("u_sh_goo")
 
+  // The reset page: the used link offers a new one (to Gina's address, masked), within Forgot password's limits.
+  const gMeta = { ipHash: "iphash-g", userAgent: null }
+  const shape = (x: { state: string; email: string | null; ttlMinutes: number; expiresAt?: string }) => ({ state: x.state, email: x.email, ttlMinutes: x.ttlMinutes, hasExpiry: !!x.expiresAt })
+  const usedStatus = shape(await resetLinkStatus(token, gMeta))
+  // One Forgot password first (counts against the same per-address hour).
+  await requestPasswordReset("gina@example.test", gMeta)
+  const liveUrl = urlOf((await outboxFor("gina@example.test")).sort((a, b) => +b.createdAt - +a.createdAt)[0])
+  const liveToken = decodeURIComponent(liveUrl.split("token=")[1] ?? "")
+  const liveStatus = shape(await resetLinkStatus(liveToken, gMeta))
+  const liveResend = await status(() => resendResetLink(liveToken, gMeta))
+  const before = (await outboxFor("gina@example.test")).length
+  const resends: number[] = []
+  let resendTo = ""
+  for (let i = 0; i < 3; i++) {
+    await new Promise((res) => setTimeout(res, 5))
+    try {
+      resendTo = (await resendResetLink(token, gMeta)).to
+      resends.push(200)
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e
+      resends.push(e.status)
+    }
+  }
+  const gRows = (await outboxFor("gina@example.test")).sort((a, b) => +b.createdAt - +a.createdAt)
+  const newest = decodeURIComponent(urlOf(gRows[0]).split("token=")[1] ?? "")
+  const newLinkWorks = (await resetLinkStatus(newest, gMeta)).state
+  await d.update(authTokens).set({ expiresAt: new Date(Date.now() - 60_000) }).where(eq(authTokens.tokenHash, (await import("../security/crypto")).sha256hex(newest)))
+  const expiredState = (await resetLinkStatus(newest, gMeta)).state
+  const invalidState = (await resetLinkStatus("z".repeat(43), gMeta)).state
+  const link = {
+    used: usedStatus,
+    live: liveStatus,
+    expired: expiredState,
+    invalid: invalidState,
+    liveResend,
+    resends,
+    resendTo,
+    outboxAfter: gRows.length - before,
+    newLinkWorks,
+    note120: renderEmail("reset", { url: `${getEnv().publicOrigin}/auth/reset?token=${"a".repeat(43)}`, expiresMinutes: 120 }, { unsubscribeUrl: null }).html,
+    note90: renderEmail("reset", { url: `${getEnv().publicOrigin}/auth/reset?token=${"a".repeat(43)}`, expiresMinutes: 90 }, { unsubscribeUrl: null }).html,
+  }
+
   // A delivery that failed at the provider.
   await sendResetByAdmin(support, "u_sh_fail", { idempotencyKey: "key-fail-00001" }, null)
   await d.update(emailOutbox).set({ status: "failed", lastError: "550 5.1.1 mailbox unavailable" }).where(eq(emailOutbox.toEmail, "fay@example.test"))
@@ -266,6 +331,7 @@ async function flow(): Promise<FlowResult> {
     },
     failed,
     canonical: { outboxTo: janeRows.map((x) => x.to).filter((t) => t.includes("jane")) },
+    link,
   }
 }
 
