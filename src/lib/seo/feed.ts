@@ -32,6 +32,9 @@ export type FeedItem = {
   googleProductCategory: string | null
   size: string | null
   color: string | null
+  /** Apparel only (Google asks for both on clothing, shoes and accessories). */
+  gender: "male" | "female" | "unisex" | null
+  ageGroup: "adult" | "kids" | "infant" | null
   material: string | null
   pattern: string | null
   shipping: FeedShipping[]
@@ -89,6 +92,36 @@ const optionValue = (options: Record<string, string>, ...names: string[]) => {
   return null
 }
 
+/** Categories Google treats as apparel: gender, age group and colour are expected there. */
+const APPAREL = new Set(["fashion", "streetwear", "sneakers", "accessories", "jewelry"])
+
+const words = (s: string) => ` ${s.toLowerCase().replace(/[^a-z0-9']+/g, " ")} `
+
+/** Gender from the product's own words; unisex when it names none or both. */
+export function feedGender(text: string): "male" | "female" | "unisex" {
+  const t = words(text)
+  const female = /\s(women|women's|womens|woman|ladies|lady|female|girls?|her)\s/.test(t)
+  const male = /\s(men|men's|mens|man|male|boys?|his)\s/.test(t)
+  return female === male ? "unisex" : female ? "female" : "male"
+}
+
+export function feedAgeGroup(text: string): "adult" | "kids" | "infant" {
+  const t = words(text)
+  if (/\s(baby|babies|infant|newborn)\s/.test(t)) return "infant"
+  if (/\s(kids?|children|child|toddler|boys?|girls?)\s/.test(t)) return "kids"
+  return "adult"
+}
+
+const COLOURS = ["black", "white", "red", "blue", "green", "yellow", "orange", "purple", "pink", "brown", "grey", "gray", "beige", "cream", "navy", "gold", "silver", "khaki", "olive", "maroon", "burgundy", "teal", "multicolor", "multicolour"]
+
+/** A colour named in the product's title, when the variants don't carry one. */
+export function feedColourFromText(text: string) {
+  const t = words(text)
+  const found = COLOURS.filter((c) => t.includes(` ${c} `))
+  if (!found.length) return null
+  return found.slice(0, 3).map((c) => c[0].toUpperCase() + c.slice(1)).join("/")
+}
+
 export function feedItemsFor(base: string, p: SeoProductInput, now = new Date()): FeedItem[] {
   if (!p.images.length || !p.variants.length) return []
   const link = productUrl(base, p.slug)
@@ -96,6 +129,11 @@ export function feedItemsFor(base: string, p: SeoProductInput, now = new Date())
   const description = clamp(productDescription(p), 5000)
   const productType = categoryPath(p.category, p.subcategory)
   const many = p.variants.length > 1
+  const apparel = APPAREL.has(p.category.slug)
+  const facts = [p.name, p.subcategory ?? "", p.category.name].join(" ")
+  const gender = apparel ? feedGender(facts) : null
+  const ageGroup = apparel ? feedAgeGroup(facts) : null
+  const nameColour = feedColourFromText(p.name)
   const shipping: FeedShipping[] = (p.shipping ?? []).flatMap((o) =>
     o.countries.map((country) => ({
       country,
@@ -128,7 +166,9 @@ export function feedItemsFor(base: string, p: SeoProductInput, now = new Date())
       productType,
       googleProductCategory: GOOGLE_PRODUCT_CATEGORY[p.category.slug] ?? null,
       size: optionValue(v.options, "size"),
-      color: optionValue(v.options, "colour", "color"),
+      color: optionValue(v.options, "colour", "color") ?? nameColour,
+      gender,
+      ageGroup,
       material: optionValue(v.options, "material"),
       pattern: optionValue(v.options, "pattern"),
       shipping,
@@ -186,6 +226,8 @@ function itemXml(i: FeedItem) {
     el("g:google_product_category", i.googleProductCategory),
     el("g:size", i.size),
     el("g:color", i.color),
+    el("g:gender", i.gender),
+    el("g:age_group", i.ageGroup),
     el("g:material", i.material),
     el("g:pattern", i.pattern),
     ...i.shipping.map(

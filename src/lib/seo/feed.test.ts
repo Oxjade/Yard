@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { VisibilityBrand, VisibilityProduct } from "../page-visibility"
-import { FEED_PAGE_SIZE, feedEligible, feedId, feedItemsFor, feedPage, googleFeedXml, productsJson, xmlText, type FeedItem } from "./feed"
+import { FEED_PAGE_SIZE, feedAgeGroup, feedColourFromText, feedEligible, feedGender, feedId, feedItemsFor, feedPage, googleFeedXml, productsJson, xmlText, type FeedItem } from "./feed"
 import type { SeoProductInput } from "./json-ld"
 import { newest, sitemapIndexXml, sitemapPart, sitemapParts, SITEMAP_LIMIT, urlsetXml } from "./sitemap"
 
@@ -64,6 +64,33 @@ describe("feed eligibility (on top of productPublicWhere)", () => {
 })
 
 describe("feed items", () => {
+  it("apparel gets gender, age group and colour (Merchant Center limits apparel without them)", () => {
+    const [a] = feedItemsFor(base, product(), now)
+    assert.equal(a.gender, "unisex")
+    assert.equal(a.ageGroup, "adult")
+    assert.equal(a.color, "Black")
+    const [w] = feedItemsFor(base, product({ name: "Women's Red Corset Top", variants: [{ sku: "W1", options: { Size: "M" }, priceMinor: 1, available: 1 }] }), now)
+    assert.equal(w.gender, "female")
+    assert.equal(w.color, "Red")
+    const xml = googleFeedXml(base, feedPage([w], null)!, { title: "t", description: "d", generatedAt: now.toISOString() })
+    assert.match(xml, /<g:gender>female<\/g:gender><g:age_group>adult<\/g:age_group>/)
+  })
+
+  it("non-apparel gets no gender or age group", () => {
+    const [b] = feedItemsFor(base, product({ category: { slug: "beauty", name: "Beauty" }, subcategory: null }), now)
+    assert.equal(b.gender, null)
+    assert.equal(b.ageGroup, null)
+  })
+
+  it("infers from words only", () => {
+    assert.equal(feedGender("Men's cargo pants"), "male")
+    assert.equal(feedGender("Men and women tee"), "unisex")
+    assert.equal(feedGender("Mentor tee"), "unisex")
+    assert.equal(feedAgeGroup("Kids hoodie"), "kids")
+    assert.equal(feedAgeGroup("Baby onesie"), "infant")
+    assert.equal(feedColourFromText("Ivory dress"), null)
+    assert.equal(feedColourFromText("Black and White Tee"), "Black/White")
+  })
   it("one item per variant, grouped, with Merchant Center's fields", () => {
     const items = feedItemsFor(base, product(), now)
     assert.equal(items.length, 2)
