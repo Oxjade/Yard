@@ -302,6 +302,13 @@
       "when": 1796163482093,
       "tag": "0042_pickup_location_links",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796249724246,
+      "tag": "0043_city_pickup_points",
+      "breakpoints": true
     }
   ]
 }

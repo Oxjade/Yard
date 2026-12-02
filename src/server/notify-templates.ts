@@ -77,6 +77,11 @@ export const templates = {
   "delivery.courier_wallet_low": { category: "shipping_issue", build: (v) => ({ title: `Courier wallet low: ${s(v.amount)}`, body: `Top up ${s(v.provider, "the courier wallet")} so brands can keep booking pickups.` }) },
   // Admin › Delivery › Courier readiness "Remind owner": the brand has no verified courier pickup address.
   "delivery.courier_pickup_needed": { category: "delivery_update", build: () => ({ title: "Add your pickup address", body: "Shoppers get live courier prices at checkout once couriers know where to collect. Until then they see your own delivery prices." }) },
+  // Yard put the brand on its city's pickup point (shipping/city-points.ts). `city`: the point's city.
+  "delivery.courier_city_default": {
+    category: "delivery_update",
+    build: (v) => ({ title: "Live delivery prices are on", body: `Your deliveries start from Yard's ${s(v.city, "city")} pickup point for now. Set your exact pickup spot in Studio › Shipping so riders collect from you.` }),
+  },
   // The brand saved its pickup address from Yard's location link (shipping/pickup-link.ts). `ready` 1: live courier prices are on.
   "delivery.courier_pickup_set_by_link": {
     category: "delivery_update",

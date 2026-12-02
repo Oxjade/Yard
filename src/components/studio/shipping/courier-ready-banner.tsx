@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
-import { TruckIcon, XIcon } from "@phosphor-icons/react"
+import { MapPinIcon, TruckIcon, XIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
 import { surfaceClass } from "@/components/dashboard/insight/insight-panel"
 import type { CourierSettingsDto } from "@/lib/api/contracts/shipping"
@@ -16,7 +16,8 @@ import { cn } from "@/lib/utils"
 /**
  * Studio Overview and Shipping: "Add your pickup address so shoppers get live courier prices at
  * checkout." while couriers are on and the brand isn't courier-ready (lib/courier-readiness.ts, the
- * rule checkout uses). Shown to members who can change shipping settings; it reads the same request
+ * rule checkout uses). On Yard's city pickup point (live prices on, riders collect at Yard's point)
+ * it asks softly for the brand's exact spot instead. Shown to members who can change shipping settings; it reads the same request
  * as Shipping's courier pickup form (one GET per brand). Dismissed for this browser session only, and
  * gone for good once the address is verified.
  */
@@ -40,9 +41,11 @@ export function CourierReadyBanner({ className }: { className?: string }) {
   // sessionStorage lasts for the tab's session: a reload keeps it dismissed, a new session shows it again.
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({})
   const d = q.data
+  // Yard's city pickup point: live prices are on, but riders collect at Yard's point, so a softer ask.
+  const onPoint = !!d?.available && d.readiness === "city_default" && !!d.settings?.cityPoint
   // Only states a pickup address fixes (no pickup, not verified, no shipping settings): never "ready",
   // "couriers off" or "ships from outside the provider's area".
-  if (!brandId || !d || !d.available || !d.blocker || !d.readiness || !FIXABLE.has(d.readiness)) return null
+  if (!brandId || !d || !d.available || !d.readiness || (!onPoint && (!d.blocker || !FIXABLE.has(d.readiness)))) return null
   if (dismissed[brandId] ?? (typeof window !== "undefined" && readDismissed(brandId))) return null
   const dismiss = () => {
     try {
@@ -51,6 +54,26 @@ export function CourierReadyBanner({ className }: { className?: string }) {
       /* private mode: dismissed for this page view only */
     }
     setDismissed((x) => ({ ...x, [brandId]: true }))
+  }
+  if (onPoint) {
+    const point = d.settings!.cityPoint!
+    return (
+      <section role="status" aria-label="Deliveries start from Yard's pickup point" className={cn(surfaceClass, "relative flex flex-col gap-3 p-4 pr-12 sm:flex-row sm:items-center", className)}>
+        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-ink-2">
+          <MapPinIcon className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-ink">Your deliveries start from Yard&apos;s {point.city} pickup point. Set your exact pickup spot so riders collect from you.</span>
+          <span className="mt-0.5 block text-xs text-ink-2">Shoppers already get live delivery prices. Until you set your spot, riders collect at {point.address}, so take parcels there.</span>
+        </span>
+        <Button asChild variant="secondary" size="sm" className="h-9 shrink-0 rounded-full px-4">
+          <Link href={COURIER_PICKUP_PATH}>Set my pickup spot</Link>
+        </Button>
+        <button type="button" onClick={dismiss} aria-label="Dismiss for now" className="absolute top-2.5 right-2.5 inline-flex size-9 items-center justify-center rounded-full text-ink-3 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-violet">
+          <XIcon className="size-4" aria-hidden />
+        </button>
+      </section>
+    )
   }
   return (
     <section role="status" aria-label="Courier pickup address needed" className={cn(surfaceClass, "relative flex flex-col gap-3 border-purple p-4 pr-12 sm:flex-row sm:items-center", className)}>

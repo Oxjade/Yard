@@ -37,7 +37,9 @@ function keepCoords(d: Draft): Draft {
 }
 
 const toDraft = (d: CourierSettingsDto | undefined): Draft => {
-  const s = d?.settings
+  // On Yard's city pickup point the saved details are Yard's office: the brand starts from empty fields (the parcel stays).
+  const saved = d?.settings
+  const s = saved?.source === "city_default" ? null : saved
   return {
     contactName: s?.contactName ?? "",
     phone: s?.phone ?? "",
@@ -46,10 +48,10 @@ const toDraft = (d: CourierSettingsDto | undefined): Draft => {
     city: s?.city ?? "",
     state: s?.state ?? "",
     country: s?.country ?? d?.originCountries[0] ?? "NG",
-    weight: s ? String(s.parcelWeightGrams / 1000) : "0.5",
-    length: String(s?.parcelLengthCm ?? 30),
-    width: String(s?.parcelWidthCm ?? 25),
-    height: String(s?.parcelHeightCm ?? 10),
+    weight: saved ? String(saved.parcelWeightGrams / 1000) : "0.5",
+    length: String(saved?.parcelLengthCm ?? 30),
+    width: String(saved?.parcelWidthCm ?? 25),
+    height: String(saved?.parcelHeightCm ?? 10),
     ...(s && s.lat !== null && s.lng !== null ? { lat: s.lat, lng: s.lng, geoCity: s.city } : {}),
   }
 }
@@ -214,10 +216,23 @@ export function CourierPickupForm({
             </p>
           </div>
         </div>
-        {s ? s.verified ? <StatusBadge tone="success">Verified</StatusBadge> : <StatusBadge tone="attention">Not verified</StatusBadge> : <StatusBadge tone="muted">Not set</StatusBadge>}
+        {s?.cityPoint ? (
+          <StatusBadge tone="info">Yard&apos;s {s.cityPoint.city} point</StatusBadge>
+        ) : s ? (
+          s.verified ? <StatusBadge tone="success">Verified</StatusBadge> : <StatusBadge tone="attention">Not verified</StatusBadge>
+        ) : (
+          <StatusBadge tone="muted">Not set</StatusBadge>
+        )}
       </div>
       {d.provider?.sandbox ? <p className="rounded-md border border-line-soft bg-surface px-3 py-2 text-xs text-ink-2">Test mode: bookings go to the courier service&apos;s sandbox. No courier collects and nothing is charged.</p> : null}
-      {d.blocker && d.available ? (
+      {s?.cityPoint ? (
+        <p role="status" className="flex items-start gap-2 text-xs text-ink-2">
+          <WarningCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {audience === "admin"
+            ? `Ships from Yard's ${s.cityPoint.city} pickup point (${s.cityPoint.address}) for now. Saving this brand's exact spot here replaces it.`
+            : `Your deliveries start from Yard's ${s.cityPoint.city} pickup point (${s.cityPoint.address}) for now: riders collect there. Tap "Use my current location" at your shop and save, so riders collect from you.`}
+        </p>
+      ) : d.blocker && d.available ? (
         <p role="status" className="flex items-start gap-2 text-xs text-ink-2">
           <WarningCircleIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           {d.blocker}

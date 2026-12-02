@@ -52,6 +52,8 @@ export function courierBlocker(s: Pick<BrandShipping, "profile">, settings: Sett
 export function courierBlockerText(state: CourierReadiness, providerLabel: string, originCountries: readonly string[]): string | null {
   switch (state) {
     case "ready":
+    case "city_default":
+      // Yard's city pickup point is a verified pickup address: checkout quotes it like the brand's own.
       return null
     case "couriers_off":
       return "No courier service is connected on Yard yet."

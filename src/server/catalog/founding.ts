@@ -23,6 +23,7 @@ import { keys } from "../security/keys"
 import { hmacB64url, sha256hex } from "../security/crypto"
 import { dailyHit, hit } from "../security/rate-limit"
 import { createStarterShipping } from "../shipping/profile"
+import { autoApplyCityPoint } from "../shipping/city-points"
 import { catalogChanged } from "./hooks"
 import { handleStatus, type HandleStatus } from "./onboarding"
 import { brandForSaleSql, brandListedSql, imageSrc } from "./sellable"
@@ -255,6 +256,8 @@ export async function createFoundingBrand(actor: AdminActor, body: FoundingCreat
       catalogChanged({ brands: [id] })
       return b
     })
+    // Yard runs it until it's claimed: its city's pickup point, when there is one, gives it live courier prices now.
+    await autoApplyCityPoint(created.id, { userId: actor.userId, audit: adminAudit(actor), via: "founding" })
     return { status: 201, brand: (await rowsFor(d0, [created]))[0] }
   } catch (e) {
     // A concurrent create with the same key or handle: answer as the winner left it.

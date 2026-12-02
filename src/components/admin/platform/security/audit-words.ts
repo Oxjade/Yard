@@ -73,6 +73,9 @@ export const serverActionLabels: Record<string, string> = {
   "shipping.courier_pickup_link_sent": "Emailed a brand a pickup location link",
   "shipping.courier_pickup_link_copied": "Copied a brand's pickup location link",
   "shipping.courier_pickup_set_by_link": "Brand set its pickup address from a location link",
+  "shipping.courier_pickup_city_default": "Put a brand on Yard's city pickup point",
+  "shipping.city_point_saved": "Saved a city pickup point",
+  "shipping.city_point_deleted": "Removed a city pickup point",
   "location.published": "Published place",
   "block.added": "Blocked a customer",
 }

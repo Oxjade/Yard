@@ -9,7 +9,9 @@ import { brandListedSql } from "../catalog/sellable"
 import { refuseSampleBrand } from "../catalog/sample-guard"
 import { db, withTx } from "../db"
 import { auditLog, brands } from "../db/schema"
-import { courierSettings } from "../db/schema/courier"
+import { courierCityPoints, courierSettings } from "../db/schema/courier"
+import type { PickupSource } from "@/lib/city-points"
+import { cityMatches } from "./city-points"
 import { shippingProfiles } from "../db/schema/shipping"
 import { forbidden, notFound, rateLimited } from "../http/errors"
 import { log } from "../log"
@@ -53,15 +55,21 @@ export async function adminCourierReadiness(): Promise<AdminCourierReadinessDto>
       sCountry: courierSettings.country,
       sCity: courierSettings.city,
       sBrand: courierSettings.brandId,
+      sSource: courierSettings.source,
+      sPoint: courierSettings.cityPointId,
+      sAddress: courierSettings.address,
+      sFormatted: courierSettings.formattedAddress,
+      pointCity: courierCityPoints.city,
     })
     .from(brands)
     .leftJoin(shippingProfiles, eq(shippingProfiles.brandId, brands.id))
     .leftJoin(courierSettings, eq(courierSettings.brandId, brands.id))
+    .leftJoin(courierCityPoints, eq(courierCityPoints.id, courierSettings.cityPointId))
     .where(brandListedSql())
     .orderBy(brands.name)
   // The last email about it per brand within 30 days, a reminder or a location link (audit_log_at_ix bounds the scan).
   const ids = rows.map((r) => r.id)
-  const [reminders, contacts, links] = await Promise.all([
+  const [reminders, contacts, links, matches] = await Promise.all([
     d
       .select({ brandId: auditLog.subjectId, at: sql<Date>`max(${auditLog.at})`.mapWith((v) => new Date(v as string)) })
       .from(auditLog)
@@ -69,6 +77,8 @@ export async function adminCourierReadiness(): Promise<AdminCourierReadinessDto>
       .groupBy(auditLog.subjectId),
     pickupLinkContacts(d, rows),
     latestPickupLinks(d, ids),
+    // Brands with no pickup address: the verified city point "Use … pickup point" would apply.
+    cityMatches(d, rows.filter((r) => !r.sBrand)),
   ])
   const remindedAt = new Map(reminders.map((r) => [r.brandId, r.at.toISOString()]))
   const out: CourierReadinessRowDto[] = rows.map((r) => ({
@@ -83,13 +93,16 @@ export async function adminCourierReadiness(): Promise<AdminCourierReadinessDto>
       provider: p?.id ?? null,
       originCountries: cfg.originCountries,
       originCountry: r.originCountry ?? null,
-      settings: r.sBrand ? { provider: r.sProvider, providerAddressCode: r.sCode, verifiedAt: r.sVerifiedAt, country: r.sCountry ?? "" } : null,
+      settings: r.sBrand ? { provider: r.sProvider, providerAddressCode: r.sCode, verifiedAt: r.sVerifiedAt, country: r.sCountry ?? "", source: r.sSource } : null,
     }),
     verifiedAt: r.sVerifiedAt?.toISOString() ?? null,
     remindedAt: remindedAt.get(r.id) ?? null,
     contacts: contacts.get(r.id)?.length ?? 0,
     shipsFromArea: !r.originCountry || cfg.originCountries.includes(r.originCountry),
     link: links.get(r.id) ?? null,
+    pickupSource: (r.sBrand ? r.sSource : null) as PickupSource | null,
+    cityPoint: r.sSource === "city_default" && r.sPoint ? { id: r.sPoint, city: r.pointCity ?? r.sCity ?? "", address: r.sFormatted ?? [r.sAddress, r.sCity].filter(Boolean).join(", ") } : null,
+    cityMatch: matches.get(r.id) ?? null,
   }))
   return { provider: p ? { id: p.id, label: p.label, sandbox: p.sandbox } : null, originCountries: cfg.originCountries, brands: out }
 }

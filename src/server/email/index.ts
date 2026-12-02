@@ -50,7 +50,7 @@ const LOCK_MS = 2 * 60_000
  * row older than the longest token lifetime (invites, founding claim links and location links: 7 days). Stale stub rows of these templates are
  * never re-queued.
  */
-const SECRET_TEMPLATES: readonly string[] = ["verification", "reset", "magic_link", "team_invite", "founding_claim", "brand_pickup_link"]
+const SECRET_TEMPLATES: readonly string[] = ["verification", "reset", "magic_link", "team_invite", "founding_claim", "brand_pickup_link", "brand_pickup_city_default"]
 
 /**
  * Newsletter campaign emails (Admin › Newsletter). Bulk rows carry only { campaignId, name }; the

@@ -2,6 +2,7 @@ import { z } from "zod"
 import { isoDate } from "./common"
 import { bothOrNeither, latitude, longitude, optionalCoords } from "./geo"
 import type { CourierReadiness } from "../../courier-readiness"
+import type { CityDefaultSkip, PickupSource } from "../../city-points"
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, ESTIMATE_BASES, SHIPMENT_SOURCES, SHIPMENT_STATUSES, SHIPPING_SERVICES, ZONE_KINDS } from "./enums"
 
 /**
@@ -483,7 +484,18 @@ export type CourierSettingsDto = {
   currency: string
   originCountries: string[]
   settings:
-    | (Omit<CourierSettingsBody, "state" | "lat" | "lng"> & { state: string; lat: number | null; lng: number | null; verified: boolean; formattedAddress: string | null; verifiedAt: string | null; updatedAt: string })
+    | (Omit<CourierSettingsBody, "state" | "lat" | "lng"> & {
+        state: string
+        lat: number | null
+        lng: number | null
+        verified: boolean
+        formattedAddress: string | null
+        verifiedAt: string | null
+        updatedAt: string
+        /** Who set it. "city_default": these are Yard's city pickup point's details, not the brand's (Studio shows them apart). */
+        source: PickupSource
+        cityPoint: { id: string; city: string; address: string } | null
+      })
     | null
   /** Why shoppers don't see courier rates for this brand yet, when they don't. */
   blocker: string | null
@@ -502,6 +514,12 @@ export type StudioCourierDto = {
   refusal: string | null
   /** A status line to show instead of the booking button (Yard arranging the courier payment: the pickup books itself). */
   notice?: string | null
+  /**
+   * The brand ships from Yard's city pickup point, not its own spot: the courier collects there, so
+   * Studio shows the address and asks before booking. "Book pickup" sends `version` back as
+   * `cityPoint`; without it (or with a stale one) the booking is refused (409).
+   */
+  pickupFrom?: { city: string; address: string; version: string } | null
   shipment: {
     id: string
     status: string
@@ -521,7 +539,9 @@ export type StudioCourierDto = {
   } | null
 }
 
-export const bookPickupBody = z.object({}).strict()
+/** POST /api/studio/orders/{id}/courier/book. `cityPoint`: the confirmed StudioCourierDto.pickupFrom.version, required while the brand ships from Yard's city point. */
+export const bookPickupBody = z.object({ cityPoint: z.string().max(80).optional() }).strict()
+export type BookPickupBody = z.infer<typeof bookPickupBody>
 
 /** GET /api/admin/delivery/couriers: Admin › Delivery › Couriers. */
 export type AdminCouriersDto = {
@@ -655,6 +675,12 @@ export type CourierReadinessRowDto = {
   shipsFromArea: boolean
   /** The brand's latest location link, while Yard still keeps it (a day past use or expiry), else null. */
   link: PickupLinkStateDto | null
+  /** Who set the saved pickup address (null: none saved). */
+  pickupSource: PickupSource | null
+  /** The city point the brand ships from ("city_default"), else null. */
+  cityPoint: { id: string; city: string; address: string } | null
+  /** The verified city point "Use … pickup point" would apply (only while the brand has no pickup address), else null. */
+  cityMatch: { id: string; city: string } | null
 }
 
 /** POST /api/admin/delivery/couriers/readiness/{brandId}/remind {} → the reminder sent. */
@@ -723,6 +749,8 @@ export type PickupLinkViewDto =
       country: string
       originCountries: string[]
       prefill: { contactName: string; phone: string; email: string; address: string; city: string; state: string }
+      /** The brand ships from Yard's city pickup point until it saves here (the page says so). */
+      cityPoint?: { city: string; address: string } | null
     }
 
 export type PickupLinkSavedDto = {
@@ -735,3 +763,66 @@ export type PickupLinkSavedDto = {
   /** Saved but not verified yet (the courier service didn't answer): the link still works, try again shortly. */
   notice: string | null
 }
+
+/* ---------- City pickup points (Admin › Delivery, docs/SHIPPING.md › City pickup points) ---------- */
+
+/** One of Yard's city pickup points, as Admin shows it. `brands`: how many brands ship from it now. */
+export type CityPointDto = {
+  id: string
+  city: string
+  citySlug: string
+  country: string
+  contactName: string
+  phone: string
+  email: string
+  address: string
+  state: string
+  lat: number | null
+  lng: number | null
+  verified: boolean
+  formattedAddress: string | null
+  verifiedAt: string | null
+  updatedAt: string
+  brands: number
+}
+
+/** GET /api/admin/delivery/couriers/city-points (shipping.view). */
+export type AdminCityPointsDto = {
+  provider: { id: string; label: string; sandbox: boolean } | null
+  originCountries: string[]
+  points: CityPointDto[]
+  /** Brands with no pickup address that "Use city pickup points" would set up now, per point. */
+  pending: { pointId: string; city: string; brands: number }[]
+  /** Brands with no pickup address and no verified point for their city (left as they are). */
+  unmatched: number
+}
+
+/**
+ * POST /api/admin/delivery/couriers/city-points (new) and PUT …/{id} (brands.founding): a city's
+ * pickup point. `city` is any city in the courier area; one point per city. The address is checked
+ * with the courier service like a brand's (a refusal is a 400 on `address`; the service down saves
+ * it unverified with a notice, and no brand is put on it until it's verified).
+ */
+export const cityPointBody = z
+  .object({ ...pickupAddressFields })
+  .strict()
+  .superRefine(bothOrNeither)
+export type CityPointBody = z.infer<typeof cityPointBody>
+/** `moved`: brands already on this point whose pickup address followed the change. */
+export type CityPointSavedDto = { point: CityPointDto; notice: string | null; moved: number }
+
+/** POST /api/admin/delivery/couriers/city-points/apply {} (brands.founding): put every brand with no pickup address on its city's point. */
+export const cityPointsApplyBody = z.object({}).strict()
+export type CityPointsAppliedDto = {
+  /** Brands put on a city point now, and how many people were emailed. */
+  applied: number
+  emailed: number
+  perCity: { city: string; brands: number }[]
+  /** Brands left as they were, by reason; `noEmail`: applied, but nobody to email. */
+  skipped: Partial<Record<CityDefaultSkip | "failed", number>>
+  noEmail: number
+}
+
+/** POST /api/admin/delivery/couriers/readiness/{brandId}/city-point {} (brands.founding): one brand. */
+export const cityPointApplyOneBody = z.object({}).strict()
+export type CityPointAppliedDto = { city: string; address: string; emailed: number }

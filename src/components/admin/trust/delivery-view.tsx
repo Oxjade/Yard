@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 import { useAdminSampleData } from "../sample"
 import { CouriersPanel } from "./couriers-panel"
 import { CourierReadinessPanel } from "./courier-readiness-panel"
+import { CityPointsPanel } from "./city-points-panel"
 import { CourierTopupsPanel } from "./courier-topups-panel"
 import { canAdminFinance } from "@/lib/permissions"
 import { formatNumber } from "@/lib/money"
@@ -95,6 +96,7 @@ export function DeliveryView() {
       <TrustGate feature="Delivery" anyOf={["shipping.view"]}>
         <CouriersPanel />
         <CourierReadinessPanel />
+        <CityPointsPanel />
         <CourierTopupsGate />
         <DeliveryQueues />
       </TrustGate>

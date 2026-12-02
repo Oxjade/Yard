@@ -15,6 +15,7 @@ import { brandLogoSrc, publicLogoIdSql } from "../media/brand-logo"
 import { notify } from "../notify"
 import { sendStudioPush } from "../push/studio"
 import { createStarterShipping } from "../shipping/profile"
+import { autoApplyCityPoint } from "../shipping/city-points"
 import { onboardingStepSchemas, type OnboardingStep } from "./contracts"
 import { assertMayApply } from "./applicant-guard"
 import { applicationRisks } from "./application-risk"
@@ -390,6 +391,12 @@ export async function reviewOnboarding(actor: AdminActor, input: { onboardingId:
       // Approved brands can sell at once: they start with shipping from their application (editable in Studio).
       const payments = (row.data as { payments?: { processingMin?: number; processingMax?: number; delivery?: string[] } }).payments
       if (brand) await createStarterShipping(brand, { handling: [payments?.processingMin ?? 1, payments?.processingMax ?? 3], delivery: payments?.delivery ?? ["domestic"] })
+      // And, when its city has Yard's verified pickup point and it has no pickup address, live courier prices
+      // from that point at once, with an email to share its exact spot (shipping/city-points.ts; never throws).
+      if (brand) {
+        const cityBrandId = brand.id
+        afterCommit(() => autoApplyCityPoint(cityBrandId, { userId: actor.userId, audit: { kind: "admin", id: actor.userId, name: actor.name, role: actor.role }, via: "approved" }))
+      }
 
       // Tell the applicant: an email (sent from the outbox after commit) and a Studio notification.
       const [named] = await tx.select({ name: brands.name, handle: brands.handle }).from(brands).where(eq(brands.id, row.brandId)).limit(1)

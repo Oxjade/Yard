@@ -1,7 +1,8 @@
 import "server-only"
 import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm"
 import type { CurrencyCode } from "@/config/markets"
-import type { StudioCourierDto } from "@/lib/api/contracts/shipping"
+import type { BookPickupBody, StudioCourierDto } from "@/lib/api/contracts/shipping"
+import { cityPickupConfirmed, cityPickupVersion } from "@/lib/city-points"
 import { formatMoney } from "@/lib/money"
 import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
@@ -9,7 +10,7 @@ import { db, withTx, type Tx } from "../db"
 import { orderRefs, shipmentEvents, users } from "../db/schema"
 import { courierEvents, courierShipments } from "../db/schema/courier"
 import { orderStates } from "../db/schema/orders-v3"
-import { conflict, notConfigured, notFound, rule } from "../http/errors"
+import { conflict, HttpError, notConfigured, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { postCourierBooked } from "../ledger"
 import { log } from "../log"
@@ -59,9 +60,22 @@ const choiceOf = (o: Pick<OrderRow, "quoted">) => ((o.quoted as { courier?: Cour
 
 /* ---------- Studio: the courier side of an order ---------- */
 
-export function toStudioCourier(order: Pick<OrderRow, "id" | "status" | "paid" | "quoted">, shipment: ShipmentRow | null): StudioCourierDto {
+type SettingsRow = NonNullable<Awaited<ReturnType<typeof courierSettingsFor>>>
+
+/**
+ * Where the courier collects when the brand ships from Yard's city pickup point (null for the
+ * brand's own address): Studio shows it and asks before booking, and sends `version` back.
+ */
+export function pickupFromOf(settings: SettingsRow | null): StudioCourierDto["pickupFrom"] {
+  if (!settings || settings.source !== "city_default") return null
+  return { city: settings.city, address: settings.formattedAddress ?? [settings.address, settings.city].filter(Boolean).join(", "), version: cityPickupVersion(settings) }
+}
+
+export function toStudioCourier(order: Pick<OrderRow, "id" | "status" | "paid" | "quoted">, shipment: ShipmentRow | null, settings: SettingsRow | null = null): StudioCourierDto {
   const choice = choiceOf(order)
+  const booked = !!shipment && (DONE.includes(shipment.status) || shipment.status === "funding")
   return {
+    pickupFrom: choice && !booked ? pickupFromOf(settings) : null,
     courierOrder: !!choice,
     // What the shopper paid for delivery: the courier's price plus Yard's handling charge, as one price.
     choice: choice ? { name: choice.name, amountMinor: courierShopperPrice(choice), currency: choice.currency, eta: choice.eta } : null,
@@ -102,7 +116,25 @@ async function brandOrder(brandId: string, orderRefId: string) {
 
 export async function studioCourier(actor: BrandActor, orderRefId: string): Promise<StudioCourierDto> {
   const { order, shipment } = await brandOrder(actor.brandId, orderRefId)
-  return toStudioCourier(order, shipment)
+  return toStudioCourier(order, shipment, await courierSettingsFor(actor.brandId))
+}
+
+/**
+ * Booking from Yard's city pickup point needs the brand to have seen that point's address (Studio's
+ * "Book pickup from the Lagos point" sends its version back): a rider is never booked to an address
+ * the brand isn't expecting. Checked against fresh settings, before anything is claimed.
+ */
+async function assertPickupConfirmed(brandId: string, confirm: string | undefined) {
+  invalidateCourierSettings(brandId)
+  const settings = await courierSettingsFor(brandId)
+  if (cityPickupConfirmed(settings, confirm)) return settings
+  const from = pickupFromOf(settings)!
+  throw new HttpError(
+    409,
+    "conflict",
+    `The courier collects this parcel from Yard's ${from.city} pickup point (${from.address}), not from you. Confirm you'll take the parcel there, or set your exact pickup spot in Studio › Shipping first.`,
+    { pickupPoint: "unconfirmed" },
+  )
 }
 
 /* ---------- Book pickup ---------- */
@@ -187,11 +219,12 @@ async function rateToBook(provider: CourierProvider, order: OrderRow, choice: Co
 /** Who a booking is made for: the brand member who pressed "Book pickup", or Yard itself after a wallet top-up. */
 type BookingBy = { kind: "brand" | "system"; id: string | null; name: string | null; role: string | null }
 
-export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: string | null): Promise<StudioCourierDto> {
+export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: string | null, body: BookPickupBody = {}): Promise<StudioCourierDto> {
   const provider = getCourier()
   if (!provider) throw notConfigured("Courier booking isn't connected on Yard right now. Add tracking by hand.")
+  const settings = await assertPickupConfirmed(actor.brandId, body.cityPoint)
   const claimed = await claim(actor, orderRefId, provider)
-  if (claimed.done) return toStudioCourier(claimed.order, claimed.row)
+  if (claimed.done) return toStudioCourier(claimed.order, claimed.row, settings)
   const { order } = claimed
   const choice = choiceOf(order)!
   const by: BookingBy = { kind: "brand", id: actor.userId, name: actor.name, role: actor.role }

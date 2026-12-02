@@ -131,10 +131,21 @@ the courier places it exactly — that is what gets local bike couriers offered:
   courier price isn't found again);
 - `PUT /api/studio/shipping/courier` → `lat`, `lng` (the pickup point); `GET` returns
   `settings.lat`/`settings.lng` (null when unknown) — send them back on a re-save unless the city changed.
-  `GET` also returns `readiness` (optional; `ready` | `no_pickup` | `unverified` | `no_profile` |
-  `outside_area` | `couriers_off`, docs/SHIPPING.md › Courier readiness): show "Add your pickup address
-  so shoppers get live courier prices at checkout." when `available` is true and `readiness` is
-  `no_pickup`, `unverified` or `no_profile`, to members with `shipping.manage`.
+  `GET` also returns `readiness` (optional; `ready` | `city_default` | `no_pickup` | `unverified` |
+  `no_profile` | `outside_area` | `couriers_off`, docs/SHIPPING.md › Courier readiness): show "Add your
+  pickup address so shoppers get live courier prices at checkout." when `available` is true and
+  `readiness` is `no_pickup`, `unverified` or `no_profile`, to members with `shipping.manage`.
+  `city_default` (docs/SHIPPING.md › City pickup points): live courier prices are on from Yard's
+  pickup point for the brand's city; `settings.source` is `"city_default"` and `settings.cityPoint`
+  `{ id, city, address }` names it. The other `settings` fields are then Yard's office, not the
+  brand's: don't prefill the brand's form with them. Show "Your deliveries start from Yard's {City}
+  pickup point. Set your exact pickup spot so riders collect from you." `settings.source` is
+  otherwise `brand`, `yard` or `link`.
+- `GET /api/studio/orders/{id}/courier` → `pickupFrom { city, address, version }` (or null) while
+  the brand ships from Yard's city point: the courier collects there, not at the brand. Show the
+  address and book with `POST …/courier/book { cityPoint: pickupFrom.version }`; without it (or a
+  stale one) the booking is refused (409, `fields.pickupPoint = "unconfirmed"`), nothing booked.
+  Offer "Use my exact location instead" (the pickup form) next to it.
 
 A brand's **location link** (`https://<host>/pickup/{token}`, emailed by Yard) is a web page, not an
 app screen: open it in the browser. It uses `POST /api/pickup/reverse { token, lat, lng }` and

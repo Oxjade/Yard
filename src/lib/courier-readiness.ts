@@ -8,7 +8,12 @@ import { canAdmin, needsRole, type AdminPermission, type AdminRole } from "./per
  * import it.
  */
 
-export const COURIER_READINESS = ["ready", "no_profile", "no_pickup", "unverified", "outside_area", "couriers_off"] as const
+/**
+ * `city_default`: ready for live courier prices from Yard's pickup point for the brand's city
+ * (lib/city-points.ts), not the brand's own spot. Checkout quotes it exactly like `ready`; Admin and
+ * Studio show it apart, so the brand is still asked for its exact spot.
+ */
+export const COURIER_READINESS = ["ready", "city_default", "no_profile", "no_pickup", "unverified", "outside_area", "couriers_off"] as const
 export type CourierReadiness = (typeof COURIER_READINESS)[number]
 
 export type ReadinessInput = {
@@ -19,7 +24,7 @@ export type ReadinessInput = {
   /** The brand's shipping profile origin country, or null when it has no shipping profile. */
   originCountry: string | null
   /** The brand's saved pickup address (courier_settings), or null. */
-  settings: { provider: string | null; providerAddressCode: string | null; verifiedAt: Date | string | null; country: string } | null
+  settings: { provider: string | null; providerAddressCode: string | null; verifiedAt: Date | string | null; country: string; source?: string | null } | null
 }
 
 /** The one classification. Order matters: it is the order courierBlocker has always checked in. */
@@ -29,12 +34,17 @@ export function courierReadiness(x: ReadinessInput): CourierReadiness {
   if (!x.settings) return "no_pickup"
   if (!x.settings.providerAddressCode || x.settings.provider !== x.provider || !x.settings.verifiedAt) return "unverified"
   if (!x.originCountries.includes(x.originCountry) || !x.originCountries.includes(x.settings.country)) return "outside_area"
+  if (x.settings.source === "city_default") return "city_default"
   return "ready"
 }
+
+/** Shoppers get live courier prices at checkout: the brand's own verified address, or Yard's city point. */
+export const quotesLive = (s: CourierReadiness) => s === "ready" || s === "city_default"
 
 /** How Admin lists each state. */
 export const courierReadinessLabels: Record<CourierReadiness, string> = {
   ready: "Ready",
+  city_default: "Using city pickup point",
   no_profile: "No shipping settings",
   no_pickup: "No pickup address",
   unverified: "Address not verified",
@@ -42,8 +52,12 @@ export const courierReadinessLabels: Record<CourierReadiness, string> = {
   couriers_off: "Couriers off",
 }
 
-export const courierReadinessTone: Record<CourierReadiness, "success" | "attention" | "danger" | "muted"> = {
+/** The list's words for a row: "Using Lagos pickup point" names the city. */
+export const readinessLabel = (r: { status: CourierReadiness; cityPoint?: { city: string } | null }) => (r.status === "city_default" && r.cityPoint ? `Using ${r.cityPoint.city} pickup point` : courierReadinessLabels[r.status])
+
+export const courierReadinessTone: Record<CourierReadiness, "success" | "info" | "attention" | "danger" | "muted"> = {
   ready: "success",
+  city_default: "info",
   no_profile: "attention",
   no_pickup: "attention",
   unverified: "attention",
@@ -92,16 +106,18 @@ export function pickupActionFor(b: { founding: boolean; claimStatus: string; sta
   return { kind: "remind" }
 }
 
-/** "12 of 18 brands use live courier prices". */
+/** "12 of 18 brands use live courier prices (3 from a city pickup point)". City points count: their shoppers get live prices. */
 export function readinessSummary(rows: { status: CourierReadiness }[]) {
-  const ready = rows.filter((r) => r.status === "ready").length
-  return { ready, total: rows.length, line: `${ready} of ${rows.length} ${rows.length === 1 ? "brand uses" : "brands use"} live courier prices` }
+  const cityDefault = rows.filter((r) => r.status === "city_default").length
+  const ready = rows.filter((r) => quotesLive(r.status)).length
+  const tail = cityDefault ? ` (${cityDefault} from a city pickup point)` : ""
+  return { ready, cityDefault, total: rows.length, line: `${ready} of ${rows.length} ${rows.length === 1 ? "brand uses" : "brands use"} live courier prices${tail}` }
 }
 
 /* ---------- Location link (docs/SHIPPING.md › Courier readiness › Location link) ---------- */
 
-/** What a brand's own pickup address fixes: the location link is offered for these states only. */
-export const PICKUP_LINK_STATUSES: readonly CourierReadiness[] = ["no_pickup", "unverified"]
+/** What a brand's own pickup address fixes (or, on a city point, makes exact): the location link is offered for these states only. */
+export const PICKUP_LINK_STATUSES: readonly CourierReadiness[] = ["no_pickup", "unverified", "city_default"]
 /** A location link works once and for this many days. */
 export const PICKUP_LINK_DAYS = 7
 
@@ -144,4 +160,27 @@ export function pickupLinkLine(l: { via: "email" | "copy"; at: string; emailed: 
   if (l.state === "used") return `${sent} · used ${l.usedAt ? fmt(l.usedAt) : ""}`.trimEnd()
   if (l.state === "expired") return `${sent} · expired or replaced`
   return `${sent} · expires ${fmtDay(l.expiresAt)}`
+}
+
+/* ---------- City pickup points (docs/SHIPPING.md › City pickup points) ---------- */
+
+/**
+ * Managing Yard's city pickup points and putting brands on them: the founding-brand setup
+ * permission (Owner role only). Applying a point writes a brand's courier pickup address and emails
+ * its owners a location link, which is Yard setting up a brand's delivery; no narrower existing
+ * permission covers writing another brand's address (shipping.resolve is for delivery issues,
+ * brands.email only sends mail). Every admin who sees Delivery (shipping.view) can read the points.
+ */
+export const CITY_POINT_PERMISSION: AdminPermission = "brands.founding"
+
+export type CityPointAction = { offered: false } | { offered: true; city: string; disabledReason?: string }
+
+/**
+ * "Use Lagos pickup point" in a brand's readiness tray: offered while the brand has no pickup
+ * address at all and a verified point exists for its city (`cityMatch`, from the server's rule).
+ */
+export function cityPointActionFor(r: { status: CourierReadiness; cityMatch?: { city: string } | null }, role: AdminRole | null): CityPointAction {
+  if (r.status !== "no_pickup" || !r.cityMatch) return { offered: false }
+  if (!role) return { offered: true, city: r.cityMatch.city, disabledReason: "Sign in with an admin account." }
+  return canAdmin(role, CITY_POINT_PERMISSION) ? { offered: true, city: r.cityMatch.city } : { offered: true, city: r.cityMatch.city, disabledReason: needsRole(CITY_POINT_PERMISSION) }
 }

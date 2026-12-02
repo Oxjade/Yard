@@ -1,5 +1,5 @@
 import "server-only"
-import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm"
+import { and, desc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm"
 import type { PickupLinkViewDto, PickupLinkSavedDto, PickupLinkSaveBody, PickupLinkSentDto, PickupLinksBulkDto, PickupLinkStateDto } from "@/lib/api/contracts/shipping"
 import type { ReverseDto } from "@/lib/api/contracts/geo"
 import { COURIER_PICKUP_PATH } from "@/lib/brand-emails"
@@ -52,8 +52,14 @@ export const PICKUP_LINK_COPIED_ACTION = "shipping.courier_pickup_link_copied"
 export const PICKUP_SET_BY_LINK_ACTION = "shipping.courier_pickup_set_by_link"
 /** Admin › Delivery's "Remind owner" (shipping/courier-readiness.ts). Emailing a link counts against the same daily window. */
 export const PICKUP_REMIND_ACTION = "shipping.courier_pickup_reminded"
+/**
+ * Yard put the brand on its city's pickup point and emailed it a location link (city-points.ts).
+ * That first notice is sent whatever the daily window says (it tells the brand where riders now
+ * collect), but it counts toward the window: no reminder or link email follows within 24 hours.
+ */
+export const PICKUP_CITY_DEFAULT_ACTION = "shipping.courier_pickup_city_default"
 /** The audit actions that email a brand about its pickup address: one a day per brand between them. */
-export const PICKUP_EMAIL_ACTIONS = [PICKUP_REMIND_ACTION, PICKUP_LINK_SENT_ACTION] as const
+export const PICKUP_EMAIL_ACTIONS = [PICKUP_REMIND_ACTION, PICKUP_LINK_SENT_ACTION, PICKUP_CITY_DEFAULT_ACTION] as const
 
 /** The parcel a link save keeps when the brand has none saved yet (Studio's own defaults). */
 const DEFAULT_PARCEL = { parcelWeightGrams: 500, parcelLengthCm: 30, parcelWidthCm: 25, parcelHeightCm: 10 }
@@ -103,7 +109,11 @@ export async function pickupLinkContacts(ex: Executor, list: { id: string; found
         .select({ brandId: brandInvites.brandId, email: brandInvites.email })
         .from(brandInvites)
         .where(and(inArray(brandInvites.brandId, yard), eq(brandInvites.kind, "founding_claim"), eq(brandInvites.status, "pending"))),
-      ex.select({ brandId: courierSettings.brandId, email: courierSettings.email, name: courierSettings.contactName }).from(courierSettings).where(inArray(courierSettings.brandId, yard)),
+      // Not a city point's contact: that's Yard's own office, not the brand.
+      ex
+        .select({ brandId: courierSettings.brandId, email: courierSettings.email, name: courierSettings.contactName })
+        .from(courierSettings)
+        .where(and(inArray(courierSettings.brandId, yard), ne(courierSettings.source, "city_default"))),
     ])
     for (const r of claims) add(r.brandId, r.email, null)
     for (const r of settings) add(r.brandId, r.email, r.name)
@@ -268,7 +278,8 @@ export async function pickupLinkView(token: string, now = new Date()): Promise<P
   if (row.usedAt) return { state: "used", brand: b.name }
   if (row.expiresAt.getTime() <= now.getTime()) return { state: "expired", brand: b.name }
   const s = await courierSettingsDtoFor(b.id)
-  const saved = s.settings
+  // On Yard's city pickup point the saved details are Yard's office, not the brand's: start empty.
+  const saved = s.settings?.source === "city_default" ? null : s.settings
   // Who to put in the contact fields when nothing is saved: the person it was emailed to, as Yard knows them.
   const contact = saved ? null : ((await pickupLinkContacts(d, [b])).get(b.id)?.[0] ?? null)
   return {
@@ -278,6 +289,7 @@ export async function pickupLinkView(token: string, now = new Date()): Promise<P
     provider: s.provider?.label ?? null,
     country: saved?.country ?? s.originCountries[0] ?? "NG",
     originCountries: s.originCountries,
+    cityPoint: s.settings?.cityPoint ? { city: s.settings.cityPoint.city, address: s.settings.cityPoint.address } : null,
     prefill: {
       contactName: saved?.contactName ?? contact?.name ?? "",
       phone: saved?.phone ?? "",

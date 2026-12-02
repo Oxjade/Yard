@@ -240,10 +240,17 @@ function ServerOrderView({ dto: d, origin, onChanged }: { dto: StudioOrderDto; o
   const courier = useBookPickup(d.id, refresh)
   const cd = courier.q.data
   const bookable = !!cd?.courierOrder && !cd.refusal && !(cd.shipment && ["booking", "booked", "in_transit", "delivered", "needs_review", "funding"].includes(cd.shipment.status))
+  // From Yard's city pickup point the brand confirms the address in the Courier panel first: the header takes it there.
   const bookButton = bookable ? (
-    <Button size="sm" variant="primary" loading={courier.pending} onClick={() => act(() => void courier.book())}>
-      <Truck /> Book pickup
-    </Button>
+    cd?.pickupFrom ? (
+      <Button size="sm" variant="primary" onClick={() => act(() => document.getElementById("courier")?.scrollIntoView({ behavior: "smooth", block: "start" }))}>
+        <Truck /> Book pickup
+      </Button>
+    ) : (
+      <Button size="sm" variant="primary" loading={courier.pending} onClick={() => act(() => void courier.book())}>
+        <Truck /> Book pickup
+      </Button>
+    )
   ) : null
   const markDelivered = () => void post("shipment", { status: "delivered", occurredAt: new Date().toISOString() }, { title: `#${d.reference} marked delivered`, description: "The returns window starts today. The shopper's order updates too." })
 

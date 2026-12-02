@@ -1,4 +1,5 @@
 import "server-only"
+import { autoApplyCityPoint } from "../shipping/city-points"
 import { and, eq } from "drizzle-orm"
 import { SELLER_AGREEMENT_VERSION, type ClaimAcceptBody } from "@/lib/api/contracts/founding"
 import { writeAudit } from "../audit"
@@ -203,6 +204,8 @@ export async function acceptClaim(input: ClaimAcceptBody, shopper: ShopperActor 
   // Committed: the claim stands whatever happens next. "Go live when they claim" publishes the
   // Yard-prepared shop and accepts Yard's suggestions now (catalog/publish-for-brand.ts; never throws).
   const shop = await goLiveAfterClaim({ brandId: out.brandId, user: out.user, ipHash: meta.ipHash })
+  // The new owner hears where riders collect: its city's pickup point (applied now, or already while Yard ran it), with a location link. Never throws.
+  await autoApplyCityPoint(out.brandId, { userId: out.user.id, audit: { kind: "brand", id: out.user.id, name: out.user.name, role: "owner" }, via: "claim" })
   return {
     status: "signed_in" as const,
     actor: "brand" as const,

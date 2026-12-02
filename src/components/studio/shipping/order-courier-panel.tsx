@@ -1,7 +1,8 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { ArrowSquareOutIcon, PrinterIcon, TruckIcon, WarningCircleIcon } from "@phosphor-icons/react"
+import Link from "next/link"
+import { ArrowSquareOutIcon, BuildingsIcon, MapPinIcon, PrinterIcon, TruckIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { Panel } from "@/components/studio/catalog/fields"
@@ -12,11 +13,17 @@ import { errorMessage } from "@/lib/api/errors"
 import { bookCourierPickup, getStudioCourier, studioCourierKey } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
 import { formatMoney } from "@/lib/money"
+import { COURIER_PICKUP_PATH } from "@/lib/brand-emails"
 
 /**
  * The courier side of a Studio order (docs/SHIPPING.md): which courier the shopper paid for, the
  * "Book pickup" action, and once booked the courier, tracking code, label and print link. Booking
  * is idempotent on the server; here a click is also ignored while one is in flight.
+ *
+ * A brand shipping from Yard's city pickup point (no exact spot of its own yet) never books in one
+ * blind tap: the panel shows the point's address ("the rider collects here, so take the parcel
+ * there") with "Book pickup from the Lagos point", which sends the point's version back so the
+ * server knows the brand saw it, and "Use my exact location instead" (Studio › Shipping).
  */
 
 export function useStudioCourier(orderId: string) {
@@ -51,12 +58,13 @@ export function useBookPickup(orderId: string, onBooked: () => void) {
   const q = useStudioCourier(orderId)
   const [pending, setPending] = useState(false)
   const inFlight = useRef(false)
-  async function book() {
+  /** `cityPoint`: the confirmed pickupFrom.version, when the courier collects at Yard's city point. */
+  async function book(cityPoint?: string) {
     if (inFlight.current) return
     inFlight.current = true
     setPending(true)
     try {
-      const r = await bookCourierPickup(orderId)
+      const r = await bookCourierPickup(orderId, cityPoint ? { cityPoint } : {})
       q.mutate(r)
       const s = r.shipment
       if (s?.status === "funding") {
@@ -139,6 +147,18 @@ export function OrderCourierPanel({ orderId, canFulfil, onBooked }: { orderId: s
               {s.error}
             </p>
           ) : null}
+          {canBook && d.pickupFrom ? (
+            <div role="group" aria-label="Where the courier collects" className="grid gap-2 rounded-md border border-line bg-surface px-3 py-3 text-ink-2">
+              <p className="flex items-start gap-2 text-ink">
+                <BuildingsIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  The courier collects this parcel from Yard&apos;s {d.pickupFrom.city} pickup point, not from you.
+                </span>
+              </p>
+              <p className="pl-6 text-ink">{d.pickupFrom.address}</p>
+              <p className="pl-6 text-xs">Take the parcel there before the rider arrives. Want the rider to come to you? Share your exact location first.</p>
+            </div>
+          ) : null}
           {d.notice ? (
             <p role="status" className="flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-ink-2">
               <TruckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -146,11 +166,22 @@ export function OrderCourierPanel({ orderId, canFulfil, onBooked }: { orderId: s
             </p>
           ) : d.refusal ? (
             <p className="text-ink-2">{d.refusal}</p>
-          ) : (
+          ) : d.pickupFrom ? null : (
             <p className="text-ink-2">When the parcel is packed, book the pickup. The courier collects from your pickup address; Yard pays it from its courier wallet.</p>
           )}
           {canFulfil ? (
-            canBook ? (
+            canBook && d.pickupFrom ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="secondary" className="w-full sm:w-fit" loading={pending} onClick={() => void book(d.pickupFrom!.version)}>
+                  <TruckIcon /> Book pickup from the {d.pickupFrom.city} point
+                </Button>
+                <Button asChild size="sm" variant="ghost" className="w-full sm:w-fit">
+                  <Link href={COURIER_PICKUP_PATH}>
+                    <MapPinIcon /> Use my exact location instead
+                  </Link>
+                </Button>
+              </div>
+            ) : canBook ? (
               <Button type="button" size="sm" variant="secondary" className="w-fit" loading={pending} onClick={() => void book()}>
                 <TruckIcon /> Book pickup
               </Button>

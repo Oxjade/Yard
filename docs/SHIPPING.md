@@ -154,11 +154,14 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
 | `no_pickup` | No pickup address | No `courier_settings` row. |
 | `unverified` | Address not verified | No provider address code, no verified date, or verified with another provider (it was saved while the provider was down, or before a provider switch). |
 | `outside_area` | Ships from outside provider area | The brand's origin country or the pickup country isn't one the provider collects in (`originCountries`, NG). |
-| `ready` | Ready | Everything above passes. |
+| `city_default` | Using {City} pickup point | Everything above passes, but the address is Yard's pickup point for the brand's city (`courier_settings.source = 'city_default'`, see [City pickup points](#city-pickup-points)). Checkout quotes it exactly like `ready`. |
+| `ready` | Ready | Everything above passes, with the brand's own address (`source` `brand`, `yard` or `link`). |
 
 - **Admin › Delivery › Courier readiness** (`shipping.view`): every public brand (listed, the
   storefront rule `brandListedSql`), with status, city, pickup city, last verified date and the last
-  reminder. "12 of 18 brands use live courier prices" at the top; **Not ready** (default) / **All**.
+  reminder. "12 of 18 brands use live courier prices (3 from a city pickup point)" at the top;
+  **Not ready** (default; city-point brands aren't in it, their shoppers get live prices) / **City
+  point** / **All**.
   One database read when an admin opens the page; no provider calls.
   - **Set pickup address**, for a founding brand nobody has claimed (Yard runs it): `brands.founding`
     (the Owner role). Opens the brand's tray with Studio's own pickup form, "Use my current location"
@@ -177,6 +180,10 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
   - **Send location link** (replaces "Remind owner" while the brand is `no_pickup` or `unverified`):
     see [Location link](#location-link) below. "Remind owner" stays for a brand with an owner but no
     shipping settings (`no_profile`), which a pickup address alone can't fix.
+  - **Use {City} pickup point** (tray and row action, `brands.founding`): for a `no_pickup` brand
+    whose city has a verified [city pickup point](#city-pickup-points).
+  - A brand on a city point keeps **Send location link** / **Copy link** (its exact spot is still
+    wanted); the tray says "Ships from Yard's Lagos pickup point (address)".
   - Nothing to do for Ready, Couriers off and outside-area brands (no address fixes those).
 - **Studio banner** (Overview and the top of Shipping, members with `shipping.manage`): "Add your
   pickup address so shoppers get live courier prices at checkout." with **Add pickup address**
@@ -184,6 +191,10 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
   `unverified` or `no_profile`. Dismissible for the browser session (sessionStorage); gone once ready.
   It reads `GET /api/studio/shipping/courier` (`readiness` on the DTO), the request Shipping's pickup
   form already makes.
+- On a city point the banner is softer: "Your deliveries start from Yard's {City} pickup point. Set
+  your exact pickup spot so riders collect from you." with **Set my pickup spot**, and Studio's
+  pickup form starts from empty fields (the saved details are Yard's office) under a note naming the
+  point. Saving the form replaces the point for good.
 - APIs: `GET /api/admin/delivery/couriers/readiness` (`shipping.view`), `GET`/`PUT
   /api/admin/delivery/couriers/readiness/{brandId}` (`brands.founding`; 403 for a brand with an owner),
   `POST /api/admin/delivery/couriers/readiness/{brandId}/remind` `{}` (`brands.email`; 403 for an
@@ -258,6 +269,76 @@ another site):
 
 Cost: emails through the existing provider (one per recipient), database reads and writes, one
 Shipbubble address validation per save and one geocoder lookup per tap (cached), as in Studio.
+
+## City pickup points
+
+Brands shouldn't have to set a location before their shoppers see live delivery prices. Yard keeps
+**one pickup point per city** (a postal or courier office an admin types in; none is built in), and a
+brand with **no pickup address** in that city ships from it until it shares its own spot
+(`src/lib/city-points.ts` rules, `src/server/shipping/city-points.ts`).
+
+- **Admin › Delivery › City pickup points** (read: `shipping.view`; add, edit, remove, apply:
+  `brands.founding`, the Owner role). Least privilege: applying writes another brand's courier
+  pickup address and emails it a link, which is Yard setting up a brand's delivery (as for unclaimed
+  founding brands); no narrower existing permission covers writing a brand's address
+  (`shipping.resolve` is for delivery issues, `brands.email` only sends mail). The table lists each
+  city, its address, verified or not, and how many brands ship from it. **Add city** opens the tray
+  form (no dialogs): city (any city in the courier area; one point per city by its matching key, so
+  "Ikeja" counts as Lagos), street address, state, the contact the rider asks for, phone, email, and
+  optional latitude/longitude. Saved through the same Shipbubble address validation as a brand's
+  address (`validatePickupAddress` in `courier-settings.ts`; Shipbubble's adapter retries once
+  without the coordinates when it refuses them): a refusal is a field error on the address; the
+  service down saves it unverified, and **no brand is put on an unverified point**. Editing a point
+  moves every brand on it once the new address verifies (they keep the last verified one until
+  then). Removing a point is refused while any brand ships from it. Audited
+  `shipping.city_point_saved` / `shipping.city_point_deleted`.
+- **Which brands** (`cityDefaultDecision`): listed, not suspended or closed, not a sample brand, with
+  shipping settings in the courier area and **no `courier_settings` row at all**. A brand-set
+  (`brand`), Yard-set (`yard`) or link-set (`link`) address is never overwritten: the rule skips it
+  and the copy is an `insert … on conflict do nothing`, so even a race can't replace it. The city is
+  the shipping profile's origin city, else the brand profile's city / city slug, read through the
+  gazetteer (`cityKey`: "Lagos", "Eko", "Ikeja", "Lekki Phase 1" → lagos; "FCT", "Wuse 2" → abuja;
+  anything else as its own slug). No point for the city: skipped, never guessed.
+- **Applying** copies the point into the brand's `courier_settings` (address, contact, Shipbubble
+  address code, verified date, coordinates; Studio's parcel defaults), `source = 'city_default'`,
+  `city_point_id`. Readiness becomes `city_default`: live courier prices at checkout at once.
+  - **Use city pickup points for brands without an address** (above the table): shows "4 brands with
+    no pickup address can use one now (Lagos: 3 brands · Abuja: 1 brand)" first, then an inline
+    confirm; `POST /api/admin/delivery/couriers/city-points/apply {}` answers per city and why the
+    rest were left (`no_point`, `point_unverified`, `outside_area`, `no_profile`).
+  - **Use {City} pickup point** on one brand in the readiness tray:
+    `POST /api/admin/delivery/couriers/readiness/{brandId}/city-point {}` (409 when it has an address).
+  - **Automatically** (`autoApplyCityPoint`, never fails the action that triggered it): when an
+    application is approved (after commit), when Yard creates a founding brand, and when a founding
+    brand is claimed (a brand already on a point since Yard ran it: the new owner gets the email).
+- **The email** (`brand_pickup_city_default`, "Shoppers can now order from {Brand} with live delivery
+  prices", docs/BRAND-EMAILS.md) goes to the location link's recipients (active owners and admins; an
+  unclaimed founding brand's claim-link address; never the point's own contact, which is Yard's)
+  with a **fresh location link** (the brand's earlier link stops working), plus the Studio
+  notification `delivery.courier_city_default`. **Cooldown decision:** this first notice is sent
+  even inside the one-email-a-day window shared with Remind owner and Send location link, because
+  it tells the brand where riders now collect and can't wait a day; it is audited
+  `shipping.courier_pickup_city_default`, which counts toward that window, so no reminder or link
+  email follows within 24 hours. Nobody to email: the brand still sees the Studio notice and the
+  admin can Copy link.
+- **The brand's exact spot replaces it**: saving from the link, Studio › Shipping, or (unclaimed
+  founding) Admin's form sets `source` to `link`, `brand` or `yard` and clears `city_point_id` for
+  good (audited with `meta.replacedCityPoint`). The link page and Studio's form start from empty
+  fields, never Yard's office details, and say where riders collect now.
+- **Booking safety**: `GET /api/studio/orders/{id}/courier` returns `pickupFrom { city, address,
+  version }` while the brand ships from a city point. The Courier panel shows "The courier collects
+  this parcel from Yard's Lagos pickup point, not from you", the address and "Take the parcel there
+  before the rider arrives", with **Book pickup from the Lagos point** and **Use my exact location
+  instead** (Studio › Shipping's pickup form). The header's Book pickup scrolls to that panel instead
+  of booking. The server refuses a booking from a city point without `{ cityPoint: version }`
+  matching the current settings (409 `fields.pickupPoint`; checked before the booking is claimed), so
+  a rider is never booked to an address the brand didn't see, including after the point moved.
+- Data: migration `0043_city_pickup_points` adds `courier_city_points` (unique per country and city
+  slug) and `courier_settings.source` (`brand` default for existing rows; `brand | yard | link |
+  city_default`) and `city_point_id` (FK, no cascade; a check keeps the two consistent).
+- Cost: database reads and writes, one Shipbubble address validation per point save (no per-call
+  fee documented) and one email per recipient through the existing provider. Nothing runs on a
+  schedule.
 
 ## Courier wallet top-ups
 
@@ -400,6 +481,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
 | Courier readiness | `src/lib/courier-readiness.ts` (the rule and who may act, pure), `src/server/shipping/courier-readiness.ts`, `GET /api/admin/delivery/couriers/readiness`, `GET`/`PUT …/readiness/{brandId}`, `POST …/readiness/{brandId}/remind`, `src/components/admin/trust/courier-readiness-panel.tsx`, `src/components/studio/shipping/courier-ready-banner.tsx` |
+| City pickup points | `src/lib/city-points.ts` (rules, pure), `src/server/shipping/city-points.ts`, `GET`/`POST /api/admin/delivery/couriers/city-points`, `PUT`/`DELETE …/city-points/{id}`, `POST …/city-points/apply`, `POST …/readiness/{brandId}/city-point`, `src/components/admin/trust/city-points-panel.tsx`; tests `src/lib/city-points.test.ts`, `src/server/shipping/city-points.test.ts` |
 | Location link | `src/server/shipping/pickup-link.ts`, `POST …/readiness/{brandId}/link`, `POST …/readiness/links`, `POST /api/pickup/reverse`, `POST /api/pickup/save`, `src/app/pickup/[token]/page.tsx`, `src/components/pickup/pickup-link-form.tsx` |
 | Wallet top-ups | `src/server/shipping/courier-topup-core.ts` (pure rules), `courier-topup.ts`, `src/server/payments/bachs-payouts-core.ts` (pure), `bachs-payouts.ts` (HTTP), `GET`/`PUT /api/admin/delivery/couriers/topups`, `GET …/topups/banks`, `POST …/topups/destination`, `src/components/admin/trust/courier-topups-panel.tsx`, Bachs `payout.*` events in `src/server/payments/events.ts` |
 | Ledger | `postPaymentCaptured` (courierShippingMinor, courierHandlingMinor), `postRefund`, `postCourierBooked`, `postCourierTopup` in `src/server/ledger/postings.ts` |

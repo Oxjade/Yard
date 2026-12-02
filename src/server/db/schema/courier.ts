@@ -23,6 +23,55 @@ export const COURIER_SHIPMENT_STATES = ["booking", "booked", "in_transit", "deli
 export const COURIER_TOPUP_STATES = ["creating", "unknown", "pending", "processing", "completed", "failed", "needs_review"] as const
 export const COURIER_EVENT_KINDS = ["webhook", "quote_failed", "book_failed", "track_failed", "wallet_failed", "price_over_cap", "wallet_low", "unmatched", "topup_failed"] as const
 
+/**
+ * Who set a brand's pickup address (courier_settings.source): `brand` (Studio), `yard` (Admin, for
+ * a founding brand nobody has claimed), `link` (the brand's one-time location link) or
+ * `city_default` (a copy of Yard's pickup point for the brand's city, courier_city_points; never
+ * written over a brand-set or Yard-set address, and replaced the moment the brand saves its own).
+ */
+export const PICKUP_SOURCES = ["brand", "yard", "link", "city_default"] as const
+
+/**
+ * Yard's pickup point per city (Admin › Delivery › City pickup points, docs/SHIPPING.md › City
+ * pickup points): an address Yard runs (a postal or courier office) that brands in that city ship
+ * from until they share their own spot, so their shoppers get live courier prices at once. Checked
+ * with the courier service's address validation like any pickup address. `city_slug` is the
+ * matching key (lib/city-points.ts cityKey: "Ikeja" and "Lagos" both read lagos). Typed in by an
+ * admin; no address is built in.
+ */
+export const courierCityPoints = pgTable(
+  "courier_city_points",
+  {
+    id: text("id").primaryKey(),
+    citySlug: text("city_slug").notNull(),
+    /** The city as shown ("Lagos"). */
+    city: text("city").notNull(),
+    contactName: text("contact_name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email").notNull(),
+    address: text("address").notNull(),
+    state: text("state").notNull().default(""),
+    country: text("country").notNull().default("NG"),
+    provider: text("provider"),
+    providerAddressCode: text("provider_address_code"),
+    formattedAddress: text("formatted_address"),
+    verifiedAt: tz("verified_at"),
+    pickupLat: doublePrecision("pickup_lat"),
+    pickupLng: doublePrecision("pickup_lng"),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("courier_city_points_city_ux").on(t.country, t.citySlug),
+    check("courier_city_points_slug_ck", raw("city_slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'")),
+    check("courier_city_points_country_ck", raw("country ~ '^[A-Z]{2}$'")),
+    check("courier_city_points_coords_ck", raw("(pickup_lat is null) = (pickup_lng is null) and (pickup_lat is null or (pickup_lat between -90 and 90 and pickup_lng between -180 and 180))")),
+    check("courier_city_points_len_ck", raw("length(city) between 1 and 80 and length(address) between 5 and 300 and length(contact_name) between 1 and 120 and length(phone) between 6 and 30 and length(email) between 3 and 200")),
+  ],
+)
+
 /** One row per brand: where couriers collect from, and the parcel used when a product has no weight. */
 export const courierSettings = pgTable(
   "courier_settings",
@@ -53,8 +102,14 @@ export const courierSettings = pgTable(
     parcelHeightCm: smallint("parcel_height_cm").notNull().default(10),
     updatedBy: text("updated_by"),
     updatedAt: tz("updated_at").notNull().defaultNow(),
+    /** Who set it (PICKUP_SOURCES). `city_default`: a copy of Yard's city pickup point `city_point_id`. */
+    source: text("source").notNull().default("brand"),
+    cityPointId: text("city_point_id").references(() => courierCityPoints.id),
   },
-  () => [
+  (t) => [
+    index("courier_settings_city_point_ix").on(t.cityPointId).where(raw("city_point_id is not null")),
+    oneOf("courier_settings_source_ck", "source", PICKUP_SOURCES),
+    check("courier_settings_city_point_ck", raw("(source = 'city_default') = (city_point_id is not null)")),
     check("courier_settings_weight_ck", raw("parcel_weight_grams between 10 and 70000")),
     check("courier_settings_dims_ck", raw("parcel_length_cm between 1 and 300 and parcel_width_cm between 1 and 300 and parcel_height_cm between 1 and 300")),
     check("courier_settings_country_ck", raw("country ~ '^[A-Z]{2}$'")),

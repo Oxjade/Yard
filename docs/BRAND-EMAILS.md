@@ -35,6 +35,21 @@ once-a-day-per-brand window with "Add your pickup address". Operational (categor
 doesn't follow Emails from Yard; the outbox drops the link once sent. Audited
 `shipping.courier_pickup_link_sent` with `meta.emailed`. docs/SHIPPING.md › Courier readiness › Location link.
 
+**Shoppers can now order from {Brand} with live delivery prices** (`brand_pickup_city_default`): sent
+when Yard puts a brand with no pickup address on its city's pickup point (Admin › Delivery › City
+pickup points "Use city pickup points for brands without an address", the readiness tray's "Use Lagos
+pickup point", or automatically when a brand in that city is approved, created as a founding brand,
+or claimed). Same recipients as the location link (active owners and admins; an unclaimed founding
+brand's claim-link address; never Yard's own point contact). Body: "To get you selling right away,
+we've set your deliveries to start from Yard's {City} pickup point ({address}). Want riders to
+collect from your shop instead? Tap below and share your exact spot — it takes 10 seconds." and
+"Until you do, when you book a pickup the rider collects from that point, so take the parcel there
+first." Button **Share my exact spot**: a fresh one-time `/pickup/{token}` location link (7 days;
+any earlier link stops working). Sent even inside the once-a-day-per-brand window (it tells the brand
+where riders now collect), and counts toward it. Operational (category `account`); the outbox drops
+the link once sent. Audited `shipping.courier_pickup_city_default` (`meta.emailed`, `city`, `via`).
+docs/SHIPPING.md › City pickup points.
+
 ## Automatic reminders (opt-out-able)
 
 Job `catalog.nudgeBrands` (`src/server/catalog/nudges.ts`), every 30 minutes (first run 9 minutes

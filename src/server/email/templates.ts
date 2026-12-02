@@ -2,7 +2,7 @@ import "server-only"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
-import { applicationRejectedCopy, brandMessageCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
+import { applicationRejectedCopy, brandMessageCopy, cityDefaultPickupCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
 import { durationWords } from "@/lib/sign-in-help"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
@@ -477,6 +477,18 @@ export const templates = {
       const url = v(x, "url")
       if (!/\/pickup\/[\w-]{40,64}$/.test(url)) throw new Error("email template brand_pickup_link: the url isn't a location link")
       return { ...brandCopy(pickupLinkCopy({ brand: v(x, "brand"), url, days: Number(x.days) || 7 })), showUrl: true }
+    },
+  },
+  // "Shoppers can now order from {Brand} with live delivery prices" (shipping/city-points.ts): Yard put the brand on
+  // its city's pickup point. `city`, `address`: the point; `url`: a fresh location link (a SECRET_TEMPLATE in
+  // email/index.ts); `days`: how long it works. Operational ("account").
+  brand_pickup_city_default: {
+    category: "account",
+    required: ["brand", "city", "address", "url"],
+    build: (x) => {
+      const url = v(x, "url")
+      if (!/\/pickup\/[\w-]{40,64}$/.test(url)) throw new Error("email template brand_pickup_city_default: the url isn't a location link")
+      return { ...brandCopy(cityDefaultPickupCopy({ brand: v(x, "brand"), city: v(x, "city"), address: v(x, "address"), url, days: Number(x.days) || 7 })), showUrl: true }
     },
   },
   // An application sent back (catalog/onboarding.ts reviewOnboarding). `reason`: the admin's note.

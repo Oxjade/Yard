@@ -5,12 +5,13 @@ import { courierReadiness } from "@/lib/courier-readiness"
 import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
 import { db } from "../db"
-import { courierSettings } from "../db/schema/courier"
+import { courierCityPoints, courierSettings } from "../db/schema/courier"
 import { badRequest } from "../http/errors"
 import { courierBlocker, invalidateCourierSettings, noteCourierFailure } from "./courier-quote"
 import { loadBrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
-import { CourierError } from "./providers/courier-types"
+import { CourierError, type CourierProvider } from "./providers/courier-types"
+import type { PickupSource } from "@/lib/city-points"
 
 /**
  * Studio › Shipping › Courier pickup (docs/SHIPPING.md): where couriers collect from, checked with
@@ -18,8 +19,9 @@ import { CourierError } from "./providers/courier-types"
  */
 
 type Row = typeof courierSettings.$inferSelect
+type CityPointRef = { id: string; city: string; address: string } | null
 
-function toDto(row: Row | null, blocker: string | null): CourierSettingsDto {
+function toDto(row: Row | null, blocker: string | null, cityPoint: CityPointRef = null): CourierSettingsDto {
   const p = getCourier()
   const cfg = courierConfig()
   return {
@@ -46,6 +48,8 @@ function toDto(row: Row | null, blocker: string | null): CourierSettingsDto {
           formattedAddress: row.formattedAddress,
           verifiedAt: row.verifiedAt?.toISOString() ?? null,
           updatedAt: row.updatedAt.toISOString(),
+          source: row.source as PickupSource,
+          cityPoint: row.source === "city_default" ? cityPoint : null,
         }
       : null,
     blocker,
@@ -58,11 +62,19 @@ async function read(brandId: string) {
   return row ?? null
 }
 
+/** The city point a brand ships from, as Studio names it ("Lagos", and the address the courier collects at). */
+async function cityPointOf(row: Row | null): Promise<CityPointRef> {
+  if (!row?.cityPointId || row.source !== "city_default") return null
+  const d = await db()
+  const [p] = await d.select({ id: courierCityPoints.id, city: courierCityPoints.city }).from(courierCityPoints).where(eq(courierCityPoints.id, row.cityPointId)).limit(1)
+  return p ? { id: p.id, city: p.city, address: row.formattedAddress ?? [row.address, row.city].filter(Boolean).join(", ") } : null
+}
+
 export async function studioCourierSettings(actor: BrandActor): Promise<CourierSettingsDto> {
   return courierSettingsDtoFor(actor.brandId)
 }
 
-/** Who saved a pickup address, for courier_settings.updated_by and the audit row. */
+/** Who saved a pickup address, for courier_settings.updated_by and the audit row. Studio saves as the brand, Admin as Yard, the link as the link. */
 export type PickupSaver = { userId: string | null; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" | "link"; meta?: Record<string, unknown> }
 
 /**
@@ -87,7 +99,29 @@ export async function courierSettingsDtoFor(brandId: string): Promise<CourierSet
   const s = await loadBrandShipping(brandId)
   const p = getCourier()
   const readiness = courierReadiness({ provider: p?.id ?? null, originCountries: courierConfig().originCountries, originCountry: s?.profile.originCountry ?? null, settings: row })
-  return { ...toDto(row, s ? courierBlocker(s, row, p) : "Set up your shipping profile first."), readiness }
+  return { ...toDto(row, s ? courierBlocker(s, row, p) : "Set up your shipping profile first.", await cityPointOf(row)), readiness }
+}
+
+export type ValidatedPickup = { code: string; formatted: string | null; lat: number | null; lng: number | null }
+
+/**
+ * Checks a pickup address with the connected courier service (Shipbubble's address validation,
+ * which retries once without coordinates when it refuses them). A definite "no" is a 400 on
+ * `address`; the service not answering is `unverifiedReason` (saved, not verified). Shared by the
+ * brand save below and Yard's city pickup points (city-points.ts).
+ */
+export async function validatePickupAddress(p: CourierProvider | null, body: Pick<CourierSettingsBody, "contactName" | "email" | "phone" | "address" | "city" | "state" | "country" | "lat" | "lng">, failureContext: Record<string, unknown>): Promise<{ verified: ValidatedPickup | null; unverifiedReason: string | null }> {
+  if (!p) return { verified: null, unverifiedReason: null }
+  const line = [body.address, body.city, body.state].map((x) => x?.trim()).filter(Boolean).join(", ")
+  try {
+    const verified = await p.validateAddress({ name: body.contactName, email: body.email, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country, lat: body.lat ?? null, lng: body.lng ?? null })
+    return { verified, unverifiedReason: null }
+  } catch (e) {
+    // A definite "no" from the provider: the address is wrong. Anything else: it couldn't answer.
+    if (e instanceof CourierError && e.kind === "refused") throw badRequest({ address: `${p.label} couldn't verify this address (${e.message.replace(/\.$/, "").slice(0, 120)}). Check the street, area and city.` })
+    await noteCourierFailure(p.id, "quote_failed", e, failureContext)
+    return { verified: null, unverifiedReason: `${p.label} couldn't be reached, so the address is saved but not verified yet. Save again in a few minutes.` }
+  }
 }
 
 /**
@@ -99,19 +133,7 @@ export async function savePickupFor(brand: { id: string; name: string }, body: C
   const cfg = courierConfig()
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
-  const line = [body.address, body.city, body.state].map((x) => x?.trim()).filter(Boolean).join(", ")
-  let verified: { code: string; formatted: string | null; lat: number | null; lng: number | null } | null = null
-  let unverifiedReason: string | null = null
-  if (p) {
-    try {
-      verified = await p.validateAddress({ name: body.contactName, email: body.email, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country, lat: body.lat ?? null, lng: body.lng ?? null })
-    } catch (e) {
-      // A definite "no" from the provider: the address is wrong. Anything else: it couldn't answer.
-      if (e instanceof CourierError && e.kind === "refused") throw badRequest({ address: `${p.label} couldn't verify this address (${e.message.replace(/\.$/, "").slice(0, 120)}). Check the street, area and city.` })
-      await noteCourierFailure(p.id, "quote_failed", e, { brandId: brand.id })
-      unverifiedReason = `${p.label} couldn't be reached, so the address is saved but not verified yet. Save again in a few minutes.`
-    }
-  }
+  const { verified, unverifiedReason } = await validatePickupAddress(p, body, { brandId: brand.id })
   const now = new Date()
   // The pickup point: where the provider geocoded it, else the device location it was filled from.
   const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : null
@@ -136,8 +158,12 @@ export async function savePickupFor(brand: { id: string; name: string }, body: C
     parcelHeightCm: body.parcelHeightCm,
     updatedBy: by.userId,
     updatedAt: now,
+    // The brand's (or Yard's) own address replaces a city point for good.
+    source: (by.via === "studio" ? "brand" : by.via === "admin" ? "yard" : "link") satisfies PickupSource,
+    cityPointId: null,
   }
   const d = await db()
+  const before = await read(brand.id)
   await d
     .insert(courierSettings)
     .values({ brandId: brand.id, ...values })
@@ -151,7 +177,7 @@ export async function savePickupFor(brand: { id: string; name: string }, body: C
     subjectId: brand.id,
     brandId: brand.id,
     ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...by.meta },
+    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
   })
   return { notice: unverifiedReason, verified: !!verified }
 }

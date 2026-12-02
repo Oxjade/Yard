@@ -1,6 +1,12 @@
 import type { ReverseDto } from "./contracts/geo"
 import { api } from "./client"
 import type {
+  AdminCityPointsDto,
+  BookPickupBody,
+  CityPointAppliedDto,
+  CityPointBody,
+  CityPointSavedDto,
+  CityPointsAppliedDto,
   AdminCourierReadinessDto,
   AdminCourierTopupsDto,
   CourierPickupRemindDto,
@@ -93,8 +99,9 @@ export const studioCourierKey = (orderId: string) => `studio:courier:${orderId}`
 export function getStudioCourier(orderId: string) {
   return api<StudioCourierDto>(`/api/studio/orders/${encodeURIComponent(orderId)}/courier`)
 }
-export function bookCourierPickup(orderId: string) {
-  return api<StudioCourierDto>(`/api/studio/orders/${encodeURIComponent(orderId)}/courier/book`, { body: {} })
+/** `body.cityPoint`: StudioCourierDto.pickupFrom.version, once the brand confirmed the courier collects at Yard's city point. */
+export function bookCourierPickup(orderId: string, body: BookPickupBody = {}) {
+  return api<StudioCourierDto>(`/api/studio/orders/${encodeURIComponent(orderId)}/courier/book`, { body })
 }
 
 export const ADMIN_COURIERS_KEY = "admin:delivery:couriers"
@@ -138,6 +145,24 @@ export function createPickupLink(brandId: string, via: PickupLinkBody["via"]) {
 }
 export function sendPickupLinksToAll() {
   return api<PickupLinksBulkDto>("/api/admin/delivery/couriers/readiness/links", { body: {} })
+}
+
+/* City pickup points (Admin › Delivery): Yard's pickup address per city */
+export const ADMIN_CITY_POINTS_KEY = "admin:delivery:couriers:city-points"
+export function getAdminCityPoints() {
+  return api<AdminCityPointsDto>("/api/admin/delivery/couriers/city-points")
+}
+export function saveCityPoint(id: string | null, body: CityPointBody) {
+  return id ? api<CityPointSavedDto>(`/api/admin/delivery/couriers/city-points/${encodeURIComponent(id)}`, { method: "PUT", body }) : api<CityPointSavedDto>("/api/admin/delivery/couriers/city-points", { body })
+}
+export function deleteCityPoint(id: string) {
+  return api<{ deleted: true }>(`/api/admin/delivery/couriers/city-points/${encodeURIComponent(id)}`, { method: "DELETE" })
+}
+export function applyCityPoints() {
+  return api<CityPointsAppliedDto>("/api/admin/delivery/couriers/city-points/apply", { body: {} })
+}
+export function applyCityPointToBrand(brandId: string) {
+  return api<CityPointAppliedDto>(`/api/admin/delivery/couriers/readiness/${encodeURIComponent(brandId)}/city-point`, { body: {} })
 }
 
 /* The brand's location-link page (/pickup/{token}, signed out) */

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
-import { BellRingingIcon, EyeIcon, LinkSimpleIcon, MapPinIcon, PaperPlaneTiltIcon, StorefrontIcon } from "@phosphor-icons/react"
+import { BellRingingIcon, BuildingsIcon, EyeIcon, LinkSimpleIcon, MapPinIcon, PaperPlaneTiltIcon, StorefrontIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { DataTable, type Column, type RowAction } from "@/components/dashboard/data-table"
 import { StatusBadge } from "@/components/dashboard/status-badge"
@@ -17,9 +17,9 @@ import { Button } from "@/components/ui/button"
 import { CourierPickupForm } from "@/components/studio/shipping/courier-pickup"
 import type { AdminCourierReadinessDto, CourierReadinessRowDto, CourierSettingsDto, PickupLinkSentDto } from "@/lib/api/contracts/shipping"
 import { errorMessage, isApiError } from "@/lib/api/errors"
-import { ADMIN_COURIER_READINESS_KEY, adminPickupKey, createPickupLink, getAdminCourierReadiness, getAdminPickup, remindPickupOwner, saveAdminPickup, sendPickupLinksToAll } from "@/lib/api/shipping"
-import { useApi } from "@/lib/api/use-api"
-import { courierReadinessLabels, courierReadinessTone, PICKUP_LINK_DAYS, pickupActionFor, pickupLinkFor, pickupLinkLine, readinessSummary, yardRunsBrand, type PickupAction, type PickupLinkAction } from "@/lib/courier-readiness"
+import { ADMIN_CITY_POINTS_KEY, ADMIN_COURIER_READINESS_KEY, adminPickupKey, applyCityPointToBrand, createPickupLink, getAdminCourierReadiness, getAdminPickup, remindPickupOwner, saveAdminPickup, sendPickupLinksToAll } from "@/lib/api/shipping"
+import { revalidatePrefix, useApi } from "@/lib/api/use-api"
+import { cityPointActionFor, courierReadinessTone, PICKUP_LINK_DAYS, pickupActionFor, pickupLinkFor, pickupLinkLine, quotesLive, readinessLabel, readinessSummary, yardRunsBrand, type CityPointAction, type PickupAction, type PickupLinkAction } from "@/lib/courier-readiness"
 import { cn } from "@/lib/utils"
 import { ActionErrorNote, actionError, type ActionError } from "@/components/admin/finance/reauth"
 import { LoadError, TrustActionBar, useAdminSession, type TrustAction } from "./shared"
@@ -32,10 +32,15 @@ import { LoadError, TrustActionBar, useAdminSession, type TrustAction } from "./
  * address, Yard sends it a one-time location link (Send location link: the brand sets it from its
  * phone, no sign-in) or copies one to send on WhatsApp; a brand with an owner but no shipping
  * settings gets "Remind owner" instead. Emails share one window: one a day per brand.
+ *
+ * A brand with no pickup address in a city where Yard has a verified pickup point can be put on it
+ * ("Use Lagos pickup point", brands.founding; City pickup points below does it in bulk). It then
+ * gets live courier prices and shows as "Using Lagos pickup point", apart from Ready, because the
+ * brand's exact spot is still wanted.
  */
 
 type Row = CourierReadinessRowDto
-type Filter = "not_ready" | "all"
+type Filter = "not_ready" | "city_default" | "all"
 
 const ownerWords = (r: Row) => (yardRunsBrand(r) ? "Founding, not claimed" : r.founding ? "Founding, claimed" : "Has an owner")
 
@@ -48,10 +53,11 @@ export function CourierReadinessPanel() {
   const [busy, setBusy] = useState<string | null>(null)
   const d = q.data
   const summary = d ? readinessSummary(d.brands) : null
-  const rows = d ? (filter === "all" ? d.brands : d.brands.filter((b) => b.status !== "ready")) : []
+  const rows = d ? (filter === "all" ? d.brands : filter === "city_default" ? d.brands.filter((b) => b.status === "city_default") : d.brands.filter((b) => !quotesLive(b.status))) : []
   const open = (r: Row) => writeParams({ pickup: r.id })
   const actionOf = (r: Row): PickupAction => pickupActionFor(r, role)
   const linkOf = (r: Row): PickupLinkAction => pickupLinkFor(r, role)
+  const cityOf = (r: Row): CityPointAction => cityPointActionFor(r, role)
   // The link an admin just copied, shown in the brand's tray until it closes (it can't be shown again).
   const [copied, setCopied] = useState<(PickupLinkSentDto & { brandId: string }) | null>(null)
 
@@ -97,6 +103,23 @@ export function CourierReadinessPanel() {
     }
   }
 
+  /** "Use Lagos pickup point": the brand ships from Yard's city point now, and its owners are emailed a link to share their exact spot. */
+  async function putOnCityPoint(r: Row) {
+    if (busy) return
+    setBusy(r.id)
+    try {
+      const res = await applyCityPointToBrand(r.id)
+      toast.success(`${r.name} ships from the ${res.city} pickup point`, { description: res.emailed ? `Live courier prices are on. ${res.emailed === 1 ? "1 person" : `${res.emailed} people`} emailed a link to share their exact spot.` : "Live courier prices are on. Nobody to email: copy a location link to send another way." })
+      await q.revalidate()
+      revalidatePrefix(ADMIN_CITY_POINTS_KEY)
+    } catch (e) {
+      toast.error(errorMessage(e, "Couldn't use the city pickup point."))
+      void q.revalidate()
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function remind(r: Row) {
     if (busy) return
     setBusy(r.id)
@@ -125,12 +148,12 @@ export function CourierReadinessPanel() {
           </span>
           {/* Phones: the status sits under the name (the Status column folds away). */}
           <span className="mt-1 block sm:hidden">
-            <StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge>
+            <StatusBadge tone={courierReadinessTone[r.status]}>{readinessLabel(r)}</StatusBadge>
           </span>
         </button>
       ),
     },
-    { key: "status", header: "Status", hideBelow: "sm", sortValue: (r) => r.status, cell: (r) => <StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge> },
+    { key: "status", header: "Status", hideBelow: "sm", sortValue: (r) => r.status, cell: (r) => <StatusBadge tone={courierReadinessTone[r.status]}>{readinessLabel(r)}</StatusBadge> },
     { key: "pickup", header: "Pickup city", hideBelowContainer: "3xl", cell: (r) => <span className={r.pickupCity ? "text-ink-2" : "text-ink-3"}>{r.pickupCity ?? "Not set"}</span> },
     { key: "verified", header: "Last verified", hideBelow: "md", sortValue: (r) => r.verifiedAt ?? "", cell: (r) => <span className={r.verifiedAt ? "whitespace-nowrap text-ink-2" : "text-ink-3"}>{r.verifiedAt ? formatDate(r.verifiedAt) : "Never"}</span> },
     {
@@ -142,6 +165,15 @@ export function CourierReadinessPanel() {
   ]
   const rowActions: RowAction<Row>[] = [
     { label: "Open", icon: EyeIcon, onSelect: open },
+    {
+      label: "Use city pickup point",
+      icon: BuildingsIcon,
+      separatorBefore: true,
+      hidden: (r) => !cityOf(r).offered,
+      disabled: (r) => !!cityBlock(cityOf(r)) || busy === r.id,
+      disabledReason: (r) => cityBlock(cityOf(r)),
+      onSelect: (r) => void putOnCityPoint(r),
+    },
     { label: "Set pickup address", icon: MapPinIcon, separatorBefore: true, hidden: (r) => actionOf(r).kind !== "set", disabled: (r) => !!actionOf(r).disabledReason, disabledReason: (r) => actionOf(r).disabledReason, onSelect: open },
     { label: "Send location link", icon: PaperPlaneTiltIcon, separatorBefore: true, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!sendBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => sendBlock(linkOf(r)), onSelect: (r) => void sendLink(r) },
     { label: "Copy link", icon: LinkSimpleIcon, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!copyBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => copyBlock(linkOf(r)), onSelect: (r) => (r.link?.state === "active" ? open(r) : void copyLink(r)) },
@@ -178,6 +210,7 @@ export function CourierReadinessPanel() {
             loading={!d}
             options={[
               { value: "not_ready", label: "Not ready", count: summary ? summary.total - summary.ready : undefined },
+              { value: "city_default", label: "City point", count: summary?.cityDefault, countTone: "neutral" },
               { value: "all", label: "All", count: summary?.total, countTone: "neutral" },
             ]}
           />
@@ -195,7 +228,13 @@ export function CourierReadinessPanel() {
             loading={!d}
             search={{ placeholder: "Search brand or city", text: (r) => `${r.name} ${r.handle} ${r.city} ${r.pickupCity ?? ""}` }}
             rowActions={rowActions}
-            empty={filter === "not_ready" ? { title: "Every brand is ready", body: "All public brands have a pickup address the courier service verified." } : { title: "No public brands yet", body: "Brands show here once they're listed on Yard." }}
+            empty={
+              filter === "not_ready"
+                ? { title: "Every brand is ready", body: "All public brands have a pickup address the courier service verified, or ship from a city pickup point." }
+                : filter === "city_default"
+                  ? { title: "No brand on a city pickup point", body: "Brands with no pickup address show here once they ship from Yard's point for their city." }
+                  : { title: "No public brands yet", body: "Brands show here once they're listed on Yard." }
+            }
             initialPageSize={10}
             minWidth={300}
           />
@@ -206,6 +245,8 @@ export function CourierReadinessPanel() {
         provider={d?.provider?.label ?? null}
         action={shown ? actionOf(shown) : { kind: "none" }}
         link={shown ? linkOf(shown) : { offered: false }}
+        city={shown ? cityOf(shown) : { offered: false }}
+        onUseCity={putOnCityPoint}
         copied={shown && copied?.brandId === shown.id ? copied : null}
         busy={!!shown && busy === shown.id}
         onRemind={remind}
@@ -223,6 +264,7 @@ export function CourierReadinessPanel() {
 }
 
 const sendBlock = (l: PickupLinkAction) => (l.offered ? l.send.disabledReason : undefined)
+const cityBlock = (c: CityPointAction) => (c.offered ? c.disabledReason : undefined)
 const copyBlock = (l: PickupLinkAction) => (l.offered ? l.copy.disabledReason : undefined)
 
 function ReadinessSheet({
@@ -230,6 +272,8 @@ function ReadinessSheet({
   provider,
   action,
   link,
+  city,
+  onUseCity,
   copied,
   busy,
   onRemind,
@@ -242,6 +286,8 @@ function ReadinessSheet({
   provider: string | null
   action: PickupAction
   link: PickupLinkAction
+  city: CityPointAction
+  onUseCity: (r: Row) => void
   copied: PickupLinkSentDto | null
   busy: boolean
   onRemind: (r: Row) => void
@@ -258,9 +304,18 @@ function ReadinessSheet({
     : action.kind === "remind"
       ? [{ key: "remind", label: busy ? "Sending…" : "Remind owner", icon: BellRingingIcon, variant: "primary", onSelect: () => onRemind(r), disabledReason: action.disabledReason ?? (busy ? "Sending the reminder." : undefined) }]
       : []
-  const note = link.offered
-    ? `Emails ${yardRunsBrand(r) ? "the address on its claim link" : "the brand's owners and admins"} a link that sets the pickup address from a phone, no sign-in. It works once for ${PICKUP_LINK_DAYS} days; a new link replaces the old one. One email a day per brand.`
-    : "Sends a notification in Studio and an email to the brand's owners and admins. One reminder a day per brand."
+  // A brand with no address at all in a city with Yard's verified point: live courier prices now, from that point.
+  if (city.offered) actions.push({ key: "city-point", label: `Use ${city.city} pickup point`, icon: BuildingsIcon, variant: "secondary", onSelect: () => onUseCity(r), disabledReason: city.disabledReason ?? (busy ? "Working on it." : undefined) })
+  const note = [
+    link.offered
+      ? `Emails ${yardRunsBrand(r) ? "the address on its claim link" : "the brand's owners and admins"} a link that sets the pickup address from a phone, no sign-in. It works once for ${PICKUP_LINK_DAYS} days; a new link replaces the old one. One email a day per brand.`
+      : action.kind === "remind"
+        ? "Sends a notification in Studio and an email to the brand's owners and admins. One reminder a day per brand."
+        : null,
+    city.offered ? `Use ${city.city} pickup point: shoppers get live courier prices now, from Yard's ${city.city} point, and the brand is emailed a link to share its exact spot.` : null,
+  ]
+    .filter(Boolean)
+    .join(" ")
   return (
     <DetailSheet
       open={!!row}
@@ -273,12 +328,12 @@ function ReadinessSheet({
           <StorefrontIcon className="size-5" />
         </span>
       }
-      badges={<StatusBadge tone={courierReadinessTone[r.status]}>{courierReadinessLabels[r.status]}</StatusBadge>}
+      badges={<StatusBadge tone={courierReadinessTone[r.status]}>{readinessLabel(r)}</StatusBadge>}
       actions={actions.length ? <TrustActionBar note={note} actions={actions} /> : undefined}
     >
       <Facts
         items={[
-          { label: "Status", value: courierReadinessLabels[r.status] },
+          { label: "Status", value: readinessLabel(r) },
           { label: "Pickup city", value: r.pickupCity ?? "Not set" },
           { label: "Last verified", value: r.verifiedAt ? formatDate(r.verifiedAt) : "Never" },
           { label: "Last emailed", value: r.remindedAt ? formatDate(r.remindedAt) : "Not in 30 days" },
@@ -439,6 +494,23 @@ function BulkLinks({ rows, linkOf, onSent }: { rows: Row[]; linkOf: (r: Row) => 
 }
 
 function PickupBody({ r, provider, action, onSaved }: { r: Row; provider: string | null; action: PickupAction; onSaved: () => void }) {
+  const onPoint = r.status === "city_default" && r.cityPoint ? (
+    <p className={cn("flex min-w-0 items-start gap-2 px-3 py-2.5 text-[12.5px] text-ink-2", insetClass)}>
+      <BuildingsIcon className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0">
+        Ships from Yard&apos;s {r.cityPoint.city} pickup point ({r.cityPoint.address}): shoppers get live courier prices, and riders collect there. {yardRunsBrand(r) ? "Set the brand's exact spot below to replace it." : "The brand replaces it with its exact spot from the location link or Studio › Shipping."}
+      </span>
+    </p>
+  ) : null
+  if (onPoint && !yardRunsBrand(r)) return onPoint
+  if (onPoint && action.kind === "set" && !action.disabledReason)
+    return (
+      <div className="grid gap-3">
+        {onPoint}
+        <AdminPickupForm brandId={r.id} onSaved={onSaved} />
+      </div>
+    )
+  if (onPoint) return onPoint
   if (r.status === "couriers_off") return <EmptyLine>No courier service is connected on Yard, so there&apos;s nothing to set up yet.</EmptyLine>
   if (r.status === "outside_area") return <EmptyLine>{r.name} ships from outside the area {provider ?? "the courier service"} collects in. A pickup address can&apos;t change that; shoppers see the brand&apos;s own prices.</EmptyLine>
   if (!yardRunsBrand(r)) {

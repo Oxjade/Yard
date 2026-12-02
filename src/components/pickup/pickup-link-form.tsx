@@ -142,6 +142,7 @@ function PickupForm({ token, view, onDone, onRefused }: { token: string; view: O
         </p>
         <h1 className="font-display text-display-md text-balance break-words text-ink">Where should riders collect from {view.brand}?</h1>
         <p className="text-sm leading-relaxed text-pretty text-ink-2">Stand at your shop (or wherever a rider should collect parcels) and tap the button. Check the address, add a phone number and save. Shoppers only ever see your city.</p>
+        {view.cityPoint ? <p className="text-sm leading-relaxed text-pretty text-ink-2">Right now riders collect from Yard&apos;s {view.cityPoint.city} pickup point ({view.cityPoint.address}). Once you save, they come to you instead.</p> : null}
       </header>
 
       <form onSubmit={save} noValidate className="grid gap-5">

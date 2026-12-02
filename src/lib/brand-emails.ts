@@ -276,6 +276,31 @@ export function pickupLinkCopy(x: { brand: string; url: string; days?: number })
 }
 
 /**
+ * "Shoppers can now order from {Brand} with live delivery prices" (`brand_pickup_city_default`,
+ * server/shipping/city-points.ts): Yard put the brand on its city's pickup point (Admin › Delivery ›
+ * City pickup points, or automatically when a brand in that city is approved or claimed), so its
+ * shoppers get live courier prices now. The button is a fresh one-time location link (`url`,
+ * /pickup/{token}) to share the exact spot instead. Operational: sent whatever the reminder settings.
+ */
+export function cityDefaultPickupCopy(x: { brand: string; city: string; address: string; url: string; days?: number }): BrandEmailCopy {
+  const days = Math.max(1, Math.floor(x.days ?? 7))
+  return {
+    subject: `Shoppers can now order from ${x.brand} with live delivery prices`,
+    preheader: `Your deliveries start from Yard's ${x.city} pickup point for now. Share your exact spot in 10 seconds.`,
+    eyebrow: "Yard delivery",
+    heading: "You're set up for live delivery prices",
+    greeting: `Hey ${x.brand},`,
+    paragraphs: [
+      `To get you selling right away, we've set your deliveries to start from Yard's ${x.city} pickup point (${x.address}). Want riders to collect from your shop instead? Tap below and share your exact spot — it takes 10 seconds.`,
+      `Until you do, when you book a pickup the rider collects from that point, so take the parcel there first.`,
+    ],
+    action: { label: "Share my exact spot", url: x.url },
+    note: `Link works once and expires in ${days === 1 ? "1 day" : `${days} days`}. No Yard sign-in needed. You can also set it any time in Studio › Shipping.`,
+    why: `You're getting this because ${x.brand} sells on Yard from ${x.city}.`,
+  }
+}
+
+/**
  * "Add your payout account" (`brand_payout_needed`, ledger/payout-needed-db.ts). A brand sells
  * without a payout account and Yard holds its earnings in the ledger. `variant` "sale": an order of
  * theirs was just paid (`reference`), at most one a day. "reminder": once, 3 days after the first such
@@ -537,6 +562,7 @@ export const brandEmailHistoryLabels: Record<string, string> = {
   "brand_email.website_pieces": "New from your website",
   "shipping.courier_pickup_reminded": "Reminder: add your pickup address",
   "shipping.courier_pickup_link_sent": "Share your pickup spot (location link)",
+  "shipping.courier_pickup_city_default": "Live delivery prices from Yard's city pickup point",
   "brand.storefront_published_by_yard": "Your shop is live (Yard published it)",
   "founding.claim_went_live": "You claimed it and you're live",
   "onboarding.rejected": "Application: changes needed",
