@@ -14,9 +14,11 @@ import { drops } from "@/lib/data"
 import type { Drop } from "@/lib/data/types"
 import { getEnv } from "@/server/env"
 
+const description = "Limited releases from brands and trusted stores on Yard, Nigeria's marketplace: what's live now, the upcoming calendar and past drops."
+
 export const metadata: Metadata = {
   title: "Drops",
-  description: "Limited releases from independent brands: what's live now, the upcoming calendar and past drops.",
+  description,
   alternates: { canonical: "/drops" },
 }
 
@@ -44,7 +46,7 @@ async function DropsJsonLd() {
   return (
     <JsonLd
       nodes={[
-        collectionPageJsonLd(base, { name: "Drops", description: "Limited releases from independent brands: what's live now, the upcoming calendar and past drops.", path: "/drops", entries }),
+        collectionPageJsonLd(base, { name: "Drops", description, path: "/drops", entries }),
         breadcrumbJsonLd(base, [
           { name: "Home", path: "/" },
           { name: "Drops", path: "/drops" },

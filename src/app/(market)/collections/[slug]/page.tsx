@@ -36,7 +36,7 @@ export async function generateMetadata({ params }: PageProps<"/collections/[slug
   const collection = getCuratedCollection(slug)
   if (!collection) return { title: "Collection not found" }
   const path = `/collections/${encodeURIComponent(collection.slug)}`
-  return { title: collection.name, description: metaDescription(collection.description, `${collection.name}, an edit of pieces from independent brands on Yard.`), alternates: { canonical: path } }
+  return { title: collection.name, description: metaDescription(collection.description, `${collection.name}, an edit of pieces from brands and trusted stores on Yard.`), alternates: { canonical: path } }
 }
 
 export default async function CollectionPage({ params }: PageProps<"/collections/[slug]">) {

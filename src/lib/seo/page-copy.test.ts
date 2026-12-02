@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import type { SeoProductInput, SeoShippingOption } from "./json-ld"
 import { META_DESCRIPTION_MAX } from "./meta"
+import { shippingOptions, type ShippingZoneRow } from "./shipping"
 import { brandPageCopy, deliveryLine, placeName, productFacts, productMetaDescription } from "./page-copy"
 
 const now = new Date("2026-11-22T12:00:00Z")
@@ -94,5 +95,38 @@ describe("product page copy", () => {
   it("leaves delivery and returns out while the brand isn't selling", () => {
     const labels = productFacts(product({ forSale: false }), { now }).map((f) => f.label)
     assert.deepEqual(labels, ["Brand", "Category", "Price", "Availability", "Ships from"])
+  })
+})
+
+describe("delivery copy stays inside Yard's delivery area", () => {
+  // A brand with zones for Nigeria and Ghana, while Yard delivers within Nigeria only (YARD_DELIVERY_COUNTRIES=NG).
+  const zones: ShippingZoneRow[] = [
+    { enabled: true, countries: ["NG"], methods: [{ service: "standard", enabled: true, transitMin: 2, transitMax: 5, rates: [{ minSubtotalMinor: 0, amountMinor: 250_000, currency: "NGN" }] }] },
+    { enabled: true, countries: ["GH"], methods: [{ service: "standard", enabled: true, transitMin: 5, transitMax: 10, rates: [{ minSubtotalMinor: 0, amountMinor: 2_500_000, currency: "NGN" }] }] },
+  ]
+  const shipping = shippingOptions(zones, 4_500_000, "NGN", [1, 2], ["NG"])
+  const noGhana = (text: string) => assert.ok(!/Ghana|other countr/.test(text), text)
+
+  it("the brand intro and description promise Nigeria only", () => {
+    const c = brandPageCopy({ name: "Ascension", categories: ["Streetwear"], city: "Abuja", country: "NG", productCount: 3, forSale: true, shipping })
+    assert.equal(c.intro, "Shop Ascension on Yard: streetwear from Abuja, Nigeria. 3 pieces, delivered across Nigeria in 3–7 business days.")
+    noGhana(c.description)
+  })
+  it("the product meta description and facts block promise Nigeria only", () => {
+    const p = product({ shipping })
+    noGhana(productMetaDescription(p, { now }))
+    const facts = productFacts(p, { now })
+    assert.equal(facts.find((f) => f.label === "Delivery")?.value, "Delivered across Nigeria in 3–7 business days.")
+    facts.forEach((f) => noGhana(f.value))
+  })
+  it("a brand that only set zones outside the area makes no delivery claim", () => {
+    const abroadOnly = shippingOptions([zones[1]], 4_500_000, "NGN", [1, 2], ["NG"])
+    assert.deepEqual(abroadOnly, [])
+    assert.equal(deliveryLine(abroadOnly, "GH"), null)
+    assert.equal(productFacts(product({ shipping: abroadOnly, brand: { name: "Clay", handle: "clay", city: "Accra", country: "GH" } }), { now }).find((f) => f.label === "Delivery"), undefined)
+  })
+  it("with Ghana added to the area, the same zones say so", () => {
+    const both = shippingOptions(zones, 4_500_000, "NGN", [1, 2], ["NG", "GH"])
+    assert.equal(deliveryLine(both, "NG"), "Delivered across Nigeria in 3–7 business days, and to Ghana.")
   })
 })

@@ -10,7 +10,7 @@ import { getEnv } from "@/server/env"
 
 export const metadata: Metadata = {
   title: "Categories",
-  description: "Fashion, streetwear, sneakers, jewelry, beauty, technology and more from independent brands.",
+  description: "Every category on Yard, Nigeria's marketplace for brands and trusted stores: fashion, beauty, home, art, technology and more.",
   alternates: { canonical: "/categories" },
 }
 

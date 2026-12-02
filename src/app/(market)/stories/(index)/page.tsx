@@ -6,7 +6,7 @@ import { stories } from "@/lib/data"
 
 export const metadata: Metadata = {
   title: "Stories",
-  description: "Origins, process and the people behind independent brands, told by the brands themselves.",
+  description: "Origins, process and the people behind the brands and stores on Yard, told by themselves.",
   alternates: { canonical: "/stories" },
 }
 

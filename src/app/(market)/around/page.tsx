@@ -4,7 +4,7 @@ import { AroundApp } from "@/components/around/around-app"
 
 export const metadata: Metadata = {
   title: "Around",
-  description: "Stores, showrooms, pop-ups and exhibitions from independent brands near you, on a map and as a list.",
+  description: "Stores, showrooms, pop-ups and exhibitions from brands on Yard near you, Nigeria first, on a map and as a list.",
   alternates: { canonical: "/around" },
 }
 

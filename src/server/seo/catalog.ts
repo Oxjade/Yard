@@ -21,6 +21,7 @@ import { catalogCollections, catalogProducts, storefrontVersions } from "../db/s
 import { publicDropPages, upcomingReleases } from "../drops/service"
 import { log } from "../log"
 import { paymentsConfig } from "../payments/config"
+import { deliveryCountries } from "../shipping/delivery-area"
 import { loadBrandShipping } from "../shipping/profile"
 
 /**
@@ -64,7 +65,8 @@ export type BrandDelivery = { shipsFrom: { city: string | null; country: string 
 
 /**
  * Where the brand ships from (its shipping profile's origin) and its delivery options for a piece at
- * this price (its zones, cheapest method each, the rate for the price). Empty on a failed read: the
+ * this price (its zones, cheapest method each, the rate for the price), within Yard's delivery area
+ * (YARD_DELIVERY_COUNTRIES: a zone outside it is left out). Empty on a failed read: the
  * pages that print it just leave the delivery line out.
  */
 export async function brandDelivery(brandId: string, priceMinor: number, currency: string, processingDays: [number, number] | null = null): Promise<BrandDelivery> {
@@ -73,7 +75,7 @@ export async function brandDelivery(brandId: string, priceMinor: number, currenc
     if (!s) return { shipsFrom: null, options: [] }
     const handling: [number, number] = processingDays ?? [s.profile.handlingMin, s.profile.handlingMax]
     const shipsFrom = s.profile.originCountry ? { city: s.profile.originCity || null, country: s.profile.originCountry } : null
-    return { shipsFrom, options: shippingOptions(s.zones, priceMinor, currency, handling) }
+    return { shipsFrom, options: shippingOptions(s.zones, priceMinor, currency, handling, deliveryCountries()) }
   } catch (e) {
     log.error(`[yard] seo: shipping read failed for a brand`, e)
     return { shipsFrom: null, options: [] }

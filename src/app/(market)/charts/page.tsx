@@ -16,7 +16,7 @@ import type { ChartBoardDto } from "@/lib/api/contracts/charts"
 
 export const metadata: Metadata = {
   title: "Charts",
-  description: "What's moving on Yard right now: Top brands, Trending, Emerging, Most followed, Most wishlisted, Top drops and City charts, daily, weekly and monthly.",
+  description: "What's moving on Yard, Nigeria's marketplace: top brands, trending, emerging, most followed and wishlisted, top drops and city charts, daily to monthly.",
   alternates: { canonical: "/charts" },
 }
 

@@ -4,8 +4,8 @@ import { metaDescription } from "@/lib/seo/meta"
 import { CatalogListingServer } from "@/components/market/catalog/catalog-listing-server"
 import { CatalogListingSkeleton } from "@/components/market/catalog/catalog-skeleton"
 
-const title = "Shop independent brands"
-const description = "Shop independent brands from around the world: fashion, streetwear, jewelry, art, beauty, home and more. Filter by category, size and price."
+const title = "Shop brands and trusted stores"
+const description = "Shop Yard, Nigeria's marketplace for brands and trusted stores: fashion, beauty, home, art and more. Filter by category, size and price. One checkout."
 
 /**
  * /shop is one indexable page whatever its filters (canonical /shop). A search (/shop?q=…) gets its
@@ -18,7 +18,7 @@ export async function generateMetadata({ searchParams }: PageProps<"/shop">): Pr
   if (q) {
     return {
       title: `Search: ${q}`,
-      description: metaDescription(`Pieces from independent brands on Yard matching "${q}". Filter by category, price and brand.`),
+      description: metaDescription(`Pieces on Yard matching "${q}", from brands and trusted stores. Filter by category, price and brand.`),
       alternates: { canonical: "/shop" },
       robots: { index: false, follow: true },
     }

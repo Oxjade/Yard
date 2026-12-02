@@ -41,7 +41,7 @@ export async function generateMetadata({ params }: PageProps<"/categories/[slug]
   const category = findCategory(slug)
   if (!category) return { title: "Category not found" }
   const path = `/categories/${category.slug}`
-  const description = metaDescription(category.description, `${category.name} from independent brands on Yard.`)
+  const description = metaDescription(category.description, `${category.name} from brands and trusted stores on Yard, Nigeria's marketplace.`)
   return { title: category.name, description, alternates: { canonical: path }, openGraph: { url: path, title: category.name, description, images: [{ url: category.image.src, alt: category.name }] } }
 }
 

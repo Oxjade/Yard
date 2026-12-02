@@ -4,11 +4,12 @@ import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { site } from "@/config/site"
 import { commissionTerms } from "@/lib/commission"
+import { metaDescription } from "@/lib/seo/meta"
 import { sitePhotos } from "@/lib/site-images"
 
 export const metadata: Metadata = {
   title: `Sell on ${site.name}`,
-  description: `Open your brand's or store's storefront on ${site.name}: pieces, drops, orders and payouts in one place. Commission: ${commissionTerms} on completed sales.`,
+  description: metaDescription(`Sell anything on ${site.name}, Nigeria's marketplace: open your brand's or store's storefront. Commission: ${commissionTerms} on completed sales.`),
   alternates: { canonical: "/sell" },
 }
 

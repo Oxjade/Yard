@@ -314,6 +314,18 @@ export function collectionPageJsonLd(base: string, page: { name: string; descrip
   }
 }
 
+/** The brand directory's entries (/brands): each storefront's URL and name, with its logo when it has one. */
+export function brandListEntries(list: readonly { name: string; handle: string; logoSrc?: string | null }[]): ListEntry[] {
+  const seen = new Set<string>()
+  const out: ListEntry[] = []
+  for (const b of list) {
+    if (!b.handle || seen.has(b.handle)) continue
+    seen.add(b.handle)
+    out.push({ name: b.name, path: `/brands/${encodeURIComponent(b.handle)}`, ...(b.logoSrc ? { image: b.logoSrc } : {}) })
+  }
+  return out
+}
+
 /* ---------- Brand storefront ---------- */
 
 export type SeoBrandInput = {

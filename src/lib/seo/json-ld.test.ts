@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import {
   availabilityOf,
   brandJsonLd,
+  brandListEntries,
   breadcrumbJsonLd,
   collectionPageJsonLd,
   decimalPrice,
@@ -212,6 +213,22 @@ describe("brand, collection and site JSON-LD", () => {
     assert.deepEqual(sameAsLinks({ instagram: " ", website: "javascript:alert(1)" }), [])
   })
 
+  it("the brand directory is a CollectionPage listing each storefront with its logo when it has one", () => {
+    const entries = brandListEntries([
+      { name: "Ascension", handle: "ascension", logoSrc: "/api/media/logo1" },
+      { name: "Oyin Atelier", handle: "oyin atelier", logoSrc: null },
+      { name: "Ascension", handle: "ascension", logoSrc: "/api/media/logo1" },
+    ])
+    const page = collectionPageJsonLd(base, { name: "Brands", path: "/brands", entries })
+    const list = page.mainEntity as JsonLdNode
+    assert.equal(page["@type"], "CollectionPage")
+    assert.equal(list.numberOfItems, 2)
+    assert.deepEqual(list.itemListElement, [
+      { "@type": "ListItem", position: 1, url: `${base}/brands/ascension`, name: "Ascension", image: `${base}/api/media/logo1` },
+      { "@type": "ListItem", position: 2, url: `${base}/brands/oyin%20atelier`, name: "Oyin Atelier" },
+    ])
+  })
+
   it("collection pages carry an ItemList as mainEntity; breadcrumbs are positioned absolute URLs", () => {
     const page = collectionPageJsonLd(base, { name: "Jewelry", description: "Hand-cast silver.", path: "/categories/jewelry", entries: [{ name: "Rings", path: "/categories/jewelry?sub=Rings" }] })
     assert.equal(page["@type"], "CollectionPage")
@@ -267,12 +284,37 @@ describe("shipping options from the brand's rates", () => {
   ]
 
   it("the tier for the price, the cheapest shipped method per zone (never store pickup), zones that name countries only", () => {
-    assert.deepEqual(shippingOptions(zones, 1_000_000, "NGN", [1, 2]), [{ countries: ["NG"], rateMinor: 300_000, currency: "NGN", handling: [1, 2], transit: [1, 3] }])
-    assert.equal(shippingOptions(zones, 6_000_000, "NGN", [1, 2])[0].rateMinor, 0)
+    assert.deepEqual(shippingOptions(zones, 1_000_000, "NGN", [1, 2], ["NG", "GH"]), [{ countries: ["NG"], rateMinor: 300_000, currency: "NGN", handling: [1, 2], transit: [1, 3] }])
+    assert.equal(shippingOptions(zones, 6_000_000, "NGN", [1, 2], ["NG"])[0].rateMinor, 0)
   })
 
   it("no rate in the product's currency means no shipping claim", () => {
     assert.equal(rateFor([{ minSubtotalMinor: 0, amountMinor: 500, currency: "USD" }], 1000, "NGN"), null)
-    assert.deepEqual(shippingOptions(zones, 1000, "USD", [1, 2]), [])
+    assert.deepEqual(shippingOptions(zones, 1000, "USD", [1, 2], ["NG"]), [])
+  })
+
+  it("only countries inside Yard's delivery area: a zone's other countries are cut, a zone left with none is dropped", () => {
+    const wide = [
+      { enabled: true, countries: ["NG", "GH"], methods: [{ service: "standard", enabled: true, transitMin: 2, transitMax: 5, rates: [{ minSubtotalMinor: 0, amountMinor: 250_000, currency: "NGN" }] }] },
+      { enabled: true, countries: ["GH", "GB"], methods: [{ service: "standard", enabled: true, transitMin: 5, transitMax: 10, rates: [{ minSubtotalMinor: 0, amountMinor: 2_500_000, currency: "NGN" }] }] },
+    ]
+    assert.deepEqual(shippingOptions(wide, 1_000_000, "NGN", [1, 2], ["NG"]), [{ countries: ["NG"], rateMinor: 250_000, currency: "NGN", handling: [1, 2], transit: [2, 5] }])
+    assert.deepEqual(
+      shippingOptions(wide, 1_000_000, "NGN", [1, 2], ["NG", "GH"]).map((o) => o.countries),
+      [["NG", "GH"], ["GH"]],
+    )
+    assert.deepEqual(shippingOptions(wide, 1_000_000, "NGN", [1, 2], ["KE"]), [])
+    assert.deepEqual(shippingOptions(wide, 1_000_000, "NGN", [1, 2], []), [])
+  })
+
+  it("Product JSON-LD names only destinations inside the area", () => {
+    const zones = [{ enabled: true, countries: ["NG", "GH"], methods: [{ service: "standard", enabled: true, transitMin: 2, transitMax: 5, rates: [{ minSubtotalMinor: 0, amountMinor: 250_000, currency: "NGN" }] }] }]
+    const shipping = shippingOptions(zones, 4_500_000, "NGN", [1, 2], ["NG"])
+    const node = productJsonLd(base, product({ variants: [{ sku: "A", options: {}, priceMinor: 4_500_000, available: 2 }], shipping }))
+    const details = (node.offers as JsonLdNode).shippingDetails as JsonLdNode[]
+    assert.deepEqual(
+      details.flatMap((d) => (d.shippingDestination as JsonLdNode[]).map((r) => r.addressCountry)),
+      ["NG"],
+    )
   })
 })

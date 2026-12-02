@@ -28,7 +28,8 @@
 // Structured data: every <script type="application/ld+json"> must parse, and the home page must
 // carry Yard's Organization and WebSite (with alternateName and a SearchAction), a product page a
 // Product or ProductGroup with offers plus a BreadcrumbList, and a brand page its store
-// (OnlineStore or Organization), an ItemList and a BreadcrumbList.
+// (OnlineStore or Organization), an ItemList and a BreadcrumbList; /brands a CollectionPage whose
+// mainEntity is an ItemList, and a BreadcrumbList.
 // Exit code 1 when an indexable page has a missing alt, no description, not exactly one <h1>, not
 // exactly one <title> (or, as a bot, its title outside the <head>), more than one description,
 // when JSON-LD doesn't parse or a home, product or brand page lacks the nodes above,
@@ -197,6 +198,11 @@ function ldProblems(p) {
     const product = p.ldNodes.find((n) => n["@type"] === "Product" || n["@type"] === "ProductGroup")
     if (!product) out.push("no Product")
     else if (!product.offers && !product.hasVariant) out.push("Product without offers")
+    if (!has("BreadcrumbList")) out.push("no BreadcrumbList")
+  } else if (p.path === "/brands") {
+    const page = p.ldNodes.find((n) => n["@type"] === "CollectionPage")
+    if (!page) out.push("no CollectionPage")
+    else if (page.mainEntity?.["@type"] !== "ItemList") out.push("CollectionPage without an ItemList")
     if (!has("BreadcrumbList")) out.push("no BreadcrumbList")
   } else if (/^\/brands\/[^/]+$/.test(p.path)) {
     if (!has("OnlineStore") && !has("Organization")) out.push("no OnlineStore")
@@ -466,7 +472,7 @@ L.push(`| Pages (200) with more than one meta description | **${fail.description
 L.push(`| ${Object.keys(BOTS).join(", ")} on ${botPaths.join(", ")}: one <title>, in the head, at most one description | ${botFails.length ? `**${botFails.length} failed**: ${botFails.slice(0, 6).map((r) => `${r.bot} ${r.path} (HTTP ${r.status}, ${r.titleCount} titles, ${r.titleInHead ? "in head" : "not in head"})`).join("; ")}` : `ok (${botRows.length} requests)`} |`)
 L.push(`| llms.txt against the public catalogue and payments | ${llms.problems.length ? `**${llms.problems.length} problems**: ${llms.problems.map(esc).join("; ")}` : "ok"} (${llms.notes.map(esc).join("; ")}) |`)
 L.push(`| Production: no "sample" on home, product and brand pages or in brand ranks | ${sampleCheck.problems.length ? `**${sampleCheck.problems.length} problems**: ${sampleCheck.problems.slice(0, 8).map(esc).join("; ")}` : sampleCheck.checked ? "ok" : "skipped"} (${sampleCheck.notes.map(esc).join("; ")}) |`)
-L.push(`| JSON-LD: parses; home Organization + WebSite (alternateName, SearchAction); product Product + BreadcrumbList; brand store + ItemList + BreadcrumbList | ${fail.jsonLd.length ? `**${fail.jsonLd.length} pages**: ${fail.jsonLd.slice(0, 6).map((r) => `${esc(r.path)} (${r.problems.join(", ")})`).join("; ")}` : `ok (${pages.filter((p) => p.ldBlocks).length} pages with JSON-LD)`} |`)
+L.push(`| JSON-LD: parses; home Organization + WebSite (alternateName, SearchAction); product Product + BreadcrumbList; brand store + ItemList + BreadcrumbList; /brands CollectionPage + ItemList + BreadcrumbList | ${fail.jsonLd.length ? `**${fail.jsonLd.length} pages**: ${fail.jsonLd.slice(0, 6).map((r) => `${esc(r.path)} (${r.problems.join(", ")})`).join("; ")}` : `ok (${pages.filter((p) => p.ldBlocks).length} pages with JSON-LD)`} |`)
 L.push(`| Titles over 60 characters | ${fail.longTitle.length} |`)
 L.push(`| Descriptions over 160 characters | ${fail.longDescription.length} |`)
 L.push(`| Descriptions shared by more than one page | ${dupDesc.length} groups (${dupDesc.reduce((n, [, v]) => n + v.length, 0)} pages) |`)

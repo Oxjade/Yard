@@ -7,6 +7,10 @@
  * names none, so it is left out), a method must have a rate in the product's currency, and the rate
  * is the tier that applies to the product's price (the highest min_subtotal at or below it, as
  * checkout prices a one-item order). Per zone, the cheapest such shipped method (never store pickup).
+ *
+ * And only where Yard delivers: a zone's countries are cut to the delivery area
+ * (YARD_DELIVERY_COUNTRIES, src/lib/delivery-area.ts) and a zone left with none is dropped, so the
+ * copy, the facts block, Product JSON-LD and the feed never promise a country checkout refuses.
  */
 import type { SeoShippingOption } from "./json-ld"
 
@@ -25,11 +29,16 @@ export function rateFor(rates: ShippingRateRow[], subtotalMinor: number, currenc
   return best ? best.amountMinor : null
 }
 
-export function shippingOptions(zones: ShippingZoneRow[], priceMinor: number, currency: string, handling: [number, number]): SeoShippingOption[] {
+/**
+ * `area`: the countries Yard delivers to (deliveryCountries() on the server). Required on purpose:
+ * a caller can't forget it and print a zone checkout would refuse.
+ */
+export function shippingOptions(zones: ShippingZoneRow[], priceMinor: number, currency: string, handling: [number, number], area: readonly string[]): SeoShippingOption[] {
+  const inArea = new Set(area)
   const out: SeoShippingOption[] = []
   for (const z of zones) {
     if (!z.enabled) continue
-    const countries = [...new Set(z.countries.filter((c) => /^[A-Z]{2}$/.test(c)))].slice(0, MAX_COUNTRIES)
+    const countries = [...new Set(z.countries.filter((c) => /^[A-Z]{2}$/.test(c) && inArea.has(c)))].slice(0, MAX_COUNTRIES)
     if (!countries.length) continue
     let pick: SeoShippingOption | null = null
     for (const m of z.methods) {
