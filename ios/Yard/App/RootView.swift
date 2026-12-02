@@ -43,6 +43,8 @@ struct RootView: View {
                 .yardToastHost(toast)
         }
         .yardToastHost(toast)
+        // Yard Admin (Studio › Admin switch, or yard://admin) over whichever side is showing.
+        .adminPresenter()
         .task {
             await session.refresh()
         }

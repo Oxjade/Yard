@@ -45,6 +45,11 @@ struct YardApp: App {
                     YouRegion.restore(into: cart)
                 }
                 .onOpenURL { url in
+                    // yard://admin opens Yard Admin's sign-in (admins are separate accounts).
+                    if AdminEligibility.isAdminLink(url) {
+                        AdminStore.shared.present()
+                        return
+                    }
                     // Studio links (yard://studio/…) open Studio mode when this account has a brand.
                     if let link = StudioLink(url: url) {
                         if !studio.open(link) { toast.show("Studio isn't open for this account.") }
