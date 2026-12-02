@@ -606,6 +606,56 @@ foreground (the link is usually opened in the browser or mail app): `pendingEmai
 `email` becomes the new address. All errors use the format above; 401 without a session; 403 `csrf`
 without the write headers.
 
+## Password: change, set, reset
+
+The website has these in Settings › Account (shopper) and Studio › Settings (brand member). The app
+should offer the same; until it does, a person can always use Forgot password.
+
+| Method | Path | Body | Success |
+|---|---|---|---|
+| POST | `/api/auth/password/change?as=shopper` | `{ "currentPassword"?: string, "newPassword": string }` | 200 `{ "ok": true }` |
+| POST | `/api/auth/password/forgot` (public, bot protection above) | `{ "email": string }` | 200 `{ "ok": true }` whether or not an account exists |
+| POST | `/api/auth/password/reset` (public; the `/auth/reset` page) | `{ "token": string, "password": string }` | 200 `{ "ok": true }` |
+
+- `hasPassword: true` (AccountDto) → `currentPassword` is required: 400 `fields.currentPassword`.
+  `newPassword`: 10–200 characters, 400 `fields.newPassword` with the reason. The person's other
+  sessions end; this one stays. 422 `rule` for demo accounts.
+- `hasPassword: false` (Google / Apple / Auth0) sets a first password the same way without
+  `currentPassword`, but only within 5 minutes of a re-confirmation: otherwise **403 `forbidden`,
+  `fields.reauth = "required"`, `fields.reauthWith`** = the account's providers (`"google"`,
+  `"apple,google"`, `"auth0:google-oauth2"`). In the app, run the normal Custom Tab sign-in again
+  (above), then retry. An account with no password and no provider (emailed sign-in links only)
+  has nothing to re-confirm with: send it to Forgot password, whose link sets a password.
+- Forgot password finds the account by the same mailbox typed another way (Gmail dots, a `+tag`)
+  and mails the address on the account. Reset links are always on the site's canonical origin
+  (`YARD_PUBLIC_URL`'s origin: `https://<site>/auth/reset?token=…`), work once, for 30 minutes, and
+  a newer link replaces an older one. Setting the password also verifies the email and ends every
+  session; the person then signs in with it.
+
+### Admin: Sign-in help (Control Center, `support.manage`: roles owner, support, trust & safety)
+
+Admin › Users › an account › **Sign-in** explains why someone can't sign in or change their
+password, and sends them a reset email. Code: `src/server/auth/sign-in-help.ts`,
+`src/lib/sign-in-help.ts` (wording and refusals).
+
+- `GET /api/admin/users/{id}/sign-in` → `SignInHelpDto`: `password { set, updatedAt }`, linked
+  `providers` (Google, Apple, Auth0 connections), `emailVerified`, `status`, `lockedUntil`,
+  `deletionPending`, the reset links of the last 24 hours (`resets[]`: `state` live / used /
+  expired / replaced, `by` person or admin), the last 5 reset emails from the outbox
+  (`emails[]`: `status` pending / sending / sent / failed / suppressed / stub, with the provider's
+  `error`), `bounced` (the address is on the do-not-email list), `adminSends { lastHour, limit,
+  nextAt }`, `ttlMinutes`, `canSend` and a plain-language `summary { tone, text }` ("Signs in with
+  Google only — no password set, …", "Last reset email failed: …").
+- `POST /api/admin/users/{id}/password-reset` `{ idempotencyKey }` → `{ help, sent: { to (masked),
+  at, expiresAt, ttlMinutes, created } }`. The person's own reset flow: the same token, `reset`
+  email, 30-minute expiry and `/auth/reset` page; works for accounts without a password (they
+  create one). The admin never sees the link or the password. Older unused reset links stop
+  working. At most 3 per account per rolling hour across all admins (429 with `Retry-After`), on
+  top of the person's own Forgot password limits; a retry with the same key sends nothing new.
+  Refused (422 `rule`, with the reason) for demo, admin, suspended, restricted, deleting and
+  bounced accounts. Audited as `users.password_reset_sent_by_admin` (meta `adminId`, `expiresAt`,
+  `replacedLinks`; never the link).
+
 ## Profile photo
 
 The signed-in person's photo, shown instead of their initials. One photo per person (a shopper and a

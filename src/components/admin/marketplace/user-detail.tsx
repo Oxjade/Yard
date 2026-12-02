@@ -21,6 +21,7 @@ import { countryName, formatDate, plural, relDays } from "./format"
 import { userStatusMeta } from "./meta"
 import { useLast } from "./use-last"
 import { photoRemovalDecision, userActions, userAllowed, userDecision, usePhotoRemovalBlock, useUserStatusBlock } from "./user-actions"
+import { SignInSection } from "./sign-in-section"
 
 /**
  * Whether an audit entry is about this account. Names aren't unique (the sample has several
@@ -125,6 +126,9 @@ export function UserDetail({ id, open, onOpenChange, liveUsers }: { id: string |
             { label: "Last active", value: relDays(user.lastActive, now) },
           ]}
         />
+
+        {/* A live account only: the sample accounts have no sign-in on the server. */}
+        {liveUser ? <SignInSection userId={liveUser.id} /> : null}
 
         <DetailSection title="Reports" aside={<span className="text-[11px] text-ink-3 tabular">{reports.length}</span>}>
           {reports.length ? (

@@ -379,7 +379,10 @@ export async function signInWithPassword(input: { email: string; password: strin
 export async function requestPasswordReset(emailRaw: string, meta: RequestMeta) {
   const email = normalizeEmail(emailRaw)
   await limitEmailSend("reset", email, meta.ipHash)
-  const user = await signInCandidate(email)
+  // The same mailbox typed another way (jane.doe@gmail.com for janedoe@gmail.com, a +tag) is the
+  // account sign-up already treats as theirs. The link goes to the address on the account, which
+  // is that same inbox, so the answer still never says whether an account exists.
+  const user = (await signInCandidate(email)) ?? (await signInCandidate((await findUserByCanonicalEmail(email))?.email ?? ""))
   if (!user || user.status === "suspended") return { ok: true as const }
   await withTx(async (tx) => {
     const t = await issueToken(user.id, "reset_password", { email: user.email })

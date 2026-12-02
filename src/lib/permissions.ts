@@ -139,7 +139,7 @@ export const adminPermissionLabels: Record<AdminPermission, string> = {
   "audit.view": "view the audit log",
   "sponsored.view": "view sponsored placements",
   "brands.founding": "set up founding brands",
-  "support.manage": "answer Yard Support conversations",
+  "support.manage": "answer Yard Support conversations and send password reset emails",
   "catalog.propose": "suggest products and product changes to brands",
   "brands.email": "email brands from Yard",
   "comms.newsletter": "write and send newsletters",

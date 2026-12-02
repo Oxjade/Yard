@@ -79,14 +79,20 @@ export function authKeys(): AuthKeys {
 /** Where the browser lands after an OAuth round trip; the frontend page reads `result`. */
 export const AUTH_COMPLETE_PATH = "/auth/complete"
 
-/** Frontend pages that read a `token` query parameter and POST it back (no GET ever writes). */
+/**
+ * Frontend pages that read a `token` query parameter and POST it back (no GET ever writes). Always
+ * on the canonical origin (YARD_PUBLIC_URL's origin), never the request's host: a link built from
+ * a www. or preview host would land where writes are refused (csrf.ts), and the email renderer
+ * drops any button whose URL isn't on publicOrigin (templates.ts safeLink).
+ */
+const linkBase = () => getEnv().publicOrigin
 export const authLinks = {
-  verifyEmail: (token: string) => `${getEnv().publicUrl}/auth/verify?token=${encodeURIComponent(token)}`,
-  resetPassword: (token: string) => `${getEnv().publicUrl}/auth/reset?token=${encodeURIComponent(token)}`,
-  magicLink: (token: string) => `${getEnv().publicUrl}/auth/magic?token=${encodeURIComponent(token)}`,
-  invite: (token: string) => `${getEnv().publicUrl}/auth/invite?token=${encodeURIComponent(token)}`,
-  claim: (token: string) => `${getEnv().publicUrl}/auth/claim?token=${encodeURIComponent(token)}`,
-  changeEmail: (token: string) => `${getEnv().publicUrl}/auth/change-email?token=${encodeURIComponent(token)}`,
+  verifyEmail: (token: string) => `${linkBase()}/auth/verify?token=${encodeURIComponent(token)}`,
+  resetPassword: (token: string) => `${linkBase()}/auth/reset?token=${encodeURIComponent(token)}`,
+  magicLink: (token: string) => `${linkBase()}/auth/magic?token=${encodeURIComponent(token)}`,
+  invite: (token: string) => `${linkBase()}/auth/invite?token=${encodeURIComponent(token)}`,
+  claim: (token: string) => `${linkBase()}/auth/claim?token=${encodeURIComponent(token)}`,
+  changeEmail: (token: string) => `${linkBase()}/auth/change-email?token=${encodeURIComponent(token)}`,
 }
 
 export const oauthRedirectUri = (provider: "google" | "apple" | "auth0") => `${getEnv().publicUrl}/api/auth/oauth/${provider}/callback`

@@ -330,6 +330,126 @@ export function AccountDetails({ as }: { as: "shopper" | "brand" }) {
           </Button>
         ) : null}
       </div>
+
+      <PasswordDetails account={account} as={as} onChanged={() => void revalidate()} providers={providers} />
+    </div>
+  )
+}
+
+/**
+ * Change (or, for a Google / Apple account, set a first) password: POST /api/auth/password/change.
+ * A password account types its current one; an account without one confirms with its provider
+ * first (the same step-up as an email change; the server says which in fields.reauthWith). Other
+ * signed-in devices are signed out; this one stays. An account that only ever used emailed sign-in
+ * links has nothing to confirm with here, so it is sent to Forgot password, whose link sets one.
+ */
+function PasswordDetails({ account, as, providers, onChanged }: { account: AccountDto; as: "shopper" | "brand"; providers: string[]; onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [current, setCurrent] = useState("")
+  const [next, setNext] = useState("")
+  const [confirm, setConfirm] = useState("")
+  const [errors, setErrors] = useState<{ currentPassword?: string; newPassword?: string; confirm?: string; form?: string }>({})
+  const [saving, setSaving] = useState(false)
+  const reauth = useBrandReauth(`acc-pw-reauth-${as}`, as)
+  const id = (k: string) => `acc-${k}-${as}`
+
+  const close = () => {
+    setOpen(false)
+    setCurrent("")
+    setNext("")
+    setConfirm("")
+    setErrors({})
+    reauth.reset()
+  }
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (saving) return
+    const problems: typeof errors = {}
+    if (account.hasPassword && !current) problems.currentPassword = "Enter your current password."
+    if (next.length < 10) problems.newPassword = "Use at least 10 characters."
+    else if (next !== confirm) problems.confirm = "Those passwords don't match."
+    setErrors(problems)
+    if (Object.keys(problems).length) return
+    setSaving(true)
+    try {
+      if (!(await reauth.verify())) return
+      await api<{ ok: true }>("/api/auth/password/change", { query: { as }, body: account.hasPassword ? { currentPassword: current, newPassword: next } : { newPassword: next } })
+      toast(account.hasPassword ? "Password changed" : "Password set", { description: "Other devices signed in to your account were signed out. This one stays signed in." })
+      close()
+      onChanged()
+    } catch (err) {
+      if (reauth.catches(err)) return
+      const f = fieldErrors(err)
+      if (f.currentPassword || f.newPassword) setErrors({ currentPassword: f.currentPassword, newPassword: f.newPassword })
+      else setErrors({ form: errorMessage(err, "Your password wasn't changed. Try again.") })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const field = (k: "currentPassword" | "newPassword" | "confirm", label: string, value: string, set: (v: string) => void, autoComplete: string) => (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id(k)}>{label}</Label>
+      <Input
+        id={id(k)}
+        type="password"
+        value={value}
+        onChange={(e) => {
+          set(e.target.value)
+          setErrors((x) => ({ ...x, [k]: undefined, form: undefined }))
+        }}
+        autoComplete={autoComplete}
+        aria-invalid={!!errors[k]}
+        aria-describedby={errors[k] ? `${id(k)}-error` : undefined}
+        className="h-11"
+      />
+      {errors[k] ? (
+        <p id={`${id(k)}-error`} className="text-xs text-danger">
+          {errors[k]}
+        </p>
+      ) : null}
+    </div>
+  )
+
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-sm text-ink">Password</p>
+      <p className="text-xs text-ink-3">
+        {account.demo
+          ? "Demo accounts have no password."
+          : account.hasPassword
+            ? "You sign in with your email and password. Changing it signs you out on your other devices."
+            : providers.length
+              ? `You sign in with ${providers.join(" and ")}, so there's no password yet. Set one to sign in with your email too.`
+              : "You sign in with emailed links, so there's no password yet. To set one, sign out and choose Forgot password on the sign-in page: the link lets you pick one."}
+      </p>
+      {account.demo || (!account.hasPassword && !providers.length) ? null : open ? (
+        <form onSubmit={(e) => void save(e)} noValidate className="mt-3 grid gap-4 rounded-lg border border-line-soft p-4">
+          {account.hasPassword ? field("currentPassword", "Current password", current, setCurrent, "current-password") : null}
+          {field("newPassword", account.hasPassword ? "New password" : "Password", next, setNext, "new-password")}
+          {field("confirm", "Type it again", confirm, setConfirm, "new-password")}
+          <BrandReauthField reauth={reauth} hint="Setting a password needs you to confirm it's you." />
+          {errors.form ? (
+            <p role="alert" className="text-xs text-danger">
+              {errors.form}
+            </p>
+          ) : null}
+          {account.hasPassword ? <p className="text-xs text-ink-3">Forgot your current one? Sign out and choose Forgot password on the sign-in page.</p> : null}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" loading={saving}>
+              {account.hasPassword ? "Change password" : "Set password"}
+            </Button>
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button variant="secondary" size="sm" className="mt-2 justify-self-start" onClick={() => setOpen(true)}>
+          {account.hasPassword ? "Change password" : "Set a password"}
+        </Button>
+      )}
     </div>
   )
 }
