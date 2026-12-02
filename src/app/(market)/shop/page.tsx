@@ -1,4 +1,5 @@
 import { Suspense } from "react"
+import { defaultShareImage } from "@/components/brand/yard-images"
 import type { Metadata } from "next"
 import { metaDescription } from "@/lib/seo/meta"
 import { CatalogListingServer } from "@/components/market/catalog/catalog-listing-server"
@@ -23,7 +24,7 @@ export async function generateMetadata({ searchParams }: PageProps<"/shop">): Pr
       robots: { index: false, follow: true },
     }
   }
-  return { title, description, alternates: { canonical: "/shop" }, openGraph: { url: "/shop", title, description }, twitter: { title, description } }
+  return { title, description, alternates: { canonical: "/shop" }, openGraph: { url: "/shop", title, description, images: [defaultShareImage] }, twitter: { card: "summary_large_image", title, description, images: [defaultShareImage] } }
 }
 
 export default function ShopPage({ searchParams }: PageProps<"/shop">) {

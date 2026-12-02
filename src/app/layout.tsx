@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next"
+import { defaultShareImage } from "@/components/brand/yard-images"
 import { SidebarPrePaint } from "@/components/dashboard/shell/sidebar-pre-paint"
 import { Providers } from "@/components/providers"
 import { site } from "@/config/site"
@@ -42,8 +43,8 @@ export const metadata: Metadata = {
   publisher: site.name,
   formatDetection: { telephone: false, email: false, address: false },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },
-  openGraph: { type: "website", siteName: site.name, locale: "en_NG", title: site.seoTitle, description: site.seoDescription },
-  twitter: { card: "summary_large_image", title: site.seoTitle, description: site.seoDescription },
+  openGraph: { type: "website", siteName: site.name, locale: "en_NG", title: site.seoTitle, description: site.seoDescription, images: [defaultShareImage] },
+  twitter: { card: "summary_large_image", title: site.seoTitle, description: site.seoDescription, images: [defaultShareImage] },
   // google-site-verification and msvalidate.01 meta tags from GOOGLE_SITE_VERIFICATION and
   // BING_SITE_VERIFICATION. Read when this module loads, so prerendered pages (the home page among
   // them) keep the value the build saw: yard-update passes both to the build (docs/SEO-AI.md).

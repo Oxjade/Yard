@@ -1,4 +1,5 @@
 import { Suspense } from "react"
+import { defaultShareImage } from "@/components/brand/yard-images"
 import { connection } from "next/server"
 import type { Metadata } from "next"
 import { site } from "@/config/site"
@@ -62,8 +63,8 @@ export const metadata: Metadata = {
   title: { absolute: site.seoTitle },
   description: site.seoDescription,
   alternates: { canonical: "/" },
-  openGraph: { url: "/", title: site.seoTitle, description: site.seoDescription },
-  twitter: { title: site.seoTitle, description: site.seoDescription },
+  openGraph: { url: "/", title: site.seoTitle, description: site.seoDescription, images: [defaultShareImage] },
+  twitter: { card: "summary_large_image", title: site.seoTitle, description: site.seoDescription, images: [defaultShareImage] },
 }
 
 /**

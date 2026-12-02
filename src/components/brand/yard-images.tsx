@@ -40,6 +40,13 @@ export function yardIconImage(size: number) {
 export const shareImageSize = { width: 1200, height: 630 }
 export const shareImageAlt = `${site.name} — ${site.tagline}`
 
+/**
+ * Yard's default share image (src/app/opengraph-image.tsx) as metadata. A page that sets its own
+ * `openGraph` or `twitter` replaces the layout's, so it must list these again or links to it share
+ * with no picture (WhatsApp, X, iMessage).
+ */
+export const defaultShareImage = { url: "/opengraph-image", width: shareImageSize.width, height: shareImageSize.height, alt: shareImageAlt }
+
 /** The share image: the logo in acid on obsidian, the tagline under it. */
 export function yardShareImage() {
   return new ImageResponse(
