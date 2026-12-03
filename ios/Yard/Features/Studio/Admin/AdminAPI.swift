@@ -54,14 +54,10 @@ enum AdminAPI {
         try await request(.get, "/api/session", as: AdminSessionSnapshot.self).admin
     }
 
-    /// POST /api/auth/sign-in { email, password, actor: "admin" } → mfa_required + challenge.
-    static func signIn(email: String, password: String) async throws -> AdminSignInResult {
-        try await request(.post, "/api/auth/sign-in", body: AdminSignInBody(email: email, password: password), as: AdminSignInResult.self)
-    }
-
-    /// POST /api/auth/mfa/verify { challenge, code } → signed_in (sets `yard_a`).
-    static func verify(challenge: String, code: String) async throws -> AdminSignInResult {
-        try await request(.post, "/api/auth/mfa/verify", body: AdminMfaBody(challenge: challenge, code: code), as: AdminSignInResult.self)
+    /// POST /api/auth/admin/app-exchange { code, verifier } → `{ status: "signed_in", actor: "admin", profile }`
+    /// and the `yard_a` cookie (the website sign-in's hand-off, AdminHandoff). 400 `invalid_code` otherwise.
+    static func exchange(code: String, verifier: String) async throws -> AdminExchangeResult {
+        try await request(.post, AdminHandoff.exchangePath, body: AdminExchangeBody(code: code, verifier: verifier), as: AdminExchangeResult.self)
     }
 
     /// POST /api/auth/reauth?as=admin { code }: a fresh authenticator code for money and claim actions.

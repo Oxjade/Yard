@@ -1,6 +1,7 @@
 package space.yardstore.app.features.auth
 
 import kotlinx.serialization.Serializable
+import space.yardstore.app.core.networking.APIError
 
 // Auth request/response shapes (src/server/auth/contracts.ts — every body schema is `.strict()`,
 // so these classes carry exactly the keys the server accepts; null properties are omitted because
@@ -144,7 +145,8 @@ data class AuthAppExchangeResponse(
 
 /**
  * `result=` on /auth/complete and yard://auth/complete → the website's wording
- * (src/lib/auth/oauth-results.ts OAUTH_RESULT_MESSAGES; keep the copy identical).
+ * (src/lib/auth/oauth-results.ts OAUTH_RESULT_MESSAGES; keep the copy identical, except `team_account`,
+ * which points to Yard Admin: the sign-in screen then offers "Sign in to Yard Admin").
  */
 object AuthOAuthResult {
     const val FALLBACK = "Sign-in could not be completed."
@@ -168,7 +170,7 @@ object AuthOAuthResult {
         "email_unverified" to "That account’s email address isn’t verified with the provider. Verify it there, or sign in another way.",
         "no_brand" to "This account doesn’t have a brand workspace yet. Apply to sell on Yard to open one, or sign in with the account your brand uses.",
         "suspended" to "This account is currently unavailable.",
-        "team_account" to "This is a Yard team account, so it can’t shop. Sign in with a different account.",
+        "team_account" to "This is a Yard team account. Sign in to Yard Admin instead.",
         "account_unavailable" to "This Yard account is being deleted or is no longer available. Sign in with a different account.",
         "reauth_mismatch" to "The provider account didn’t match the account being confirmed.",
     )
@@ -199,5 +201,28 @@ object AuthOAuthResult {
         var cut = MESSAGE_LIMIT - 1
         if (Character.isHighSurrogate(clean[cut - 1])) cut -= 1
         return clean.substring(0, cut).trimEnd() + "…"
+    }
+}
+
+/**
+ * When the shopper sign-in offers "Sign in to Yard Admin" (unit-tested). Only after the server
+ * refused a Yard team account: a social sign-in ending in `result=team_account`, or the shopper
+ * password sign-in (POST /api/auth/sign-in, actor shopper) answering 403 `forbidden`
+ * (src/server/auth/identity.ts assertEligible). A magic-link request never says (the server
+ * answers the same for every address), so it never offers it. Mirrors AuthModels.swift.
+ */
+object TeamAccountRefusal {
+    const val OAUTH_RESULT = "team_account"
+
+    /** A social sign-in's `result`. */
+    fun fromOAuthResult(result: String?): Boolean = result == OAUTH_RESULT
+
+    /** The shopper password sign-in's status and error code. */
+    fun fromPasswordSignIn(status: Int, code: String): Boolean = status == 403 && code == "forbidden"
+
+    /** The error the shopper password sign-in threw. */
+    fun fromPasswordSignIn(error: Throwable): Boolean {
+        val api = error as? APIError ?: return false
+        return fromPasswordSignIn(api.status, api.code)
     }
 }

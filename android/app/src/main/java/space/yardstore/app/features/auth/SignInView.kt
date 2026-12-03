@@ -66,6 +66,7 @@ import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.stores.LocalSessionStore
+import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.studio.LocalStudioStore
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.Motion
@@ -116,6 +117,7 @@ fun SignInView() {
 internal fun SignInScreen(model: SignInModel) {
     val session = LocalSessionStore.current
     val studio = LocalStudioStore.current
+    val admin = LocalAdminStore.current
     val router = LocalRouter.current
     val toast = LocalToastCenter.current
     val back = LocalBackAction.current
@@ -263,7 +265,16 @@ internal fun SignInScreen(model: SignInModel) {
                                     scope.launch { if (model.signInDemo()) completeSignIn(newSocialAccount = false) }
                                 },
                             )
-                            SignInFormCard(model, nameFocus, emailFocus, passwordFocus, setFocus, onSubmit = { submit() })
+                            SignInFormCard(
+                                model, nameFocus, emailFocus, passwordFocus, setFocus,
+                                onSubmit = { submit() },
+                                onAdminSignIn = {
+                                    // A Yard team account was refused: the admin sign-in on the website (as yard://admin).
+                                    focusManager.clearFocus()
+                                    close()
+                                    admin.open()
+                                },
+                            )
                             AuthTextLink(
                                 if (model.mode == SignInModel.Mode.SignUp) "I already have an account" else "Create an account",
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -350,6 +361,7 @@ private fun SignInFormCard(
     passwordFocus: FocusRequester,
     setFocus: (SignInModel.Field) -> Unit,
     onSubmit: () -> Unit,
+    onAdminSignIn: () -> Unit,
 ) {
     val busy = model.busy
     val signUp = model.mode == SignInModel.Mode.SignUp
@@ -409,6 +421,9 @@ private fun SignInFormCard(
                 ) { model.requestPasswordReset(setFocus) }
             }
             model.failure?.let { SignInMessageLine(it, Icons.Outlined.ErrorOutline, Color.yard.danger) }
+            if (model.offersAdminSignIn) {
+                YardButton("Sign in to Yard Admin", style = YardButtonStyle.Secondary, enabled = busy == null, onClick = onAdminSignIn)
+            }
             model.notice?.let { SignInMessageLine(it, Icons.Outlined.MailOutline, Color.yard.ink2) }
             if (model.demoEnabled) {
                 Text(

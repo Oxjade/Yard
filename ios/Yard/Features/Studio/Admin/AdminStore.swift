@@ -5,10 +5,12 @@ import SwiftUI
 /// Admin mode state: whether this device holds an admin session (or has had one), the admin's
 /// profile and the pages it may open, and whether Admin is showing.
 ///
-/// Yard admins are separate accounts (`users.kind = "admin"`) that sign in with password and an
-/// authenticator code; the server never tells a shopper session whether its person is an admin.
-/// Nothing in the app shows Admin: it opens only from the `yard://admin` link, into the admin
-/// sign-in, and Admin Home appears once the server confirms an admin account.
+/// Yard admins are separate accounts (`users.kind = "admin"`) that sign in on the website with the
+/// Control Center's own sign-in (password + authenticator code) and come back through
+/// `yard://admin/complete` (AdminHandoff); the app never asks for their password. Nothing in the
+/// app shows Admin: it opens only from the `yard://admin` link (or "Sign in to Yard Admin" after
+/// the shopper sign-in refused a team account), and Admin Home appears once the server confirms
+/// an admin account.
 @Observable
 @MainActor
 final class AdminStore {
@@ -17,6 +19,22 @@ final class AdminStore {
     private(set) var profile: AdminProfile?
     var isPresented: Bool = false
     var path: [AdminRoute] = []
+    /// Where the website sign-in stands (the sign-in screen shows it).
+    enum WebSignIn: Equatable {
+        case idle
+        /// The Control Center sign-in is open; waiting for `yard://admin/complete`.
+        case waiting
+        /// Exchanging the code for the admin session.
+        case exchanging
+        case failed(String)
+    }
+
+    private(set) var webSignIn: WebSignIn = .idle
+    /// The sign-in screen should open the website right away (set by `present`, taken by the screen).
+    private(set) var startRequested: Bool = false
+    /// The PKCE verifier of the sign-in in flight: in memory only, dropped after one use.
+    @ObservationIgnored private var pendingVerifier: String?
+    @ObservationIgnored private var webSession: AdminWebAuthSession?
     /// Bumped after a change so open lists reload.
     private(set) var dataVersion: Int = 0
 
@@ -40,7 +58,7 @@ final class AdminStore {
         }
     }
 
-    func didSignIn(_ admin: AdminProfile?, email: String) async {
+    func didSignIn(_ admin: AdminProfile?) async {
         if let admin {
             profile = admin
         } else {
@@ -59,13 +77,92 @@ final class AdminStore {
         sessionEnded()
     }
 
+    /// Opens Admin. Without an admin session the sign-in screen shows and opens the Control Center
+    /// sign-in on the website right away.
     func present() {
         path = []
+        if profile == nil && webSignIn != .waiting && webSignIn != .exchanging {
+            webSignIn = .idle
+            startRequested = true
+        }
         isPresented = true
     }
 
     func dismiss() {
+        cancelWebSignIn()
         isPresented = false
+    }
+
+    // MARK: Website sign-in
+
+    /// Starts a new website sign-in (a fresh verifier, replacing any earlier one) and finishes it
+    /// when the browser comes back.
+    func startWebSignIn() async {
+        startRequested = false
+        let verifier = StudioPKCE.makeVerifier()
+        guard let url = AdminHandoff.startURL(challenge: StudioPKCE.challenge(for: verifier)) else {
+            webSignIn = .failed(AdminHandoff.fallbackMessage)
+            return
+        }
+        webSession?.cancel()
+        pendingVerifier = verifier
+        webSignIn = .waiting
+        let session = AdminWebAuthSession()
+        webSession = session
+        do {
+            let callback = try await session.run(url)
+            await completeWebSignIn(callback)
+        } catch {
+            // A newer sign-in replaced this one: leave its state alone.
+            guard webSession === session else { return }
+            pendingVerifier = nil
+            let failure = error as? AdminWebAuthSession.Failure
+            if failure == .cancelled {
+                webSignIn = .failed("Sign-in was cancelled.")
+            } else if failure == .couldNotStart {
+                webSignIn = .failed("Couldn't open the sign-in page. Try again.")
+            } else {
+                webSignIn = .failed(AdminHandoff.fallbackMessage)
+            }
+        }
+        if webSession === session { webSession = nil }
+    }
+
+    /// `yard://admin/complete…` came back (from the web session, or opened as a link). Ignored when
+    /// no sign-in is waiting (the verifier is used once). On success exchanges the code and opens
+    /// Admin Home; otherwise the sign-in screen shows why.
+    func completeWebSignIn(_ url: URL) async {
+        guard let callback = AdminHandoffCallback.parse(url), let verifier = pendingVerifier else { return }
+        pendingVerifier = nil
+        guard callback.isSuccess, let code = callback.code else {
+            webSignIn = .failed(callback.failureMessage)
+            return
+        }
+        webSignIn = .exchanging
+        do {
+            let result = try await AdminAPI.exchange(code: code, verifier: verifier)
+            await didSignIn(result.profile)
+            if profile == nil {
+                webSignIn = .failed(AdminHandoff.fallbackMessage)
+            } else {
+                webSignIn = .idle
+                path = []
+                isPresented = true
+            }
+        } catch let error as APIError where error.status == 400 || error.code == "invalid_code" {
+            webSignIn = .failed(AdminHandoff.failureMessage(result: "expired", serverMessage: nil))
+        } catch {
+            webSignIn = .failed(APIError.message(for: error))
+        }
+    }
+
+    /// The sign-in screen closed: forget the sign-in in flight.
+    func cancelWebSignIn() {
+        pendingVerifier = nil
+        startRequested = false
+        webSession?.cancel()
+        webSession = nil
+        if webSignIn != .exchanging { webSignIn = .idle }
     }
 
     func push(_ route: AdminRoute) {
@@ -90,12 +187,18 @@ final class AdminStore {
 /// How Admin is reached (unit-tested). No switch shows anywhere: Admin opens only from
 /// `yard://admin`, and only past the admin sign-in (password + authenticator code).
 enum AdminEligibility {
-    /// `yard://admin` (and `yard://studio/admin`) opens the Admin sign-in.
+    /// `yard://admin` (and `yard://studio/admin`) opens the Admin sign-in. Never the sign-in
+    /// hand-off `yard://admin/complete` (`isAdminHandoff`).
     static func isAdminLink(_ url: URL) -> Bool {
-        guard url.scheme == "yard" else { return false }
+        guard url.scheme == "yard", !isAdminHandoff(url) else { return false }
         var parts = url.pathComponents.filter { $0 != "/" }
         if let host = url.host, !host.isEmpty { parts.insert(host, at: 0) }
         return parts.first == "admin" || (parts.first == "studio" && parts.dropFirst().first == "admin")
+    }
+
+    /// `yard://admin/complete…`: the website admin sign-in coming back (`AdminStore.completeWebSignIn`).
+    static func isAdminHandoff(_ url: URL) -> Bool {
+        AdminHandoffCallback.matches(url)
     }
 }
 

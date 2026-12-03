@@ -157,7 +157,8 @@ struct AuthOAuthStartResponse: Decodable, Sendable {
 // MARK: - OAuth results
 
 /// `result=` on /auth/complete (website) or yard://auth/complete (app hand-off) → the words shown.
-/// Copy mirrors src/lib/auth/oauth-results.ts (OAUTH_RESULT_MESSAGES) exactly.
+/// Copy mirrors src/lib/auth/oauth-results.ts (OAUTH_RESULT_MESSAGES), except `team_account`, which
+/// points to Yard Admin (the sign-in screen then offers "Sign in to Yard Admin").
 enum AuthOAuthResult {
     static let successResults: Set<String> = ["signed_in", "linked", "reauthed"]
     static let fallbackMessage = "Sign-in could not be completed."
@@ -177,7 +178,7 @@ enum AuthOAuthResult {
         "email_unverified": "That account’s email address isn’t verified with the provider. Verify it there, or sign in another way.",
         "no_brand": "This account doesn’t have a brand workspace yet. Apply to sell on Yard to open one, or sign in with the account your brand uses.",
         "suspended": "This account is currently unavailable.",
-        "team_account": "This is a Yard team account, so it can’t shop. Sign in with a different account.",
+        "team_account": "This is a Yard team account. Sign in to Yard Admin instead.",
         "account_unavailable": "This Yard account is being deleted or is no longer available. Sign in with a different account.",
         "reauth_mismatch": "The provider account didn’t match the account being confirmed.",
     ]
@@ -243,5 +244,32 @@ struct AuthOAuthCompletion: Equatable {
     /// The words to show; nil for a success.
     var failureMessage: String? {
         AuthOAuthResult.isSuccess(result) ? nil : AuthOAuthResult.message(for: result, serverMessage: message)
+    }
+}
+
+// MARK: - Team accounts
+
+/// When the shopper sign-in offers "Sign in to Yard Admin" (unit-tested). Only after the server
+/// refused a Yard team account: a social sign-in ending in `result=team_account`, or the shopper
+/// password sign-in (POST /api/auth/sign-in, actor shopper) answering 403 `forbidden`
+/// (src/server/auth/identity.ts assertEligible). A magic-link request never says (the server
+/// answers the same for every address), so it never offers it. Mirrors AuthModels.kt.
+enum TeamAccountRefusal {
+    static let oauthResult = "team_account"
+
+    /// A social sign-in's `result`.
+    static func fromOAuthResult(_ result: String?) -> Bool {
+        result == oauthResult
+    }
+
+    /// The shopper password sign-in's status and error code.
+    static func fromPasswordSignIn(status: Int, code: String) -> Bool {
+        status == 403 && code == "forbidden"
+    }
+
+    /// The error the shopper password sign-in threw.
+    static func fromPasswordSignIn(_ error: Error) -> Bool {
+        guard let api = error as? APIError else { return false }
+        return fromPasswordSignIn(status: api.status, code: api.code)
     }
 }

@@ -153,19 +153,114 @@ final class AdminInputTests: XCTestCase {
 // MARK: - Sign-in steps and the switch
 
 final class AdminSignInTests: XCTestCase {
-    func testStepsAfterSignIn() throws {
-        XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "mfa_required", "challenge": "ch_1" }"#)), .code(challenge: "ch_1"))
-        XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "mfa_enrol_required", "challenge": "ch_2" }"#)), .enrol)
-        XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "verify_email" }"#)), .verifyEmail)
-        XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "signed_in" }"#)), .done)
-        XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "mfa_required" }"#)), .credentials)
-    }
+    private func u(_ s: String) throws -> URL { try XCTUnwrap(URL(string: s)) }
 
     func testAdminLinks() throws {
-        XCTAssertTrue(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "yard://admin"))))
-        XCTAssertTrue(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "yard://studio/admin"))))
-        XCTAssertFalse(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "yard://studio/orders"))))
-        XCTAssertFalse(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "https://yard.ng/admin"))))
+        XCTAssertTrue(AdminEligibility.isAdminLink(try u("yard://admin")))
+        XCTAssertTrue(AdminEligibility.isAdminLink(try u("yard://studio/admin")))
+        XCTAssertFalse(AdminEligibility.isAdminLink(try u("yard://studio/orders")))
+        XCTAssertFalse(AdminEligibility.isAdminLink(try u("https://yard.ng/admin")))
+    }
+
+    // MARK: Routing: yard://admin/complete is the hand-off, never the generic admin link
+
+    @MainActor
+    func testHandoffRouting() throws {
+        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("yard://admin/complete?code=abc&result=signed_in")))
+        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("yard://admin/complete/?result=expired")))
+        XCTAssertFalse(AdminEligibility.isAdminLink(try u("yard://admin/complete?code=abc&result=signed_in")))
+        XCTAssertFalse(AdminEligibility.isAdminLink(try u("yard://admin/complete")))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://admin")))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://admin/completed")))
+        XCTAssertTrue(AdminEligibility.isAdminLink(try u("yard://admin")))
+        // The shopper hand-off is not the admin one, and the admin one is not the shopper's.
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://auth/complete?code=abc&result=signed_in")))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("https://yardstore.space/admin/complete")))
+        XCTAssertFalse(AuthEmailLinks.canHandle(try u("yard://admin/complete?code=abc&result=signed_in")))
+    }
+
+    // MARK: Callback parsing
+
+    func testParsesSuccess() throws {
+        let cb = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?code=abc_DEF-123&result=signed_in")))
+        XCTAssertEqual(cb.code, "abc_DEF-123")
+        XCTAssertEqual(cb.result, "signed_in")
+        XCTAssertNil(cb.message)
+        XCTAssertTrue(cb.isSuccess)
+        XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete/?code=c&result=signed_in"))).isSuccess)
+    }
+
+    func testParsesEachRefusal() throws {
+        let defaults: [String: String] = [
+            "expired": "This sign-in took too long or was already used. Try again.",
+            "not_signed_in": "You weren't signed in to the Control Center. Try again.",
+            "reauth_required": "Enter a fresh authenticator code. Try again.",
+            "not_allowed": "This account can't use Yard Admin.",
+            "rate_limited": "Too many sign-in attempts. Wait a few minutes, then try again.",
+            "error": "Admin sign-in could not be completed. Try again.",
+        ]
+        for (result, words) in defaults {
+            let bare = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)")))
+            XCTAssertEqual(bare.result, result)
+            XCTAssertNil(bare.code)
+            XCTAssertFalse(bare.isSuccess, result)
+            XCTAssertEqual(bare.failureMessage, words)
+            // The server's words win when it sent some ('+' is a space).
+            let worded = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)&message=Server%20words+here")))
+            XCTAssertEqual(worded.failureMessage, "Server words here")
+        }
+        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=new_thing"))).failureMessage,
+                       "Admin sign-in could not be completed. Try again.")
+        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete"))).result, "error")
+        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=signed_in"))).isSuccess)
+        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=expired&code=abc"))).isSuccess)
+        XCTAssertNil(AdminHandoffCallback.parse(try u("yard://auth/complete?code=a&result=signed_in")))
+        XCTAssertNil(AdminHandoffCallback.parse(try u("yard://admin")))
+    }
+
+    // MARK: Challenge and start link
+
+    func testChallengeFormat() {
+        for _ in 0..<20 {
+            let verifier = StudioPKCE.makeVerifier()
+            XCTAssertEqual(verifier.count, 43)
+            let challenge = StudioPKCE.challenge(for: verifier)
+            XCTAssertEqual(challenge.count, 43)
+            XCTAssertTrue(AdminHandoff.isValidChallenge(challenge), challenge)
+        }
+        // RFC 7636 appendix B.
+        XCTAssertEqual(StudioPKCE.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+        XCTAssertFalse(AdminHandoff.isValidChallenge("too-short"))
+        XCTAssertFalse(AdminHandoff.isValidChallenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw+cM"))
+        XCTAssertFalse(AdminHandoff.isValidChallenge("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM="))
+    }
+
+    func testStartURLCarriesOnlyClientAndChallenge() throws {
+        let c = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        let url = try XCTUnwrap(AdminHandoff.startURL(challenge: c, base: try u("https://yardstore.space")))
+        XCTAssertEqual(url.absoluteString, "https://yardstore.space/api/auth/admin/app-start?client=ios&challenge=\(c)")
+    }
+
+    // MARK: Store
+
+    @MainActor
+    func testCallbackWithoutASignInIsIgnored() async throws {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        await store.completeWebSignIn(try u("yard://admin/complete?result=expired"))
+        XCTAssertEqual(store.webSignIn, .idle)
+        XCTAssertNil(store.profile)
+    }
+
+    @MainActor
+    func testPresentAsksForTheWebsiteSignIn() {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        store.present()
+        XCTAssertTrue(store.isPresented)
+        XCTAssertTrue(store.startRequested)
+        store.dismiss()
+        XCTAssertFalse(store.isPresented)
+        XCTAssertFalse(store.startRequested)
+        XCTAssertEqual(store.webSignIn, .idle)
     }
 }
 

@@ -12,6 +12,8 @@ import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.HTTPMethod
 import space.yardstore.app.core.networking.MultipartPart
 import space.yardstore.app.core.stores.SessionStore
+import space.yardstore.app.features.auth.AuthPkce
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -116,8 +118,28 @@ class AdminStore(
 
     init { runCatching { prefs.clearLegacy() } }
 
-    /** The sign-in sheet starts empty: admin accounts are separate from the shopper account. */
-    val email: String get() = ""
+    /** Where the website sign-in stands (the sign-in sheet shows it). */
+    sealed interface WebSignIn {
+        data object Idle : WebSignIn
+        /** The Custom Tab is open at the Control Center sign-in; waiting for `yard://admin/complete`. */
+        data object Waiting : WebSignIn
+        /** Exchanging the code for the admin session. */
+        data object Exchanging : WebSignIn
+        data class Failed(val message: String) : WebSignIn
+    }
+
+    var webSignIn: WebSignIn by mutableStateOf(WebSignIn.Idle)
+        private set
+
+    /** The sheet should open the Control Center right away (set by [open], taken by the sheet). */
+    var startRequested: Boolean by mutableStateOf(false)
+        private set
+
+    /** The PKCE verifier of the sign-in in flight: in memory only, dropped after one use. */
+    private var pendingVerifier: String? = null
+
+    /** Tests only: the base URL the start link is built on. */
+    private val startBase get() = baseOverride?.toHttpUrlOrNull() ?: Config.baseHttpUrl
 
     /** Re-reads the admin half of GET /api/session. */
     suspend fun refresh() {
@@ -130,9 +152,74 @@ class AdminStore(
         }
     }
 
-    /** yard://admin: straight in with a live admin session, else the sign-in sheet first. */
+    /**
+     * yard://admin (or "Sign in to Yard Admin" after the shopper sign-in refused a team account):
+     * straight in with a live admin session, else the sign-in sheet, which opens the Control Center
+     * sign-in on the website right away.
+     */
     fun open() {
-        if (profile != null) showing = true else showsSignIn = true
+        if (profile != null) {
+            showing = true
+            return
+        }
+        webSignIn = WebSignIn.Idle
+        startRequested = true
+        showsSignIn = true
+    }
+
+    /**
+     * A new website sign-in: a fresh verifier (replacing any earlier one) and the app-start URL to
+     * open in a Custom Tab.
+     */
+    fun beginWebSignIn(): String {
+        startRequested = false
+        val verifier = AuthPkce.newVerifier()
+        pendingVerifier = verifier
+        webSignIn = WebSignIn.Waiting
+        return AdminHandoff.startUrl(AuthPkce.challenge(verifier), startBase)
+    }
+
+    /** The sheet closed: forget the sign-in in flight. */
+    fun cancelWebSignIn() {
+        pendingVerifier = null
+        startRequested = false
+        webSignIn = WebSignIn.Idle
+        showsSignIn = false
+    }
+
+    /**
+     * `yard://admin/complete…` came back. Ignored when no sign-in is waiting (the verifier is used
+     * once). On success exchanges the code, then opens Admin; otherwise the sheet shows why.
+     */
+    suspend fun completeWebSignIn(url: String) {
+        val callback = AdminHandoffCallback.parse(url) ?: return
+        val verifier = pendingVerifier ?: return
+        pendingVerifier = null
+        showsSignIn = true
+        if (!callback.isSuccess) {
+            webSignIn = WebSignIn.Failed(callback.failureMessage)
+            return
+        }
+        webSignIn = WebSignIn.Exchanging
+        try {
+            val r: AdminExchangeResult = api.post(p(AdminHandoff.EXCHANGE_PATH), AdminExchangeBody(callback.code.orEmpty(), verifier))
+            if (r.profile == null) refresh() else profile = r.profile
+            if (profile == null) {
+                webSignIn = WebSignIn.Failed(AdminHandoff.FALLBACK)
+                return
+            }
+            webSignIn = WebSignIn.Idle
+            didSignIn(profile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: APIError) {
+            webSignIn = WebSignIn.Failed(
+                if (e.status == 400 || e.code == "invalid_code") AdminHandoff.failureMessage("expired", null)
+                else e.message.ifEmpty { AdminHandoff.FALLBACK },
+            )
+        } catch (e: Exception) {
+            webSignIn = WebSignIn.Failed(APIError.messageFor(APIError.network(e)))
+        }
     }
 
     fun close() {
@@ -151,17 +238,12 @@ class AdminStore(
         if (session.shopper == null) {
             profile = null
             showing = false
-            showsSignIn = false
+            // Admin accounts have no shopper session: a website sign-in in flight stays open.
+            if (webSignIn == WebSignIn.Idle && !startRequested) showsSignIn = false
         }
     }
 
     // region Auth
-
-    suspend fun signIn(email: String, password: String): AdminSignInResult =
-        api.post(p("/api/auth/sign-in"), AdminSignInBody(email.trim(), password))
-
-    suspend fun verify(challenge: String, code: String): AdminSignInResult =
-        api.post(p("/api/auth/mfa/verify"), AdminMfaBody(challenge, code))
 
     /** POST /api/auth/reauth?as=admin { code } — re-confirms the admin session for sensitive actions. */
     suspend fun reauth(code: String) {

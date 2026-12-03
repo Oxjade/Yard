@@ -82,7 +82,7 @@ data class AuthHandoffCallback(
             )
         }
 
-        private fun queryOf(url: String): Map<String, String> {
+        internal fun queryOf(url: String): Map<String, String> {
             val raw = runCatching { URI(url.trim()).rawQuery }.getOrNull() ?: return emptyMap()
             val out = LinkedHashMap<String, String>()
             for (item in raw.split("&")) {
@@ -171,8 +171,8 @@ object AuthAppHandoff {
     sealed interface Outcome {
         /** The exchange set the session cookie (the session has been refreshed). */
         data class SignedIn(val isNew: Boolean, val provider: String?) : Outcome
-        /** Show [message] on the sign-in screen. */
-        data class Failed(val message: String) : Outcome
+        /** Show [message] on the sign-in screen; [teamAccount]: the server refused a Yard team account. */
+        data class Failed(val message: String, val teamAccount: Boolean = false) : Outcome
     }
 
     /** Tests only. */
@@ -261,7 +261,10 @@ object AuthAppHandoff {
         val pending = store.take()
         val label = pending?.label?.takeIf { it.isNotEmpty() } ?: "social"
         val result: Outcome = when {
-            callback.code == null -> Outcome.Failed(AuthOAuthResult.message(callback.result, callback.message))
+            callback.code == null -> Outcome.Failed(
+                AuthOAuthResult.message(callback.result, callback.message),
+                teamAccount = TeamAccountRefusal.fromOAuthResult(callback.result),
+            )
             pending == null || pending.isExpired(clock()) -> Outcome.Failed(AuthOAuthResult.message("invalid_state"))
             else -> exchange(callback, pending, label, session)
         }
@@ -278,7 +281,7 @@ object AuthAppHandoff {
             val response = AuthAPI.exchangeAppCode(code = callback.code.orEmpty(), verifier = pending.verifier)
             if (response.isMfaRequired) return Outcome.Failed(MFA_MESSAGE)
             val result = response.result.ifEmpty { if (response.status == "signed_in") "signed_in" else callback.result }
-            if (result != "signed_in") return Outcome.Failed(AuthOAuthResult.message(result))
+            if (result != "signed_in") return Outcome.Failed(AuthOAuthResult.message(result), teamAccount = TeamAccountRefusal.fromOAuthResult(result))
             session?.didSignIn()
             return Outcome.SignedIn(isNew = response.isNew, provider = callback.provider)
         } catch (e: CancellationException) {

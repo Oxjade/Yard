@@ -106,6 +106,38 @@ class SignInModelTest {
         assertEquals("Email or password is incorrect.", m.failure)
     }
 
+    @Test fun teamAccountPasswordRefusalOffersAdminSignIn() = runBlocking {
+        server.enqueue(json("""{"error":{"code":"forbidden","message":"This account can't shop on Yard. Use the Control Center instead."}}""", 403))
+        val m = filled()
+        assertFalse(m.offersAdminSignIn)
+        assertFalse(m.submit { })
+        assertEquals("This account can't shop on Yard. Use the Control Center instead.", m.failure)
+        assertTrue(m.offersAdminSignIn)
+        // Any other message hides it again.
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Email or password is incorrect."}}""", 401))
+        assertFalse(m.submit { })
+        assertFalse(m.offersAdminSignIn)
+    }
+
+    @Test fun otherRefusalsNeverOfferAdminSignIn() = runBlocking {
+        server.enqueue(json("""{"error":{"code":"suspended","message":"This account is suspended."}}""", 403))
+        val m = filled()
+        assertFalse(m.submit { })
+        assertFalse(m.offersAdminSignIn)
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Email or password is incorrect."}}""", 401))
+        assertFalse(m.submit { })
+        assertFalse(m.offersAdminSignIn)
+    }
+
+    @Test fun socialTeamAccountOffersAdminSignIn() {
+        val m = SignInModel(AuthProviders.preview()).tracked()
+        assertFalse(m.finishSocial(AuthAppHandoff.Outcome.Failed(AuthOAuthResult.message("team_account"), teamAccount = true)))
+        assertEquals("This is a Yard team account. Sign in to Yard Admin instead.", m.failure)
+        assertTrue(m.offersAdminSignIn)
+        assertFalse(m.finishSocial(AuthAppHandoff.Outcome.Failed("Sign-in was cancelled.")))
+        assertFalse(m.offersAdminSignIn)
+    }
+
     @Test fun serverFieldErrorsGoUnderFields() = runBlocking {
         server.enqueue(json("""{"error":{"code":"validation","message":"Check the form.","fields":{"password":"Use a longer password."}}}""", 400))
         val m = filled(SignInModel.Mode.SignUp)

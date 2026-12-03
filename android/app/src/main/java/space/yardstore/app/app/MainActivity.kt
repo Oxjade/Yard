@@ -21,6 +21,7 @@ import space.yardstore.app.designsystem.YardTheme
 import space.yardstore.app.features.auth.AuthAppHandoff
 import space.yardstore.app.features.auth.AuthEmailLinks
 import space.yardstore.app.features.auth.AuthHandoffCallback
+import space.yardstore.app.features.admin.AdminHandoffCallback
 import space.yardstore.app.features.notifications.YardPushCenter
 import space.yardstore.app.features.notifications.YardPushMessage
 import space.yardstore.app.features.studio.StudioLink
@@ -118,8 +119,14 @@ class MainActivity : ComponentActivity() {
                 ?: YardPushMessage.hrefFromTapExtras { key -> extras?.getString(key) },
             isEmailLink = AuthEmailLinks::canHandle,
         )
+        // A restored activity's old intent: only the shopper hand-off may still be waiting (the admin
+        // verifier lives in memory only, so an old admin link has nothing to finish).
         if (restored && incoming !is AppLinkRouting.Incoming.AuthHandoff) return
         when (incoming) {
+            // The website admin sign-in coming back (ignored by the store when no sign-in is waiting).
+            is AppLinkRouting.Incoming.AdminHandoff -> container.appScope.launch {
+                container.admin.completeWebSignIn(incoming.url)
+            }
             is AppLinkRouting.Incoming.AuthHandoff -> {
                 // Show the sign-in screen to finish on (it may be gone after a process restart).
                 if (AuthAppHandoff.activeScreens == 0 && (!restored || AuthAppHandoff.hasPending())) {
@@ -168,6 +175,8 @@ internal object AppLinkRouting {
     sealed interface Incoming {
         /** `yard://auth/complete?…` from the social sign-in Custom Tab ([AuthAppHandoff]); never a route. */
         data class AuthHandoff(val url: String) : Incoming
+        /** `yard://admin/complete?…` from the admin sign-in Custom Tab ([AdminStore.completeWebSignIn]); never a route. */
+        data class AdminHandoff(val url: String) : Incoming
         /** A tapped notification carrying `YardPushCenter.EXTRA_HREF` (empty → the notifications list). */
         data class NotificationTap(val href: String) : Incoming
         /** An email sign-in / verification link (`AuthEmailLinks`): finish it in the app, then toast. */
@@ -187,8 +196,10 @@ internal object AppLinkRouting {
         pushHref: String?,
         isEmailLink: (String) -> Boolean,
         isAuthHandoff: (String) -> Boolean = AuthHandoffCallback::matches,
+        isAdminHandoff: (String) -> Boolean = AdminHandoffCallback::matches,
     ): Incoming = when {
         action == Intent.ACTION_VIEW && !url.isNullOrEmpty() && isAuthHandoff(url) -> Incoming.AuthHandoff(url)
+        action == Intent.ACTION_VIEW && !url.isNullOrEmpty() && isAdminHandoff(url) -> Incoming.AdminHandoff(url)
         pushHref != null -> Incoming.NotificationTap(pushHref)
         action != Intent.ACTION_VIEW || url.isNullOrEmpty() -> Incoming.Ignore
         isEmailLink(url) -> Incoming.EmailLink(url)
@@ -200,8 +211,12 @@ internal object AppLinkRouting {
      * on top of a tab, or a checkout is on top of a tab (its model verifies on return from the
      * payment page and pushes the confirmation itself).
      */
-    /** `yard://admin` (with or without a path or query): open Yard Admin, or its sign-in. */
+    /**
+     * `yard://admin` (with or without a path or query): open Yard Admin, or its sign-in. Never the
+     * sign-in hand-off `yard://admin/complete` (that one is [Incoming.AdminHandoff]).
+     */
     fun isAdminLink(url: String): Boolean {
+        if (AdminHandoffCallback.matches(url)) return false
         val u = url.trim().lowercase()
         return u == "yard://admin" || u.startsWith("yard://admin/") || u.startsWith("yard://admin?")
     }

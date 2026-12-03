@@ -185,6 +185,20 @@ class AuthAppHandoffTest {
         assertNull(store.peek())
     }
 
+    @Test fun teamAccountResultIsMarked() = runBlocking {
+        AuthAppHandoff.begin(google, server.url("/"))
+        val outcome = AuthAppHandoff.complete("yard://auth/complete?result=team_account&provider=google", session = null)
+        assertEquals(AuthAppHandoff.Outcome.Failed("This is a Yard team account. Sign in to Yard Admin instead.", teamAccount = true), outcome)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun teamAccountFromExchangeIsMarked() = runBlocking {
+        AuthAppHandoff.begin(google, server.url("/"))
+        server.enqueue(json("""{"result":"team_account"}"""))
+        val outcome = AuthAppHandoff.complete("yard://auth/complete?code=c&result=signed_in&provider=google", session = null)
+        assertEquals(AuthAppHandoff.Outcome.Failed("This is a Yard team account. Sign in to Yard Admin instead.", teamAccount = true), outcome)
+    }
+
     @Test fun newResultsUseAppWordsAndUnknownUsesServerMessage() = runBlocking {
         AuthAppHandoff.begin(google, server.url("/"))
         assertEquals(

@@ -39,6 +39,10 @@ final class SignInModel {
     var failure: String?
     /// A neutral notice ("If an account exists… a sign-in link has been sent.").
     var notice: String?
+    /// The `failure` that was a refused Yard team account (it offers "Sign in to Yard Admin").
+    private var teamAccountFailure: String?
+    /// Show "Sign in to Yard Admin" under `failure`: only while that refusal is the message shown.
+    var offersAdminSignIn: Bool { failure != nil && failure == teamAccountFailure }
     /// Set after sign-up: the address the verification link went to.
     var signUpSentTo: String?
 
@@ -172,6 +176,7 @@ final class SignInModel {
             }
         } catch {
             apply(error, fallback: "Couldn't sign in. Check your email and password, then try again.", focus: focus)
+            if !signingUp && TeamAccountRefusal.fromPasswordSignIn(error) { teamAccountFailure = failure }
             return false
         }
     }
@@ -246,7 +251,9 @@ final class SignInModel {
         switch outcome {
         case .completed(let result, let serverMessage):
             if result == "signed_in" { return true }
-            failure = AuthOAuthResult.message(for: result, serverMessage: serverMessage)
+            let words = AuthOAuthResult.message(for: result, serverMessage: serverMessage)
+            failure = words
+            teamAccountFailure = TeamAccountRefusal.fromOAuthResult(result) ? words : nil
             return false
         case .cancelled:
             return false

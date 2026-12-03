@@ -218,6 +218,10 @@ struct SignInView: View {
                     .foregroundStyle(Color.yard.danger)
                     .accessibilityAddTraits(.isStaticText)
                 }
+                if model.offersAdminSignIn {
+                    YardButton("Sign in to Yard Admin", style: .secondary) { openAdminSignIn() }
+                        .disabled(model.busy != nil)
+                }
                 if let notice = model.notice {
                     Label {
                         Text(notice)
@@ -304,6 +308,19 @@ struct SignInView: View {
             if await model.submit(focus: setFocus) {
                 await completeSignIn(social: false)
             }
+        }
+    }
+
+    /// A Yard team account was refused: close sign-in and open the admin sign-in on the website
+    /// (as yard://admin).
+    private func openAdminSignIn() {
+        focus = nil
+        let wasSheet = router.sheet != nil
+        close()
+        Task { @MainActor in
+            // Admin is a full-screen cover on the root: let the sign-in sheet finish closing first.
+            if wasSheet { try? await Task.sleep(nanoseconds: 450_000_000) }
+            AdminStore.shared.present()
         }
     }
 

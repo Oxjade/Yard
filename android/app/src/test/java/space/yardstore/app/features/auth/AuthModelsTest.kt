@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.yardstore.app.core.models.YardJson
 import space.yardstore.app.core.networking.APIClient
+import space.yardstore.app.core.networking.APIError
 
 class AuthModelsTest {
     private val providersJson = """
@@ -97,7 +98,7 @@ class AuthModelsTest {
             "email_unverified" to "That account’s email address isn’t verified with the provider. Verify it there, or sign in another way.",
             "no_brand" to "This account doesn’t have a brand workspace yet. Apply to sell on Yard to open one, or sign in with the account your brand uses.",
             "suspended" to "This account is currently unavailable.",
-            "team_account" to "This is a Yard team account, so it can’t shop. Sign in with a different account.",
+            "team_account" to "This is a Yard team account. Sign in to Yard Admin instead.",
             "account_unavailable" to "This Yard account is being deleted or is no longer available. Sign in with a different account.",
             "reauth_mismatch" to "The provider account didn’t match the account being confirmed.",
         )
@@ -141,5 +142,20 @@ class AuthModelsTest {
         assertEquals(listOf("tops", "outerwear"), AuthOnboarding.split("tops,,outerwear,"))
         assertTrue(AuthOnboarding.split("").isEmpty())
         assertEquals("tops,outerwear", AuthOnboarding.join(listOf("tops", "outerwear")))
+    }
+
+    @Test fun teamAccountRefusalDecision() {
+        assertTrue(TeamAccountRefusal.fromOAuthResult("team_account"))
+        for (r in listOf("signed_in", "cancelled", "suspended", "account_unavailable", "error", null)) {
+            assertFalse(r.toString(), TeamAccountRefusal.fromOAuthResult(r))
+        }
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden"))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "suspended"))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "csrf"))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "forbidden"))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "unauthorized"))
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(403, "forbidden", "This account can't shop on Yard. Use the Control Center instead.")))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(429, "rate_limited", "Too many attempts.")))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(IllegalStateException("x")))
     }
 }

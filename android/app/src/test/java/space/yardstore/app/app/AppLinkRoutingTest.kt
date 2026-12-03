@@ -18,6 +18,22 @@ class AppLinkRoutingTest {
         assertFalse(AppLinkRouting.isAdminLink("yard://administrator"))
         assertFalse(AppLinkRouting.isAdminLink("https://yardstore.space/admin"))
         assertFalse(AppLinkRouting.isAdminLink("yard://studio/orders"))
+        // The sign-in hand-off is not the generic admin link.
+        assertFalse(AppLinkRouting.isAdminLink("yard://admin/complete?code=abc&result=signed_in"))
+        assertFalse(AppLinkRouting.isAdminLink("yard://admin/complete/?result=expired"))
+        assertTrue(AppLinkRouting.isAdminLink("yard://admin/completed"))
+    }
+
+    @Test fun adminHandoffIsNeitherARouteNorTheShopperHandoff() {
+        val ok = "yard://admin/complete?code=abc&result=signed_in"
+        assertEquals(Incoming.AdminHandoff(ok), AppLinkRouting.classify(view, ok, null, ::emailLinks))
+        val failed = "yard://admin/complete?result=not_allowed&message=No"
+        assertEquals(Incoming.AdminHandoff(failed), AppLinkRouting.classify(view, failed, null, ::emailLinks))
+        assertEquals(Incoming.AppLink("yard://admin"), AppLinkRouting.classify(view, "yard://admin", null, ::emailLinks))
+        assertEquals(Incoming.Ignore, AppLinkRouting.classify(null, ok, null, ::emailLinks))
+        // The shopper hand-off stays the shopper's.
+        val shopper = "yard://auth/complete?code=abc&result=signed_in"
+        assertEquals(Incoming.AuthHandoff(shopper), AppLinkRouting.classify(view, shopper, null, ::emailLinks))
     }
 
     // classify

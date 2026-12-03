@@ -23,24 +23,17 @@ struct AdminSessionSnapshot: Decodable, Sendable {
     let admin: AdminProfile?
 }
 
-/// POST /api/auth/sign-in { actor: "admin" } and POST /api/auth/mfa/verify.
-struct AdminSignInResult: Decodable, Sendable {
-    /// signed_in | verify_email | mfa_required | mfa_enrol_required
-    let status: String
-    let challenge: String?
-    let expiresAt: String?
-    let profile: AdminProfile?
-}
-
-struct AdminSignInBody: Encodable, Sendable {
-    let email: String
-    let password: String
-    let actor: String = "admin"
-}
-
-struct AdminMfaBody: Encodable, Sendable {
-    let challenge: String
+/// POST /api/auth/admin/app-exchange { code, verifier }.
+struct AdminExchangeBody: Encodable, Sendable {
     let code: String
+    let verifier: String
+}
+
+/// → 200 `{ status: "signed_in", actor: "admin", profile }`.
+struct AdminExchangeResult: Decodable, Sendable {
+    let status: String?
+    let actor: String?
+    let profile: AdminProfile?
 }
 
 // MARK: - Pages and permissions

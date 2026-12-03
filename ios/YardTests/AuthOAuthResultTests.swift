@@ -44,7 +44,7 @@ final class AuthOAuthResultTests: XCTestCase {
 
     func testNewResultsUseServerCopy() {
         XCTAssertEqual(AuthOAuthResult.message(for: "team_account"),
-                       "This is a Yard team account, so it can’t shop. Sign in with a different account.")
+                       "This is a Yard team account. Sign in to Yard Admin instead.")
         XCTAssertEqual(AuthOAuthResult.message(for: "account_unavailable"),
                        "This Yard account is being deleted or is no longer available. Sign in with a different account.")
         XCTAssertEqual(AuthOAuthResult.message(for: "rate_limited"),
@@ -66,11 +66,43 @@ final class AuthOAuthResultTests: XCTestCase {
             "email_unverified": "That account’s email address isn’t verified with the provider. Verify it there, or sign in another way.",
             "no_brand": "This account doesn’t have a brand workspace yet. Apply to sell on Yard to open one, or sign in with the account your brand uses.",
             "suspended": "This account is currently unavailable.",
-            "team_account": "This is a Yard team account, so it can’t shop. Sign in with a different account.",
+            "team_account": "This is a Yard team account. Sign in to Yard Admin instead.",
             "account_unavailable": "This Yard account is being deleted or is no longer available. Sign in with a different account.",
             "reauth_mismatch": "The provider account didn’t match the account being confirmed.",
         ]
         XCTAssertEqual(AuthOAuthResult.messages, server)
+    }
+
+    // MARK: Team accounts ("Sign in to Yard Admin")
+
+    func testTeamAccountRefusalDecision() {
+        XCTAssertTrue(TeamAccountRefusal.fromOAuthResult("team_account"))
+        for result in ["signed_in", "cancelled", "suspended", "account_unavailable", "error"] {
+            XCTAssertFalse(TeamAccountRefusal.fromOAuthResult(result), result)
+        }
+        XCTAssertFalse(TeamAccountRefusal.fromOAuthResult(nil))
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden"))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "suspended"))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "csrf"))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "forbidden"))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "unauthorized"))
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 403, code: "forbidden", message: "This account can't shop on Yard. Use the Control Center instead.")))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 429, code: "rate_limited", message: "Too many attempts.")))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(URLError(.timedOut)))
+    }
+
+    @MainActor
+    func testSocialTeamAccountOffersAdminSignIn() {
+        let model = SignInModel(previewProviders: AuthProviders())
+        XCTAssertFalse(model.offersAdminSignIn)
+        XCTAssertFalse(model.finishSocial(.completed(result: "team_account")))
+        XCTAssertEqual(model.failure, "This is a Yard team account. Sign in to Yard Admin instead.")
+        XCTAssertTrue(model.offersAdminSignIn)
+        // Any other failure hides it again.
+        XCTAssertFalse(model.finishSocial(.completed(result: "cancelled")))
+        XCTAssertFalse(model.offersAdminSignIn)
+        XCTAssertFalse(model.finishSocial(.completed(result: "suspended")))
+        XCTAssertFalse(model.offersAdminSignIn)
     }
 
     func testKnownResultIgnoresServerMessage() {

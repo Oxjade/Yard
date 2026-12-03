@@ -29,25 +29,17 @@ data class AdminSessionSnapshot(val admin: AdminProfile? = null, val shopper: Sh
     data class Shopper(val id: String = "", val email: String = "", val adminRole: String? = null)
 }
 
-/** POST /api/auth/sign-in { email, password, actor: "admin" }. */
+/** POST /api/auth/admin/app-exchange { code, verifier } (the website sign-in's hand-off, AdminHandoff). */
 @Serializable
-data class AdminSignInBody(val email: String, val password: String, val actor: String = "admin")
+data class AdminExchangeBody(val code: String, val verifier: String)
 
-/**
- * POST /api/auth/sign-in (admin) → `signed_in` (cookie set) | `verify_email` |
- * `mfa_required` / `mfa_enrol_required` with a challenge. POST /api/auth/mfa/verify → `signed_in`.
- */
+/** → 200 `{ status: "signed_in", actor: "admin", profile }` and the `yard_a` cookie. */
 @Serializable
-data class AdminSignInResult(
+data class AdminExchangeResult(
     val status: String = "",
-    val challenge: String? = null,
-    val expiresAt: String? = null,
+    val actor: String = "",
     val profile: AdminProfile? = null,
 )
-
-/** POST /api/auth/mfa/verify { challenge, code }. */
-@Serializable
-data class AdminMfaBody(val challenge: String, val code: String)
 
 /** POST /api/auth/reauth?as=admin { code }. */
 @Serializable

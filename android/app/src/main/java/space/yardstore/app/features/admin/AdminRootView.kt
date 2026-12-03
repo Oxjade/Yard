@@ -431,112 +431,50 @@ private fun AttentionGroup(d: AdminHomeData, pages: List<AdminPage>, onDelivery:
 
 // region Sign-in
 
-/** The Admin sign-in steps (pure; the sheet's state). */
-enum class AdminSignInStep { Password, Code, Enrol, VerifyEmail }
-
 /**
- * Admin sign-in: email (the account's, prefilled) and password, then the 6-digit code from the
- * authenticator app (POST /api/auth/sign-in actor=admin → /api/auth/mfa/verify). The admin session
- * is separate from shopping and Studio.
+ * Admin sign-in: the Control Center's own sign-in on the website (password + authenticator code),
+ * opened in a Custom Tab, then back here through `yard://admin/complete` ([AdminStore.completeWebSignIn]).
+ * No password or code is typed in the app. Opens the website straight away when [AdminStore.open]
+ * asked for it; "Try again" starts a new sign-in.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AdminSignInSheet(onDismiss: () -> Unit) {
     val admin = LocalAdminStore.current
-    val toast = LocalToastCenter.current
     val haptics = rememberYardHaptics()
-    val scope = rememberCoroutineScope()
-    var email by remember { mutableStateOf(admin.email) }
-    var password by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var challenge by remember { mutableStateOf<String?>(null) }
-    var step by remember { mutableStateOf(AdminSignInStep.Password) }
-    var busy by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val isDark = Color.yard.isDark
+    val state = admin.webSignIn
 
-    fun signedIn(r: AdminSignInResult) {
-        haptics.success()
-        admin.didSignIn(r.profile)
-        toast.show("Signed in to Admin", Toast.Style.Success)
-        if (r.profile == null) scope.launch { admin.refresh(); admin.open() }
+    fun openWebsite() {
+        WebPages.open(context, admin.beginWebSignIn(), darkTheme = isDark)
     }
 
-    fun submitPassword() {
-        if (busy) return
-        if (email.isBlank() || password.isEmpty()) { haptics.reject(); problem = "Enter your email and password."; return }
-        busy = true
-        scope.launch {
-            try {
-                val r = admin.signIn(email, password)
-                when (r.status) {
-                    "mfa_required" -> { haptics.confirm(); challenge = r.challenge; step = AdminSignInStep.Code; problem = null }
-                    "mfa_enrol_required" -> { haptics.reject(); step = AdminSignInStep.Enrol }
-                    "verify_email" -> { haptics.reject(); step = AdminSignInStep.VerifyEmail }
-                    "signed_in" -> signedIn(r)
-                    else -> { haptics.reject(); problem = "Something went wrong. Try again." }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                haptics.reject()
-                problem = adminMessage(e)
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    fun submitCode() {
-        val c = AdminRules.totp(code)
-        val ch = challenge
-        if (busy) return
-        if (c == null || ch == null) { haptics.reject(); problem = "Enter the 6-digit code from your authenticator app."; return }
-        busy = true
-        scope.launch {
-            try {
-                signedIn(admin.verify(ch, c))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                haptics.reject()
-                code = ""
-                // Five wrong codes end the challenge: start again from the password.
-                if (e is APIError && (e.status == 401 || e.status == 410 || e.isConflict)) { step = AdminSignInStep.Password; password = "" }
-                problem = adminMessage(e)
-            } finally {
-                busy = false
-            }
-        }
+    LaunchedEffect(admin.startRequested) {
+        if (admin.startRequested) openWebsite()
     }
 
     YardSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true, dismissOnScrimTap = false) {
         YardSheetHeader(
             "Admin sign-in",
-            subtitle = when (step) {
-                AdminSignInStep.Code -> "Enter the 6-digit code from your authenticator app."
-                else -> "Your Yard admin account. Admin has its own sign-in, separate from Studio."
-            },
+            subtitle = "Sign in with the Control Center on the Yard website: your password, then your authenticator code.",
             onClose = onDismiss,
         )
-        Column(Modifier.fillMaxWidth().padding(Spacing.gutter).imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            when (step) {
-                AdminSignInStep.Password -> {
-                    StudioTextField(email, { email = it.take(254); problem = null }, "Email", keyboardType = KeyboardType.Email, capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Next)
-                    StudioTextField(password, { password = it.take(200); problem = null }, "Password", keyboardType = KeyboardType.Password, capitalization = KeyboardCapitalization.None, password = true, error = problem, onImeAction = { submitPassword() })
-                    YardButton("Continue", isLoading = busy, enabled = email.isNotBlank() && password.isNotEmpty()) { haptics.click(); submitPassword() }
+        Column(Modifier.fillMaxWidth().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            when (state) {
+                AdminStore.WebSignIn.Idle -> {
+                    YardButton("Sign in on the website") { haptics.click(); openWebsite() }
                 }
-                AdminSignInStep.Code -> {
-                    StudioTextField(code, { code = it.filter(Char::isDigit).take(6); problem = null }, "6-digit code", label = "Authenticator code", large = true, keyboardType = KeyboardType.NumberPassword, error = problem, onImeAction = { submitCode() })
-                    YardButton("Verify", isLoading = busy, enabled = AdminRules.totp(code) != null) { haptics.click(); submitCode() }
-                    YardButton("Use a different account", style = YardButtonStyle.Ghost) { haptics.click(); step = AdminSignInStep.Password; code = ""; problem = null }
+                AdminStore.WebSignIn.Waiting -> {
+                    Text("Finish signing in on the website. You'll come back here when you're done.", style = YardFonts.callout, color = Color.yard.ink2)
+                    YardButton("Try again", style = YardButtonStyle.Secondary) { haptics.click(); openWebsite() }
                 }
-                AdminSignInStep.Enrol -> {
-                    Text("Set up two-step verification first. Sign in to Admin on the Yard website once, add Yard to your authenticator app, then come back here.", style = YardFonts.callout, color = Color.yard.ink2)
-                    YardButton("Done", style = YardButtonStyle.Secondary) { haptics.click(); onDismiss() }
+                AdminStore.WebSignIn.Exchanging -> {
+                    YardButton("Signing in…", isLoading = true, enabled = false) {}
                 }
-                AdminSignInStep.VerifyEmail -> {
-                    Text("Verify your email first. We sent you a new link.", style = YardFonts.callout, color = Color.yard.ink2)
-                    YardButton("Done", style = YardButtonStyle.Secondary) { haptics.click(); onDismiss() }
+                is AdminStore.WebSignIn.Failed -> {
+                    Text(state.message, style = YardFonts.callout, color = Color.yard.danger)
+                    YardButton("Try again") { haptics.click(); openWebsite() }
                 }
             }
             Box(Modifier.width(1.dp).height(Spacing.s))
@@ -609,5 +547,5 @@ fun AdminOverlay() {
     ) {
         AdminRootView()
     }
-    if (admin.showsSignIn) AdminSignInSheet(onDismiss = { admin.showsSignIn = false })
+    if (admin.showsSignIn) AdminSignInSheet(onDismiss = { admin.cancelWebSignIn() })
 }

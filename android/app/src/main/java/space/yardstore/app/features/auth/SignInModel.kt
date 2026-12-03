@@ -64,6 +64,10 @@ class SignInModel(
     var failure by mutableStateOf<String?>(null); private set
     /** A neutral notice ("If an account exists… a sign-in link has been sent."). */
     var notice by mutableStateOf<String?>(null); private set
+    /** The [failure] that was a refused Yard team account (it offers "Sign in to Yard Admin"). */
+    private var teamAccountFailure by mutableStateOf<String?>(null)
+    /** Show "Sign in to Yard Admin" under [failure]: only while that refusal is the message shown. */
+    val offersAdminSignIn: Boolean get() = failure != null && failure == teamAccountFailure
     /** Set after sign-up: the address the verification link went to. */
     private var signUpSentToState by mutableStateOf(savedState?.get<String>(KEY_SENT_TO))
     var signUpSentTo: String?
@@ -192,6 +196,7 @@ class SignInModel(
             throw e
         } catch (e: Exception) {
             apply(e, fallback = "Couldn't sign in. Check your email and password, then try again.", focus = focus)
+            if (!signingUp && TeamAccountRefusal.fromPasswordSignIn(e)) teamAccountFailure = failure
             return false
         } finally {
             busy = null
@@ -280,6 +285,7 @@ class SignInModel(
             is AuthAppHandoff.Outcome.SignedIn -> true
             is AuthAppHandoff.Outcome.Failed -> {
                 failure = outcome.message
+                teamAccountFailure = if (outcome.teamAccount) outcome.message else null
                 false
             }
         }
