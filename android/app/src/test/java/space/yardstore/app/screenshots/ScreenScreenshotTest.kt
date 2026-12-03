@@ -93,6 +93,11 @@ import space.yardstore.app.features.sell.SellApplicationModel
 import space.yardstore.app.features.sell.SellApplicationScreen
 import space.yardstore.app.features.sell.SellStep
 import space.yardstore.app.features.studio.LocalStudioNav
+import space.yardstore.app.features.admin.AdminNav
+import space.yardstore.app.features.admin.AdminRootView
+import space.yardstore.app.features.admin.AdminRoute
+import space.yardstore.app.features.admin.AdminSignInSheet
+import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.studio.LocalStudioHomePreview
 import space.yardstore.app.features.studio.StudioHomeModel
 import space.yardstore.app.features.studio.QuickAddStep
@@ -191,7 +196,7 @@ object YardScreens {
         "settings-photo-failed-first", "photo-crop",
         "search", "search-typing", "saved", "sign-in", "welcome", "notifications", "around", "around-list",
         "place-detail", "root", "terms", "sign-in-sheet",
-    ) + studio + suggestions }
+    ) + studio + suggestions + admin }
 
     /** Suggestions from Yard (Accept all) and New from your website (Add all). */
     val suggestions = listOf(
@@ -209,16 +214,23 @@ object YardScreens {
         "studio-products", "studio-product-detail", "studio-me", "studio-payouts", "studio-inbox", "studio-thread",
     )
 
+    /** Admin mode inside Studio (features/admin): Home, onboarding, payouts and the queues. */
+    val admin = listOf(
+        "studio-me-admin", "admin-home", "admin-onboard", "admin-founding", "admin-claim-link",
+        "admin-payouts", "admin-payout-detail", "admin-brand-review", "admin-support", "admin-support-thread",
+        "admin-user", "admin-sign-in-sheet",
+    )
+
     /** `shopper.brands` the fake backend serves for [screen]. */
     fun brandsFor(screen: String) = when {
         screen == "you-pending" || screen == "studio-home-new" -> listOf(StudioFixtures.pendingBrand)
-        screen.startsWith("studio-") || screen.startsWith("suggestions-") || screen == "you-studio" -> listOf(StudioFixtures.liveBrand)
+        screen.startsWith("studio-") || screen.startsWith("admin-") || screen.startsWith("suggestions-") || screen == "you-studio" -> listOf(StudioFixtures.liveBrand)
         else -> emptyList()
     }
     val tablet = listOf("root", "home", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet")
 
     /** Screens drawn in a dialog window (sheets). */
-    val windowed = setOf("sign-in-sheet")
+    val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet")
 
     private const val F = "space.yardstore.app.features"
 
@@ -401,6 +413,36 @@ object YardScreens {
                 CompositionLocalProvider(LocalStudioNav provides remember { StudioNav() }) {
                     StudioWebsitePiecesScreen(model)
                 }
+            }
+            "studio-me-admin" -> StudioHarness(enter = true) {
+                val admin = LocalAdminStore.current
+                remember { admin.didSignIn(AdminFixtures.profile); admin.close() }
+                StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } })
+            }
+            "admin-sign-in-sheet" -> StudioHarness(enter = true) {
+                StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } })
+                AdminSignInSheet(onDismiss = {})
+            }
+            "admin-home", "admin-onboard", "admin-founding", "admin-claim-link", "admin-payouts", "admin-payout-detail",
+            "admin-brand-review", "admin-support", "admin-support-thread", "admin-user" -> StudioHarness(enter = true) {
+                val admin = LocalAdminStore.current
+                remember { admin.didSignIn(AdminFixtures.profile) }
+                val nav = remember {
+                    AdminNav().also { n ->
+                        when (screen) {
+                            "admin-onboard" -> n.push(AdminRoute.Onboard)
+                            "admin-founding" -> n.push(AdminRoute.FoundingBrands)
+                            "admin-claim-link" -> n.push(AdminRoute.ClaimLink("fb_1", "https://yard.space/claim/k7Qx2mPa9", "hello@kachistudio.com"))
+                            "admin-payouts" -> n.push(AdminRoute.Payouts)
+                            "admin-payout-detail" -> n.push(AdminRoute.Payout("po_2"))
+                            "admin-brand-review" -> n.push(AdminRoute.BrandReview)
+                            "admin-support" -> n.push(AdminRoute.Support)
+                            "admin-support-thread" -> n.push(AdminRoute.SupportThread("sc_1"))
+                            "admin-user" -> n.push(AdminRoute.User("u1"))
+                        }
+                    }
+                }
+                AdminRootView(nav)
             }
             else -> error("Unknown screen $screen")
         }

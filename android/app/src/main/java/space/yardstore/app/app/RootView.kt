@@ -127,6 +127,8 @@ import space.yardstore.app.features.search.SearchView
 import space.yardstore.app.features.sell.RoleSelectionView
 import space.yardstore.app.features.sell.SellApplicationView
 import space.yardstore.app.features.studio.LocalStudioStore
+import space.yardstore.app.features.admin.AdminOverlay
+import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.studio.StudioRootView
 import space.yardstore.app.features.you.YouView
 import kotlin.math.sign
@@ -163,9 +165,11 @@ fun RootView(container: AppContainer) {
     val saved = container.saved
     val toast = container.toast
     val studio = container.studio
+    val admin = container.admin
 
     CompositionLocalProvider(
         LocalStudioStore provides studio,
+        LocalAdminStore provides admin,
         LocalRouter provides router,
         LocalSessionStore provides session,
         LocalCartStore provides cart,
@@ -245,6 +249,8 @@ fun RootView(container: AppContainer) {
                 ) {
                     SellApplicationView()
                 }
+                // Admin mode: above Studio and shopping, opened from the Admin switch.
+                AdminOverlay()
             }
 
             RouteSheetHost(router)
@@ -253,7 +259,7 @@ fun RootView(container: AppContainer) {
         }
 
         // Android back on a non-Home tab root goes to Home first (then leaves the app).
-        BackHandler(enabled = !studio.isStudio && router.sheet == null && router.depth == 0 && router.selectedTab != AppTab.Home) {
+        BackHandler(enabled = !studio.isStudio && !admin.showing && router.sheet == null && router.depth == 0 && router.selectedTab != AppTab.Home) {
             router.select(AppTab.Home)
         }
     }
@@ -265,6 +271,11 @@ fun RootView(container: AppContainer) {
     LaunchedEffect(brandsKey, session.hasLoaded) {
         studio.sessionChanged()
         studio.resolvePendingLink()
+    }
+    // Admin: drop or reload the admin profile when who is signed in changes.
+    LaunchedEffect(session.shopper?.id ?: "signed-out", session.hasLoaded) {
+        admin.sessionChanged()
+        if (session.isSignedIn) admin.refresh()
     }
     // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out).
     LaunchedEffect(session.shopper?.id ?: "signed-out") {
