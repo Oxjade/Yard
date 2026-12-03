@@ -24,6 +24,8 @@ export const OAUTH_MODES = ["signin", "link", "reauth"] as const
 export const AUTH_TOKEN_PURPOSES = ["verify_email", "reset_password", "magic_link", "mfa_challenge", "change_email", "pickup_location"] as const
 /** Native apps that sign in through a Custom Tab / ASWebAuthenticationSession hand-off. */
 export const APP_CLIENTS = ["android", "ios"] as const
+/** auth_app_handoffs.provider: the OAuth providers, plus 'password' for an admin (Control Center) hand-off. */
+export const APP_HANDOFF_METHODS = [...OAUTH_PROVIDERS, "password"] as const
 export const INVITE_STATUSES = ["pending", "accepted", "revoked", "expired"] as const
 export const DELETION_STATUSES = ["pending", "processing", "completed", "failed"] as const
 export const SIGN_IN_ACTORS = ["shopper", "brand", "admin"] as const
@@ -253,6 +255,10 @@ export const accountDeletions = pgTable(
  * The OAuth callback of an app flow opens no session: it stores one of these (code as sha256 only,
  * 120 s, single use) and redirects to yard://auth/complete?code=…; the app then POSTs the code
  * with its verifier to /api/auth/oauth/app-exchange, which opens the session in the app's own jar.
+ *
+ * Admin hand-offs (Control Center sign-in on the website, src/server/auth/admin-app.ts) use the same
+ * table with actor 'admin' and provider 'password' (the web sign-in's session_auth method); only
+ * /api/auth/admin/app-exchange redeems them, and an admin row is never anything but 'password'.
  */
 export const authAppHandoffs = pgTable(
   "auth_app_handoffs",
@@ -279,7 +285,31 @@ export const authAppHandoffs = pgTable(
     index("auth_app_handoffs_expires_ix").on(t.expiresAt),
     index("auth_app_handoffs_user_ix").on(t.userId),
     oneOf("auth_app_handoffs_client_ck", "client", APP_CLIENTS),
-    oneOf("auth_app_handoffs_provider_ck", "provider", OAUTH_PROVIDERS),
+    oneOf("auth_app_handoffs_provider_ck", "provider", APP_HANDOFF_METHODS),
     oneOf("auth_app_handoffs_actor_ck", "actor", SIGN_IN_ACTORS),
+    check("auth_app_handoffs_admin_ck", raw("(actor = 'admin') = (provider = 'password')")),
+  ],
+)
+
+/**
+ * Admin app sign-in, step 1 (GET /api/auth/admin/app-start): the app and its challenge, remembered
+ * for the browser that holds the matching httpOnly cookie (only sha256 of its value is stored), for
+ * 10 minutes, across the Control Center sign-in. app-complete claims the row once.
+ */
+export const authAdminAppStarts = pgTable(
+  "auth_admin_app_starts",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    client: text("client").notNull(),
+    challenge: text("challenge").notNull(),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    expiresAt: tz("expires_at").notNull(),
+    usedAt: tz("used_at"),
+  },
+  (t) => [
+    uniqueIndex("auth_admin_app_starts_token_ux").on(t.tokenHash),
+    index("auth_admin_app_starts_expires_ix").on(t.expiresAt),
+    oneOf("auth_admin_app_starts_client_ck", "client", APP_CLIENTS),
   ],
 )

@@ -59,6 +59,17 @@ export const oauthAppStartQuery = z
 /** POST /api/auth/oauth/app-exchange. Formats are checked by the service, so every bad code answers 400 invalid_code. */
 export const oauthAppExchangeBody = z.object({ code: z.string().max(512), verifier: z.string().max(512) }).strict()
 
+/** GET /api/auth/admin/app-start (native apps opening Admin; the in-app browser opens it). */
+export const adminAppStartQuery = z
+  .object({
+    client: z.enum(["android", "ios"]),
+    challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/, "Send base64url(sha256(verifier)), 43 characters."),
+  })
+  .strict()
+
+/** POST /api/auth/admin/app-exchange. Like app-exchange: formats are checked by the service, so every bad code answers 400 invalid_code. */
+export const adminAppExchangeBody = z.object({ code: z.string().max(512), verifier: z.string().max(512) }).strict()
+
 export const brandSwitchBody = z.object({ brandId: id }).strict()
 
 export const inviteCreateBody = z.object({ email, role: z.enum(TEAM_ROLES) }).strict()

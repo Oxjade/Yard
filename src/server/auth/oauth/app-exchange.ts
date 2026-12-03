@@ -14,7 +14,8 @@ import type { ProviderId } from "./providers"
  * yard://auth/complete (plus the verifier only it holds) for a session in its own cookie jar.
  * The session is opened exactly as a browser sign-in opens it (openSession: the same yard_s /
  * yard_b cookie, the same session_auth method). App flows are shopper or brand sign-ins, which
- * never need MFA (that is the Control Center's, and the Control Center has no app sign-in).
+ * never need MFA (that is the Control Center's). Admin hand-offs are refused here: the Control
+ * Center's app sign-in has its own exchange (../admin-app.ts, POST /api/auth/admin/app-exchange).
  */
 export type AppExchangeResult = {
   status: "signed_in"

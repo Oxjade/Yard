@@ -221,7 +221,63 @@ cookies are not the app's. Code: `src/server/auth/oauth/app-core.ts` (pure), `fl
      sell → /studio/onboarding), as the website's /auth/complete does.
    - 400 `{ error: { code: "invalid_code" } }`: unknown, used, expired, or the verifier doesn't match
      (a wrong verifier doesn't spend the code). 403 `csrf` without the headers above. 429 when rate limited.
-   - App sign-ins are shopper or brand only, which never need MFA.
+   - These app sign-ins are shopper or brand only, which never need MFA. This exchange refuses admin
+     hand-offs (`invalid_code`); Admin has its own hand-off, next section.
+
+## Admin sign-in (Control Center on the website, hand-off back to the app)
+
+`yard://admin` opens Admin. An admin signs in on the website with the Control Center's own sign-in
+(email + password, then the authenticator code or a recovery code: unchanged, no Google/Apple), then
+lands back in the app already signed in. Code: `src/lib/auth/admin-app.ts` (pure rules),
+`src/server/auth/admin-app.ts`, routes under `src/app/api/auth/admin/`.
+
+1. Same verifier / challenge as above: `verifier` = base64url (no padding) of 32 random bytes,
+   `challenge` = base64url(sha256(verifier)) (43 characters). Keep the verifier in memory only.
+2. Open the in-app browser (Custom Tab / `ASWebAuthenticationSession`, callback scheme `yard`) at
+   `GET /api/auth/admin/app-start?client=android|ios&challenge=<challenge>`
+   - It remembers `{ client, challenge }` for this browser for 10 minutes (a server row named by an
+     httpOnly, SameSite=Lax cookie `yard_admin_app`, `__Host-` prefixed on https) and 302s to
+     `/admin/sign-in?next=/api/auth/admin/app-complete`. That is the only return path the sign-in page
+     accepts outside `/admin`, and only exactly that (no query, no fragment).
+   - If this browser already holds an admin session whose authenticator code is **at most 10 minutes
+     old**, it skips the page and 302s straight to step 3. An older (or demo) admin session in this
+     browser is signed out first, so the page always asks again: the app never inherits a stale session.
+   - 302 `yard://admin/complete?result=rate_limited&message=…` after too many starts from one address
+     (shares the 30 per IP per 10 minutes budget with the OAuth starts).
+   - 400 JSON for bad parameters (client not android|ios, challenge not `/^[A-Za-z0-9_-]{43}$/`, any other parameter).
+3. After the sign-in, the page does a full navigation to `GET /api/auth/admin/app-complete`, which always
+   302s to the app (never to a web page or another URL):
+   - success: `yard://admin/complete?code=<43 chars>&result=signed_in`. The code is single use, lives
+     2 minutes and is bound to the challenge and to that admin; audit `admin.app_handoff_issued` (with the client).
+   - refusal: `yard://admin/complete?result=<result>&message=<words>` (no code). Show `message` for a
+     result the app doesn't know; never the raw code.
+
+     | `result` | Meaning |
+     |---|---|
+     | `expired` | Nothing remembered for this browser: app-start wasn't opened in it, more than 10 minutes passed, or it was already used. |
+     | `not_signed_in` | No Control Center session when app-complete ran. |
+     | `reauth_required` | The session's authenticator code is more than 10 minutes old. |
+     | `not_allowed` | A demo, suspended, removed or deleting admin account. |
+     | `rate_limited` | Too many starts (from step 2). |
+     | `error` | Anything else (logged on the server). |
+
+     Each refusal is logged once: `[yard] auth: admin app sign-in refused: <result> (<reason>)`.
+     The remembered start is used up whatever the outcome: start again from step 1.
+4. The app calls `POST /api/auth/admin/app-exchange` `{ code, verifier }` (the same `Origin`,
+   `X-Yard-Client: 1` and `Content-Type: application/json` as every app POST):
+   - 200 `{ status: "signed_in", actor: "admin", profile }` and **`Set-Cookie: yard_a`** (`__Host-yard_a`
+     on https; httpOnly, SameSite=Strict, 12 h idle / 7 days absolute, renewed hourly). It is a NEW admin
+     session for the app (the browser keeps its own), recorded exactly like a website Control Center
+     sign-in: method `password`, authenticator passed now (so a sensitive action within the next minutes
+     needs no re-confirm). `profile` is the admin profile `GET /api/session` returns
+     (`{ id, name, role, permissions, demo, photoSrc }`); call `GET /api/session` for the full picture.
+     Audit `admin.signed_in` and `admin.app_sign_in`.
+   - 400 `{ error: { code: "invalid_code" } }`: unknown, used, expired, not an admin code (a shopper/brand
+     code from `yard://auth/complete` never works here, nor an admin code at `/api/auth/oauth/app-exchange`),
+     the verifier doesn't match (a wrong verifier doesn't spend the code), or the account stopped being an
+     active, non-demo admin. 403 `csrf` without the headers. 429 when rate limited (30 per IP per 10 minutes).
+   - The session then works on every admin API (`?as=admin` where an endpoint serves several actors). It
+     ends like any admin session (sign-out, idle/absolute expiry, MFA reset, suspension).
 
 ## Bot protection (sign-up, password reset, magic link, brand application)
 

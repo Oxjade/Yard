@@ -10,6 +10,7 @@ import { ServerActorSignIn } from "@/components/session/server-actor-sign-in"
 import { Button } from "@/components/ui/button"
 import { useAsyncAction } from "@/hooks/use-async-action"
 import { api } from "@/lib/api/client"
+import { isAdminAppReturnPath } from "@/lib/auth/admin-app"
 import type { DemoSignInResult } from "@/lib/api/contracts/session"
 import { afterIdentityChange } from "@/lib/session/identity"
 import { refreshServerSession, useServerSession } from "@/lib/session/use-server-session"
@@ -53,8 +54,8 @@ export function AdminSignInSkeleton() {
 
 /**
  * Signs an admin in (password, then authenticator enrol or verify, or a recovery code) and goes
- * to ?next= when it is a Control Center path on this origin, else /admin. Someone already signed
- * in goes straight there. In development (demoAuth.admin) the demo accounts are offered too.
+ * to ?next= when it is a Control Center path on this origin (or the native app's admin hand-off,
+ * /api/auth/admin/app-complete), else /admin. Someone already signed in goes straight there. In development (demoAuth.admin) the demo accounts are offered too.
  */
 export function AdminSignIn() {
   const router = useRouter()
@@ -68,7 +69,9 @@ export function AdminSignIn() {
   const go = useCallback(() => {
     if (leaving.current) return
     leaving.current = true
-    router.replace(next)
+    // The app hand-off is a Route Handler that redirects to yard://: a full navigation, never a client-side one.
+    if (isAdminAppReturnPath(next)) window.location.replace(next)
+    else router.replace(next)
   }, [router, next])
 
   useEffect(() => {

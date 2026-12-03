@@ -19,6 +19,8 @@ const pendingLabel: Record<string, string> = {
 export const serverActionLabels: Record<string, string> = {
   "admin.signed_in": "Signed in",
   "admin.signed_out": "Signed out",
+  "admin.app_handoff_issued": "Approved an app sign-in",
+  "admin.app_sign_in": "Signed in to the app",
   "message.removed": "Removed message",
   "message.released": "Released held message",
   "message_context.viewed": "Viewed report evidence",

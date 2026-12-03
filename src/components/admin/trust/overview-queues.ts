@@ -117,7 +117,7 @@ export function useServerQueues(active: string) {
 }
 
 /** Sign-ins, sign-outs and development housekeeping aren't decisions: Security › Audit log keeps them. */
-const notADecision = (action: string) => action === "admin.signed_in" || action === "admin.signed_out" || action.startsWith("dev.")
+const notADecision = (action: string) => action === "admin.signed_in" || action === "admin.signed_out" || action === "admin.app_handoff_issued" || action === "admin.app_sign_in" || action.startsWith("dev.")
 
 /** The latest server decisions for the Overview's trail (none without an audit.view session). */
 export function useServerAuditTrail(): AuditEntryDto[] {
