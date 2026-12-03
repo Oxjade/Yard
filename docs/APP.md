@@ -331,6 +331,34 @@ The start URL and the exchange request and response are unchanged.
      suspension). Unused codes are deleted when the browser session that approved them ends, and on a
      password change or reset, an MFA reset, a suspension or an account deletion.
 
+## Admin home: `GET /api/admin/overview`
+
+Admin session with permission `abuse.view` (roles owner, trust & safety, support; others get 403
+`forbidden`), 120 a minute. The Control Center's own figures (`OverviewStats` in
+`src/server/admin/overview-stats.ts`), demo accounts and sample brands left out in production. Money
+is integer minor units per currency; days are UTC calendar days, `YYYY-MM-DD`.
+
+```json
+{ "accounts": { "total": 120, "today": 2, "last7": 9, "last30": 31 },
+  "brands": { "listed": 14, "pendingReview": 3, "total": 19 },
+  "products": { "published": 212 },
+  "orders": { "total": 480, "last30": 64, "paid30": 58 },
+  "sales30": [ { "currency": "NGN", "minor": 1950000 } ],
+  "daily": [ { "day": "2026-11-04", "signups": 1, "orders": 2 }, … 30 points … ],
+  "salesDaily": [ { "day": "2026-11-04", "currency": "NGN", "minor": 300000 },
+                  { "day": "2026-12-03", "currency": "NGN", "minor": 1650000 } ] }
+```
+
+- `daily`: exactly 30 points, oldest first, today (UTC) last, zeros included. `signups` counts
+  shopper accounts, `orders` every order placed that day.
+- `sales30`: paid sales (payment `paid`, `partially_refunded` or `refunded`; the order total) since
+  midnight UTC 29 days ago, one entry per currency.
+- `salesDaily`: the same sales split by UTC day and currency over `daily`'s 30 days, oldest day
+  first, then by currency, one entry per day and currency. **A day without paid sales has no
+  entry**: treat it as 0. Per currency the entries add up to `sales30`.
+- `salesDaily` was added in December 2026. An older server doesn't send it, so decode it as optional
+  and, when it's missing, show only what the other fields give (no per-day sales).
+
 ## Bot protection (sign-up, password reset, magic link, brand application)
 
 `POST /api/auth/sign-up`, `/api/auth/password/forgot`, `/api/auth/magic-link`, `/api/studio/apply` and
