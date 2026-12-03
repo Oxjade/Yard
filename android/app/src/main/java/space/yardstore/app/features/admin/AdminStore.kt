@@ -55,10 +55,6 @@ object AdminRules {
     fun canScanWebsite(profile: AdminProfile?): Boolean =
         profile != null && "brands.founding" in profile.permissions && "catalog.propose" in profile.permissions
 
-    /** Whether the Admin switch shows for this account on this device. */
-    fun showsSwitch(liveProfile: AdminProfile?, serverAdminRole: String?, rememberedAdmin: Boolean): Boolean =
-        liveProfile != null || !serverAdminRole.isNullOrBlank() || rememberedAdmin
-
     /** A typed authenticator code: six digits, spaces ignored; null when it isn't one. */
     fun totp(text: String): String? = text.filter { !it.isWhitespace() }.takeIf { it.length == 6 && it.all(Char::isDigit) }
 
@@ -80,13 +76,12 @@ object AdminRules {
 /** Thrown by [AdminStore.call] when the admin session is gone (401): the switch asks to sign in again. */
 class AdminSignedOut : Exception("Your admin session ended. Sign in again.")
 
-/** Local memory: accounts that signed in as admin on this device (SharedPreferences `yard`). */
+/** Nothing about Admin is kept on the phone: clears the "known admin" flags an earlier build saved. */
 class AdminPrefs(private val prefsProvider: () -> SharedPreferences? = { Config.preferences }) {
-    private val memory = mutableSetOf<String>()
-    fun isKnown(userId: String): Boolean = userId in memory || prefsProvider()?.getBoolean(KEY + userId, false) == true
-    fun remember(userId: String) {
-        memory += userId
-        prefsProvider()?.edit { putBoolean(KEY + userId, true) }
+    fun clearLegacy() {
+        val prefs = prefsProvider() ?: return
+        val stale = prefs.all.keys.filter { it.startsWith(KEY) }
+        if (stale.isNotEmpty()) prefs.edit { stale.forEach { remove(it) } }
     }
     companion object { const val KEY = "yard.admin.known." }
 }
@@ -109,45 +104,33 @@ class AdminStore(
 ) {
     var profile: AdminProfile? by mutableStateOf(null)
         private set
-    /** `shopper.adminRole` from GET /api/session, when the server sends it. */
-    var serverAdminRole: String? by mutableStateOf(null)
-        private set
     var showing: Boolean by mutableStateOf(false)
         private set
     /** The Admin sign-in sheet is showing. */
     var showsSignIn: Boolean by mutableStateOf(false)
-    private var revision by mutableStateOf(0)
 
     internal fun p(path: String): String = baseOverride?.let { it.trimEnd('/') + path } ?: path
 
     val pages: List<AdminPage> get() = AdminRules.pages(profile)
     fun can(page: AdminPage): Boolean = page in pages
 
-    /** Whether this signed-in account sees the Admin switch on this device. */
-    val showsSwitch: Boolean
-        get() {
-            revision
-            val id = session.shopper?.id ?: return false
-            return AdminRules.showsSwitch(profile, serverAdminRole, prefs.isKnown(id))
-        }
+    init { runCatching { prefs.clearLegacy() } }
 
-    /** The email the sign-in sheet starts with (the shopper's). */
-    val email: String get() = session.shopper?.email.orEmpty()
+    /** The sign-in sheet starts empty: admin accounts are separate from the shopper account. */
+    val email: String get() = ""
 
     /** Re-reads the admin half of GET /api/session. */
     suspend fun refresh() {
         try {
             val s: AdminSessionSnapshot = api.get(p("/api/session"))
             profile = s.admin
-            serverAdminRole = s.shopper?.adminRole
-            if (s.admin != null) session.shopper?.id?.let { prefs.remember(it); revision += 1 }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
         }
     }
 
-    /** The switch's "Admin": straight in with a live session, else the sign-in sheet. */
+    /** yard://admin: straight in with a live admin session, else the sign-in sheet first. */
     fun open() {
         if (profile != null) showing = true else showsSignIn = true
     }
@@ -156,11 +139,9 @@ class AdminStore(
         showing = false
     }
 
-    /** Signed in (password + code): keep the profile, remember this account is an admin, show admin mode. */
+    /** Signed in (password + code) and the server confirmed an admin account: show admin mode. */
     fun didSignIn(p: AdminProfile?) {
         profile = p
-        session.shopper?.id?.let { prefs.remember(it) }
-        revision += 1
         showsSignIn = false
         showing = p != null
     }
@@ -169,7 +150,6 @@ class AdminStore(
     fun sessionChanged() {
         if (session.shopper == null) {
             profile = null
-            serverAdminRole = null
             showing = false
             showsSignIn = false
         }

@@ -28,33 +28,15 @@ struct StudioYouSection: View {
             } else {
                 sellCard
             }
-            if AdminStore.shared.isEligible {
-                adminCard
-            }
         }
         .task(id: session.shopper?.id ?? "") {
             application = try? await StudioAPI.application()
-        }
-        .task {
-            if AdminStore.shared.isEligible { await AdminStore.shared.refresh() }
         }
         .fullScreenCover(isPresented: $showsApplication) {
             NavigationStack {
                 SellerApplicationView(onClose: { showsApplication = false })
             }
         }
-    }
-
-    /// Yard Admin, for this device's admins only (an admin session, or an admin email remembered here).
-    private var adminCard: some View {
-        Button {
-            Haptics.impact(.medium)
-            AdminStore.shared.present()
-        } label: {
-            SettingsRow("Yard Admin", systemImage: "shield.lefthalf.filled", value: AdminStore.shared.isSignedIn ? nil : "Sign in")
-                .yardCard()
-        }
-        .buttonStyle(PressableButtonStyle())
     }
 
     private func brandCard(_ brand: ShopperBrand) -> some View {

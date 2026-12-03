@@ -42,14 +42,6 @@ class AdminRulesTest {
         assertFalse(AdminRules.canScanWebsite(p))
     }
 
-    @Test fun switchShowsForALiveProfileTheServerFlagOrARememberedAdmin() {
-        assertFalse(AdminRules.showsSwitch(null, null, false))
-        assertFalse(AdminRules.showsSwitch(null, " ", false))
-        assertTrue(AdminRules.showsSwitch(admin("support"), null, false))
-        assertTrue(AdminRules.showsSwitch(null, "finance", false))
-        assertTrue(AdminRules.showsSwitch(null, null, true))
-    }
-
     @Test fun totpTakesSixDigitsIgnoringSpaces() {
         assertEquals("123456", AdminRules.totp("123 456"))
         assertNull(AdminRules.totp("12345"))

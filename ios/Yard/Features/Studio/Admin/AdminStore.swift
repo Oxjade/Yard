@@ -7,32 +7,24 @@ import SwiftUI
 ///
 /// Yard admins are separate accounts (`users.kind = "admin"`) that sign in with password and an
 /// authenticator code; the server never tells a shopper session whether its person is an admin.
-/// So the Admin switch shows only on a device that holds an admin session now (GET /api/session ›
-/// admin) or completed an admin sign-in before (remembered email). The first sign-in on a device
-/// starts from the `yard://admin` link.
+/// Nothing in the app shows Admin: it opens only from the `yard://admin` link, into the admin
+/// sign-in, and Admin Home appears once the server confirms an admin account.
 @Observable
 @MainActor
 final class AdminStore {
     static let shared = AdminStore()
 
     private(set) var profile: AdminProfile?
-    /// The admin email last signed in on this device (prefills sign-in; makes the switch visible).
-    private(set) var rememberedEmail: String?
     var isPresented: Bool = false
     var path: [AdminRoute] = []
     /// Bumped after a change so open lists reload.
     private(set) var dataVersion: Int = 0
 
-    private let defaults: UserDefaults
-    private static let emailKey = "yard.admin.email"
-
     init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        rememberedEmail = defaults.string(forKey: Self.emailKey)
+        // Nothing about Admin is kept on the phone: clear the email an earlier build saved.
+        defaults.removeObject(forKey: "yard.admin.email")
     }
 
-    /// The Admin switch shows only for admins (this device has an admin session, or had one).
-    var isEligible: Bool { AdminEligibility.showsSwitch(hasSession: profile != nil, rememberedEmail: rememberedEmail) }
     var isSignedIn: Bool { profile != nil }
     var pages: [AdminPage] { AdminPage.visible(for: profile) }
 
@@ -49,9 +41,6 @@ final class AdminStore {
     }
 
     func didSignIn(_ admin: AdminProfile?, email: String) async {
-        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        rememberedEmail = trimmed
-        defaults.set(trimmed, forKey: Self.emailKey)
         if let admin {
             profile = admin
         } else {
@@ -68,14 +57,6 @@ final class AdminStore {
     func signOut() async {
         await AdminAPI.signOut()
         sessionEnded()
-    }
-
-    /// Forget this device's admin email too: the switch disappears.
-    func forgetDevice() async {
-        await signOut()
-        rememberedEmail = nil
-        defaults.removeObject(forKey: Self.emailKey)
-        isPresented = false
     }
 
     func present() {
@@ -106,12 +87,9 @@ final class AdminStore {
     }
 }
 
-/// When the Admin switch shows (unit-tested).
+/// How Admin is reached (unit-tested). No switch shows anywhere: Admin opens only from
+/// `yard://admin`, and only past the admin sign-in (password + authenticator code).
 enum AdminEligibility {
-    static func showsSwitch(hasSession: Bool, rememberedEmail: String?) -> Bool {
-        hasSession || !(rememberedEmail ?? "").isEmpty
-    }
-
     /// `yard://admin` (and `yard://studio/admin`) opens the Admin sign-in.
     static func isAdminLink(_ url: URL) -> Bool {
         guard url.scheme == "yard" else { return false }

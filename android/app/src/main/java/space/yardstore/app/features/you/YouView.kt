@@ -77,8 +77,6 @@ import space.yardstore.app.core.stores.LocalSavedStore
 import space.yardstore.app.core.stores.LocalSessionStore
 import space.yardstore.app.features.sell.YouSellerCard
 import space.yardstore.app.features.studio.LocalStudioStore
-import space.yardstore.app.features.admin.LocalAdminStore
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
@@ -109,7 +107,6 @@ import java.time.LocalTime
 fun YouView() {
     val session = LocalSessionStore.current
     val studio = LocalStudioStore.current
-    val admin = LocalAdminStore.current
     val router = LocalRouter.current
     val context = LocalContext.current
     val dark = Color.yard.isDark
@@ -176,7 +173,6 @@ fun YouView() {
                     !signedIn -> SettingsRow("Sell on Yard", Icons.Outlined.Storefront, Modifier.youRowClick { YouWebPage.Sell.open(context, dark) })
                 }
                 // Yard admins with no Studio of their own open Admin from here.
-                if (admin.showsSwitch && !studio.canOpenStudio) SettingsRow("Switch to Admin", Icons.Outlined.AdminPanelSettings, Modifier.youRowClick { admin.open() })
             }
 
             // Help: the native Yard Support thread, and the website's help centre.

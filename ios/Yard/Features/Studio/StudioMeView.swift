@@ -65,16 +65,6 @@ struct StudioMeView: View {
                         SettingsRow("Studio on the web", systemImage: "safari")
                     }
                     .buttonStyle(.plain)
-                    if AdminStore.shared.isEligible {
-                        divider
-                        Button {
-                            Haptics.impact(.medium)
-                            AdminStore.shared.present()
-                        } label: {
-                            SettingsRow("Yard Admin", systemImage: "shield.lefthalf.filled")
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
                 VStack(spacing: Spacing.s) {
                     YardButton("Switch to shopping", systemImage: "bag", style: .inverted) {

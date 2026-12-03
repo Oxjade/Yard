@@ -82,7 +82,6 @@ struct AdminSignInView: View {
         .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
         .youWebPage($webPage)
         .onAppear {
-            if email.isEmpty { email = admin.rememberedEmail ?? "" }
             focus = email.isEmpty ? .email : .password
         }
     }

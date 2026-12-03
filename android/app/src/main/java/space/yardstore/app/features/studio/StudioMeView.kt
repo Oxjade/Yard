@@ -71,9 +71,6 @@ import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.stores.LocalSessionStore
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
-import space.yardstore.app.features.admin.AdminModeSwitch
-import space.yardstore.app.features.admin.AdminSide
-import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
@@ -216,7 +213,6 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         }
 
         // Yard admins switch between Studio and Admin here (features/admin).
-        if (LocalAdminStore.current.showsSwitch) AdminModeSwitch(AdminSide.Studio)
 
         if (!model.payoutsHidden) BalanceCard(model.payouts) { nav.push(StudioRoute.Payouts) }
 

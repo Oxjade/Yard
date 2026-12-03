@@ -161,13 +161,6 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertEqual(AdminSignInStep.after(try decode(AdminSignInResult.self, #"{ "status": "mfa_required" }"#)), .credentials)
     }
 
-    func testSwitchShowsOnlyForThisDevicesAdmins() {
-        XCTAssertFalse(AdminEligibility.showsSwitch(hasSession: false, rememberedEmail: nil))
-        XCTAssertFalse(AdminEligibility.showsSwitch(hasSession: false, rememberedEmail: ""))
-        XCTAssertTrue(AdminEligibility.showsSwitch(hasSession: false, rememberedEmail: "ops@yard.ng"))
-        XCTAssertTrue(AdminEligibility.showsSwitch(hasSession: true, rememberedEmail: nil))
-    }
-
     func testAdminLinks() throws {
         XCTAssertTrue(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "yard://admin"))))
         XCTAssertTrue(AdminEligibility.isAdminLink(try XCTUnwrap(URL(string: "yard://studio/admin"))))
