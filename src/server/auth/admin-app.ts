@@ -33,7 +33,8 @@ import { sessionAuthOf } from "./session-auth"
  *  - app-complete (reached only by the tap on "Open the Yard app") hands off only for a live web
  *    admin session whose authenticator was passed during this flow, as a single-use code
  *    (auth_app_handoffs, actor admin, provider password, sha256 only, 2 minutes) bound to the
- *    challenge and to that session (source_session_id);
+ *    challenge and to that session (source_session_id), returned on the site's own https
+ *    callback (https://<site>/app/admin/complete), which only the verified Yard app receives;
  *  - app-exchange trades { code, verifier } for a NEW admin session in the app's cookie jar,
  *    method admin_app, carrying the source session's authenticator / re-auth times and never
  *    outliving it; the source session must still be live.
@@ -72,7 +73,7 @@ export async function startAdminAppSignIn(input: { client: AppClient; challenge:
 
 function refuse(result: AdminAppResult, reason: string, userId?: string | null) {
   log.warn(`[yard] auth: admin app sign-in refused: ${result} (${reason}${userId ? `, user ${userId}` : ""})`)
-  return adminAppCompleteUrl({ result })
+  return adminAppCompleteUrl(getEnv().publicUrl, { result })
 }
 
 type Refusal = { result: AdminAppResult; reason: string; client: AppClient; startId: string; admin: AdminActor | null }
@@ -93,7 +94,9 @@ async function refuseAudited(r: Refusal, meta: RequestMeta) {
 }
 
 /**
- * GET /api/auth/admin/app-complete. Never throws: every outcome is a yard://admin/complete URL.
+ * GET /api/auth/admin/app-complete. Never throws (short of a YARD_PUBLIC_URL that isn't a URL,
+ * which the env check refuses first): every outcome is https://<site>/app/admin/complete?…, the
+ * verified link only the real Yard app receives (never yard://).
  * The remembered start is claimed (and its cookie cleared) whatever happens next, so one start
  * yields at most one code. `fetchSite` is the request's Sec-Fetch-Site: the page's own link sends
  * "same-origin"; a navigation from another site is refused (its Strict admin cookie isn't sent
@@ -154,7 +157,7 @@ export async function completeAdminAppSignIn(meta: RequestMeta, fetchSite: strin
         ipHash: meta.ipHash,
         meta: { client, handoffId, sourceSessionId: source.id, startId: start.id },
       })
-      return adminAppCompleteUrl({ code })
+      return adminAppCompleteUrl(getEnv().publicUrl, { code })
     })
   } catch (e) {
     log.error("[yard] auth: admin app-complete threw (diagnostic; the refusal line follows)", e)

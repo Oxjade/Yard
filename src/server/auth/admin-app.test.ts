@@ -1,13 +1,16 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import vm from "node:vm"
 import { safeAdminNext } from "../../app/admin/sign-in/next-path"
 import { adminSignInView } from "../../app/admin/sign-in/sign-in-view"
 import { adminAppExchangeBody, adminAppStartQuery } from "./contracts"
 import {
+  ADMIN_APP_CALLBACK_PATH,
   ADMIN_APP_COMPLETE_PATH,
   ADMIN_APP_MFA_FRESH_MS,
   ADMIN_APP_RESULTS,
   ADMIN_APP_SESSION_METHOD,
+  adminAppCallbackOrigin,
   adminAppCompleteUrl,
   adminAppResultMessage,
   adminAppSessionLifetimeMs,
@@ -18,6 +21,7 @@ import {
   adminMfaPassedDuringFlow,
   isAdminAppReturnPath,
 } from "../../lib/auth/admin-app"
+import { ADMIN_APP_CALLBACK_HEADING, ADMIN_APP_CALLBACK_SCRIPT, adminAppCallbackHtml } from "../../lib/auth/admin-app-callback-page"
 import { AUTH_METHODS } from "../db/schema/identity"
 
 const challenge = "a".repeat(43)
@@ -94,22 +98,95 @@ test("an authenticator code counts as fresh for 10 minutes", () => {
   assert.equal(adminMfaFresh(new Date(now - 4 * 60_000).toISOString(), now), true)
 })
 
-test("the app's completion URL carries a code only on success", () => {
-  const ok = new URL(adminAppCompleteUrl({ code: "c".repeat(43) }))
-  assert.equal(ok.protocol, "yard:")
-  assert.equal(ok.host, "admin")
-  assert.equal(ok.pathname, "/complete")
+const SITE = "https://yardstore.space"
+
+test("the app's completion URL is the site's https callback, with a code only on success", () => {
+  assert.equal(ADMIN_APP_CALLBACK_PATH, "/app/admin/complete")
+  const ok = new URL(adminAppCompleteUrl(SITE, { code: "c".repeat(43) }))
+  assert.equal(ok.protocol, "https:")
+  assert.equal(ok.host, "yardstore.space")
+  assert.equal(ok.pathname, "/app/admin/complete")
   assert.equal(ok.searchParams.get("code"), "c".repeat(43))
   assert.equal(ok.searchParams.get("result"), "signed_in")
   assert.equal(ok.searchParams.get("message"), null)
+  assert.deepEqual([...ok.searchParams.keys()].sort(), ["code", "result"])
   for (const result of ADMIN_APP_RESULTS) {
-    const no = new URL(adminAppCompleteUrl({ result }))
-    assert.equal(`${no.protocol}//${no.host}${no.pathname}`, "yard://admin/complete")
+    const no = new URL(adminAppCompleteUrl(SITE, { result }))
+    assert.equal(`${no.protocol}//${no.host}${no.pathname}`, "https://yardstore.space/app/admin/complete")
     assert.equal(no.searchParams.get("code"), null)
     assert.equal(no.searchParams.get("result"), result)
-    assert.equal(no.searchParams.get("message"), adminAppResultMessage[result])
+    assert.deepEqual([...no.searchParams.keys()], ["result"])
     assert.ok(adminAppResultMessage[result].length > 10)
   }
+})
+
+test("the callback is https on the site's host only, never yard:", () => {
+  // Whatever path, query, port or trailing slash the setting has: the host's origin, https.
+  assert.equal(adminAppCallbackOrigin("https://yardstore.space/"), "https://yardstore.space")
+  assert.equal(adminAppCallbackOrigin("https://yardstore.space/shop?x=1#y"), "https://yardstore.space")
+  assert.equal(adminAppCallbackOrigin("https://staging.yardstore.space:8443"), "https://staging.yardstore.space:8443")
+  // A plain-http setting on a real host is upgraded; only a loopback dev server keeps http.
+  assert.equal(adminAppCallbackOrigin("http://yardstore.space"), "https://yardstore.space")
+  assert.equal(adminAppCallbackOrigin("http://localhost:3000"), "http://localhost:3000")
+  assert.equal(adminAppCallbackOrigin("http://127.0.0.1:3000"), "http://127.0.0.1:3000")
+  // Never a custom scheme or anything that isn't a site URL.
+  for (const bad of ["yard://admin", "yard://admin/complete", "javascript:alert(1)", "file:///etc/passwd", "ftp://yardstore.space", "not a url", "", "https://user:pw@yardstore.space"]) {
+    assert.equal(adminAppCallbackOrigin(bad), null, bad)
+    assert.throws(() => adminAppCompleteUrl(bad, { result: "error" }), bad)
+  }
+  for (const result of ADMIN_APP_RESULTS) {
+    for (const site of [SITE, "http://yardstore.space", "https://yardstore.space/x"]) {
+      const u = adminAppCompleteUrl(site, { result })
+      assert.ok(u.startsWith("https://yardstore.space/app/admin/complete?"), u)
+      assert.ok(!u.toLowerCase().includes("yard:"), u)
+    }
+  }
+  assert.ok(!adminAppCompleteUrl(SITE, { code: "c".repeat(43) }).includes("yard:"))
+})
+
+/** Runs the callback page's script against a fake browser at `search`; what it did. */
+function runCallbackScript(search: string, hash = "") {
+  const replaced: string[] = []
+  const why = { textContent: "", hidden: true }
+  vm.runInNewContext(ADMIN_APP_CALLBACK_SCRIPT, {
+    URLSearchParams,
+    location: { search, hash },
+    history: { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
+    document: { getElementById: (id: string) => (id === "why" ? why : null) },
+  })
+  return { replaced, why }
+}
+
+test("the callback page is fixed HTML: noindex, the one message, never the code", () => {
+  const html = adminAppCallbackHtml()
+  assert.equal(adminAppCallbackHtml(), html, "nothing from the request can reach it")
+  assert.ok(html.includes('<meta name="robots" content="noindex, nofollow">'))
+  assert.ok(html.includes('<meta name="referrer" content="no-referrer">'))
+  assert.ok(html.includes(ADMIN_APP_CALLBACK_HEADING))
+  assert.equal(ADMIN_APP_CALLBACK_HEADING, "Open this on the phone where the Yard app is installed.")
+  assert.ok(!/code/i.test(ADMIN_APP_CALLBACK_SCRIPT.replace(/getElementById/g, "")), "the script never reads the code")
+  assert.ok(!html.includes("yard:"))
+})
+
+test("the callback page's script drops the query and shows only a known refusal", () => {
+  const secret = "S".repeat(43)
+  const ok = runCallbackScript(`?code=${secret}&result=signed_in`)
+  assert.deepEqual(ok.replaced, ["/app/admin/complete"])
+  assert.equal(ok.why.hidden, true)
+  assert.ok(!ok.why.textContent.includes(secret))
+  for (const result of ADMIN_APP_RESULTS) {
+    const r = runCallbackScript(`?result=${result}`)
+    assert.deepEqual(r.replaced, ["/app/admin/complete"])
+    assert.equal(r.why.hidden, false)
+    assert.equal(r.why.textContent, adminAppResultMessage[result])
+  }
+  for (const odd of ["?result=%3Cscript%3E", "?result=toString", "?result=__proto__", "?message=hi"]) {
+    const r = runCallbackScript(odd)
+    assert.deepEqual(r.replaced, ["/app/admin/complete"], odd)
+    assert.equal(r.why.hidden, true, odd)
+  }
+  assert.deepEqual(runCallbackScript("", "#x").replaced, ["/app/admin/complete"])
+  assert.deepEqual(runCallbackScript("").replaced, [])
 })
 
 const T0 = Date.UTC(2026, 11, 3, 12)

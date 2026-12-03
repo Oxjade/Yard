@@ -6,7 +6,7 @@ import { route } from "@/server/http/route"
 /**
  * POST /api/auth/admin/app-exchange { code, verifier }   (Origin: <site>, X-Yard-Client: 1, Content-Type: application/json)
  *
- * The native app's end of the Admin sign-in: `code` from yard://admin/complete, `verifier` the
+ * The native app's end of the Admin sign-in: `code` from https://<site>/app/admin/complete, `verifier` the
  * secret whose base64url(sha256) the app sent to /api/auth/admin/app-start as `challenge`. Opens a
  * NEW admin session for the app, exactly as the Control Center sign-in opens one (Set-Cookie
  * yard_a, __Host- prefixed on https; signed in with the password and the authenticator now), and

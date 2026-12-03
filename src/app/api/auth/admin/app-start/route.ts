@@ -14,7 +14,7 @@ import { route } from "@/server/http/route"
  *    in app hand-off mode, which asks for the password and the authenticator code even when this
  *    browser is already signed in to Admin, then asks before opening the app. Nothing is skipped,
  *    and this browser's own admin session is left as it is (a GET signs nobody out);
- *  - yard://admin/complete?result=rate_limited&message=… after too many starts from one address.
+ *  - https://<site>/app/admin/complete?result=rate_limited after too many starts from one address.
  * Bad parameters (client not android|ios, challenge not /^[A-Za-z0-9_-]{43}$/): 400 JSON.
  * Admin only: shopper and brand app sign-in is /api/auth/oauth/{provider}/app-start.
  */

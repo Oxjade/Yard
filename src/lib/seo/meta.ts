@@ -39,6 +39,8 @@ export const PRIVATE_PAGE_PREFIXES = [
   "/pickup",
   "/sign-in",
   "/dev",
+  // The admin app sign-in callback (src/app/app/admin/complete): its query may hold a sign-in code.
+  "/app/admin",
 ] as const
 
 /** Whether a pathname is one of the private pages above (a whole segment, so /youth is public). */

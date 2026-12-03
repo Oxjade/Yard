@@ -232,12 +232,41 @@ website that the app should be signed in, then lands back in the app signed in. 
 `src/lib/auth/admin-app.ts` (pure rules), `src/server/auth/admin-app.ts`, routes under
 `src/app/api/auth/admin/`, page `src/app/admin/sign-in/`.
 
-The app side of the contract (the start URL, `yard://admin/complete?code=…|result=…`, the exchange
-request and response) is unchanged from the first version; what changed is what happens on the website.
+The code comes back through a **verified https link**, never a custom scheme: any app can register
+`yard://`, so any app could have started the flow and received the code. The callback is
+`https://<site>/app/admin/complete?code=…|result=…` (`<site>` = `YARD_PUBLIC_URL`'s host, https;
+`https://yardstore.space` in production), and only the real Yard app receives it:
+
+- **iOS** (17.4 or later): `ASWebAuthenticationSession(url:callback: .https(host: "<site host>", path:
+  "/app/admin/complete"))`, `prefersEphemeralWebBrowserSession = true`. The app carries the Associated
+  Domains entitlement `applinks:<site host>` and `webcredentials:<site host>`; the server serves
+  `/.well-known/apple-app-site-association` from `YARD_IOS_APP_IDS` (below). Below iOS 17.4 the app says
+  "Update to iOS 17.4 or later to use Yard Admin" and doesn't start (no `yard://` fallback).
+- **Android**: an `android:autoVerify="true"` intent filter for `https://<site host>/app/admin/complete`
+  on `MainActivity`; the server serves `/.well-known/assetlinks.json` from `YARD_ANDROID_CERT_SHA256`.
+  The sign-in runs in a Custom Tab; the tap on **Open the Yard app** goes to app-complete (same origin),
+  whose 302 to the callback Chrome hands to the verified app. Chrome keeps a same-host navigation in
+  the tab only when it adds no new app to the ones that handle the current page, so **the app must not
+  handle `/admin/*`** (it doesn't). Other browsers behave alike in practice, but only Chrome's rule is
+  checked (components/external_intents ExternalNavigationHandler `shouldStayWithinHost`).
+- Android verifies App Links **when the app is installed or updated**, by fetching `assetlinks.json`:
+  install (or reinstall) the app **after** the server serves the right fingerprints. On Android 12+ a
+  non-verified https filter (another app's, or this app's when verification failed) doesn't open by
+  default: the link stays in the browser. On Android 11 and below an unverified filter may show a
+  chooser, so verification matters there too. Check with `adb shell pm get-app-links space.yardstore.app`
+  (`verified`) and re-run it with `adb shell pm verify-app-links --re-verify space.yardstore.app`.
+- Opened anywhere else (no app, a computer, a link that isn't verified yet) the callback is a page:
+  "Open this on the phone where the Yard app is installed." It never shows or echoes the code (it drops
+  the query from the address with `history.replaceState`), is `noindex` and sends no Referer.
+- `yard://admin/complete` is gone: the server never redirects to it and the apps no longer accept it.
+  `yard://admin` still opens Admin's neutral sign-in screen. The shopper / brand hand-off
+  (`yard://auth/complete`) is unchanged.
+
+The start URL and the exchange request and response are unchanged.
 
 1. Same verifier / challenge as above: `verifier` = base64url (no padding) of 32 random bytes,
    `challenge` = base64url(sha256(verifier)) (43 characters). Keep the verifier in memory only.
-2. Open the in-app browser (Custom Tab / `ASWebAuthenticationSession`, callback scheme `yard`) at
+2. Open the in-app browser (Custom Tab / `ASWebAuthenticationSession` with the https callback above) at
    `GET /api/auth/admin/app-start?client=android|ios&challenge=<challenge>`
    - It remembers `{ client, challenge }` and the time for this browser for 10 minutes (a server row
      named by an httpOnly, SameSite=Lax cookie `yard_admin_app`, `__Host-` prefixed on https) and **always**
@@ -245,7 +274,7 @@ request and response) is unchanged from the first version; what changed is what 
      return path the sign-in page accepts outside `/admin`, and only exactly that (no query, no fragment).
    - It never skips the sign-in page and never signs the browser out: an admin session this browser
      already holds is left alone (a GET changes no session).
-   - 302 `yard://admin/complete?result=rate_limited&message=…` after too many starts from one address
+   - 302 `https://<site>/app/admin/complete?result=rate_limited` after too many starts from one address
      (shares the 30 per IP per 10 minutes budget with the OAuth starts).
    - 400 JSON for bad parameters (client not android|ios, challenge not `/^[A-Za-z0-9_-]{43}$/`, any other parameter).
 3. The sign-in page in app hand-off mode:
@@ -256,17 +285,17 @@ request and response) is unchanged from the first version; what changed is what 
      Admin with this account.") with **Open the Yard app** and **Cancel** (Cancel goes to `/admin`, still
      signed in on the website);
    - only the tap on **Open the Yard app** navigates to `GET /api/auth/admin/app-complete`. The tap is the
-     consent, and the user gesture that lets Chrome / Safari open `yard://` without their own
-     "Continue to Yard?" prompt.
-4. `GET /api/auth/admin/app-complete` always 302s to the app (never to a web page or another URL). It
+     consent, and the user gesture the browser needs before it hands the https callback to the app.
+4. `GET /api/auth/admin/app-complete` always 302s to the https callback, and to nothing else (no
+   parameter chooses the target; never `yard://`). It
    needs the start from step 2 in this browser and a live admin session that is a website sign-in
    (method `password`; not demo, not an app session) whose authenticator code was passed **during this
    flow**: at or after the start, and at most 10 minutes ago. A navigation from another site is refused.
-   - success: `yard://admin/complete?code=<43 chars>&result=signed_in`. The code is single use, lives
+   - success: `https://<site>/app/admin/complete?code=<43 chars>&result=signed_in`. The code is single use, lives
      2 minutes and is bound to the challenge and to the approving browser session; audit
      `admin.app_handoff_issued` (client, hand-off id, source session id, start id).
-   - refusal: `yard://admin/complete?result=<result>&message=<words>` (no code). Show `message` for a
-     result the app doesn't know; never the raw code.
+   - refusal: `https://<site>/app/admin/complete?result=<result>` (no code, no `message`: the apps show
+     their own words for each result, and a generic failure for one they don't know).
 
      | `result` | Meaning |
      |---|---|
@@ -496,8 +525,17 @@ Response (the existing shape plus `priceRange`):
 - `FCM_SERVICE_ACCOUNT_FILE`: path to the Firebase service-account JSON on the server (e.g.
   `/etc/yard/fcm-service-account.json`, mode 640 root:yard). The project id is read from it. Unset or
   unreadable: pushes are off (logged once). Never commit the key.
-- `ANDROID_CERT_SHA256`: comma-separated SHA-256 signing-certificate fingerprints (`AA:BB:…`), served at
-  `/.well-known/assetlinks.json` (public, cached 1 h). Unset: `[]`.
+- `YARD_ANDROID_CERT_SHA256`: comma-separated SHA-256 signing-certificate fingerprints (`AA:BB:…`,
+  32 bytes), served at `/.well-known/assetlinks.json` (public, cached 1 h) for `space.yardstore.app`.
+  Put the **Play App Signing** key's fingerprint (Play Console › your app › Test and release › Setup ›
+  App signing › "App signing key certificate" › SHA-256) and, for test builds, the debug or upload
+  key's (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
+  Unset: `[]`. The older name `ANDROID_CERT_SHA256` is still read and merged. Malformed values are ignored.
+- `YARD_IOS_APP_IDS`: comma-separated `TEAMID.bundleid`, e.g. `ABCDE12345.space.yardstore.app` (Team ID:
+  Apple Developer › Account › Membership details), served at `/.well-known/apple-app-site-association`
+  (`applinks` for `/app/admin/complete*`, `webcredentials`; public, cached 1 h). Unset: a valid empty
+  document. Apple's CDN caches it (up to about a day) and the phone reads it at install.
+- Both are public identifiers, not secrets. Restart after changing them (no rebuild).
 
 ## Yard Support
 

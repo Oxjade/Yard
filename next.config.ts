@@ -124,6 +124,10 @@ const nextConfig = (phase: string): NextConfig => {
         // A brand's location link (/pickup/{token}): the token is in the path, so the page never
         // sends a Referer anywhere (this entry comes last, so it wins over the default above).
         { source: "/pickup/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+        // The admin app sign-in callback (/app/admin/complete?code=…, src/app/app/admin/complete): its
+        // query may hold a sign-in code, so it never sends a Referer (a header set here wins over the
+        // route's own).
+        { source: "/app/admin/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
       ];
     },
     turbopack: {

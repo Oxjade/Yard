@@ -56,8 +56,11 @@ export function AdminSignInSkeleton() {
 
 /**
  * After a sign-in in app hand-off mode: the consent step. "Open the Yard app" is a plain link to
- * app-complete (a full navigation to a Route Handler that redirects to yard://), so the tap is the
- * user gesture the browser wants before it opens the app, and the person's yes. Cancel goes to the
+ * app-complete (a full, same-origin navigation to a Route Handler that redirects to the https
+ * callback /app/admin/complete), so the tap is the person's yes and the user gesture the browser
+ * needs before it hands that verified link to the app: ASWebAuthenticationSession catches it on
+ * iOS; on Android, Chrome leaves the Custom Tab for the verified App Link because the app handles
+ * the callback but not this page (keep /admin out of the app's link filters). Cancel goes to the
  * Control Center; this browser stays signed in either way.
  */
 function OpenAppStep() {

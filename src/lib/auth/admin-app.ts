@@ -4,7 +4,9 @@
  * (admin-app.test.ts).
  *
  * The app opens Admin with yard://admin. Sign-in happens on the website, with the Control Center's
- * own sign-in (email, password, then the authenticator code), and comes back to the app signed in:
+ * own sign-in (email, password, then the authenticator code), and comes back to the app signed in
+ * through a VERIFIED https link, never a custom scheme (any app can register yard://, so any app
+ * could have received the code):
  *
  *  1. GET  /api/auth/admin/app-start?client=&challenge=   remembers the app and its challenge for
  *     this browser (10 min) and always sends it to /admin/sign-in?next=/api/auth/admin/app-complete.
@@ -13,12 +15,16 @@
  *     the authenticator code, even over an existing admin session in this browser (which the new
  *     sign-in replaces), never forwards on its own, and then asks "Open Yard Admin on your phone?".
  *     Only a tap on "Open the Yard app" navigates to app-complete: that is the consent, and the
- *     user gesture that lets the browser open yard:// without its own "Continue to Yard?" prompt.
+ *     user gesture the browser needs before it hands a link to an app.
  *  3. GET  /api/auth/admin/app-complete                   needs a live web admin session (method
  *     password, not demo, not an app session) whose authenticator code was passed during THIS flow
  *     (at or after step 1, and at most 10 minutes ago). Mints a single-use code (2 min) bound to the
- *     challenge and to that session, then redirects to yard://admin/complete?code=…; a refusal
- *     redirects to yard://admin/complete?result=…&message=… (no code).
+ *     challenge and to that session, then redirects to https://<site>/app/admin/complete?code=…; a
+ *     refusal redirects to https://<site>/app/admin/complete?result=… (no code). Only the real Yard
+ *     app receives that link: iOS through ASWebAuthenticationSession's https callback (Associated
+ *     Domains, /.well-known/apple-app-site-association), Android through a verified App Link
+ *     (autoVerify, /.well-known/assetlinks.json). Opened anywhere else it is a plain page that says
+ *     to open it on the phone with the app (src/app/app/admin/complete, admin-app-callback-page.ts).
  *  4. POST /api/auth/admin/app-exchange { code, verifier } opens a NEW admin session (method
  *     admin_app) in the app's own cookie jar, carrying the source session's authenticator and
  *     re-auth times (never "now") and never outliving it. The source session must still be live.
@@ -27,8 +33,11 @@
  * to admin accounts; this is the only way an app gets an admin session.
  */
 
-/** Where every admin app flow ends, success or not. */
-export const ADMIN_APP_COMPLETE_URL = "yard://admin/complete"
+/**
+ * Where every admin app flow ends, success or not: this path on the site's own https origin
+ * (adminAppCompleteUrl). There is no custom-scheme (yard://) admin callback any more.
+ */
+export const ADMIN_APP_CALLBACK_PATH = "/app/admin/complete"
 
 /** Step 2. The one return path the admin sign-in page accepts outside /admin (next-path.ts). */
 export const ADMIN_APP_COMPLETE_PATH = "/api/auth/admin/app-complete"
@@ -51,7 +60,7 @@ export const ADMIN_APP_MFA_FRESH_MS = 10 * 60_000
 export const ADMIN_APP_RESULTS = ["expired", "not_signed_in", "reauth_required", "not_allowed", "rate_limited", "error"] as const
 export type AdminAppResult = (typeof ADMIN_APP_RESULTS)[number]
 
-/** The words the app shows for a result it doesn't know yet (sent as `message`). */
+/** The words for each refusal (the callback page shows them in a browser; the apps have their own). */
 export const adminAppResultMessage: Record<AdminAppResult, string> = {
   expired: "This sign-in expired or was already used. Start again from the app.",
   not_signed_in: "You're not signed in to the Control Center. Start again from the app.",
@@ -132,18 +141,40 @@ export function adminAppSessionLifetimeMs(sourceAbsoluteExpiresAt: Date | string
   return Math.min(policyAbsoluteMs, left)
 }
 
+/** Loopback hosts: a local development server (no app can verify one, so http stays http there). */
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
+
 /**
- * yard://admin/complete?… Success: `code` and result=signed_in. A refusal: `result` and `message`
- * (the words for that result), never a code.
+ * The origin of the admin callback for the site at `publicUrl` (YARD_PUBLIC_URL): always https, on
+ * that host, whatever scheme or path the setting carries; plain http only for a loopback
+ * development server. Null when `publicUrl` isn't an http(s) URL with a host (never a custom scheme).
  */
-export function adminAppCompleteUrl(p: { code: string } | { result: AdminAppResult }) {
+export function adminAppCallbackOrigin(publicUrl: string): string | null {
+  let u: URL
+  try {
+    u = new URL(publicUrl)
+  } catch {
+    return null
+  }
+  if ((u.protocol !== "https:" && u.protocol !== "http:") || !u.hostname || u.username || u.password) return null
+  const scheme = u.protocol === "http:" && LOOPBACK.has(u.hostname) ? "http:" : "https:"
+  return `${scheme}//${u.host}`
+}
+
+/**
+ * https://<site>/app/admin/complete?… Success: `code` and result=signed_in. A refusal: `result`
+ * only, never a code (the app and the page have their own words for each result). Throws when
+ * `publicUrl` isn't a usable site URL: a misconfiguration, never a reason to fall back to yard://.
+ */
+export function adminAppCompleteUrl(publicUrl: string, p: { code: string } | { result: AdminAppResult }) {
+  const origin = adminAppCallbackOrigin(publicUrl)
+  if (!origin) throw new Error("[yard] admin app callback: YARD_PUBLIC_URL is not an http(s) URL")
   const q = new URLSearchParams()
   if ("code" in p) {
     q.set("code", p.code)
     q.set("result", "signed_in")
   } else {
     q.set("result", p.result)
-    q.set("message", adminAppResultMessage[p.result])
   }
-  return `${ADMIN_APP_COMPLETE_URL}?${q.toString()}`
+  return `${origin}${ADMIN_APP_CALLBACK_PATH}?${q.toString()}`
 }

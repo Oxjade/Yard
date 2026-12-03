@@ -242,7 +242,7 @@ export async function endCurrentSession(actor: ActorKind, reason = "replaced") {
 }
 
 /**
- * Deletes the user's unredeemed admin app hand-off codes (yard://admin/complete?code=…), so a code
+ * Deletes the user's unredeemed admin app hand-off codes (https://<site>/app/admin/complete?code=…), so a code
  * minted before a sign-out everywhere, a password change or reset, or an MFA reset can't open an
  * app session afterwards. (Ending the approving session also deletes its codes: source_session_id
  * cascades.)

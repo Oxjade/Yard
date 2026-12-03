@@ -344,6 +344,46 @@ Admin › Health › Auth failures shows "iOS Live Activity pushes": sent / fail
 and how many ended tokens APNs reported gone (those rows are deleted). One key serves every app of
 the team and doesn't expire; if it leaks, revoke it in Keys and repeat steps 2–5.
 
+## App links: Admin sign-in in the apps
+
+The apps' Admin sign-in comes back from the website through a verified https link,
+`https://yardstore.space/app/admin/complete` (docs/APP.md "Admin sign-in"). Only an app the site
+names can receive it, through two public files the server builds from `/etc/yard.env`:
+
+| Variable | Served at | Value |
+|---|---|---|
+| `YARD_IOS_APP_IDS` | `/.well-known/apple-app-site-association` | `TEAMID.space.yardstore.app` (comma-separated if several) |
+| `YARD_ANDROID_CERT_SHA256` | `/.well-known/assetlinks.json` | SHA-256 fingerprints `AA:BB:…` of the app's signing keys, comma-separated |
+
+```sh
+YARD_IOS_APP_IDS=<TEAM_ID>.space.yardstore.app
+YARD_ANDROID_CERT_SHA256=<PLAY_APP_SIGNING_SHA256>,<DEBUG_OR_UPLOAD_SHA256>
+```
+
+- **Team ID**: developer.apple.com › Account › Membership details › Team ID (10 characters; also at the
+  top right of Certificates, Identifiers & Profiles).
+- **Play App Signing fingerprint**: Play Console › the Yard app › Test and release › Setup › **App
+  signing** › "App signing key certificate" › SHA-256 certificate fingerprint. Add the "Upload key
+  certificate" one too if you install builds signed with the upload key, and the debug key's for test
+  APKs (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
+- These are public identifiers, not secrets. Unset, each file is a valid empty document. The older
+  `ANDROID_CERT_SHA256` is still read and merged with `YARD_ANDROID_CERT_SHA256`.
+
+Then `sudo systemctl restart yard` and check both answer 200 JSON with your values:
+
+```sh
+curl -si https://yardstore.space/.well-known/apple-app-site-association | head -20
+curl -si https://yardstore.space/.well-known/assetlinks.json | head -20
+```
+
+- **Android** verifies when the app is installed or updated: install (or reinstall) after the server
+  serves the fingerprint. Check on a phone with `adb shell pm get-app-links space.yardstore.app`.
+- **iOS**: Apple's CDN fetches the file (cached up to about a day; check
+  `https://app-site-association.cdn-apple.com/a/v1/yardstore.space`), and the phone reads it at install.
+  The App ID needs the **Associated Domains** capability: the release workflow's automatic signing
+  (`-allowProvisioningUpdates`) enables it from the app's entitlements; if signing reports it missing,
+  tick it under Identifiers › `space.yardstore.app` and run the release again.
+
 ## Who can open which page (production)
 
 With the demo switch off, `src/proxy.ts` decides before a page renders (`src/lib/access-gate.ts`
