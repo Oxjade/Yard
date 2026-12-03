@@ -29,6 +29,11 @@ export const shopperProfile = z.object({
       }),
     )
     .optional(),
+  /**
+   * GET /api/session only: this account's Yard admin role, or null when it isn't a Yard admin. Only
+   * tells the apps to show the Admin switch; Admin still needs its own sign-in (password + code).
+   */
+  adminRole: z.string().nullable().optional(),
 })
 export const brandProfile = z.object({
   userId: z.string(),
