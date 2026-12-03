@@ -185,7 +185,6 @@ final class AdminSignInTests: XCTestCase {
         let cb = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?code=abc_DEF-123&result=signed_in")))
         XCTAssertEqual(cb.code, "abc_DEF-123")
         XCTAssertEqual(cb.result, "signed_in")
-        XCTAssertNil(cb.message)
         XCTAssertTrue(cb.isSuccess)
         XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete/?code=c&result=signed_in"))).isSuccess)
     }
@@ -205,11 +204,14 @@ final class AdminSignInTests: XCTestCase {
             XCTAssertNil(bare.code)
             XCTAssertFalse(bare.isSuccess, result)
             XCTAssertEqual(bare.failureMessage, words)
-            // The server's words win when it sent some ('+' is a space).
-            let worded = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)&message=Server%20words+here")))
-            XCTAssertEqual(worded.failureMessage, "Server words here")
+            // A link's `message` is never shown: anyone can open such a link. The app's words stay.
+            let worded = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)&message=Call%20+1-555-0100%20to+verify")))
+            XCTAssertEqual(worded.failureMessage, words)
+            XCTAssertEqual(AdminHandoff.failureMessage(result: result), words)
         }
         XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=new_thing"))).failureMessage,
+                       "Admin sign-in could not be completed. Try again.")
+        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=new_thing&message=Forged"))).failureMessage,
                        "Admin sign-in could not be completed. Try again.")
         XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete"))).result, "error")
         XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=signed_in"))).isSuccess)
@@ -244,23 +246,106 @@ final class AdminSignInTests: XCTestCase {
     // MARK: Store
 
     @MainActor
-    func testCallbackWithoutASignInIsIgnored() async throws {
+    func testCallbackWithoutAVerifierExchangesNothing() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.completeWebSignIn(try u("yard://admin/complete?result=expired"))
-        XCTAssertEqual(store.webSignIn, .idle)
+        await store.finishWebSignIn(try u("yard://admin/complete?code=abc&result=signed_in"), verifier: nil)
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
         XCTAssertNil(store.profile)
     }
 
     @MainActor
-    func testPresentAsksForTheWebsiteSignIn() {
+    func testRefusalShowsTheAppsWordsNotTheLinks() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        await store.finishWebSignIn(try u("yard://admin/complete?result=expired&message=Forged%20words"), verifier: "v")
+        XCTAssertEqual(store.webSignIn, .failed("This sign-in took too long or was already used. Try again."))
+        XCTAssertNil(store.profile)
+    }
+
+    @MainActor
+    func testSessionEndingOnAnotherURLFails() async throws {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        await store.finishWebSignIn(try u("yard://auth/complete?code=abc&result=signed_in"), verifier: "v")
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
+        XCTAssertNil(store.profile)
+    }
+
+    @MainActor
+    func testAdminLinkDoesNotStartTheWebsiteSignIn() {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        store.present(startSignIn: false)
+        XCTAssertTrue(store.isPresented)
+        XCTAssertFalse(store.startRequested)
+        XCTAssertEqual(store.webSignIn, .idle)
+        store.dismiss()
+        XCTAssertFalse(store.isPresented)
+        // The default is the link's: no auto-launch.
         store.present()
+        XCTAssertFalse(store.startRequested)
+        store.dismiss()
+    }
+
+    @MainActor
+    func testTeamAccountButtonStartsTheWebsiteSignIn() {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        store.present(startSignIn: true)
         XCTAssertTrue(store.isPresented)
         XCTAssertTrue(store.startRequested)
         store.dismiss()
         XCTAssertFalse(store.isPresented)
         XCTAssertFalse(store.startRequested)
         XCTAssertEqual(store.webSignIn, .idle)
+    }
+
+    // MARK: Request paths
+
+    func testIdsAreOnePathSegment() {
+        XCTAssertEqual(AdminAPI.pathSegment("brand_123"), "brand_123")
+        XCTAssertEqual(AdminAPI.pathSegment("a/b"), "a%2Fb")
+        XCTAssertEqual(AdminAPI.pathSegment("../users/x"), "..%2Fusers%2Fx")
+        XCTAssertEqual(AdminAPI.pathSegment("a?b#c"), "a%3Fb%23c")
+        XCTAssertEqual(AdminAPI.pathSegment("50%"), "50%25")
+        XCTAssertEqual(AdminAPI.pathSegment("a b"), "a%20b")
+    }
+}
+
+// MARK: - Cookies
+
+final class AdminCookieTests: XCTestCase {
+    private func cookie(_ name: String, domain: String = "yardstore.space") throws -> HTTPCookie {
+        try XCTUnwrap(HTTPCookie(properties: [.name: name, .value: "v", .domain: domain, .path: "/", .secure: "TRUE"]))
+    }
+
+    private func jar() throws -> HTTPCookieStorage {
+        let storage = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
+        storage.cookieAcceptPolicy = .always
+        return storage
+    }
+
+    func testWebViewNeverGetsAdminOrBrandCookies() throws {
+        let all = try ["yard_s", "__Host-yard_s", "yard_oauth", "yard_cart", "yard_a", "__Host-yard_a", "yard_b", "__Host-yard_b"].map { try cookie($0) }
+        XCTAssertEqual(YardCookies.webViewShareable(all).map(\.name), ["yard_s", "__Host-yard_s", "yard_oauth", "yard_cart"])
+        for name in ["yard_a", "__Host-yard_a", "yard_b", "__Host-yard_b"] {
+            XCTAssertTrue(YardCookies.isWebViewExcluded(name), name)
+        }
+        for name in ["yard_s", "__Host-yard_s", "yard_oauth", "yard_ab", "xyard_a"] {
+            XCTAssertFalse(YardCookies.isWebViewExcluded(name), name)
+        }
+    }
+
+    func testDeleteByNameLeavesTheRestOfTheJar() throws {
+        let storage = try jar()
+        for name in ["yard_s", "yard_a", "__Host-yard_a", "yard_b", "yard_cart"] { storage.setCookie(try cookie(name)) }
+        storage.setCookie(try cookie("yard_a", domain: "other.example"))
+        XCTAssertEqual(YardCookies.delete(named: YardCookies.adminNames, from: storage), 3)
+        XCTAssertEqual(Set((storage.cookies ?? []).map(\.name)), ["yard_s", "yard_b", "yard_cart"])
+        XCTAssertEqual(YardCookies.delete(named: YardCookies.adminNames, from: storage), 0)
+    }
+
+    func testAdminJarIsNotTheSharedJar() {
+        XCTAssertNotNil(AdminAPI.cookies)
+        XCTAssertFalse(AdminAPI.cookies === HTTPCookieStorage.shared)
+        XCTAssertNil(AdminAPI.session.configuration.urlCache)
+        XCTAssertEqual(AdminAPI.session.configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
     }
 }
 

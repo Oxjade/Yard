@@ -3,6 +3,7 @@ package space.yardstore.app.core
 import android.content.Context
 import android.content.SharedPreferences
 import okhttp3.HttpUrl
+import space.yardstore.app.BuildConfig
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -14,7 +15,7 @@ object Config {
     /** The production site. Every API path and relative media path resolves against [baseUrl]. */
     const val PRODUCTION_BASE_URL: String = "https://yardstore.space"
 
-    /** SharedPreferences key for a development override, e.g. `http://192.168.1.20:3000`. */
+    /** SharedPreferences key for a development override, e.g. `http://192.168.1.20:3000`. Debug builds only. */
     const val BASE_URL_OVERRIDE_KEY: String = "yard.baseURLOverride"
 
     /** The app's SharedPreferences file (small synchronous settings: base URL override, currency). */
@@ -30,9 +31,14 @@ object Config {
     /** The app's SharedPreferences, or null before [init] (unit tests). */
     val preferences: SharedPreferences? get() = prefs
 
-    /** The base URL in use (the override when one is set and valid, else production). No trailing slash. */
+    /**
+     * The base URL in use (debug builds: the override when one is set and valid; else production).
+     * No trailing slash. A release build always talks to production (`BuildConfig.DEBUG` is a
+     * constant, so the override is compiled out).
+     */
     val baseUrl: String
         get() {
+            if (!BuildConfig.DEBUG) return PRODUCTION_BASE_URL
             val raw = prefs?.getString(BASE_URL_OVERRIDE_KEY, null)
             val parsed = raw?.toHttpUrlOrNull()
             return if (parsed != null) raw.trimEnd('/') else PRODUCTION_BASE_URL
@@ -74,9 +80,16 @@ object Config {
     /** `/api/media/{id}`: the public URL path of a media id (same as the server's `mediaSrc`). */
     fun mediaPath(id: String): String = "/api/media/${encodePath(id)}"
 
+    /**
+     * One path segment (an id): like [encodePath] but `/` is encoded too, so an id can never reach
+     * another endpoint (`a/../b` stays one segment).
+     */
+    fun encodePathSegment(value: String): String = encode(value, "-._~!$&'()*+,;=:@")
+
     /** Percent-encodes a value for use inside a URL path (keeps `/` and the RFC 3986 path characters). */
-    fun encodePath(value: String): String {
-        val allowed = "-._~!$&'()*+,;=:@/"
+    fun encodePath(value: String): String = encode(value, "-._~!$&'()*+,;=:@/")
+
+    private fun encode(value: String, allowed: String): String {
         val sb = StringBuilder()
         for (byte in value.toByteArray(Charsets.UTF_8)) {
             val c = byte.toInt() and 0xFF

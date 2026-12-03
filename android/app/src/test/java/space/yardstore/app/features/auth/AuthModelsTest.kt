@@ -149,11 +149,22 @@ class AuthModelsTest {
         for (r in listOf("signed_in", "cancelled", "suspended", "account_unavailable", "error", null)) {
             assertFalse(r.toString(), TeamAccountRefusal.fromOAuthResult(r))
         }
-        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden"))
-        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "suspended"))
-        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "csrf"))
-        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "forbidden"))
-        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "unauthorized"))
+        val sentence = "This account can't shop on Yard. Use the Control Center instead."
+        // A server that names team accounts.
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "team_account", "Anything"))
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "team_account", null))
+        // Older servers: 403 forbidden only with the team-account sentence (either apostrophe).
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden", sentence))
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden", "This account can\u2019t shop on Yard. Use the Control Center instead."))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden", null))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden", "This account isn't a member of any brand on Yard. Ask the brand's owner for an invite."))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "forbidden", "This account is suspended."))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "suspended", sentence))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(403, "csrf", sentence))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "forbidden", sentence))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(401, "unauthorized", sentence))
+        assertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(403, "forbidden", "This account is suspended.")))
+        assertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(403, "team_account", "x")))
         assertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(403, "forbidden", "This account can't shop on Yard. Use the Control Center instead.")))
         assertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(429, "rate_limited", "Too many attempts.")))
         assertFalse(TeamAccountRefusal.fromPasswordSignIn(IllegalStateException("x")))

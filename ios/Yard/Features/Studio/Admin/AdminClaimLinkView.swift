@@ -1,6 +1,7 @@
 import SwiftUI
 import Observation
 import UIKit
+import UniformTypeIdentifiers
 
 @Observable
 @MainActor
@@ -298,7 +299,11 @@ struct AdminClaimShareCard: View {
                 .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
             HStack(spacing: Spacing.s) {
                 Button {
-                    UIPasteboard.general.string = url
+                    // This device only (no Universal Clipboard), gone after 10 minutes.
+                    UIPasteboard.general.setItems(
+                        [[UTType.plainText.identifier: url]],
+                        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(10 * 60)]
+                    )
                     Haptics.success()
                     toast.show("Link copied", style: .success)
                 } label: {

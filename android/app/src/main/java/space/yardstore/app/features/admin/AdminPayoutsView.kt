@@ -133,7 +133,7 @@ class AdminPayoutsModel(private val store: AdminStore?, preview: List<AdminPayou
 fun AdminPayoutsView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
-    val model: AdminPayoutsModel = viewModel(key = "admin-payouts") { AdminPayoutsModel(admin) }
+    val model: AdminPayoutsModel = viewModel(key = adminModelKey("admin-payouts", admin)) { AdminPayoutsModel(admin) }
     val depth = nav.stack.size
     LaunchedEffect(model, depth) { model.load() }
     AdminPayoutsScreen(model)
@@ -257,7 +257,7 @@ class AdminPayoutDetailModel(private val store: AdminStore?, val id: String, pre
 @Composable
 fun AdminPayoutDetailView(id: String) {
     val admin = LocalAdminStore.current
-    val model: AdminPayoutDetailModel = viewModel(key = "admin-payout-$id") { AdminPayoutDetailModel(admin, id) }
+    val model: AdminPayoutDetailModel = viewModel(key = adminModelKey("admin-payout-$id", admin)) { AdminPayoutDetailModel(admin, id) }
     LaunchedEffect(model) { model.load() }
     AdminPayoutDetailScreen(model)
 }

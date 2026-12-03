@@ -5,7 +5,7 @@ import UIKit
 /// Who is signed in. Injected at the root: `@Environment(SessionStore.self) private var session`.
 ///
 /// - `refresh()` reads GET /api/session (call after sign-in; the root calls it on launch/foreground).
-/// - `signOut()` posts /api/auth/sign-out?actor=shopper and clears local state.
+/// - `signOut()` posts /api/auth/sign-out?actor=shopper (and brand, admin) and clears local state.
 /// - Gate shopper-only actions with `session.isSignedIn`, else `router.present(.signIn)`.
 @Observable
 @MainActor
@@ -92,6 +92,9 @@ final class SessionStore {
         } catch {
             // No brand session open, or offline: the shopper sign-out below still runs.
         }
+        // Admin too: a phone handed over signed out must not stay signed in to Yard Admin. Always
+        // clears the admin cookie locally, even when the server can't be reached.
+        await AdminStore.shared.shopperSignedOut()
         do {
             try await api.send(.post, "/api/auth/sign-out", query: [URLQueryItem(name: "actor", value: "shopper")])
         } catch {

@@ -272,7 +272,7 @@ internal fun SignInScreen(model: SignInModel) {
                                     // A Yard team account was refused: the admin sign-in on the website (as yard://admin).
                                     focusManager.clearFocus()
                                     close()
-                                    admin.open()
+                                    admin.open(startSignIn = true)
                                 },
                             )
                             AuthTextLink(

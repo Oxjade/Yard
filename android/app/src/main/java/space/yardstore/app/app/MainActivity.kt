@@ -123,7 +123,8 @@ class MainActivity : ComponentActivity() {
         // verifier lives in memory only, so an old admin link has nothing to finish).
         if (restored && incoming !is AppLinkRouting.Incoming.AuthHandoff) return
         when (incoming) {
-            // The website admin sign-in coming back (ignored by the store when no sign-in is waiting).
+            // The website admin sign-in coming back through the Custom Tab (ignored by the store when
+            // no sign-in is waiting; a link without a code never spends the verifier).
             is AppLinkRouting.Incoming.AdminHandoff -> container.appScope.launch {
                 container.admin.completeWebSignIn(incoming.url)
             }
@@ -148,9 +149,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(url: String) {
-        // yard://admin: Yard Admin (the admin sign-in starts here; there is no Studio/Admin switch).
+        // yard://admin: Yard Admin's sign-in sheet, neutral and waiting for a tap (nothing opens on
+        // its own; there is no Studio/Admin switch).
         if (AppLinkRouting.isAdminLink(url)) {
-            container.admin.open()
+            container.admin.open(startSignIn = false)
             return
         }
         // yard://studio/… (and https://<site>/studio/…): Studio mode.

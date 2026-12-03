@@ -320,7 +320,8 @@ struct SignInView: View {
         Task { @MainActor in
             // Admin is a full-screen cover on the root: let the sign-in sheet finish closing first.
             if wasSheet { try? await Task.sleep(nanoseconds: 450_000_000) }
-            AdminStore.shared.present()
+            // The person tapped "Sign in to Yard Admin": open the website sign-in straight away.
+            AdminStore.shared.present(startSignIn: true)
         }
     }
 

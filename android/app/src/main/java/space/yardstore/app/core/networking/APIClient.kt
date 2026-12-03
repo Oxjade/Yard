@@ -293,6 +293,14 @@ class APIClient(
         (http.cookieJar as? PersistentCookieJar)?.clear()
     }
 
+    /** Deletes only the cookies called [names] (e.g. the admin session on admin sign-out). */
+    fun deleteCookies(names: Set<String>) {
+        (http.cookieJar as? PersistentCookieJar)?.delete(names)
+    }
+
+    /** True when a cookie called one of [names] is held. */
+    fun hasCookie(names: Set<String>): Boolean = (http.cookieJar as? PersistentCookieJar)?.has(names) == true
+
     // endregion
 }
 

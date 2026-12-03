@@ -30,7 +30,8 @@ enum AdminHandoff {
 
     static let fallbackMessage = "Admin sign-in could not be completed. Try again."
 
-    /// Short words per refusal, used when the server sent no `message`.
+    /// The app's own words per refusal. The link's `message` is never shown: anyone can open a
+    /// `yard://admin/complete` link, so its words can't be trusted.
     static let messages: [String: String] = [
         "expired": "This sign-in took too long or was already used. Try again.",
         "not_signed_in": "You weren't signed in to the Control Center. Try again.",
@@ -40,27 +41,25 @@ enum AdminHandoff {
         "error": fallbackMessage,
     ]
 
-    /// The words for a failed hand-off: the server's `message` when it sent one, else the app's short default.
-    static func failureMessage(result: String, serverMessage: String?) -> String {
-        if let words = AuthOAuthResult.sanitize(serverMessage) { return words }
-        return messages[result] ?? fallbackMessage
+    /// The words for a failed hand-off: the app's own for a known `result`, else the default.
+    static func failureMessage(result: String) -> String {
+        messages[result] ?? fallbackMessage
     }
 }
 
-/// `yard://admin/complete?code=…&result=signed_in`, or `?result=<refusal>&message=…` (no code).
+/// `yard://admin/complete?code=…&result=signed_in`, or `?result=<refusal>` (no code). A `message`
+/// parameter is ignored (the app shows its own words).
 struct AdminHandoffCallback: Equatable, Sendable {
     /// The single-use code (only on success).
     let code: String?
     /// "signed_in", or expired | not_signed_in | reauth_required | not_allowed | rate_limited | error.
     let result: String
-    /// The server's words for a refusal; nil when absent.
-    let message: String?
 
     /// True when the link carries a code to exchange.
     var isSuccess: Bool { result == "signed_in" && !(code ?? "").isEmpty }
 
     /// What to show when it isn't a success.
-    var failureMessage: String { AdminHandoff.failureMessage(result: result, serverMessage: message) }
+    var failureMessage: String { AdminHandoff.failureMessage(result: result) }
 
     /// True for `yard://admin/complete` (with or without a query or a trailing slash).
     static func matches(_ url: URL) -> Bool {
@@ -82,12 +81,13 @@ struct AdminHandoffCallback: Equatable, Sendable {
             guard let v = items.first(where: { $0.name == name })?.value, !v.isEmpty else { return nil }
             return v
         }
-        return AdminHandoffCallback(code: value("code"), result: value("result") ?? "error", message: AuthOAuthResult.sanitize(value("message")))
+        return AdminHandoffCallback(code: value("code"), result: value("result") ?? "error")
     }
 }
 
-/// Runs the website sign-in in an ASWebAuthenticationSession (callback scheme `yard`) and returns
-/// the `yard://admin/complete…` URL it ended on.
+/// Runs the website sign-in in an ephemeral ASWebAuthenticationSession (callback scheme `yard`)
+/// and returns the URL it ended on. The only way a `yard://admin/complete` callback reaches the
+/// app: the same link opened from outside (`onOpenURL`) is ignored.
 final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Failure: Error {
         case cancelled
@@ -111,7 +111,9 @@ final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContex
                 }
             }
             auth.presentationContextProvider = self
-            auth.prefersEphemeralWebBrowserSession = false
+            // A private browser session: no Safari cookies come in (a shopper's website session,
+            // another admin's Control Center sign-in) and the admin sign-in doesn't stay behind.
+            auth.prefersEphemeralWebBrowserSession = true
             session = auth
             if !auth.start() {
                 continuation.resume(throwing: Failure.couldNotStart)

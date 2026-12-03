@@ -1,5 +1,9 @@
 package space.yardstore.app.features.admin
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -38,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -566,9 +571,11 @@ private fun AdminHomeBody(d: AdminHomeData, pages: List<AdminPage>, card: AdminH
 
 /**
  * Admin sign-in: the Control Center's own sign-in on the website (password + authenticator code),
- * opened in a Custom Tab, then back here through `yard://admin/complete` ([AdminStore.completeWebSignIn]).
- * No password or code is typed in the app. Opens the website straight away when [AdminStore.open]
- * asked for it; "Try again" starts a new sign-in.
+ * opened in an ephemeral Custom Tab where the browser supports one, then back here through
+ * `yard://admin/complete` ([AdminStore.completeWebSignIn]). No password or code is typed in the app.
+ * Neutral words, and nothing opens until "Continue on the website" is tapped (anyone can open
+ * `yard://admin`); only `open(startSignIn = true)` (after "Sign in to Yard Admin") opens it straight
+ * away. "Try again" starts a new sign-in.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -580,7 +587,7 @@ fun AdminSignInSheet(onDismiss: () -> Unit) {
     val state = admin.webSignIn
 
     fun openWebsite() {
-        WebPages.open(context, admin.beginWebSignIn(), darkTheme = isDark)
+        WebPages.openEphemeral(context, admin.beginWebSignIn(), darkTheme = isDark)
     }
 
     LaunchedEffect(admin.startRequested) {
@@ -589,14 +596,14 @@ fun AdminSignInSheet(onDismiss: () -> Unit) {
 
     YardSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true, dismissOnScrimTap = false) {
         YardSheetHeader(
-            "Admin sign-in",
-            subtitle = "Sign in with the Control Center on the Yard website: your password, then your authenticator code.",
+            "Sign in",
+            subtitle = "Continue on the Yard website to sign in.",
             onClose = onDismiss,
         )
         Column(Modifier.fillMaxWidth().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
             when (state) {
                 AdminStore.WebSignIn.Idle -> {
-                    YardButton("Sign in on the website") { haptics.click(); openWebsite() }
+                    YardButton("Continue on the website") { haptics.click(); openWebsite() }
                 }
                 AdminStore.WebSignIn.Waiting -> {
                     Text("Finish signing in on the website. You'll come back here when you're done.", style = YardFonts.callout, color = Color.yard.ink2)
@@ -680,5 +687,27 @@ fun AdminOverlay() {
     ) {
         AdminRootView()
     }
+    AdminSecureWindow(secure = admin.showing)
     if (admin.showsSignIn) AdminSignInSheet(onDismiss = { admin.cancelWebSignIn() })
+}
+
+/**
+ * While Admin is open the window is FLAG_SECURE: no screenshots or screen recording, and a blank
+ * card in Recents (payouts, users, claim links). Cleared as soon as Admin closes. Admin's sheets
+ * and dialogs inherit it (Compose's default SecureFlagPolicy.Inherit).
+ */
+@Composable
+private fun AdminSecureWindow(secure: Boolean) {
+    val context = LocalContext.current
+    DisposableEffect(secure, context) {
+        val window = if (secure) context.adminActivity()?.window else null
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+private tailrec fun Context.adminActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.adminActivity()
+    else -> null
 }

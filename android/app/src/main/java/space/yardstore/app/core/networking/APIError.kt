@@ -1,6 +1,7 @@
 package space.yardstore.app.core.networking
 
 import kotlinx.serialization.Serializable
+import space.yardstore.app.BuildConfig
 import space.yardstore.app.core.models.YardJson
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -57,7 +58,8 @@ data class APIError(
         }
 
         fun decoding(underlying: Throwable): APIError {
-            android.util.Log.w("APIError", "decoding failed: $underlying")
+            // Debug builds only: the exception can quote the answer (admin data, personal details).
+            if (BuildConfig.DEBUG) android.util.Log.w("APIError", "decoding failed: $underlying")
             return APIError(-1, "decoding", "Something went wrong reading Yard's answer. Try again.")
         }
 

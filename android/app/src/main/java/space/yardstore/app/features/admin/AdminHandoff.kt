@@ -3,7 +3,6 @@ package space.yardstore.app.features.admin
 import okhttp3.HttpUrl
 import space.yardstore.app.core.Config
 import space.yardstore.app.features.auth.AuthHandoffCallback
-import space.yardstore.app.features.auth.AuthOAuthResult
 import java.net.URI
 
 /**
@@ -35,7 +34,10 @@ object AdminHandoff {
 
     const val FALLBACK = "Admin sign-in could not be completed. Try again."
 
-    /** Short words per refusal, used when the server sent no `message`. */
+    /**
+     * The app's own words per refusal. The link's `message` is never shown: anyone can open a
+     * `yard://admin/complete` link, so its words can't be trusted.
+     */
     val MESSAGES: Map<String, String> = mapOf(
         "expired" to "This sign-in took too long or was already used. Try again.",
         "not_signed_in" to "You weren't signed in to the Control Center. Try again.",
@@ -45,25 +47,22 @@ object AdminHandoff {
         "error" to FALLBACK,
     )
 
-    /** The words for a failed hand-off: the server's `message` when it sent one, else the app's short default. */
-    fun failureMessage(result: String, serverMessage: String?): String =
-        serverMessage ?: MESSAGES[result] ?: FALLBACK
+    /** The words for a failed hand-off: the app's own for a known `result`, else the default. */
+    fun failureMessage(result: String): String = MESSAGES[result] ?: FALLBACK
 }
 
-/** `yard://admin/complete?code=…&result=signed_in`, or `?result=<refusal>&message=…` (no code). */
+/** `yard://admin/complete?code=…&result=signed_in`, or `?result=<refusal>` (no code). A `message` parameter is ignored. */
 data class AdminHandoffCallback(
     /** The single-use code (only on success). */
     val code: String?,
     /** "signed_in", or expired | not_signed_in | reauth_required | not_allowed | rate_limited | error. */
     val result: String,
-    /** The server's words for a refusal, cleaned; null when absent. */
-    val message: String?,
 ) {
     /** True when the link carries a code to exchange. */
     val isSuccess: Boolean get() = result == "signed_in" && !code.isNullOrEmpty()
 
     /** What to show when it isn't a success. */
-    val failureMessage: String get() = AdminHandoff.failureMessage(result, message)
+    val failureMessage: String get() = AdminHandoff.failureMessage(result)
 
     companion object {
         /** True for `yard://admin/complete` (with or without a query or a trailing slash). */
@@ -81,7 +80,6 @@ data class AdminHandoffCallback(
             return AdminHandoffCallback(
                 code = query["code"]?.takeIf { it.isNotEmpty() },
                 result = query["result"]?.takeIf { it.isNotEmpty() } ?: "error",
-                message = AuthOAuthResult.serverMessage(query["message"]),
             )
         }
     }

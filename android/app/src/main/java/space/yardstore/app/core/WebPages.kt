@@ -3,9 +3,12 @@ package space.yardstore.app.core
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsService
 
 /**
  * Opens web pages the app doesn't have (legal pages, hosted payment, help) in a Custom Tab
@@ -15,14 +18,48 @@ import androidx.browser.customtabs.CustomTabsIntent
  */
 object WebPages {
     fun open(context: Context, url: String, darkTheme: Boolean = true) {
-        val uri = Uri.parse(url)
+        launch(context, Uri.parse(url), builder(darkTheme).build())
+    }
+
+    /**
+     * The admin sign-in: an ephemeral Custom Tab (no cookies or history shared with the browser, and
+     * nothing left behind) when the browser that would open it supports one; otherwise a normal tab.
+     * androidx.browser 1.9's `setEphemeralBrowsingEnabled` needs compileSdk 36, so this sends the same
+     * extra and makes the same support check (`CustomTabsClient.isEphemeralBrowsingSupported`) itself.
+     */
+    fun openEphemeral(context: Context, url: String, darkTheme: Boolean = true) {
+        val intent = builder(darkTheme).build()
+        val browser = runCatching { CustomTabsClient.getPackageName(context, null) }.getOrNull()
+        if (browser != null && supportsEphemeral(context, browser)) {
+            intent.intent.setPackage(browser)
+            intent.intent.putExtra(EXTRA_ENABLE_EPHEMERAL_BROWSING, true)
+        }
+        launch(context, Uri.parse(url), intent)
+    }
+
+    /** `androidx.browser.customtabs.CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING` (browser 1.9). */
+    internal const val EXTRA_ENABLE_EPHEMERAL_BROWSING = "androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING"
+
+    /** `androidx.browser.customtabs.CustomTabsService.CATEGORY_EPHEMERAL_BROWSING` (browser 1.9). */
+    internal const val CATEGORY_EPHEMERAL_BROWSING = "androidx.browser.customtabs.category.EphemeralBrowsing"
+
+    /** Same as browser 1.9's `CustomTabsClient.isEphemeralBrowsingSupported`: the browser's Custom Tabs service declares the category. */
+    private fun supportsEphemeral(context: Context, packageName: String): Boolean = runCatching {
+        context.packageManager
+            .queryIntentServices(Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION), PackageManager.GET_RESOLVED_FILTER)
+            .any { it.serviceInfo?.packageName == packageName && it.filter?.hasCategory(CATEGORY_EPHEMERAL_BROWSING) == true }
+    }.getOrDefault(false)
+
+    private fun builder(darkTheme: Boolean): CustomTabsIntent.Builder {
         val toolbar = if (darkTheme) 0xFF080808.toInt() else 0xFFF6F5F1.toInt()
         val params = CustomTabColorSchemeParams.Builder().setToolbarColor(toolbar).setNavigationBarColor(toolbar).build()
-        val intent = CustomTabsIntent.Builder()
+        return CustomTabsIntent.Builder()
             .setDefaultColorSchemeParams(params)
             .setColorScheme(if (darkTheme) CustomTabsIntent.COLOR_SCHEME_DARK else CustomTabsIntent.COLOR_SCHEME_LIGHT)
             .setShowTitle(true)
-            .build()
+    }
+
+    private fun launch(context: Context, uri: Uri, intent: CustomTabsIntent) {
         try {
             intent.launchUrl(context, uri)
         } catch (_: ActivityNotFoundException) {

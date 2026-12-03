@@ -2,11 +2,48 @@ import Foundation
 
 /// The admin endpoints. Admin uses its own session cookie (`yard_a`, SameSite=Strict, set by
 /// password + authenticator sign-in), separate from the shopper (`yard_s`) and brand (`yard_b`)
-/// sessions. Requests go through `APIClient.shared` (same `X-Yard-Client: 2`, Origin and JSON headers,
-/// same cookie store); each one is marked as a first-party request to the Yard site so the strict
-/// cookie is sent.
+/// sessions. Requests are built by `APIClient.shared` (same `X-Yard-Client: 2`, Origin and JSON
+/// headers) but sent through Admin's own `session`: an ephemeral URLSession whose cookie jar is in
+/// memory only and which has no URL cache. So the admin cookie is never written to disk (it is not
+/// in `HTTPCookieStorage.shared`) and no admin response is cached; Admin asks for sign-in again
+/// after the app restarts. Each request is marked as a first-party request to the Yard site so
+/// the strict cookie is sent.
 enum AdminAPI {
     private static var api: APIClient { APIClient.shared }
+
+    /// Admin's transport configuration: ephemeral (its cookie jar is in memory only, never
+    /// `HTTPCookieStorage.shared`), no URLCache, always from the network.
+    private static let configuration: URLSessionConfiguration = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        config.waitsForConnectivity = false
+        return config
+    }()
+
+    static let session = URLSession(configuration: configuration)
+
+    /// Admin's cookie jar: the one the session itself uses (ephemeral, in memory only).
+    static var cookies: HTTPCookieStorage? { session.configuration.httpCookieStorage }
+
+    /// Deletes the admin session cookie (`yard_a` / `__Host-yard_a`) locally, from Admin's jar and
+    /// from the shared jar (where builds before this one kept it). Every other cookie stays.
+    static func forgetSessionCookie() {
+        if let cookies { YardCookies.delete(named: YardCookies.adminNames, from: cookies) }
+        YardCookies.delete(named: YardCookies.adminNames, from: HTTPCookieStorage.shared)
+    }
+
+    /// One path segment: percent-encodes everything outside the path characters, `/` included, so
+    /// an id can never reach another endpoint.
+    static func pathSegment(_ id: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#%")
+        return id.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
 
     // MARK: Transport
 
@@ -27,10 +64,11 @@ enum AdminAPI {
     private static func data(_ method: HTTPMethod, _ path: String, query: [URLQueryItem], body: (any Encodable)?) async throws -> Data {
         var request = try api.makeRequest(method, path, query: query, body: body)
         request.mainDocumentURL = Config.baseURL
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         _ = await api.attest(&request)
         let result: (Data, URLResponse)
         do {
-            result = try await api.session.data(for: request)
+            result = try await session.data(for: request)
         } catch {
             throw APIError.network(error)
         }
@@ -44,7 +82,7 @@ enum AdminAPI {
     }
 
     private static func escaped(_ id: String) -> String {
-        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        pathSegment(id)
     }
 
     // MARK: Session
@@ -65,9 +103,11 @@ enum AdminAPI {
         try await send(.post, "/api/auth/reauth", query: [URLQueryItem(name: "as", value: "admin")], body: ["code": code])
     }
 
-    /// POST /api/auth/sign-out?actor=admin (the shopper and brand sessions stay).
+    /// POST /api/auth/sign-out?actor=admin (the shopper and brand sessions stay), then deletes the
+    /// admin cookie locally whatever the server answered (offline, 5xx, …).
     static func signOut() async {
         try? await send(.post, "/api/auth/sign-out", query: [URLQueryItem(name: "actor", value: "admin")])
+        forgetSessionCookie()
     }
 
     // MARK: Home
@@ -113,13 +153,14 @@ enum AdminAPI {
             URLQueryItem(name: "brandId", value: brandId),
         ], body: nil)
         request.mainDocumentURL = Config.baseURL
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         let body = ProfilePhotoAPI.multipartBody(jpeg: jpeg, boundary: boundary)
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(String(body.count), forHTTPHeaderField: "Content-Length")
         request.timeoutInterval = 90
         let result: (Data, URLResponse)
         do {
-            result = try await api.session.upload(for: request, from: body)
+            result = try await session.upload(for: request, from: body)
         } catch {
             throw APIError.network(error)
         }

@@ -45,15 +45,15 @@ struct YardApp: App {
                     YouRegion.restore(into: cart)
                 }
                 .onOpenURL { url in
-                    // yard://admin/complete: the website admin sign-in coming back (ignored when
-                    // no sign-in is waiting). Never the generic admin link or a route.
+                    // yard://admin/complete is accepted only from the admin sign-in's own web
+                    // session (AdminWebAuthSession), never as a link from outside: ignore it here.
                     if AdminEligibility.isAdminHandoff(url) {
-                        Task { @MainActor in await AdminStore.shared.completeWebSignIn(url) }
                         return
                     }
-                    // yard://admin opens Yard Admin's sign-in (admins are separate accounts).
+                    // yard://admin shows a neutral sign-in screen; nothing opens until its button
+                    // is tapped (admins are separate accounts).
                     if AdminEligibility.isAdminLink(url) {
-                        AdminStore.shared.present()
+                        AdminStore.shared.present(startSignIn: false)
                         return
                     }
                     // Studio links (yard://studio/…) open Studio mode when this account has a brand.

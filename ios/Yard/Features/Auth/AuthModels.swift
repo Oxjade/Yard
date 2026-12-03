@@ -251,25 +251,43 @@ struct AuthOAuthCompletion: Equatable {
 
 /// When the shopper sign-in offers "Sign in to Yard Admin" (unit-tested). Only after the server
 /// refused a Yard team account: a social sign-in ending in `result=team_account`, or the shopper
-/// password sign-in (POST /api/auth/sign-in, actor shopper) answering 403 `forbidden`
-/// (src/server/auth/identity.ts assertEligible). A magic-link request never says (the server
+/// password sign-in (POST /api/auth/sign-in, actor shopper) answering with the code `team_account`,
+/// or (older servers) 403 `forbidden` carrying the team-account sentence
+/// (src/server/auth/identity.ts assertEligible). Any other 403 (a suspended account, a brand
+/// account with no membership, …) never offers it. A magic-link request never says (the server
 /// answers the same for every address), so it never offers it. Mirrors AuthModels.kt.
 enum TeamAccountRefusal {
     static let oauthResult = "team_account"
+    /// The error code a server that names team accounts sends.
+    static let errorCode = "team_account"
+    /// The words of the older 403 `forbidden` for a team account (compared without case, either apostrophe).
+    static let sentence = "This account can't shop on Yard. Use the Control Center instead."
 
     /// A social sign-in's `result`.
     static func fromOAuthResult(_ result: String?) -> Bool {
         result == oauthResult
     }
 
-    /// The shopper password sign-in's status and error code.
-    static func fromPasswordSignIn(status: Int, code: String) -> Bool {
-        status == 403 && code == "forbidden"
+    /// The shopper password sign-in's status, error code and message.
+    static func fromPasswordSignIn(status: Int, code: String, message: String?) -> Bool {
+        if code == errorCode { return true }
+        return status == 403 && code == "forbidden" && isTeamAccountSentence(message)
+    }
+
+    /// True when `message` is the team-account refusal's sentence.
+    static func isTeamAccountSentence(_ message: String?) -> Bool {
+        guard let message else { return false }
+        func normal(_ s: String) -> String {
+            s.replacingOccurrences(of: "\u{2019}", with: "'")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+        }
+        return normal(message) == normal(sentence)
     }
 
     /// The error the shopper password sign-in threw.
     static func fromPasswordSignIn(_ error: Error) -> Bool {
         guard let api = error as? APIError else { return false }
-        return fromPasswordSignIn(status: api.status, code: api.code)
+        return fromPasswordSignIn(status: api.status, code: api.code, message: api.message)
     }
 }

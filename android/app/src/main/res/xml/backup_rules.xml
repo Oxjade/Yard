@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older (android:fullBackupContent). Backups are off (allowBackup="false"); this
+     also keeps the preferences file with the sign-in cookies (yard.xml) out if they are ever turned on. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="yard.xml" />
+</full-backup-content>

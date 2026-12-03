@@ -272,10 +272,10 @@ fun RootView(container: AppContainer) {
         studio.sessionChanged()
         studio.resolvePendingLink()
     }
-    // Admin: drop or reload the admin profile when who is signed in changes.
+    // Admin: a shopper's session ending signs Admin out too. A shopper signing in never loads an
+    // admin profile (Admin opens only through its own sign-in).
     LaunchedEffect(session.shopper?.id ?: "signed-out", session.hasLoaded) {
         admin.sessionChanged()
-        if (session.isSignedIn) admin.refresh()
     }
     // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out).
     LaunchedEffect(session.shopper?.id ?: "signed-out") {

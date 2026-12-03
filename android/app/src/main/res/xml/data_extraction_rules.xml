@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: what may leave the phone in a cloud backup or a device-to-device transfer.
+     The app's preferences file (yard.xml) holds the sign-in cookies (PersistentCookieJar): never
+     copied, so a session can't move to another phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="yard.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="yard.xml" />
+    </device-transfer>
+</data-extraction-rules>

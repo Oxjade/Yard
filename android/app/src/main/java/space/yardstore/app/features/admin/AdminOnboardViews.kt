@@ -1,7 +1,10 @@
 package space.yardstore.app.features.admin
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -359,7 +362,7 @@ class AdminFromWebsiteModel(private val store: AdminStore?, preview: WebsiteScan
 @Composable
 fun AdminFromWebsiteView() {
     val admin = LocalAdminStore.current
-    val model: AdminFromWebsiteModel = viewModel(key = "admin-from-website") { AdminFromWebsiteModel(admin) }
+    val model: AdminFromWebsiteModel = viewModel(key = adminModelKey("admin-from-website", admin)) { AdminFromWebsiteModel(admin) }
     AdminFromWebsiteScreen(model)
 }
 
@@ -602,7 +605,7 @@ class AdminByHandModel(private val store: AdminStore?, previewCategories: List<S
 fun AdminByHandView() {
     val admin = LocalAdminStore.current
     val studio = LocalStudioStore.current
-    val model: AdminByHandModel = viewModel(key = "admin-by-hand") { AdminByHandModel(admin) }
+    val model: AdminByHandModel = viewModel(key = adminModelKey("admin-by-hand", admin)) { AdminByHandModel(admin) }
     LaunchedEffect(model) { if (model.categories.isEmpty()) runCatching { model.categories = studio.categories() } }
     AdminByHandScreen(model)
 }
@@ -741,7 +744,7 @@ class AdminFoundingModel(private val store: AdminStore?, preview: List<FoundingB
 fun AdminFoundingBrandsView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
-    val model: AdminFoundingModel = viewModel(key = "admin-founding") { AdminFoundingModel(admin) }
+    val model: AdminFoundingModel = viewModel(key = adminModelKey("admin-founding", admin)) { AdminFoundingModel(admin) }
     val depth = nav.stack.size
     LaunchedEffect(model, depth) { model.load() }
     AdminFoundingBrandsScreen(model)
@@ -848,15 +851,28 @@ class AdminClaimLinkModel(private val store: AdminStore?, val brandId: String, u
 @Composable
 fun AdminClaimLinkView(brandId: String, url: String?, sentTo: String?) {
     val admin = LocalAdminStore.current
-    val model: AdminClaimLinkModel = viewModel(key = "admin-claim-$brandId") { AdminClaimLinkModel(admin, brandId, url).also { m -> sentTo?.let { m.email = it } } }
+    val model: AdminClaimLinkModel = viewModel(key = adminModelKey("admin-claim-$brandId", admin)) { AdminClaimLinkModel(admin, brandId, url).also { m -> sentTo?.let { m.email = it } } }
     LaunchedEffect(model) { model.load() }
     AdminClaimLinkScreen(model)
 }
 
-internal fun copyText(context: Context, label: String, text: String) {
+/**
+ * Copies [text]. A [sensitive] clip (a claim link) is marked so Android 13+ hides it from the
+ * clipboard preview and keyboards' suggestions (ClipDescription.EXTRA_IS_SENSITIVE; the same key
+ * by name before API 33, which some keyboards honour).
+ */
+internal fun copyText(context: Context, label: String, text: String, sensitive: Boolean = false) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    if (sensitive) {
+        clip.description.extras = PersistableBundle().apply { putBoolean(sensitiveClipKey(), true) }
+    }
+    cm.setPrimaryClip(clip)
 }
+
+/** The extra that marks a clip sensitive. */
+internal fun sensitiveClipKey(sdk: Int = Build.VERSION.SDK_INT): String =
+    if (sdk >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE else "android.content.extra.IS_SENSITIVE"
 
 internal fun shareText(context: Context, subject: String, text: String) {
     val send = Intent(Intent.ACTION_SEND).apply {
@@ -914,7 +930,7 @@ internal fun AdminClaimLinkScreen(model: AdminClaimLinkModel) {
                         Text(url, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                             YardButton("Copy link", icon = Icons.Outlined.ContentCopy, style = YardButtonStyle.Secondary, modifier = Modifier.weight(1f)) {
-                                copyText(context, "Claim link", url)
+                                copyText(context, "Claim link", url, sensitive = true)
                                 haptics.success()
                                 toast.show("Link copied", Toast.Style.Success)
                             }

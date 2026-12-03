@@ -40,9 +40,10 @@ enum AuthCookieBridge {
         return domain == host || host.hasSuffix("." + domain)
     }
 
-    /// The app's cookies for the API host (guest cart, the OAuth binding cookie, …).
+    /// The app's cookies for the API host (guest cart, the OAuth binding cookie, …), never the admin
+    /// or brand session (`YardCookies.isWebViewExcluded`): the shopper's web view gets neither.
     static func appCookies() -> [HTTPCookie] {
-        HTTPCookieStorage.shared.cookies(for: Config.baseURL) ?? []
+        YardCookies.webViewShareable(HTTPCookieStorage.shared.cookies(for: Config.baseURL) ?? [])
     }
 
     static func setCookies(_ cookies: [HTTPCookie], in store: WKHTTPCookieStore) async {
@@ -63,12 +64,12 @@ enum AuthCookieBridge {
         }
     }
 
-    /// Copies the web view's API-host cookies into the app's jar. Returns true when a shopper
-    /// session cookie (`yard_s` / `__Host-yard_s`) came across.
+    /// Copies the web view's API-host cookies into the app's jar, never an admin or brand session
+    /// cookie. Returns true when a shopper session cookie (`yard_s` / `__Host-yard_s`) came across.
     @discardableResult
     static func importCookies(_ cookies: [HTTPCookie]) -> Bool {
         var gotSession = false
-        for cookie in cookies where belongsToAPI(cookie) {
+        for cookie in YardCookies.webViewShareable(cookies) where belongsToAPI(cookie) {
             HTTPCookieStorage.shared.setCookie(cookie)
             if cookie.name == "yard_s" || cookie.name == "__Host-yard_s" {
                 gotSession = true

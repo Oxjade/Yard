@@ -207,22 +207,37 @@ object AuthOAuthResult {
 /**
  * When the shopper sign-in offers "Sign in to Yard Admin" (unit-tested). Only after the server
  * refused a Yard team account: a social sign-in ending in `result=team_account`, or the shopper
- * password sign-in (POST /api/auth/sign-in, actor shopper) answering 403 `forbidden`
- * (src/server/auth/identity.ts assertEligible). A magic-link request never says (the server
- * answers the same for every address), so it never offers it. Mirrors AuthModels.swift.
+ * password sign-in (POST /api/auth/sign-in, actor shopper) answering with the code `team_account`,
+ * or (older servers) 403 `forbidden` carrying the team-account sentence
+ * (src/server/auth/identity.ts assertEligible). Any other 403 (a suspended account, a brand account
+ * with no membership, …) never offers it. A magic-link request never says (the server answers the
+ * same for every address), so it never offers it. Mirrors AuthModels.swift.
  */
 object TeamAccountRefusal {
     const val OAUTH_RESULT = "team_account"
 
+    /** The error code a server that names team accounts sends. */
+    const val ERROR_CODE = "team_account"
+
+    /** The words of the older 403 `forbidden` for a team account (compared without case, either apostrophe). */
+    const val SENTENCE = "This account can't shop on Yard. Use the Control Center instead."
+
     /** A social sign-in's `result`. */
     fun fromOAuthResult(result: String?): Boolean = result == OAUTH_RESULT
 
-    /** The shopper password sign-in's status and error code. */
-    fun fromPasswordSignIn(status: Int, code: String): Boolean = status == 403 && code == "forbidden"
+    /** The shopper password sign-in's status, error code and message. */
+    fun fromPasswordSignIn(status: Int, code: String, message: String?): Boolean =
+        code == ERROR_CODE || (status == 403 && code == "forbidden" && isTeamAccountSentence(message))
+
+    /** True when [message] is the team-account refusal's sentence. */
+    fun isTeamAccountSentence(message: String?): Boolean {
+        fun normal(s: String) = s.replace('\u2019', '\'').trim().lowercase()
+        return message != null && normal(message) == normal(SENTENCE)
+    }
 
     /** The error the shopper password sign-in threw. */
     fun fromPasswordSignIn(error: Throwable): Boolean {
         val api = error as? APIError ?: return false
-        return fromPasswordSignIn(api.status, api.code)
+        return fromPasswordSignIn(api.status, api.code, api.message)
     }
 }

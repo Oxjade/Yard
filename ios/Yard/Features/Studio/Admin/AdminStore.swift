@@ -30,7 +30,9 @@ final class AdminStore {
     }
 
     private(set) var webSignIn: WebSignIn = .idle
-    /// The sign-in screen should open the website right away (set by `present`, taken by the screen).
+    /// The sign-in screen should open the website right away: only after the shopper sign-in refused
+    /// a team account and the person tapped "Sign in to Yard Admin" (`present(startSignIn: true)`).
+    /// `yard://admin` never sets it.
     private(set) var startRequested: Bool = false
     /// The PKCE verifier of the sign-in in flight: in memory only, dropped after one use.
     @ObservationIgnored private var pendingVerifier: String?
@@ -39,8 +41,10 @@ final class AdminStore {
     private(set) var dataVersion: Int = 0
 
     init(defaults: UserDefaults = .standard) {
-        // Nothing about Admin is kept on the phone: clear the email an earlier build saved.
+        // Nothing about Admin is kept on the phone: clear the email an earlier build saved, and the
+        // admin cookie earlier builds kept in the shared (on-disk) cookie jar.
         defaults.removeObject(forKey: "yard.admin.email")
+        YardCookies.delete(named: YardCookies.adminNames, from: HTTPCookieStorage.shared)
     }
 
     var isSignedIn: Bool { profile != nil }
@@ -66,24 +70,35 @@ final class AdminStore {
         }
     }
 
-    /// The admin session ended (sign-out, or a 401 from an admin call).
+    /// The admin session ended (sign-out, or a 401 from an admin call): forget it locally, the
+    /// admin cookie included.
     func sessionEnded() {
         profile = nil
         path = []
+        AdminAPI.forgetSessionCookie()
     }
 
+    /// Signs out of Admin on the server, and always locally (even when the server can't be reached).
     func signOut() async {
         await AdminAPI.signOut()
         sessionEnded()
     }
 
-    /// Opens Admin. Without an admin session the sign-in screen shows and opens the Control Center
-    /// sign-in on the website right away.
-    func present() {
+    /// The shopper signed out: Admin signs out too, and closes.
+    func shopperSignedOut() async {
+        cancelWebSignIn()
+        await signOut()
+        isPresented = false
+    }
+
+    /// Opens Admin. Without an admin session the sign-in screen shows; it opens the website sign-in
+    /// only when the person taps its button, or with `startSignIn` (they already tapped "Sign in to
+    /// Yard Admin"). `yard://admin` calls this with `startSignIn: false`.
+    func present(startSignIn: Bool = false) {
         path = []
         if profile == nil && webSignIn != .waiting && webSignIn != .exchanging {
             webSignIn = .idle
-            startRequested = true
+            startRequested = startSignIn
         }
         isPresented = true
     }
@@ -110,8 +125,15 @@ final class AdminStore {
         let session = AdminWebAuthSession()
         webSession = session
         do {
-            let callback = try await session.run(url)
-            await completeWebSignIn(callback)
+            let callbackURL = try await session.run(url)
+            // A newer sign-in replaced this one: leave its state alone.
+            guard webSession === session else { return }
+            // The browser session is over: its verifier goes with it, whatever it ended on.
+            let spent = pendingVerifier
+            pendingVerifier = nil
+            webSession = nil
+            await finishWebSignIn(callbackURL, verifier: spent)
+            return
         } catch {
             // A newer sign-in replaced this one: leave its state alone.
             guard webSession === session else { return }
@@ -128,12 +150,15 @@ final class AdminStore {
         if webSession === session { webSession = nil }
     }
 
-    /// `yard://admin/complete…` came back (from the web session, or opened as a link). Ignored when
-    /// no sign-in is waiting (the verifier is used once). On success exchanges the code and opens
-    /// Admin Home; otherwise the sign-in screen shows why.
-    func completeWebSignIn(_ url: URL) async {
-        guard let callback = AdminHandoffCallback.parse(url), let verifier = pendingVerifier else { return }
-        pendingVerifier = nil
+    /// The web session ended on `url` (its completion handler only: a `yard://admin/complete` link
+    /// opened from outside the app never gets here). `verifier` is the sign-in's, already dropped
+    /// from the store. On success exchanges the code and opens Admin Home; otherwise the sign-in
+    /// screen shows the app's own words for why.
+    func finishWebSignIn(_ url: URL, verifier: String?) async {
+        guard let verifier, let callback = AdminHandoffCallback.parse(url) else {
+            webSignIn = .failed(AdminHandoff.fallbackMessage)
+            return
+        }
         guard callback.isSuccess, let code = callback.code else {
             webSignIn = .failed(callback.failureMessage)
             return
@@ -150,7 +175,7 @@ final class AdminStore {
                 isPresented = true
             }
         } catch let error as APIError where error.status == 400 || error.code == "invalid_code" {
-            webSignIn = .failed(AdminHandoff.failureMessage(result: "expired", serverMessage: nil))
+            webSignIn = .failed(AdminHandoff.failureMessage(result: "expired"))
         } catch {
             webSignIn = .failed(APIError.message(for: error))
         }
@@ -185,7 +210,8 @@ final class AdminStore {
 }
 
 /// How Admin is reached (unit-tested). No switch shows anywhere: Admin opens only from
-/// `yard://admin`, and only past the admin sign-in (password + authenticator code).
+/// `yard://admin` (a neutral sign-in screen; nothing opens until its button is tapped), and only
+/// past the admin sign-in (password + authenticator code).
 enum AdminEligibility {
     /// `yard://admin` (and `yard://studio/admin`) opens the Admin sign-in. Never the sign-in
     /// hand-off `yard://admin/complete` (`isAdminHandoff`).
@@ -196,7 +222,8 @@ enum AdminEligibility {
         return parts.first == "admin" || (parts.first == "studio" && parts.dropFirst().first == "admin")
     }
 
-    /// `yard://admin/complete…`: the website admin sign-in coming back (`AdminStore.completeWebSignIn`).
+    /// `yard://admin/complete…`: the website admin sign-in coming back. Only accepted from the web
+    /// session (`AdminStore.finishWebSignIn`); opened as a link it is ignored.
     static func isAdminHandoff(_ url: URL) -> Bool {
         AdminHandoffCallback.matches(url)
     }
@@ -233,6 +260,36 @@ private struct AdminPresenter: ViewModifier {
                 AdminRootView()
                     .environment(admin)
                     .yardToastHost(toast)
+                    .adminPrivacyCover()
             }
+    }
+}
+
+extension View {
+    /// Hides Admin behind a plain cover whenever the scene isn't active (the app switcher's
+    /// snapshot, Control Centre pulled down), so payouts, users and claim links don't show there.
+    @MainActor
+    func adminPrivacyCover() -> some View {
+        modifier(AdminPrivacyCover())
+    }
+}
+
+@MainActor
+private struct AdminPrivacyCover: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if scenePhase != .active {
+                ZStack {
+                    Color.yard.bg
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(Color.yard.ink2)
+                }
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+            }
+        }
     }
 }

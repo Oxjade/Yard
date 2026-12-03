@@ -6,15 +6,18 @@ enum Config {
     static let productionBaseURL = URL(string: "https://yardstore.space")!
 
     /// UserDefaults key for a development override, e.g. `http://192.168.1.20:3000`.
-    /// Set it from a debug menu or `defaults write`; leave unset for production.
+    /// Set it from a debug menu or `defaults write`; leave unset for production. Debug builds
+    /// only: a release build always talks to production.
     static let baseURLOverrideKey = "yard.baseURLOverride"
 
-    /// The base URL in use (the override when one is set and valid, else production).
+    /// The base URL in use (debug builds: the override when one is set and valid; else production).
     static var baseURL: URL {
+        #if DEBUG
         if let raw = UserDefaults.standard.string(forKey: baseURLOverrideKey),
            let url = URL(string: raw), url.scheme != nil, url.host != nil {
             return url
         }
+        #endif
         return productionBaseURL
     }
 

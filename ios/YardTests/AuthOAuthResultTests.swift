@@ -81,11 +81,22 @@ final class AuthOAuthResultTests: XCTestCase {
             XCTAssertFalse(TeamAccountRefusal.fromOAuthResult(result), result)
         }
         XCTAssertFalse(TeamAccountRefusal.fromOAuthResult(nil))
-        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden"))
-        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "suspended"))
-        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "csrf"))
-        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "forbidden"))
-        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "unauthorized"))
+        let sentence = "This account can't shop on Yard. Use the Control Center instead."
+        // A server that names team accounts.
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "team_account", message: "Anything"))
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "team_account", message: nil))
+        // Older servers: 403 forbidden only with the team-account sentence (either apostrophe).
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden", message: sentence))
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden", message: "This account can\u{2019}t shop on Yard. Use the Control Center instead."))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden", message: nil))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden", message: "This account isn't a member of any brand on Yard. Ask the brand's owner for an invite."))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "forbidden", message: "This account is suspended."))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "suspended", message: sentence))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 403, code: "csrf", message: sentence))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "forbidden", message: sentence))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(status: 401, code: "unauthorized", message: sentence))
+        XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 403, code: "forbidden", message: "This account is suspended.")))
+        XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 403, code: "team_account", message: "x")))
         XCTAssertTrue(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 403, code: "forbidden", message: "This account can't shop on Yard. Use the Control Center instead.")))
         XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(APIError(status: 429, code: "rate_limited", message: "Too many attempts.")))
         XCTAssertFalse(TeamAccountRefusal.fromPasswordSignIn(URLError(.timedOut)))

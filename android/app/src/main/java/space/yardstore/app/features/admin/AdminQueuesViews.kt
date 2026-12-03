@@ -151,7 +151,7 @@ class AdminReviewModel(private val store: AdminStore?, preview: List<AdminOnboar
 @Composable
 fun AdminBrandReviewView() {
     val admin = LocalAdminStore.current
-    val model: AdminReviewModel = viewModel(key = "admin-review") { AdminReviewModel(admin) }
+    val model: AdminReviewModel = viewModel(key = adminModelKey("admin-review", admin)) { AdminReviewModel(admin) }
     LaunchedEffect(model) { model.load() }
     AdminBrandReviewScreen(model)
 }
@@ -252,7 +252,7 @@ class AdminSupportModel(private val store: AdminStore?, preview: SupportList? = 
 fun AdminSupportView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
-    val model: AdminSupportModel = viewModel(key = "admin-support") { AdminSupportModel(admin) }
+    val model: AdminSupportModel = viewModel(key = adminModelKey("admin-support", admin)) { AdminSupportModel(admin) }
     val depth = nav.stack.size
     LaunchedEffect(model, depth) { model.load() }
     AdminSupportScreen(model)
@@ -500,7 +500,7 @@ class AdminUsersModel(private val store: AdminStore?, preview: List<AdminUser>? 
 @Composable
 fun AdminUsersView() {
     val admin = LocalAdminStore.current
-    val model: AdminUsersModel = viewModel(key = "admin-users") { AdminUsersModel(admin) }
+    val model: AdminUsersModel = viewModel(key = adminModelKey("admin-users", admin)) { AdminUsersModel(admin) }
     LaunchedEffect(model.query) { delay(350); model.search() }
     AdminUsersScreen(model)
 }
@@ -592,7 +592,7 @@ class AdminUserModel(private val store: AdminStore?, val id: String, preview: Si
 @Composable
 fun AdminUserView(id: String) {
     val admin = LocalAdminStore.current
-    val model: AdminUserModel = viewModel(key = "admin-user-$id") { AdminUserModel(admin, id) }
+    val model: AdminUserModel = viewModel(key = adminModelKey("admin-user-$id", admin)) { AdminUserModel(admin, id) }
     LaunchedEffect(model) { model.load() }
     AdminUserScreen(model)
 }
