@@ -276,6 +276,16 @@ if (!CHILD) {
       assert.deepEqual(ids(pickCourierTiers(rates)), ["kwik", null], "the cheapest is also the fastest: one option")
       const slowCheap = [rate("gigl", 200_000, [3, 5]), rate("kwik", 263_375, [1, 1]), rate("dhl", 1_200_000, [1, 2])]
       assert.deepEqual(ids(pickCourierTiers(slowCheap)), ["gigl", "kwik"])
+      // The live Lagos → Abuja quote (2026-12-03): Fez Self Pick-up (drop-off, ₦3,655, 24 h) must not win.
+      const live = [
+        { courierId: "fez_self", courierName: "Fez (Self Pick-up)", amountMinor: 365_500, transitDays: [1, 1] as [number, number], serviceType: "dropoff" },
+        { courierId: "speedaf", courierName: "Speedaf Express", amountMinor: 726_586, transitDays: [8, 11] as [number, number], serviceType: "pickup" },
+        { courierId: "fez", courierName: "Fez delivery", amountMinor: 726_586, transitDays: [5, 8] as [number, number], serviceType: "pickup" },
+        { courierId: "gigl", courierName: "GIG Logistics", amountMinor: 748_815, transitDays: [3, 6] as [number, number], serviceType: "pickup" },
+        { courierId: "kwik", courierName: "Kwikpik", amountMinor: 1_006_800, transitDays: [1, 4] as [number, number], serviceType: "pickup" },
+      ]
+      assert.deepEqual(ids(pickCourierTiers(live)), ["fez", "kwik"], "door to door only; the tie goes to the faster")
+      assert.deepEqual(ids(pickCourierTiers([{ ...live[0], serviceType: null }, live[3]])), ["gigl", null], "a self pick-up name is dropped even without a service type")
     })
     it("ties: the cheaper among equally fast, the faster among equally cheap", () => {
       assert.deepEqual(ids(pickCourierTiers([rate("a", 300_000, [2, 3]), rate("b", 300_000, [1, 2]), rate("c", 500_000, [1, 1]), rate("d", 450_000, [1, 1])])), ["b", "d"])

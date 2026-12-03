@@ -179,7 +179,15 @@ export function courierDelivery<T extends { service: string; available: boolean 
 /* ---------- Yard picks the courier ---------- */
 
 /** What picking reads from a rate (CourierRate has all of it). */
-export type PickableRate = { courierId: string; courierName: string; amountMinor: number; transitDays: [number, number] | null }
+export type PickableRate = { courierId: string; courierName: string; amountMinor: number; transitDays: [number, number] | null; serviceType?: string | null }
+
+/**
+ * Whether a rate is door to door: the courier collects from the brand and delivers to the buyer.
+ * Drop-off services (the brand takes the parcel to a station) and self pick-up services (the buyer
+ * collects from a station, e.g. "Fez (Self Pick-up)") are never offered: Yard promises delivery.
+ */
+export const doorToDoor = (r: Pick<PickableRate, "courierName" | "serviceType">) =>
+  (r.serviceType ?? "").trim().toLowerCase() !== "dropoff" && !/self[\s-]*pick[\s-]*up|drop[\s-]*off/i.test(r.courierName)
 
 /**
  * YARD_COURIER_EXCLUDE: couriers Yard never offers, by id or name ("gigl, DHL Express"). Entries are
@@ -223,11 +231,12 @@ const sameSpeed = (a: PickableRate, b: PickableRate) => !fasterThan(a, b) && !fa
  *  - **standard**: the cheapest rate (a tie goes to the faster ETA, then the provider's order);
  *  - **express**: the fastest rate by its ETA (a tie goes to the cheaper), offered only when it is
  *    a different rate and really faster than standard (both ETAs known, express arrives sooner).
- * Couriers on the exclude list (YARD_COURIER_EXCLUDE) are dropped first. Pure: same rates in, same
+ * Drop-off and self pick-up services, and couriers on the exclude list (YARD_COURIER_EXCLUDE), are
+ * dropped first. Pure: same rates in, same
  * picks out, so a held quote always shows the same two options.
  */
 export function pickCourierTiers<T extends PickableRate>(rates: readonly T[], exclude: readonly string[] = []): { standard: T | null; express: T | null } {
-  const usable = rates.filter((r) => Number.isSafeInteger(r.amountMinor) && r.amountMinor > 0 && !courierExcluded(r, exclude))
+  const usable = rates.filter((r) => Number.isSafeInteger(r.amountMinor) && r.amountMinor > 0 && doorToDoor(r) && !courierExcluded(r, exclude))
   let standard: T | null = null
   for (const r of usable) if (!standard || r.amountMinor < standard.amountMinor || (r.amountMinor === standard.amountMinor && fasterThan(r, standard))) standard = r
   if (!standard) return { standard: null, express: null }
