@@ -18,6 +18,8 @@ import space.yardstore.app.features.orders.OrderPreviewItem
 import space.yardstore.app.features.orders.OrderShipToPreview
 import space.yardstore.app.features.orders.OrderStates
 import space.yardstore.app.features.studio.LocalStudioStore
+import space.yardstore.app.features.admin.AdminStore
+import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.studio.StudioBalance
 import space.yardstore.app.features.studio.StudioCategory
 import space.yardstore.app.features.studio.StudioConversation
@@ -224,6 +226,7 @@ object StudioFixtures {
 fun StudioHarness(enter: Boolean, content: @Composable () -> Unit) {
     val session = remember { SessionStore(APIClient.shared) }
     val studio = remember { StudioStore(APIClient.shared, session) }
+    val admin = remember { AdminStore(APIClient.shared, session) }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         session.refresh()
@@ -231,7 +234,7 @@ fun StudioHarness(enter: Boolean, content: @Composable () -> Unit) {
         if (enter) studio.enter() else studio.leave()
         ready = true
     }
-    CompositionLocalProvider(LocalSessionStore provides session, LocalStudioStore provides studio) {
+    CompositionLocalProvider(LocalSessionStore provides session, LocalStudioStore provides studio, LocalAdminStore provides admin) {
         if (ready) content()
     }
 }

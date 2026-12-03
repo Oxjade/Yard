@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -110,6 +112,8 @@ fun StudioTextField(
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
     imeAction: ImeAction = ImeAction.Done,
     singleLine: Boolean = true,
+    /** Hide what's typed (passwords, authenticator codes). */
+    password: Boolean = false,
     onImeAction: () -> Unit = {},
 ) {
     val bg = if (onColor) Color.yard.onPhoto else Color.yard.surface2
@@ -124,6 +128,7 @@ fun StudioTextField(
             singleLine = singleLine,
             textStyle = textStyle.copy(color = fg),
             cursorBrush = SolidColor(fg),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = false, keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = KeyboardActions(onAny = { onImeAction() }),
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },

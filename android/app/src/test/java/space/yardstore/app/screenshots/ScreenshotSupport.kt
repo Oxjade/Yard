@@ -127,6 +127,7 @@ object FakeYardBackend {
         val url = request.requestUrl ?: return notFound
         val path = url.encodedPath
         if (path.startsWith("/api/studio/")) return studio(path, url)
+        if (path.startsWith("/api/admin/")) return AdminFixtures.respond(path) ?: notFound
         return when {
             path == "/api/session" -> json(Session(shopper = PreviewFixtures.shopper.copy(brands = sessionBrands)))
             path == "/api/cart" -> json(cart)

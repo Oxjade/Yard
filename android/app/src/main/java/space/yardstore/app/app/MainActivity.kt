@@ -141,6 +141,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(url: String) {
+        // yard://admin: Yard Admin (the first admin sign-in on a phone starts here; later the switch shows).
+        if (AppLinkRouting.isAdminLink(url)) {
+            container.admin.open()
+            return
+        }
         // yard://studio/… (and https://<site>/studio/…): Studio mode.
         StudioLink.parse(url)?.let { link ->
             container.studio.openLink(link)
@@ -195,6 +200,12 @@ internal object AppLinkRouting {
      * on top of a tab, or a checkout is on top of a tab (its model verifies on return from the
      * payment page and pushes the confirmation itself).
      */
+    /** `yard://admin` (with or without a path or query): open Yard Admin, or its sign-in. */
+    fun isAdminLink(url: String): Boolean {
+        val u = url.trim().lowercase()
+        return u == "yard://admin" || u.startsWith("yard://admin/") || u.startsWith("yard://admin?")
+    }
+
     fun isDuplicateConfirmation(link: Route?, tabTops: Collection<Route?>): Boolean {
         if (link !is Route.OrderConfirmation) return false
         return link in tabTops || Route.Checkout in tabTops

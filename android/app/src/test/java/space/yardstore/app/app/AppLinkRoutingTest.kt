@@ -11,6 +11,15 @@ class AppLinkRoutingTest {
     private val view = "android.intent.action.VIEW"
     private fun emailLinks(url: String) = url.contains("/auth/magic") || url.contains("/auth/verify")
 
+    @Test fun adminLinkOpensAdmin() {
+        assertTrue(AppLinkRouting.isAdminLink("yard://admin"))
+        assertTrue(AppLinkRouting.isAdminLink("YARD://admin/"))
+        assertTrue(AppLinkRouting.isAdminLink("yard://admin?from=notes"))
+        assertFalse(AppLinkRouting.isAdminLink("yard://administrator"))
+        assertFalse(AppLinkRouting.isAdminLink("https://yardstore.space/admin"))
+        assertFalse(AppLinkRouting.isAdminLink("yard://studio/orders"))
+    }
+
     // classify
 
     @Test fun authHandoffIsNeverARoute() {

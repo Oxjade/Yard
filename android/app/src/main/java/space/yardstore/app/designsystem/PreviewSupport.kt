@@ -28,6 +28,8 @@ import space.yardstore.app.core.stores.SessionStore
 import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.features.studio.LocalStudioStore
+import space.yardstore.app.features.admin.AdminStore
+import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.studio.StudioStore
 import space.yardstore.app.designsystem.components.ToastCenter
 import space.yardstore.app.designsystem.components.YardToastHost
@@ -52,9 +54,11 @@ fun YardPreview(darkTheme: Boolean, signedIn: Boolean = true, content: @Composab
     val router = remember { Router() }
     val toast = remember { ToastCenter() }
     val studio = remember(session) { StudioStore(APIClient.shared, session) }
+    val admin = remember(session) { AdminStore(APIClient.shared, session) }
     YardTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(
             LocalStudioStore provides studio,
+            LocalAdminStore provides admin,
             LocalSessionStore provides session,
             LocalCartStore provides cart,
             LocalFollowStore provides follows,
