@@ -11,6 +11,9 @@
 name: Android release (Play)
 
 on:
+  # Releasing: push the commit to the app-release branch (git push origin mobileYard:app-release).
+  push:
+    branches: [app-release]
   workflow_dispatch:
     inputs:
       status:
@@ -81,7 +84,7 @@ jobs:
           packageName: space.yardstore.app
           releaseFiles: android/app/build/outputs/bundle/release/*.aab
           track: internal
-          status: ${{ inputs.status }}
+          status: ${{ inputs.status || 'completed' }}
 
       - name: No Play key yet
         if: env.PLAY_JSON == ''

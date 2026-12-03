@@ -10,6 +10,9 @@
 name: iOS release (TestFlight)
 
 on:
+  # Releasing: push the commit to the app-release branch (git push origin mobileYard:app-release).
+  push:
+    branches: [app-release]
   workflow_dispatch:
 
 permissions:
