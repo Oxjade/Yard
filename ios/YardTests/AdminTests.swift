@@ -150,7 +150,7 @@ final class AdminInputTests: XCTestCase {
     }
 }
 
-// MARK: - Sign-in steps and the switch
+// MARK: - Sign-in steps
 
 final class AdminSignInTests: XCTestCase {
     private func u(_ s: String) throws -> URL { try XCTUnwrap(URL(string: s)) }
@@ -276,6 +276,86 @@ final class AdminAttentionTests: XCTestCase {
 
     func testNothingNeedsAttention() {
         XCTAssertTrue(AdminAttention.items(payoutsWaiting: nil, brandsWaiting: nil, supportOpen: 0, deliveryProblems: nil, claimedNotLive: 0).isEmpty)
+    }
+}
+
+final class AdminHomeFiguresTests: XCTestCase {
+    private let week = [2, 0, 3, 1, 0, 4, 5]
+    private let ngn = AdminOverview.Sales(currency: "NGN", minor: 482_500_000)
+    private let gbp = AdminOverview.Sales(currency: "GBP", minor: 1_250_000)
+
+    func testSalesHeroIsTheThirtyDayTotalWithNoMadeUpWindows() throws {
+        // Sales come as one 30-day total: no Today/Week to pick, and the pill counts orders.
+        XCTAssertTrue(AdminHomeFigures.ranges(sales: [ngn], week: week).isEmpty)
+        let h = try XCTUnwrap(AdminHomeFigures.hero(sales: [ngn, gbp], week: week, ordersToday: 5, orders30: 38, range: .today))
+        XCTAssertEqual(h.label, "Platform sales, past 30 days")
+        XCTAssertEqual(h.value, 482_500_000)
+        XCTAssertEqual(h.currency, "NGN")
+        XCTAssertEqual(h.delta, "+15 orders past week")
+        XCTAssertEqual(h.also, [gbp])
+    }
+
+    func testWithNoSalesOrdersAreTheNumberAndCanBeWindowed() throws {
+        XCTAssertEqual(AdminHomeFigures.ranges(sales: [], week: week), StudioSalesRange.allCases)
+        let today = try XCTUnwrap(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .today))
+        XCTAssertEqual(today.value, 5)
+        XCTAssertNil(today.currency)
+        XCTAssertNil(today.delta)
+        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .week)?.value, 15)
+        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .week)?.delta, "+5 orders today")
+        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 0, orders30: 38, range: .week)?.delta, "No orders today")
+        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .month)?.value, 38)
+        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .month)?.delta, "+15 orders past week")
+    }
+
+    func testNoOverviewMeansNoHeroNumber() throws {
+        XCTAssertNil(AdminHomeFigures.hero(sales: [], week: [], ordersToday: nil, orders30: nil, range: .month))
+        XCTAssertNil(AdminHomeFigures.weekDelta([1, 2]))
+        XCTAssertEqual(AdminHomeFigures.weekDelta(Array(repeating: 0, count: 7)), "No orders past week")
+        XCTAssertEqual(AdminHomeFigures.weekDelta([0, 0, 0, 0, 0, 0, 1]), "+1 order past week")
+        XCTAssertEqual(AdminHomeFigures.weekCaption(Array(repeating: 0, count: 7)), "No orders yet this week")
+        XCTAssertEqual(AdminHomeFigures.weekCaption(week), "15 orders this week")
+    }
+
+    func testSalesAndWeekFromTheOverview() throws {
+        let json = """
+        { "accounts": { "total": 10, "today": 1 }, "brands": { "listed": 1, "pendingReview": 0, "total": 2 },
+          "orders": { "total": 9, "last30": 7, "paid30": 6 },
+          "sales30": [ { "currency": "GBP", "minor": 1250000 }, { "currency": "USD", "minor": 0 }, { "currency": "NGN", "minor": 482500000 } ],
+          "daily": [ {"day":"a","signups":0,"orders":9}, {"day":"b","signups":0,"orders":2}, {"day":"c","signups":0,"orders":0},
+                     {"day":"d","signups":0,"orders":3}, {"day":"e","signups":0,"orders":1}, {"day":"f","signups":0,"orders":0},
+                     {"day":"g","signups":0,"orders":4}, {"day":"h","signups":0,"orders":5} ] }
+        """
+        let o = try JSONDecoder().decode(AdminOverview.self, from: Data(json.utf8))
+        XCTAssertEqual(AdminHomeFigures.sales(o).map(\.currency), ["NGN", "GBP"])
+        XCTAssertEqual(AdminHomeFigures.week(o), [2, 0, 3, 1, 0, 4, 5])
+        XCTAssertTrue(AdminHomeFigures.week(nil).isEmpty)
+    }
+
+    func testQuickTilesFollowTheRolesPages() {
+        let owner = AdminPage.visible(role: "owner", permissions: ["brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose"])
+        XCTAssertEqual(AdminHomeFigures.tiles(owner), [.onboard, .payouts, .review, .support])
+        XCTAssertEqual(AdminHomeFigures.tiles(AdminPage.visible(role: "finance", permissions: [])), [.payouts])
+        XCTAssertEqual(AdminHomeFigures.tiles([.home, .onboard, .payouts, .review, .users]), [.onboard, .payouts, .review, .users])
+        XCTAssertTrue(AdminHomeFigures.tiles([.home]).isEmpty)
+        XCTAssertEqual(AdminHomeFigures.tileTitle(.onboard), "Onboard brand")
+        XCTAssertEqual(AdminHomeFigures.tileTitle(.review), "Brand review")
+    }
+
+    func testHeroCardOnlyForRealPayoutsTheRoleCanOpen() {
+        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.payouts])?.lead, "3 payouts waiting for approval")
+        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 1, pages: [.payouts])?.lead, "1 payout waiting for approval")
+        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.payouts])?.page, .payouts)
+        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: 0, pages: [.payouts]))
+        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.support]))
+        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: nil, pages: [.payouts]))
+    }
+
+    func testInitials() {
+        XCTAssertEqual(AdminHomeFigures.initials("Ada Obi"), "AO")
+        XCTAssertEqual(AdminHomeFigures.initials("  tunde "), "T")
+        XCTAssertEqual(AdminHomeFigures.initials("Ada Bisi Obi"), "AB")
+        XCTAssertEqual(AdminHomeFigures.initials(""), "A")
     }
 }
 

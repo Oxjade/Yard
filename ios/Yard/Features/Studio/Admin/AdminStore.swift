@@ -48,7 +48,7 @@ final class AdminStore {
 
     func can(_ page: AdminPage) -> Bool { pages.contains(page) }
 
-    /// Re-reads GET /api/session › admin (cheap; called when the switch's screens appear).
+    /// Re-reads GET /api/session › admin (cheap; called when Admin appears).
     func refresh() async {
         do {
             let admin = try await AdminAPI.currentAdmin()

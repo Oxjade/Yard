@@ -1,11 +1,5 @@
 import SwiftUI
 
-/// The two sides of the switch at the top of Admin and in Studio › Me.
-enum AdminSide: String, Hashable, Sendable {
-    case studio
-    case admin
-}
-
 /// Admin mode: the sign-in step when no admin session is open, else Admin Home with the pages the
 /// admin's role allows. One NavigationStack; presented full screen over Studio or the shopper app.
 @MainActor
@@ -74,32 +68,5 @@ struct AdminPageView: View {
         case .support: AdminSupportView()
         case .users: AdminUsersView()
         }
-    }
-}
-
-/// "Studio | Admin": the switch. Picking Studio closes Admin (into Studio when this account has a
-/// brand, else back to shopping).
-@MainActor
-struct AdminSideSwitch: View {
-    @Environment(AdminStore.self) private var admin
-    @Environment(StudioStore.self) private var studio
-    @State private var side: AdminSide = .admin
-
-    var body: some View {
-        SegmentedPill(selection: $side, options: [.studio, .admin]) { value in
-            switch value {
-            case .studio: return studio.canOpenStudio ? "Studio" : "Shop"
-            case .admin: return "Admin"
-            }
-        }
-        .onChange(of: side) { _, value in
-            guard value == .studio else { return }
-            Haptics.impact(.medium)
-            if studio.canOpenStudio && !studio.isInStudio {
-                studio.enterStudio()
-            }
-            admin.dismiss()
-        }
-        .accessibilityLabel(Text("Switch between Studio and Admin"))
     }
 }

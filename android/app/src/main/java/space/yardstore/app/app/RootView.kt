@@ -249,7 +249,7 @@ fun RootView(container: AppContainer) {
                 ) {
                     SellApplicationView()
                 }
-                // Admin mode: above Studio and shopping, opened from the Admin switch.
+                // Admin mode: above Studio and shopping, opened from yard://admin and the admin sign-in (no switch).
                 AdminOverlay()
             }
 

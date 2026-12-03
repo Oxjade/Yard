@@ -148,7 +148,7 @@ struct AdminOverview: Decodable, Sendable {
     struct Accounts: Decodable, Sendable { let total: Int; let today: Int }
     struct Brands: Decodable, Sendable { let listed: Int; let pendingReview: Int; let total: Int }
     struct Orders: Decodable, Sendable { let total: Int; let last30: Int; let paid30: Int }
-    struct Sales: Decodable, Sendable { let currency: String; let minor: Int }
+    struct Sales: Decodable, Sendable, Equatable { let currency: String; let minor: Int }
     struct Day: Decodable, Sendable { let day: String; let signups: Int; let orders: Int }
     let accounts: Accounts
     let brands: Brands

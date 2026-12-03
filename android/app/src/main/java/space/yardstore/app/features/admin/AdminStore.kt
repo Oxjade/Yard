@@ -75,7 +75,7 @@ object AdminRules {
     fun idempotencyKey(): String = "app-" + UUID.randomUUID().toString()
 }
 
-/** Thrown by [AdminStore.call] when the admin session is gone (401): the switch asks to sign in again. */
+/** Thrown by [AdminStore.call] when the admin session is gone (401): Admin asks to sign in again. */
 class AdminSignedOut : Exception("Your admin session ended. Sign in again.")
 
 /** Nothing about Admin is kept on the phone: clears the "known admin" flags an earlier build saved. */

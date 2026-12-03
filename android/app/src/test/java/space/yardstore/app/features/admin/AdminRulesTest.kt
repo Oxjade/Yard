@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.yardstore.app.features.studio.StudioPillStyle
+import space.yardstore.app.features.studio.StudioRange
 import java.time.Instant
 
 class AdminRulesTest {
@@ -185,6 +186,111 @@ class AdminRulesTest {
         assertEquals(7, d.ordersToday)
         val none = AdminHomeData.from(null, null, null, null)
         assertTrue(none.isEmpty)
+        assertNull(none.orders30)
+        assertTrue(none.week.isEmpty())
+    }
+
+    private fun days(vararg orders: Int) = orders.mapIndexed { i, n -> AdminOverview.Day("2026-11-${10 + i}", orders = n) }
+
+    private val month = days(*IntArray(23) { 1 }, 2, 0, 3, 1, 0, 4, 5)
+
+    @Test fun homeDataReadsTheOverviewsSeriesAndTotals() {
+        val o = AdminOverview(
+            orders = AdminOverview.Orders(total = 900, last30 = 38, paid30 = 31),
+            sales30 = listOf(AdminOverview.Sales("GBP", 1_250_000), AdminOverview.Sales("USD", 0), AdminOverview.Sales("NGN", 482_500_000)),
+            daily = month,
+        )
+        val d = AdminHomeData.from(null, o, null, null)
+        assertEquals(listOf(2, 0, 3, 1, 0, 4, 5), d.week)
+        assertEquals(38, d.orders30)
+        assertEquals(31, d.paid30)
+        assertEquals(5, d.ordersToday)
+        // Zero totals dropped, largest first.
+        assertEquals(listOf("NGN", "GBP"), d.sales30.map { it.currency })
+    }
+
+    @Test fun salesHeroIsTheThirtyDayTotalWithNoMadeUpWindows() {
+        val d = AdminHomeData(ordersToday = 5, sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000)), orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5))
+        // Sales come as one 30-day total: no Today/Week to pick.
+        assertTrue(AdminHome.ranges(d).isEmpty())
+        val h = AdminHome.hero(d, StudioRange.Today)!!
+        assertEquals("Platform sales, past 30 days", h.label)
+        assertEquals(482_500_000L, h.value)
+        assertEquals("NGN", h.currency)
+        // The pill counts orders (the overview has no sales per day), never a money delta.
+        assertEquals("+15 orders past week", h.delta)
+        assertEquals(listOf("GBP"), h.also.map { it.currency })
+    }
+
+    @Test fun withNoSalesOrdersAreTheNumberAndCanBeWindowed() {
+        val d = AdminHomeData(ordersToday = 5, orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5))
+        assertEquals(StudioRange.entries.toList(), AdminHome.ranges(d))
+        val today = AdminHome.hero(d, StudioRange.Today)!!
+        assertEquals(5L, today.value)
+        assertNull(today.currency)
+        assertNull(today.delta)
+        val week = AdminHome.hero(d, StudioRange.Week)!!
+        assertEquals(15L, week.value)
+        assertEquals("+5 orders today", week.delta)
+        val month = AdminHome.hero(d, StudioRange.Month)!!
+        assertEquals(38L, month.value)
+        assertEquals("+15 orders past week", month.delta)
+        assertEquals("No orders today", AdminHome.hero(d.copy(ordersToday = 0), StudioRange.Week)!!.delta)
+    }
+
+    @Test fun noOverviewMeansNoHeroNumberAndNoDelta() {
+        assertNull(AdminHome.hero(AdminHomeData(payoutsWaiting = 2), StudioRange.Month))
+        assertTrue(AdminHome.ranges(AdminHomeData()).isEmpty())
+        assertNull(AdminHome.weekDelta(listOf(1, 2)))
+        assertEquals("No orders past week", AdminHome.weekDelta(List(7) { 0 }))
+        assertEquals("+1 order past week", AdminHome.weekDelta(listOf(0, 0, 0, 0, 0, 0, 1)))
+        assertEquals("No orders yet this week", AdminHome.weekCaption(List(7) { 0 }))
+        assertEquals("1 order this week", AdminHome.weekCaption(listOf(0, 0, 0, 0, 0, 0, 1)))
+    }
+
+    @Test fun quickTilesFollowTheRolesPages() {
+        val owner = AdminRules.pages(admin("owner", "brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose"))
+        assertEquals(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Support), AdminHome.tiles(owner))
+        assertEquals(listOf(AdminPage.Payouts), AdminHome.tiles(AdminRules.pages(admin("finance"))))
+        // Users fills in when Support (or another) isn't there.
+        assertEquals(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Users),
+            AdminHome.tiles(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Users)))
+        assertTrue(AdminHome.tiles(emptyList()).isEmpty())
+        assertEquals("Onboard brand", AdminHome.tileTitle(AdminPage.Onboard))
+        assertEquals("Brand review", AdminHome.tileTitle(AdminPage.BrandReview))
+    }
+
+    @Test fun heroCardOnlyForRealPayoutsTheRoleCanOpen() {
+        val d = AdminHomeData(payoutsWaiting = 3)
+        val c = AdminHome.card(d, listOf(AdminPage.Payouts))!!
+        assertEquals("3 payouts waiting for approval", c.lead)
+        assertEquals(AdminPage.Payouts, c.page)
+        assertEquals("1 payout waiting for approval", AdminHome.card(AdminHomeData(payoutsWaiting = 1), listOf(AdminPage.Payouts))!!.lead)
+        assertNull(AdminHome.card(AdminHomeData(payoutsWaiting = 0), listOf(AdminPage.Payouts)))
+        assertNull(AdminHome.card(d, listOf(AdminPage.Support)))
+        assertNull(AdminHome.card(AdminHomeData(), listOf(AdminPage.Payouts)))
+    }
+
+    @Test fun attentionRowsSkipZerosAndTheCardsPayouts() {
+        val d = AdminHomeData(payoutsWaiting = 3, brandsWaiting = 0, supportOpen = 4, deliveryProblems = 2)
+        val pages = listOf(AdminPage.Payouts, AdminPage.Support)
+        val card = AdminHome.card(d, pages)
+        assertEquals(listOf("support", "delivery"), AdminHome.attention(d, pages, card).map { it.id })
+        val all = AdminHome.attention(d, pages, null)
+        assertEquals(listOf("payouts", "support", "delivery"), all.map { it.id })
+        assertEquals(AdminPage.Payouts, all[0].page)
+        assertEquals("/admin/delivery", all[2].webPath)
+        // A row whose page the role can't open has nowhere to go.
+        assertNull(AdminHome.attention(AdminHomeData(brandsWaiting = 2), pages, null).single().page)
+        assertTrue(AdminHome.readsAnyQueue(AdminHomeData(supportOpen = 0)))
+        assertFalse(AdminHome.readsAnyQueue(AdminHomeData(ordersToday = 3)))
+    }
+
+    @Test fun initialsFromTheAdminsName() {
+        assertEquals("AO", AdminHome.initials("Ada Obi"))
+        assertEquals("T", AdminHome.initials("  tunde "))
+        assertEquals("AB", AdminHome.initials("Ada Bisi Obi"))
+        assertEquals("A", AdminHome.initials(""))
     }
 
     // endregion

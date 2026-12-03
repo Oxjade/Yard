@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(url: String) {
-        // yard://admin: Yard Admin (the first admin sign-in on a phone starts here; later the switch shows).
+        // yard://admin: Yard Admin (the admin sign-in starts here; there is no Studio/Admin switch).
         if (AppLinkRouting.isAdminLink(url)) {
             container.admin.open()
             return

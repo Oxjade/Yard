@@ -33,8 +33,10 @@ object AdminFixtures {
     val counts = AdminQueueCounts(support = 4, delivery = 2)
     val overview = AdminOverview(
         brands = AdminOverview.Brands(listed = 112, pendingReview = 3, total = 140),
+        orders = AdminOverview.Orders(total = 4_210, last30 = 661, paid30 = 604),
         sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000)),
-        daily = listOf(AdminOverview.Day("2026-12-01", orders = 31), AdminOverview.Day("2026-12-02", orders = 18)),
+        daily = listOf(19, 22, 17, 25, 21, 18, 24, 20, 23, 19, 26, 22, 18, 21, 25, 20, 17, 23, 24, 19, 22, 21, 26, 24, 18, 27, 22, 29, 31, 18)
+            .mapIndexed { i, n -> AdminOverview.Day(java.time.LocalDate.of(2026, 11, 3).plusDays(i.toLong()).toString(), orders = n) },
     )
     val finance = AdminFinanceOverview(listOf(
         AdminFinanceOverview.QueueRow("requested", "NGN", 3, 9_200_000),

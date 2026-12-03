@@ -212,8 +212,6 @@ internal fun StudioMeScreen(model: StudioMeModel) {
             }
         }
 
-        // Yard admins switch between Studio and Admin here (features/admin).
-
         if (!model.payoutsHidden) BalanceCard(model.payouts) { nav.push(StudioRoute.Payouts) }
 
         StudioGroup("Messages") {
