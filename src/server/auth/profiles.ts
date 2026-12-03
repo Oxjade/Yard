@@ -22,18 +22,11 @@ export const brandProfileOf = (a: BrandActor): BrandProfile => ({
 
 export const adminProfileOf = (a: AdminActor): AdminProfile => ({ id: a.userId, name: a.name, role: a.role, permissions: a.permissions, demo: a.demo, photoSrc: photoSrc(a.photoMediaId, "admin") })
 
-/** The account's Yard admin role (admin_members), or null. */
-async function adminRoleOf(userId: string) {
-  const d = await db()
-  const m = await d.query.adminMembers.findFirst({ where: (am, { eq }) => eq(am.userId, userId), columns: { role: true } })
-  return m?.role ?? null
-}
-
 export async function sessionSnapshot(): Promise<SessionDto> {
   const [shopper, brand, admin] = await Promise.all([getShopper(), getBrandActor(), getAdmin()])
   const env = getEnv()
   return {
-    shopper: shopper ? { ...shopperProfileOf(shopper), brands: await membershipsOf(await db(), shopper.userId), adminRole: await adminRoleOf(shopper.userId) } : null,
+    shopper: shopper ? { ...shopperProfileOf(shopper), brands: await membershipsOf(await db(), shopper.userId) } : null,
     brand: brand ? brandProfileOf(brand) : null,
     admin: admin ? adminProfileOf(admin) : null,
     demoAuth: { ...env.demoAuth },
