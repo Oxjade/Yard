@@ -44,7 +44,8 @@ android {
         applicationId = "space.yardstore.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // Release builds take the CI run number (YARD_VERSION_CODE) so each upload is newer than the last.
+        versionCode = System.getenv("YARD_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
     }
 

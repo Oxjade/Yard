@@ -1,0 +1,92 @@
+# Builds the signed Android App Bundle and uploads it to Google Play's internal testing track. Run
+# it by hand: Actions > "Android release (Play)" > Run workflow. The bundle is also kept as a
+# workflow artifact (Play needs the very first upload done by hand in Play Console).
+#
+# Repository secrets (Settings > Secrets and variables > Actions), added by the owner:
+#   ANDROID_KEYSTORE_BASE64     the upload keystore (.jks), base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD   its store password
+#   ANDROID_KEY_ALIAS           the key alias
+#   ANDROID_KEY_PASSWORD        the key password
+#   PLAY_SERVICE_ACCOUNT_JSON   a Google Cloud service account JSON with Release manager access in Play Console
+name: Android release (Play)
+
+on:
+  workflow_dispatch:
+    inputs:
+      status:
+        description: "Release status: completed (testers get it now) or draft (while the app is still a draft in Play Console)"
+        required: true
+        default: completed
+        type: choice
+        options: [completed, draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      YARD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      YARD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      YARD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      YARD_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are set
+        run: |
+          missing=""
+          for v in ANDROID_KEYSTORE_BASE64 YARD_KEYSTORE_PASSWORD YARD_KEY_ALIAS YARD_KEY_PASSWORD; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing repository secrets for signing:$missing"; exit 1; fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Write the keystore
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          echo "YARD_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Build the signed bundle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.daemon.jvmargs=-Xmx3g :app:bundleRelease
+          ls -l app/build/outputs/bundle/release/
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: yard-android-${{ github.run_number }}
+          path: android/app/build/outputs/bundle/release/*.aab
+          retention-days: 30
+
+      - name: Upload to Play (internal testing)
+        if: env.PLAY_JSON != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: space.yardstore.app
+          releaseFiles: android/app/build/outputs/bundle/release/*.aab
+          track: internal
+          status: ${{ inputs.status }}
+
+      - name: No Play key yet
+        if: env.PLAY_JSON == ''
+        run: echo "::warning::PLAY_SERVICE_ACCOUNT_JSON isn't set, so nothing was uploaded. Download the bundle from this run's artifacts and upload it in Play Console > Testing > Internal testing."
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
