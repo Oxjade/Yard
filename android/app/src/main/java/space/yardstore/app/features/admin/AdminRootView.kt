@@ -571,8 +571,8 @@ private fun AdminHomeBody(d: AdminHomeData, pages: List<AdminPage>, card: AdminH
 
 /**
  * Admin sign-in: the Control Center's own sign-in on the website (password + authenticator code),
- * opened in an ephemeral Custom Tab where the browser supports one, then back here through
- * `yard://admin/complete` ([AdminStore.completeWebSignIn]). No password or code is typed in the app.
+ * opened in an ephemeral Custom Tab where the browser supports one, then back here through the
+ * verified App Link `https://<site>/app/admin/complete` ([AdminStore.completeWebSignIn]). No password or code is typed in the app.
  * Neutral words, and nothing opens until "Continue on the website" is tapped (anyone can open
  * `yard://admin`); only `open(startSignIn = true)` (after "Sign in to Yard Admin") opens it straight
  * away. "Try again" starts a new sign-in.

@@ -44,6 +44,10 @@ targets:
         CODE_SIGN_STYLE: Automatic
       # App Attest (Yard/Core/Networking/AppAttest.swift): development keys for Debug, production
       # for Release (App Store and TestFlight). The App ID needs the App Attest capability.
+      # Both files also carry Associated Domains (applinks: and webcredentials:yardstore.space) for
+      # the admin sign-in's https callback (AdminHandoff.swift; iOS 17.4+). The App ID needs the
+      # Associated Domains capability: the release's automatic signing (-allowProvisioningUpdates)
+      # turns it on.
       configs:
         Debug:
           CODE_SIGN_ENTITLEMENTS: Entitlements/Yard.Debug.entitlements

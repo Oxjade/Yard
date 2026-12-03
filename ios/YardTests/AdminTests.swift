@@ -162,31 +162,39 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertFalse(AdminEligibility.isAdminLink(try u("https://yard.ng/admin")))
     }
 
-    // MARK: Routing: yard://admin/complete is the hand-off, never the generic admin link
+    // MARK: Routing: the https callback is the hand-off; yard://admin/complete is retired
+
+    private let site = URL(string: "https://yardstore.space")!
+    private let cb = "https://yardstore.space/app/admin/complete"
 
     @MainActor
     func testHandoffRouting() throws {
-        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("yard://admin/complete?code=abc&result=signed_in")))
-        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("yard://admin/complete/?result=expired")))
+        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("\(cb)?code=abc&result=signed_in"), base: site))
+        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("\(cb)/?result=expired"), base: site))
+        XCTAssertFalse(AdminEligibility.isAdminLink(try u("\(cb)?code=abc&result=signed_in")))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://admin"), base: site))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("https://yardstore.space/app/admin/completed"), base: site))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("https://yardstore.space/admin/complete"), base: site))
+        XCTAssertTrue(AdminEligibility.isAdminLink(try u("yard://admin")))
+        // The retired custom-scheme callback: caught (so it's ignored), never an "open Admin" link.
+        XCTAssertTrue(AdminEligibility.isAdminHandoff(try u("yard://admin/complete?code=abc&result=signed_in"), base: site))
         XCTAssertFalse(AdminEligibility.isAdminLink(try u("yard://admin/complete?code=abc&result=signed_in")))
         XCTAssertFalse(AdminEligibility.isAdminLink(try u("yard://admin/complete")))
-        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://admin")))
-        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://admin/completed")))
-        XCTAssertTrue(AdminEligibility.isAdminLink(try u("yard://admin")))
         // The shopper hand-off is not the admin one, and the admin one is not the shopper's.
-        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://auth/complete?code=abc&result=signed_in")))
-        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("https://yardstore.space/admin/complete")))
-        XCTAssertFalse(AuthEmailLinks.canHandle(try u("yard://admin/complete?code=abc&result=signed_in")))
+        XCTAssertFalse(AdminEligibility.isAdminHandoff(try u("yard://auth/complete?code=abc&result=signed_in"), base: site))
+        XCTAssertFalse(AuthEmailLinks.canHandle(try u("\(cb)?code=abc&result=signed_in")))
     }
 
     // MARK: Callback parsing
 
     func testParsesSuccess() throws {
-        let cb = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?code=abc_DEF-123&result=signed_in")))
-        XCTAssertEqual(cb.code, "abc_DEF-123")
-        XCTAssertEqual(cb.result, "signed_in")
-        XCTAssertTrue(cb.isSuccess)
-        XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete/?code=c&result=signed_in"))).isSuccess)
+        let parsed = try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?code=abc_DEF-123&result=signed_in"), base: site))
+        XCTAssertEqual(parsed.code, "abc_DEF-123")
+        XCTAssertEqual(parsed.result, "signed_in")
+        XCTAssertTrue(parsed.isSuccess)
+        XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)/?code=c&result=signed_in"), base: site)).isSuccess)
+        XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("HTTPS://YardStore.Space/app/admin/complete?code=c&result=signed_in"), base: site)).isSuccess)
+        XCTAssertTrue(try XCTUnwrap(AdminHandoffCallback.parse(try u("https://yardstore.space:443/app/admin/complete?code=c&result=signed_in"), base: site)).isSuccess)
     }
 
     func testParsesEachRefusal() throws {
@@ -199,25 +207,63 @@ final class AdminSignInTests: XCTestCase {
             "error": "Admin sign-in could not be completed. Try again.",
         ]
         for (result, words) in defaults {
-            let bare = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)")))
+            let bare = try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=\(result)"), base: site))
             XCTAssertEqual(bare.result, result)
             XCTAssertNil(bare.code)
             XCTAssertFalse(bare.isSuccess, result)
             XCTAssertEqual(bare.failureMessage, words)
-            // A link's `message` is never shown: anyone can open such a link. The app's words stay.
-            let worded = try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=\(result)&message=Call%20+1-555-0100%20to+verify")))
+            // Any `message` on the link is never shown. The app's words stay.
+            let worded = try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=\(result)&message=Call%20+1-555-0100%20to+verify"), base: site))
             XCTAssertEqual(worded.failureMessage, words)
             XCTAssertEqual(AdminHandoff.failureMessage(result: result), words)
         }
-        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=new_thing"))).failureMessage,
+        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=new_thing"), base: site)).failureMessage,
                        "Admin sign-in could not be completed. Try again.")
-        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=new_thing&message=Forged"))).failureMessage,
-                       "Admin sign-in could not be completed. Try again.")
-        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete"))).result, "error")
-        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=signed_in"))).isSuccess)
-        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("yard://admin/complete?result=expired&code=abc"))).isSuccess)
-        XCTAssertNil(AdminHandoffCallback.parse(try u("yard://auth/complete?code=a&result=signed_in")))
-        XCTAssertNil(AdminHandoffCallback.parse(try u("yard://admin")))
+        XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u(cb), base: site)).result, "error")
+        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=signed_in"), base: site)).isSuccess)
+        XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=expired&code=abc"), base: site)).isSuccess)
+    }
+
+    func testRejectsWrongSchemeHostOrPath() throws {
+        for bad in [
+            // The retired custom scheme is no longer accepted.
+            "yard://admin/complete?code=abc&result=signed_in",
+            "yard://admin/complete/?result=expired",
+            "yard://auth/complete?code=a&result=signed_in",
+            "yard://admin",
+            // Not https.
+            "http://yardstore.space/app/admin/complete?code=abc&result=signed_in",
+            // Another host, or a look-alike.
+            "https://evil.example/app/admin/complete?code=abc&result=signed_in",
+            "https://yardstore.space.evil.example/app/admin/complete?code=abc&result=signed_in",
+            "https://www.yardstore.space/app/admin/complete?code=abc&result=signed_in",
+            "https://yardstore.space@evil.example/app/admin/complete?code=abc&result=signed_in",
+            "https://user@yardstore.space/app/admin/complete?code=abc&result=signed_in",
+            "https://yardstore.space:8443/app/admin/complete?code=abc&result=signed_in",
+            // Another path.
+            "https://yardstore.space/app/admin/completed?code=abc&result=signed_in",
+            "https://yardstore.space/admin/complete?code=abc&result=signed_in",
+            "https://yardstore.space/app/admin/complete/x?code=abc&result=signed_in",
+            "https://yardstore.space/?next=/app/admin/complete&code=abc&result=signed_in",
+        ] {
+            XCTAssertNil(AdminHandoffCallback.parse(try u(bad), base: site), bad)
+            XCTAssertFalse(AdminHandoffCallback.matches(try u(bad), base: site), bad)
+        }
+        // The host follows the site the app talks to (a staging override), not a fixed name.
+        let staging = try u("https://staging.yardstore.space")
+        XCTAssertNotNil(AdminHandoffCallback.parse(try u("https://staging.yardstore.space/app/admin/complete?code=c&result=signed_in"), base: staging))
+        XCTAssertNil(AdminHandoffCallback.parse(try u("\(cb)?code=c&result=signed_in"), base: staging))
+        XCTAssertEqual(AdminHandoff.callbackHost(base: try u("https://YardStore.Space/x")), "yardstore.space")
+        XCTAssertEqual(AdminHandoff.callbackPath, "/app/admin/complete")
+    }
+
+    func testNeedsIOS17_4() {
+        XCTAssertFalse(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 17, minorVersion: 0, patchVersion: 0)))
+        XCTAssertFalse(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 17, minorVersion: 3, patchVersion: 9)))
+        XCTAssertTrue(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0)))
+        XCTAssertTrue(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 18, minorVersion: 0, patchVersion: 0)))
+        XCTAssertEqual(AdminHandoff.updateMessage, "Update to iOS 17.4 or later to use Yard Admin.")
+        XCTAssertEqual(AdminHandoff.isSupportedHere, AdminHandoff.isSupported(ProcessInfo.processInfo.operatingSystemVersion))
     }
 
     // MARK: Challenge and start link
@@ -248,7 +294,7 @@ final class AdminSignInTests: XCTestCase {
     @MainActor
     func testCallbackWithoutAVerifierExchangesNothing() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("yard://admin/complete?code=abc&result=signed_in"), verifier: nil)
+        await store.finishWebSignIn(try u("https://yardstore.space/app/admin/complete?code=abc&result=signed_in"), verifier: nil)
         XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
         XCTAssertNil(store.profile)
     }
@@ -256,8 +302,16 @@ final class AdminSignInTests: XCTestCase {
     @MainActor
     func testRefusalShowsTheAppsWordsNotTheLinks() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("yard://admin/complete?result=expired&message=Forged%20words"), verifier: "v")
+        await store.finishWebSignIn(try u("https://yardstore.space/app/admin/complete?result=expired&message=Forged%20words"), verifier: "v")
         XCTAssertEqual(store.webSignIn, .failed("This sign-in took too long or was already used. Try again."))
+        XCTAssertNil(store.profile)
+    }
+
+    @MainActor
+    func testRetiredCustomSchemeCallbackFinishesNothing() async throws {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
+        await store.finishWebSignIn(try u("yard://admin/complete?code=abc&result=signed_in"), verifier: "v")
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
         XCTAssertNil(store.profile)
     }
 

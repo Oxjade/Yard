@@ -18,19 +18,29 @@ class AppLinkRoutingTest {
         assertFalse(AppLinkRouting.isAdminLink("yard://administrator"))
         assertFalse(AppLinkRouting.isAdminLink("https://yardstore.space/admin"))
         assertFalse(AppLinkRouting.isAdminLink("yard://studio/orders"))
-        // The sign-in hand-off is not the generic admin link.
+        // The retired custom-scheme hand-off is not the generic admin link either.
         assertFalse(AppLinkRouting.isAdminLink("yard://admin/complete?code=abc&result=signed_in"))
         assertFalse(AppLinkRouting.isAdminLink("yard://admin/complete/?result=expired"))
         assertTrue(AppLinkRouting.isAdminLink("yard://admin/completed"))
+        assertFalse(AppLinkRouting.isAdminLink("https://yardstore.space/app/admin/complete?code=abc"))
     }
 
-    @Test fun adminHandoffIsNeitherARouteNorTheShopperHandoff() {
-        val ok = "yard://admin/complete?code=abc&result=signed_in"
+    @Test fun adminHandoffIsTheHttpsCallbackNeitherARouteNorTheShopperHandoff() {
+        val ok = "https://yardstore.space/app/admin/complete?code=abc&result=signed_in"
         assertEquals(Incoming.AdminHandoff(ok), AppLinkRouting.classify(view, ok, null, ::emailLinks))
-        val failed = "yard://admin/complete?result=not_allowed&message=No"
+        val failed = "https://yardstore.space/app/admin/complete?result=not_allowed"
         assertEquals(Incoming.AdminHandoff(failed), AppLinkRouting.classify(view, failed, null, ::emailLinks))
         assertEquals(Incoming.AppLink("yard://admin"), AppLinkRouting.classify(view, "yard://admin", null, ::emailLinks))
         assertEquals(Incoming.Ignore, AppLinkRouting.classify(null, ok, null, ::emailLinks))
+        // The retired yard://admin/complete is no longer accepted, nor routed anywhere.
+        for (old in listOf("yard://admin/complete?code=abc&result=signed_in", "yard://admin/complete?result=expired", "yard://admin/complete/")) {
+            assertEquals(old, Incoming.Ignore, AppLinkRouting.classify(view, old, null, ::emailLinks))
+        }
+        // Another host or path is not the hand-off (an ordinary link: the router or a Custom Tab).
+        val other = "https://evil.example/app/admin/complete?code=abc&result=signed_in"
+        assertEquals(Incoming.AppLink(other), AppLinkRouting.classify(view, other, null, ::emailLinks))
+        val near = "https://yardstore.space/app/admin/completed?code=abc"
+        assertEquals(Incoming.AppLink(near), AppLinkRouting.classify(view, near, null, ::emailLinks))
         // The shopper hand-off stays the shopper's.
         val shopper = "yard://auth/complete?code=abc&result=signed_in"
         assertEquals(Incoming.AuthHandoff(shopper), AppLinkRouting.classify(view, shopper, null, ::emailLinks))

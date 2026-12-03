@@ -8,5 +8,14 @@
 	<!-- Push Notifications: APNs Live Activity pushes (docs/APP.md "Live Activity push"); development for Debug builds. -->
 	<key>aps-environment</key>
 	<string>development</string>
+	<!-- Associated Domains (docs/APP.md "Admin sign-in"): the admin sign-in comes back on
+	     https://yardstore.space/app/admin/complete, which ASWebAuthenticationSession hands only to an
+	     app the site names in /.well-known/apple-app-site-association (YARD_IOS_APP_IDS). The App ID
+	     needs the Associated Domains capability (automatic signing adds it). -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:yardstore.space</string>
+		<string>webcredentials:yardstore.space</string>
+	</array>
 </dict>
 </plist>

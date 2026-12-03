@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Admin sign-in: the Control Center's own sign-in on the website (password, then the
-/// authenticator code), opened in an ASWebAuthenticationSession and finished through
-/// `yard://admin/complete` (`AdminStore.startWebSignIn`). No password or code is typed in the app.
+/// authenticator code), opened in an ASWebAuthenticationSession and finished through the site's
+/// https callback (`AdminStore.startWebSignIn`, iOS 17.4+: below that the screen only says to
+/// update). No password or code is typed in the app.
 /// Neutral words, and nothing opens until "Continue on the website" is tapped (`yard://admin` can be
 /// opened by anyone). Only `AdminStore.present(startSignIn: true)` (the person already tapped "Sign
 /// in to Yard Admin") opens the website straight away; "Try again" starts a new sign-in. A separate
@@ -47,7 +48,7 @@ struct AdminSignInView: View {
         }
         .sensoryFeedback(.error, trigger: failureMessage) { _, new in new != nil }
         .task {
-            if admin.startRequested { await admin.startWebSignIn() }
+            if admin.startRequested && AdminHandoff.isSupportedHere { await admin.startWebSignIn() }
         }
     }
 
@@ -58,6 +59,16 @@ struct AdminSignInView: View {
 
     @ViewBuilder
     private var content: some View {
+        if !AdminHandoff.isSupportedHere {
+            // No https callback below iOS 17.4, and no custom-scheme fallback: nothing to start.
+            AdminErrorLine(message: AdminHandoff.updateMessage)
+        } else {
+            signInSteps
+        }
+    }
+
+    @ViewBuilder
+    private var signInSteps: some View {
         switch admin.webSignIn {
         case .idle:
             YardButton("Continue on the website") { start() }

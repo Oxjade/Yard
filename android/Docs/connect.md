@@ -93,8 +93,29 @@ Payload the website sends (FCM HTTP v1):
 
 The manifest declares `https://yardstore.space/…` links with `autoVerify`. Android verifies them
 against `https://yardstore.space/.well-known/assetlinks.json` (served by the website from
-`ANDROID_CERT_SHA256`). Until that has the right fingerprint, links open in the browser; `yard://`
-links always work.
+`YARD_ANDROID_CERT_SHA256`; the older `ANDROID_CERT_SHA256` is still read). Until that has the right
+fingerprint, links open in the browser; `yard://` links always work.
+
+**Admin sign-in callback** (docs/APP.md "Admin sign-in"). The admin sign-in comes back on the
+verified App Link `https://yardstore.space/app/admin/complete` (its own `autoVerify` filter on
+`MainActivity`), never on `yard://` (any app can claim a scheme). `AppLinkRouting.classify` sends it
+to `AdminStore.completeWebSignIn`; the retired `yard://admin/complete` is ignored; `yard://admin` still
+opens Admin's neutral sign-in sheet.
+
+- In the Custom Tab, "Open the Yard app" goes to `/api/auth/admin/app-complete`, whose 302 to the
+  callback Chrome hands to the app: the tap is a user gesture, an ephemeral tab is not Incognito, and
+  the app is a new handler compared with `/admin/sign-in` (Chrome keeps a same-host navigation in the
+  tab only when the set of apps handling it doesn't change). **Never add `/admin` to the app's
+  filters**, or the callback stays in the tab. Only Chrome's rules were checked; other browsers'
+  Custom Tabs may differ.
+- Verification happens when the app is installed or updated: install (or reinstall) after the server
+  serves the fingerprint. `adb shell pm get-app-links space.yardstore.app` shows `verified`;
+  `adb shell pm verify-app-links --re-verify space.yardstore.app` re-checks.
+- Android 12+: a non-verified https filter (another app's, or this one's when verification failed)
+  doesn't open by default; the link stays in the browser, which shows "Open this on the phone where
+  the Yard app is installed." Android 11 and below may show a chooser for unverified filters.
+- A debug build with a base-URL override still gets the callback only for `yardstore.space` (the
+  manifest host); another host's callback stays in the browser.
 
 ## 4. Release signing
 
@@ -130,8 +151,8 @@ are git-ignored.
    keytool -list -v -keystore android/yard-release.jks -alias yard | grep SHA256
    ```
    If the app is distributed through Google Play with Play App Signing, also add the **app signing
-   key** SHA-256 from Play Console → Setup → App integrity. Set them on the website, comma-separated,
-   uppercase colon form: `ANDROID_CERT_SHA256=AA:BB:…,CC:DD:…`, restart, then check
+   key** SHA-256 from Play Console → Test and release → Setup → App signing. Set them on the website,
+   comma-separated, colon form: `YARD_ANDROID_CERT_SHA256=AA:BB:…,CC:DD:…`, restart, then check
    `curl https://yardstore.space/.well-known/assetlinks.json`.
 5. Build: `./gradlew :app:assembleRelease` (or `bundleRelease` for Play).
 

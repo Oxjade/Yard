@@ -45,8 +45,9 @@ struct YardApp: App {
                     YouRegion.restore(into: cart)
                 }
                 .onOpenURL { url in
-                    // yard://admin/complete is accepted only from the admin sign-in's own web
-                    // session (AdminWebAuthSession), never as a link from outside: ignore it here.
+                    // The admin sign-in callback is accepted only from the admin sign-in's own web
+                    // session (AdminWebAuthSession), never as a link from outside; the retired
+                    // yard://admin/complete is ignored too.
                     if AdminEligibility.isAdminHandoff(url) {
                         return
                     }
@@ -83,6 +84,10 @@ struct YardApp: App {
                 }
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     guard let url = activity.webpageURL else { return }
+                    // https://<site>/app/admin/complete as a Universal Link: only the admin sign-in's
+                    // web session may finish a sign-in (it catches the callback itself). Ignored, and
+                    // never handed back to Safari (that would just bounce).
+                    if AdminEligibility.isAdminHandoff(url) { return }
                     if let link = StudioLink(url: url), studio.open(link) { return }
                     if YouEmailChangeLink.canHandle(url) {
                         Task { @MainActor in

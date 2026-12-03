@@ -24,6 +24,10 @@ object WebPages {
     /**
      * The admin sign-in: an ephemeral Custom Tab (no cookies or history shared with the browser, and
      * nothing left behind) when the browser that would open it supports one; otherwise a normal tab.
+     * Its "Open the Yard app" tap redirects to the verified App Link `https://<site>/app/admin/complete`,
+     * which Chrome hands to the app: the navigation has a user gesture, an ephemeral tab isn't
+     * Incognito (Chrome keeps only Incognito tabs from launching apps), and the app is a new handler
+     * compared with the sign-in page it comes from (Chrome's same-host rule).
      * androidx.browser 1.9's `setEphemeralBrowsingEnabled` needs compileSdk 36, so this sends the same
      * extra and makes the same support check (`CustomTabsClient.isEphemeralBrowsingSupported`) itself.
      */

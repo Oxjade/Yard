@@ -130,7 +130,7 @@ class AdminStore(
     /** Where the website sign-in stands (the sign-in sheet shows it). */
     sealed interface WebSignIn {
         data object Idle : WebSignIn
-        /** The Custom Tab is open at the Control Center sign-in; waiting for `yard://admin/complete`. */
+        /** The Custom Tab is open at the Control Center sign-in; waiting for the https callback (App Link). */
         data object Waiting : WebSignIn
         /** Exchanging the code for the admin session. */
         data object Exchanging : WebSignIn
@@ -151,7 +151,7 @@ class AdminStore(
     /** The PKCE verifier of the sign-in in flight: in memory only, dropped after one use. */
     private var pendingVerifier: String? = null
 
-    /** Tests only: the base URL the start link is built on. */
+    /** The site the start link is built on and the callback must come back from (tests: the mock server). */
     private val startBase get() = baseOverride?.toHttpUrlOrNull() ?: Config.baseHttpUrl
 
     /** Re-reads the admin half of GET /api/session. */
@@ -202,14 +202,15 @@ class AdminStore(
     }
 
     /**
-     * `yard://admin/complete…` came back (the Custom Tab returns through the deep link, so anyone
-     * can open one). Ignored when no sign-in is waiting. A link without a code (a refusal) ends the
+     * `https://<site>/app/admin/complete…` came back: the verified App Link the Custom Tab hands to
+     * the app (only this app can receive it; the retired `yard://admin/complete` never parses).
+     * Ignored when no sign-in is waiting. A link without a code (a refusal) ends the
      * flow on screen with the app's own words, but leaves the verifier unspent: a forged refusal
      * can't cancel a real sign-in still open in the tab. Only a code spends the verifier (once),
      * then is exchanged; on success Admin opens.
      */
     suspend fun completeWebSignIn(url: String) {
-        val callback = AdminHandoffCallback.parse(url) ?: return
+        val callback = AdminHandoffCallback.parse(url, startBase) ?: return
         val verifier = pendingVerifier ?: return
         showsSignIn = true
         if (!callback.isSuccess) {
@@ -250,7 +251,7 @@ class AdminStore(
         showing = p != null
     }
 
-    /** True while a sign-in is waiting for its `yard://admin/complete` link (tests). */
+    /** True while a sign-in is waiting for its callback link (tests). */
     internal val hasPendingSignIn: Boolean get() = pendingVerifier != null
 
     /**

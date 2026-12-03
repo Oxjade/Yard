@@ -4,12 +4,39 @@ import AuthenticationServices
 
 /// Admin sign-in goes through the website (docs/APP.md › Admin sign-in): the Control Center's own
 /// sign-in (password + authenticator) in an ASWebAuthenticationSession at
-/// /api/auth/admin/app-start, back to the app at `yard://admin/complete`, then
-/// POST /api/auth/admin/app-exchange { code, verifier }. The pure parts (unit-tested);
-/// `AdminStore` runs the flow. Mirrors AdminHandoff.kt.
+/// /api/auth/admin/app-start, back to the app on the site's own https callback
+/// `https://<site host>/app/admin/complete` (never a custom scheme: any app can claim `yard://`),
+/// then POST /api/auth/admin/app-exchange { code, verifier }. The session matches that callback
+/// itself (`.https(host:path:)`, iOS 17.4+), and only for an app the site names in
+/// /.well-known/apple-app-site-association (Associated Domains entitlement). The pure parts
+/// (unit-tested); `AdminStore` runs the flow. Mirrors AdminHandoff.kt.
 enum AdminHandoff {
     static let startPath = "/api/auth/admin/app-start"
     static let exchangePath = "/api/auth/admin/app-exchange"
+    /// The callback's path on the site (src/lib/auth/admin-app.ts ADMIN_APP_CALLBACK_PATH).
+    static let callbackPath = "/app/admin/complete"
+
+    /// The callback's host: the site the app talks to (`Config.baseURL`), lowercased.
+    static func callbackHost(base: URL = Config.baseURL) -> String? {
+        guard let host = base.host?.lowercased(), !host.isEmpty else { return nil }
+        return host
+    }
+
+    /// ASWebAuthenticationSession's https callback (`Callback.https(host:path:)`) needs iOS 17.4.
+    static let minimumOS = OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0)
+    static let updateMessage = "Update to iOS 17.4 or later to use Yard Admin."
+
+    /// Whether Admin sign-in can run on `version` (there is no custom-scheme fallback below 17.4).
+    static func isSupported(_ version: OperatingSystemVersion) -> Bool {
+        (version.majorVersion, version.minorVersion, version.patchVersion)
+            >= (minimumOS.majorVersion, minimumOS.minorVersion, minimumOS.patchVersion)
+    }
+
+    /// This device.
+    static var isSupportedHere: Bool {
+        if #available(iOS 17.4, *) { return true }
+        return false
+    }
 
     /// The challenge the server accepts: base64url SHA-256, 43 characters.
     static func isValidChallenge(_ challenge: String) -> Bool {
@@ -30,8 +57,8 @@ enum AdminHandoff {
 
     static let fallbackMessage = "Admin sign-in could not be completed. Try again."
 
-    /// The app's own words per refusal. The link's `message` is never shown: anyone can open a
-    /// `yard://admin/complete` link, so its words can't be trusted.
+    /// The app's own words per refusal (the callback carries only `result`; any other parameter,
+    /// such as an old `message`, is never shown).
     static let messages: [String: String] = [
         "expired": "This sign-in took too long or was already used. Try again.",
         "not_signed_in": "You weren't signed in to the Control Center. Try again.",
@@ -47,8 +74,9 @@ enum AdminHandoff {
     }
 }
 
-/// `yard://admin/complete?code=…&result=signed_in`, or `?result=<refusal>` (no code). A `message`
-/// parameter is ignored (the app shows its own words).
+/// `https://<site host>/app/admin/complete?code=…&result=signed_in`, or `?result=<refusal>` (no
+/// code). Only that exact scheme, host and path parse; the retired `yard://admin/complete` never
+/// does. Other parameters (an old `message`) are ignored: the app shows its own words.
 struct AdminHandoffCallback: Equatable, Sendable {
     /// The single-use code (only on success).
     let code: String?
@@ -61,17 +89,23 @@ struct AdminHandoffCallback: Equatable, Sendable {
     /// What to show when it isn't a success.
     var failureMessage: String { AdminHandoff.failureMessage(result: result) }
 
-    /// True for `yard://admin/complete` (with or without a query or a trailing slash).
-    static func matches(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "yard", url.host?.lowercased() == "admin" else { return false }
+    /// True for `https://<host of base>/app/admin/complete` (with or without a query or a trailing
+    /// slash; the default port only; no user info).
+    static func matches(_ url: URL, base: URL = Config.baseURL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let expected = AdminHandoff.callbackHost(base: base),
+              url.host?.lowercased() == expected,
+              url.port == nil || url.port == 443,
+              url.user == nil, url.password == nil
+        else { return false }
         var path = url.path
         while path.hasSuffix("/") { path.removeLast() }
-        return path == "/complete"
+        return path == AdminHandoff.callbackPath
     }
 
     /// Parses the link (form-decoded: '+' is a space); nil when it isn't one. A missing result is "error".
-    static func parse(_ url: URL) -> AdminHandoffCallback? {
-        guard matches(url) else { return nil }
+    static func parse(_ url: URL, base: URL = Config.baseURL) -> AdminHandoffCallback? {
+        guard matches(url, base: base) else { return nil }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         if let query = components?.percentEncodedQuery {
             components?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%20")
@@ -83,25 +117,38 @@ struct AdminHandoffCallback: Equatable, Sendable {
         }
         return AdminHandoffCallback(code: value("code"), result: value("result") ?? "error")
     }
+
+    /// The retired custom-scheme callback `yard://admin/complete…`: never accepted any more, and
+    /// not an "open Admin" link either (ignored).
+    static func isRetired(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "yard", url.host?.lowercased() == "admin" else { return false }
+        var path = url.path
+        while path.hasSuffix("/") { path.removeLast() }
+        return path == "/complete"
+    }
 }
 
-/// Runs the website sign-in in an ephemeral ASWebAuthenticationSession (callback scheme `yard`)
-/// and returns the URL it ended on. The only way a `yard://admin/complete` callback reaches the
-/// app: the same link opened from outside (`onOpenURL`) is ignored.
+/// Runs the website sign-in in an ephemeral ASWebAuthenticationSession whose callback is the https
+/// address `https://<host>/app/admin/complete` (iOS 17.4+; the system hands it only to an app the
+/// site associates) and returns the URL it ended on. The only way an admin callback reaches the
+/// app: the same link arriving as a Universal Link (`onContinueUserActivity`) is ignored.
 final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Failure: Error {
         case cancelled
         case couldNotStart
         case failed
+        /// Below iOS 17.4 (no https callback): never started.
+        case unsupported
     }
 
     private var session: ASWebAuthenticationSession?
 
     @MainActor
-    func run(_ url: URL) async throws -> URL {
+    func run(_ url: URL, callbackHost host: String) async throws -> URL {
+        guard #available(iOS 17.4, *) else { throw Failure.unsupported }
         defer { session = nil }
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-            let auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "yard") { callbackURL, error in
+            let auth = ASWebAuthenticationSession(url: url, callback: .https(host: host, path: AdminHandoff.callbackPath)) { callbackURL, error in
                 if let callbackURL {
                     continuation.resume(returning: callbackURL)
                 } else if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {

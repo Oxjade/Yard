@@ -31,6 +31,8 @@ import space.yardstore.app.features.studio.StudioPushTap
  * The single activity: edge-to-edge, applies the appearance choice at the root (iOS
  * `.preferredColorScheme`), hosts `RootView`, and routes incoming links (iOS `.onOpenURL` /
  * universal links): the social sign-in hand-off (`yard://auth/complete`) goes to `AuthAppHandoff`,
+ * the admin sign-in callback (the verified App Link `https://<site>/app/admin/complete`) to
+ * `AdminStore`,
  * notification taps go to `YardPushCenter`, email sign-in links finish sign-in
  * in the app, app destinations go through `Router.open`, anything else opens in a Custom Tab.
  */
@@ -123,8 +125,9 @@ class MainActivity : ComponentActivity() {
         // verifier lives in memory only, so an old admin link has nothing to finish).
         if (restored && incoming !is AppLinkRouting.Incoming.AuthHandoff) return
         when (incoming) {
-            // The website admin sign-in coming back through the Custom Tab (ignored by the store when
-            // no sign-in is waiting; a link without a code never spends the verifier).
+            // The website admin sign-in coming back from the Custom Tab as a verified App Link
+            // (ignored by the store when no sign-in is waiting; a link without a code never spends
+            // the verifier).
             is AppLinkRouting.Incoming.AdminHandoff -> container.appScope.launch {
                 container.admin.completeWebSignIn(incoming.url)
             }
@@ -177,7 +180,7 @@ internal object AppLinkRouting {
     sealed interface Incoming {
         /** `yard://auth/complete?…` from the social sign-in Custom Tab ([AuthAppHandoff]); never a route. */
         data class AuthHandoff(val url: String) : Incoming
-        /** `yard://admin/complete?…` from the admin sign-in Custom Tab ([AdminStore.completeWebSignIn]); never a route. */
+        /** `https://<site>/app/admin/complete?…`, the verified App Link the admin sign-in Custom Tab hands back ([AdminStore.completeWebSignIn]); never a route. */
         data class AdminHandoff(val url: String) : Incoming
         /** A tapped notification carrying `YardPushCenter.EXTRA_HREF` (empty → the notifications list). */
         data class NotificationTap(val href: String) : Incoming
@@ -198,10 +201,12 @@ internal object AppLinkRouting {
         pushHref: String?,
         isEmailLink: (String) -> Boolean,
         isAuthHandoff: (String) -> Boolean = AuthHandoffCallback::matches,
-        isAdminHandoff: (String) -> Boolean = AdminHandoffCallback::matches,
+        isAdminHandoff: (String) -> Boolean = { AdminHandoffCallback.matches(it) },
     ): Incoming = when {
         action == Intent.ACTION_VIEW && !url.isNullOrEmpty() && isAuthHandoff(url) -> Incoming.AuthHandoff(url)
         action == Intent.ACTION_VIEW && !url.isNullOrEmpty() && isAdminHandoff(url) -> Incoming.AdminHandoff(url)
+        // The retired custom-scheme admin callback: never accepted, never routed.
+        action == Intent.ACTION_VIEW && !url.isNullOrEmpty() && AdminHandoffCallback.isRetired(url) -> Incoming.Ignore
         pushHref != null -> Incoming.NotificationTap(pushHref)
         action != Intent.ACTION_VIEW || url.isNullOrEmpty() -> Incoming.Ignore
         isEmailLink(url) -> Incoming.EmailLink(url)
@@ -215,10 +220,10 @@ internal object AppLinkRouting {
      */
     /**
      * `yard://admin` (with or without a path or query): open Yard Admin, or its sign-in. Never the
-     * sign-in hand-off `yard://admin/complete` (that one is [Incoming.AdminHandoff]).
+     * retired hand-off `yard://admin/complete` (ignored).
      */
     fun isAdminLink(url: String): Boolean {
-        if (AdminHandoffCallback.matches(url)) return false
+        if (AdminHandoffCallback.isRetired(url)) return false
         val u = url.trim().lowercase()
         return u == "yard://admin" || u.startsWith("yard://admin/") || u.startsWith("yard://admin?")
     }

@@ -33,7 +33,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- yard://brands/acme, yard://drops/abc …, and yard://auth/complete (social sign-in hand-off). -->
+            <!-- yard://brands/acme, yard://drops/abc …, yard://admin (Admin's sign-in screen) and
+                 yard://auth/complete (social sign-in hand-off). The admin sign-in never comes back on
+                 yard:// (any app can claim a scheme): see the verified filter below. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -67,6 +69,20 @@
                 <data android:pathPrefix="/sign-in" />
                 <data android:pathPrefix="/welcome" />
                 <data android:pathPrefix="/legal" />
+            </intent-filter>
+
+            <!-- The admin sign-in callback (docs/APP.md "Admin sign-in"): a verified App Link, so only
+                 this app (its signing certificate in /.well-known/assetlinks.json) receives the code.
+                 Verified at install; on Android 12+ an unverified filter for it (another app's) doesn't
+                 open by default. Never add /admin to these filters: Chrome hands a same-host link to
+                 an app only when that app doesn't also handle the page it comes from (/admin/sign-in). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="yardstore.space" />
+                <data android:path="/app/admin/complete" />
             </intent-filter>
         </activity>
         <receiver android:name=".features.drops.DropReminderReceiver" android:exported="false" />
