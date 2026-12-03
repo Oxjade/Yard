@@ -4,6 +4,7 @@ import { cookies } from "next/headers"
 import { writeAudit } from "../audit"
 import { afterCommit, db, withTx } from "../db"
 import { sessions } from "../db/schema"
+import { authAppHandoffs } from "../db/schema/identity"
 import { getEnv } from "../env"
 import { newId, randomToken } from "../ids"
 import { log } from "../log"
@@ -240,8 +241,27 @@ export async function endCurrentSession(actor: ActorKind, reason = "replaced") {
   return row
 }
 
-/** Suspension (§2.1, §8.2): every session of the user, of every actor kind unless narrowed. */
+/**
+ * Deletes the user's unredeemed admin app hand-off codes (yard://admin/complete?code=…), so a code
+ * minted before a sign-out everywhere, a password change or reset, or an MFA reset can't open an
+ * app session afterwards. (Ending the approving session also deletes its codes: source_session_id
+ * cascades.)
+ */
+export async function deleteAdminAppHandoffs(userId: string) {
+  const d = await db()
+  const gone = await d
+    .delete(authAppHandoffs)
+    .where(and(eq(authAppHandoffs.userId, userId), eq(authAppHandoffs.actor, "admin"), eq(authAppHandoffs.used, false)))
+    .returning({ id: authAppHandoffs.id })
+  return gone.length
+}
+
+/**
+ * Suspension (§2.1, §8.2): every session of the user, of every actor kind unless narrowed. When
+ * admin sessions end, the user's outstanding admin app hand-off codes go too.
+ */
 export async function endSessionsForUser(userId: string, actors: ActorKind[] = ["shopper", "brand", "admin"], reason = "suspended") {
+  if (actors.includes("admin")) await deleteAdminAppHandoffs(userId)
   const d = await db()
   const gone = await d
     .delete(sessions)

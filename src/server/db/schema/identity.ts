@@ -13,7 +13,8 @@ import { sessions, users } from "./people"
  * password/OAuth session survives YARD_DEMO_AUTH being off while demo sessions do not.
  */
 
-export const AUTH_METHODS = ["demo", "password", "google", "apple", "auth0", "magic_link", "invite", "email_verification", "yard_setup", "claim"] as const
+/** 'admin_app': an admin session opened in a native app by POST /api/auth/admin/app-exchange (src/server/auth/admin-app.ts). */
+export const AUTH_METHODS = ["demo", "password", "google", "apple", "auth0", "magic_link", "invite", "email_verification", "yard_setup", "claim", "admin_app"] as const
 export const OAUTH_PROVIDERS = ["google", "apple", "auth0"] as const
 export const OAUTH_MODES = ["signin", "link", "reauth"] as const
 /**
@@ -259,6 +260,9 @@ export const accountDeletions = pgTable(
  * Admin hand-offs (Control Center sign-in on the website, src/server/auth/admin-app.ts) use the same
  * table with actor 'admin' and provider 'password' (the web sign-in's session_auth method); only
  * /api/auth/admin/app-exchange redeems them, and an admin row is never anything but 'password'.
+ * `source_session_id` is the browser's admin session that approved an admin hand-off (null for
+ * shopper / brand rows, and for admin rows issued before 0045, which the exchange refuses); ending
+ * that session deletes the hand-off with it.
  */
 export const authAppHandoffs = pgTable(
   "auth_app_handoffs",
@@ -277,6 +281,7 @@ export const authAppHandoffs = pgTable(
     result: text("result").notNull(),
     isNew: boolean("is_new").notNull().default(false),
     used: boolean("used").notNull().default(false),
+    sourceSessionId: text("source_session_id").references(() => sessions.id, { onDelete: "cascade" }),
     createdAt: tz("created_at").notNull().defaultNow(),
     expiresAt: tz("expires_at").notNull(),
   },

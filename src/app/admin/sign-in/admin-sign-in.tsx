@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { UserSwitchIcon } from "@phosphor-icons/react"
 import { YardLogo } from "@/components/brand/yard-logo"
@@ -10,11 +11,12 @@ import { ServerActorSignIn } from "@/components/session/server-actor-sign-in"
 import { Button } from "@/components/ui/button"
 import { useAsyncAction } from "@/hooks/use-async-action"
 import { api } from "@/lib/api/client"
-import { isAdminAppReturnPath } from "@/lib/auth/admin-app"
+import { ADMIN_APP_COMPLETE_PATH, isAdminAppReturnPath } from "@/lib/auth/admin-app"
 import type { DemoSignInResult } from "@/lib/api/contracts/session"
 import { afterIdentityChange } from "@/lib/session/identity"
 import { refreshServerSession, useServerSession } from "@/lib/session/use-server-session"
 import { safeAdminNext } from "./next-path"
+import { adminSignInView } from "./sign-in-view"
 
 /** Full width on phones and free to wrap, so a long account name never forces a sideways scroll. */
 const wrapButton = "h-auto min-h-10 w-full whitespace-normal py-2 text-center"
@@ -53,30 +55,65 @@ export function AdminSignInSkeleton() {
 }
 
 /**
+ * After a sign-in in app hand-off mode: the consent step. "Open the Yard app" is a plain link to
+ * app-complete (a full navigation to a Route Handler that redirects to yard://), so the tap is the
+ * user gesture the browser wants before it opens the app, and the person's yes. Cancel goes to the
+ * Control Center; this browser stays signed in either way.
+ */
+function OpenAppStep() {
+  return (
+    <section aria-labelledby="admin-open-app-title" className="grid gap-4 rounded-lg border border-line-soft bg-card p-5">
+      <div>
+        <h2 id="admin-open-app-title" className="text-base font-medium text-ink">Open Yard Admin on your phone?</h2>
+        <p className="mt-2 text-sm leading-relaxed text-ink-2">The Yard app will be signed in to Admin with this account.</p>
+      </div>
+      <Button asChild variant="primary" className={wrapButton}>
+        <a href={ADMIN_APP_COMPLETE_PATH} rel="nofollow">Open the Yard app</a>
+      </Button>
+      <Button asChild variant="ghost" className={wrapButton}>
+        <Link href="/admin" replace>Cancel</Link>
+      </Button>
+    </section>
+  )
+}
+
+/**
  * Signs an admin in (password, then authenticator enrol or verify, or a recovery code) and goes
- * to ?next= when it is a Control Center path on this origin (or the native app's admin hand-off,
- * /api/auth/admin/app-complete), else /admin. Someone already signed in goes straight there. In development (demoAuth.admin) the demo accounts are offered too.
+ * to ?next= when it is a Control Center path on this origin, else /admin. Someone already signed
+ * in goes straight there. In development (demoAuth.admin) the demo accounts are offered too.
+ *
+ * App hand-off mode (?next=/api/auth/admin/app-complete, from a native app's app-start): always
+ * asks for the password and the authenticator code, even when this browser is already signed in
+ * (the new sign-in replaces that session), never forwards on its own, and then asks before opening
+ * the app (OpenAppStep). See src/lib/auth/admin-app.ts.
  */
 export function AdminSignIn() {
   const router = useRouter()
   const next = safeAdminNext(useSearchParams().get("next"))
+  const appMode = isAdminAppReturnPath(next)
   const s = useServerSession()
   const [picker, setPicker] = useState(false)
   // While the recovery codes are on screen the session is already signed in: stay until "Continue".
   const [hold, setHold] = useState(false)
+  // App hand-off mode: signed in on this page, now asking before opening the app.
+  const [signedInHere, setSignedInHere] = useState(false)
   const leaving = useRef(false)
+  const view = adminSignInView({ appMode, status: s.status, signedIn: !!s.admin, hold, signedInHere })
 
   const go = useCallback(() => {
     if (leaving.current) return
     leaving.current = true
-    // The app hand-off is a Route Handler that redirects to yard://: a full navigation, never a client-side one.
-    if (isAdminAppReturnPath(next)) window.location.replace(next)
-    else router.replace(next)
+    router.replace(next)
   }, [router, next])
 
+  const onSignedIn = () => {
+    if (appMode) setSignedInHere(true)
+    else go()
+  }
+
   useEffect(() => {
-    if (s.status === "ready" && s.admin && !hold) go()
-  }, [s.status, s.admin, hold, go])
+    if (view === "forward") go()
+  }, [view, go])
 
   const continueAsDemo = useAsyncAction(
     async () => {
@@ -86,9 +123,9 @@ export function AdminSignIn() {
     { error: "Couldn't sign in to the demo account. Try again." },
   )
 
-  if (s.status === "loading" || (s.status === "ready" && s.admin && !hold)) return <AdminSignInSkeleton />
+  if (view === "skeleton" || view === "forward") return <AdminSignInSkeleton />
 
-  if (s.status === "error") {
+  if (view === "error") {
     return (
       <Frame>
         <div role="alert" className="grid gap-3 rounded-lg border border-line-soft bg-card p-5 text-center">
@@ -102,11 +139,20 @@ export function AdminSignIn() {
     )
   }
 
-  const demoOn = !!s.demoAuth?.admin
+  if (view === "open_app") {
+    return (
+      <Frame>
+        <OpenAppStep />
+      </Frame>
+    )
+  }
+
+  // Demo sessions can't open Admin in the app: not offered in app hand-off mode.
+  const demoOn = !!s.demoAuth?.admin && !appMode
   return (
     <Frame>
-      <p className="-mt-2 text-center text-sm leading-relaxed text-ink-2">Sign in with the account invited to Yard&apos;s Control Center.</p>
-      <ServerActorSignIn surface="admin" onSignedIn={go} onHold={setHold} />
+      <p className="-mt-2 text-center text-sm leading-relaxed text-ink-2">{appMode ? "Sign in to open Admin in the Yard app." : "Sign in with the account invited to Yard's Control Center."}</p>
+      <ServerActorSignIn surface="admin" onSignedIn={onSignedIn} onHold={setHold} />
       {demoOn ? (
         <section aria-labelledby="admin-demo-title" className="grid gap-3 rounded-lg border border-line-soft bg-card p-5">
           <div>

@@ -10,13 +10,20 @@ import { sessionAuth, AUTH_METHODS } from "../db/schema/identity"
  */
 export type AuthMethod = (typeof AUTH_METHODS)[number]
 
-export async function recordSessionAuth(input: { sessionId: string; userId: string; method: AuthMethod; mfa?: boolean }) {
+/**
+ * Records how a session was established. `mfa` marks the authenticator as passed now. `carry`
+ * (the admin app hand-off) sets both times from the session that approved it instead of now, so
+ * a hand-off never refreshes the step-up clock.
+ */
+export async function recordSessionAuth(input: { sessionId: string; userId: string; method: AuthMethod; mfa?: boolean; carry?: { mfaAt: Date | null; reauthAt: Date | null } }) {
   const d = await db()
   const now = new Date()
+  const mfaAt = input.carry ? input.carry.mfaAt : input.mfa ? now : null
+  const reauthAt = input.carry ? input.carry.reauthAt : input.method === "demo" ? null : now
   await d
     .insert(sessionAuth)
-    .values({ sessionId: input.sessionId, userId: input.userId, method: input.method, mfaAt: input.mfa ? now : null, reauthAt: input.method === "demo" ? null : now })
-    .onConflictDoUpdate({ target: sessionAuth.sessionId, set: { method: input.method, mfaAt: input.mfa ? now : null, reauthAt: input.method === "demo" ? null : now } })
+    .values({ sessionId: input.sessionId, userId: input.userId, method: input.method, mfaAt, reauthAt })
+    .onConflictDoUpdate({ target: sessionAuth.sessionId, set: { method: input.method, mfaAt, reauthAt } })
 }
 
 export async function sessionAuthOf(sessionId: string) {

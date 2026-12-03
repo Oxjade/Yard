@@ -7,14 +7,21 @@
  * own sign-in (email, password, then the authenticator code), and comes back to the app signed in:
  *
  *  1. GET  /api/auth/admin/app-start?client=&challenge=   remembers the app and its challenge for
- *     this browser (10 min), then sends it to /admin/sign-in?next=/api/auth/admin/app-complete, or
- *     straight to app-complete when this browser's admin session passed the authenticator within
- *     the last 10 minutes.
- *  2. GET  /api/auth/admin/app-complete                   mints a single-use code (2 min) bound to
- *     the challenge and redirects to yard://admin/complete?code=…; a refusal redirects to
- *     yard://admin/complete?result=…&message=… (no code).
- *  3. POST /api/auth/admin/app-exchange { code, verifier } opens a NEW admin session in the app's
- *     own cookie jar.
+ *     this browser (10 min) and always sends it to /admin/sign-in?next=/api/auth/admin/app-complete.
+ *     It never skips the sign-in and never touches the browser's own admin session.
+ *  2. The sign-in page, in app hand-off mode (next = app-complete), always asks for the password and
+ *     the authenticator code, even over an existing admin session in this browser (which the new
+ *     sign-in replaces), never forwards on its own, and then asks "Open Yard Admin on your phone?".
+ *     Only a tap on "Open the Yard app" navigates to app-complete: that is the consent, and the
+ *     user gesture that lets the browser open yard:// without its own "Continue to Yard?" prompt.
+ *  3. GET  /api/auth/admin/app-complete                   needs a live web admin session (method
+ *     password, not demo, not an app session) whose authenticator code was passed during THIS flow
+ *     (at or after step 1, and at most 10 minutes ago). Mints a single-use code (2 min) bound to the
+ *     challenge and to that session, then redirects to yard://admin/complete?code=…; a refusal
+ *     redirects to yard://admin/complete?result=…&message=… (no code).
+ *  4. POST /api/auth/admin/app-exchange { code, verifier } opens a NEW admin session (method
+ *     admin_app) in the app's own cookie jar, carrying the source session's authenticator and
+ *     re-auth times (never "now") and never outliving it. The source session must still be live.
  *
  * The shopper / brand hand-off (yard://auth/complete, /api/auth/oauth/app-exchange) stays closed
  * to admin accounts; this is the only way an app gets an admin session.
@@ -36,8 +43,8 @@ export const ADMIN_APP_MFA_FRESH_MS = 10 * 60_000
  * Why a flow ended without a code:
  *  - expired: nothing remembered for this browser (app-start not opened here, older than 10 min, or already used);
  *  - not_signed_in: no Control Center session when app-complete ran;
- *  - reauth_required: the session's authenticator code is older than 10 minutes;
- *  - not_allowed: a demo, suspended or removed admin account;
+ *  - reauth_required: the session's authenticator code wasn't passed during this flow (or is older than 10 minutes);
+ *  - not_allowed: a demo, suspended or removed admin account, or a session that isn't a web sign-in;
  *  - rate_limited: too many starts from this address;
  *  - error: anything else.
  */
@@ -61,8 +68,8 @@ export const isAdminAppReturnPath = (raw: string | null | undefined) => raw === 
 export const adminAppSignInPath = () => `/admin/sign-in?next=${encodeURIComponent(ADMIN_APP_COMPLETE_PATH)}`
 
 /**
- * Whether an admin session's authenticator code (session_auth.mfa_at) is recent enough to hand off
- * without asking again. A missing time (demo session) is never fresh; a time more than a few
+ * Whether an admin session's authenticator code (session_auth.mfa_at) is within the 10-minute
+ * cap (app-complete also needs it passed during this flow: adminMfaPassedDuringFlow). A missing time (demo session) is never fresh; a time more than a few
  * seconds in the future isn't trusted.
  */
 export function adminMfaFresh(mfaAt: Date | string | number | null | undefined, now = Date.now(), windowMs = ADMIN_APP_MFA_FRESH_MS) {
@@ -71,6 +78,58 @@ export function adminMfaFresh(mfaAt: Date | string | number | null | undefined, 
   if (!Number.isFinite(at)) return false
   const age = now - at
   return age >= -5_000 && age <= windowMs
+}
+
+/**
+ * How a session that may approve an app hand-off was opened: the Control Center's web sign-in
+ * (password, then the authenticator or a recovery code; session_auth records both as "password").
+ * Never "admin_app" (an app session can't mint itself a successor), never "demo".
+ */
+export const ADMIN_APP_SOURCE_METHODS = ["password"] as const
+
+/** session_auth.method of a session opened by POST /api/auth/admin/app-exchange. */
+export const ADMIN_APP_SESSION_METHOD = "admin_app"
+
+export const adminAppSourceMethodOk = (method: string | null | undefined) => !!method && (ADMIN_APP_SOURCE_METHODS as readonly string[]).includes(method)
+
+const ms = (t: Date | string | number) => (t instanceof Date ? t.getTime() : new Date(t).getTime())
+
+/**
+ * Whether the authenticator code was passed during this flow: at or after the app-start that
+ * began it, and still within the 10-minute window. A session that passed it before the app asked
+ * (however recently) doesn't count, so an existing browser session never hands off by itself.
+ */
+export function adminMfaPassedDuringFlow(mfaAt: Date | string | number | null | undefined, startedAt: Date | string | number | null | undefined, now = Date.now()) {
+  if (mfaAt === null || mfaAt === undefined || startedAt === null || startedAt === undefined) return false
+  const at = ms(mfaAt)
+  const start = ms(startedAt)
+  if (!Number.isFinite(at) || !Number.isFinite(start)) return false
+  return at >= start && adminMfaFresh(at, now)
+}
+
+/**
+ * app-complete's verdict on the browser's admin session: null to hand off, else the refusal.
+ * `session` null: no live admin session.
+ */
+export function adminAppSourceRefusal(
+  session: { demo: boolean; method: string | null | undefined; mfaAt: Date | string | number | null | undefined } | null,
+  startedAt: Date | string | number,
+  now = Date.now(),
+): AdminAppResult | null {
+  if (!session) return "not_signed_in"
+  if (session.demo || !adminAppSourceMethodOk(session.method)) return "not_allowed"
+  if (!adminMfaPassedDuringFlow(session.mfaAt, startedAt, now)) return "reauth_required"
+  return null
+}
+
+/**
+ * The absolute lifetime (ms from `now`) of the app's new admin session: the admin policy's, but
+ * never past the source session's own absolute expiry. Null when the source has already expired.
+ */
+export function adminAppSessionLifetimeMs(sourceAbsoluteExpiresAt: Date | string | number, policyAbsoluteMs: number, now = Date.now()) {
+  const left = ms(sourceAbsoluteExpiresAt) - now
+  if (!Number.isFinite(left) || left <= 0) return null
+  return Math.min(policyAbsoluteMs, left)
 }
 
 /**

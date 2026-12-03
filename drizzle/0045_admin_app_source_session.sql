@@ -1,0 +1,4 @@
+ALTER TABLE "session_auth" DROP CONSTRAINT "session_auth_method_ck";--> statement-breakpoint
+ALTER TABLE "auth_app_handoffs" ADD COLUMN "source_session_id" text;--> statement-breakpoint
+ALTER TABLE "auth_app_handoffs" ADD CONSTRAINT "auth_app_handoffs_source_session_id_sessions_id_fk" FOREIGN KEY ("source_session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "session_auth" ADD CONSTRAINT "session_auth_method_ck" CHECK (method in ('demo', 'password', 'google', 'apple', 'auth0', 'magic_link', 'invite', 'email_verification', 'yard_setup', 'claim', 'admin_app'));

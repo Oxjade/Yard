@@ -18,7 +18,7 @@ import { authLinks } from "./auth-env"
 import { clearSignInEmailLimit, limitEmailSend, limitSignIn, limitSignupPerIp, limitTokenConsume, LOCKOUT } from "./limits"
 import { assertUsableEmail, findUserByCanonicalEmail } from "./email-dupes"
 import { hashPassword, needsRehash, passwordProblem, verifyPassword } from "./passwords"
-import { createSession, endCurrentSession, endSession, endSessionsForUser, type ActorKind } from "./session"
+import { createSession, deleteAdminAppHandoffs, endCurrentSession, endSession, endSessionsForUser, type ActorKind } from "./session"
 import { recordSessionAuth, type AuthMethod } from "./session-auth"
 import { consumeToken, findToken, issueToken, tokenTtlMinutes, voidTokens } from "./tokens"
 
@@ -186,12 +186,28 @@ export async function assertEligible(actor: ActorKind, user: UserRow, brandId?: 
  * browser's previous session of the same kind first, records how it was established, and audits
  * admin sign-ins. Must run inside withTx.
  */
-export async function openSession(input: { actor: ActorKind; user: UserRow; brandId: string | null; method: AuthMethod; mfa?: boolean; meta: RequestMeta }) {
-  const { actor, user, brandId, method, meta } = input
+/**
+ * Opens a session of `actor` for `user` (replacing this request's own session of that kind) and
+ * records how. Admin sessions need `mfa`. `carry` (the admin app hand-off only) copies the
+ * approving session's authenticator / re-auth times and caps the lifetime (absoluteMs) instead of
+ * starting both clocks now; `auditMeta` is added to admin.signed_in.
+ */
+export async function openSession(input: {
+  actor: ActorKind
+  user: UserRow
+  brandId: string | null
+  method: AuthMethod
+  mfa?: boolean
+  meta: RequestMeta
+  carry?: { mfaAt: Date; reauthAt: Date | null; absoluteMs: number }
+  auditMeta?: Record<string, unknown>
+}) {
+  const { actor, user, brandId, method, meta, carry } = input
   if (actor === "admin" && !input.mfa) throw new Error("admin sessions require MFA")
+  if (carry && !(carry.absoluteMs > 0)) throw new Error("a carried session needs a positive lifetime")
   const previous = await endCurrentSession(actor, "replaced")
-  const row = await createSession(actor, user.id, brandId, { userAgent: meta.userAgent, ipHash: meta.ipHash })
-  await recordSessionAuth({ sessionId: row.id, userId: user.id, method, mfa: input.mfa })
+  const row = await createSession(actor, user.id, brandId, { userAgent: meta.userAgent, ipHash: meta.ipHash }, carry ? { absoluteMs: carry.absoluteMs } : {})
+  await recordSessionAuth({ sessionId: row.id, userId: user.id, method, mfa: input.mfa, carry: carry ? { mfaAt: carry.mfaAt, reauthAt: carry.reauthAt } : undefined })
   await upsertCredentials(user.id, { lastSignInAt: new Date() })
   if (actor === "admin") {
     const d = await db()
@@ -203,7 +219,7 @@ export async function openSession(input: { actor: ActorKind; user: UserRow; bran
       subjectType: "session",
       subjectId: row.id,
       ipHash: meta.ipHash,
-      meta: { method, mfa: true, replacedSession: previous?.id ?? null },
+      meta: { method, mfa: true, replacedSession: previous?.id ?? null, ...(input.auditMeta ?? {}) },
     })
   }
   return { session: row, profile: await profileFor(actor, user, brandId) }
@@ -483,6 +499,7 @@ export async function changePassword(input: { userId: string; sessionId: string;
       .from(sessions)
       .where(and(eq(sessions.userId, user.id), sql`${sessions.id} <> ${input.sessionId}`))
     for (const o of others) await endSession(o.id, "password_changed")
+    await deleteAdminAppHandoffs(user.id)
     await voidTokens(user.id, ["reset_password", "magic_link"])
     await sendAuthEmail(tx, AUTH_EMAIL_TEMPLATES.passwordChanged, user.email, { name: user.name }, `pw-changed:${user.id}:${now.getTime()}`)
     await writeAudit({ actor: { kind: "shopper", id: user.id, name: user.name }, action: "auth.password_changed", target: user.name, subjectType: "user", subjectId: user.id, ipHash: meta.ipHash, meta: { endedSessions: others.length } })

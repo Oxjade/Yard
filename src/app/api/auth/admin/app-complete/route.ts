@@ -5,16 +5,21 @@ import { route } from "@/server/http/route"
 /**
  * GET /api/auth/admin/app-complete
  *
- * Where the Control Center sign-in comes back to for a native app (the sign-in page's only
- * accepted return path outside /admin). Needs what app-start remembered for this browser and a
- * live admin session whose authenticator code is at most 10 minutes old. Always a 302, never to
- * anything but the app:
+ * Where the Control Center sign-in hands a native app its admin sign-in. The sign-in page links
+ * here only after the person signed in on that page (password and authenticator, during this
+ * flow) and then tapped "Open the Yard app": the tap is the consent, and the user gesture that
+ * lets the browser open yard:// without asking again. Needs what app-start remembered for this
+ * browser and a live web admin session (not demo, not an app session) whose authenticator code
+ * was passed at or after that start and at most 10 minutes ago. Always a 302, never to anything
+ * but the app:
  *  - yard://admin/complete?code=<43 chars>&result=signed_in: a single-use code (2 minutes) bound
- *    to the app's challenge; the app redeems it at POST /api/auth/admin/app-exchange;
+ *    to the app's challenge and to the approving session; the app redeems it at
+ *    POST /api/auth/admin/app-exchange;
  *  - yard://admin/complete?result=<expired|not_signed_in|reauth_required|not_allowed|error>&message=…
- *    (no code), each refusal logged once.
- * The remembered start is used up either way, and audit records admin.app_handoff_issued.
+ *    (no code), each refusal logged, and audited (admin.app_handoff_refused) when it follows a real start.
+ * The remembered start is used up either way; audit records admin.app_handoff_issued with the
+ * hand-off id and the approving session id.
  */
-const redirect = (to: string) => new Response(null, { status: 302, headers: { Location: to } })
+const redirect = (to: string) => new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } })
 
-export const GET = route({ auth: "public" }, async ({ req, ipHash }) => redirect(await completeAdminAppSignIn(metaOf(req, ipHash))))
+export const GET = route({ auth: "public" }, async ({ req, ipHash }) => redirect(await completeAdminAppSignIn(metaOf(req, ipHash), req.headers.get("sec-fetch-site"))))

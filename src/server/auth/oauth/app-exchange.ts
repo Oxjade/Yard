@@ -1,5 +1,5 @@
 import "server-only"
-import { and, eq, gt } from "drizzle-orm"
+import { and, eq, gt, ne } from "drizzle-orm"
 import { db, withTx } from "../../db"
 import { authAppHandoffs } from "../../db/schema/identity"
 import { HttpError } from "../../http/errors"
@@ -40,7 +40,7 @@ export async function exchangeAppHandoff(input: { code: string; verifier: string
     const [h] = await d
       .update(authAppHandoffs)
       .set({ used: true })
-      .where(and(eq(authAppHandoffs.codeHash, hashHandoffCode(input.code)), eq(authAppHandoffs.used, false), gt(authAppHandoffs.expiresAt, new Date()), eq(authAppHandoffs.challenge, challengeOf(input.verifier))))
+      .where(and(eq(authAppHandoffs.codeHash, hashHandoffCode(input.code)), eq(authAppHandoffs.used, false), gt(authAppHandoffs.expiresAt, new Date()), eq(authAppHandoffs.challenge, challengeOf(input.verifier)), ne(authAppHandoffs.actor, "admin")))
       .returning()
     if (!h) throw invalidCode()
     const user = await userById(h.userId)

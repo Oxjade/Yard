@@ -227,57 +227,80 @@ cookies are not the app's. Code: `src/server/auth/oauth/app-core.ts` (pure), `fl
 ## Admin sign-in (Control Center on the website, hand-off back to the app)
 
 `yard://admin` opens Admin. An admin signs in on the website with the Control Center's own sign-in
-(email + password, then the authenticator code or a recovery code: unchanged, no Google/Apple), then
-lands back in the app already signed in. Code: `src/lib/auth/admin-app.ts` (pure rules),
-`src/server/auth/admin-app.ts`, routes under `src/app/api/auth/admin/`.
+(email + password, then the authenticator code or a recovery code: no Google/Apple), confirms on the
+website that the app should be signed in, then lands back in the app signed in. Code:
+`src/lib/auth/admin-app.ts` (pure rules), `src/server/auth/admin-app.ts`, routes under
+`src/app/api/auth/admin/`, page `src/app/admin/sign-in/`.
+
+The app side of the contract (the start URL, `yard://admin/complete?code=…|result=…`, the exchange
+request and response) is unchanged from the first version; what changed is what happens on the website.
 
 1. Same verifier / challenge as above: `verifier` = base64url (no padding) of 32 random bytes,
    `challenge` = base64url(sha256(verifier)) (43 characters). Keep the verifier in memory only.
 2. Open the in-app browser (Custom Tab / `ASWebAuthenticationSession`, callback scheme `yard`) at
    `GET /api/auth/admin/app-start?client=android|ios&challenge=<challenge>`
-   - It remembers `{ client, challenge }` for this browser for 10 minutes (a server row named by an
-     httpOnly, SameSite=Lax cookie `yard_admin_app`, `__Host-` prefixed on https) and 302s to
-     `/admin/sign-in?next=/api/auth/admin/app-complete`. That is the only return path the sign-in page
-     accepts outside `/admin`, and only exactly that (no query, no fragment).
-   - If this browser already holds an admin session whose authenticator code is **at most 10 minutes
-     old**, it skips the page and 302s straight to step 3. An older (or demo) admin session in this
-     browser is signed out first, so the page always asks again: the app never inherits a stale session.
+   - It remembers `{ client, challenge }` and the time for this browser for 10 minutes (a server row
+     named by an httpOnly, SameSite=Lax cookie `yard_admin_app`, `__Host-` prefixed on https) and **always**
+     302s to `/admin/sign-in?next=/api/auth/admin/app-complete` (app hand-off mode). That is the only
+     return path the sign-in page accepts outside `/admin`, and only exactly that (no query, no fragment).
+   - It never skips the sign-in page and never signs the browser out: an admin session this browser
+     already holds is left alone (a GET changes no session).
    - 302 `yard://admin/complete?result=rate_limited&message=…` after too many starts from one address
      (shares the 30 per IP per 10 minutes budget with the OAuth starts).
    - 400 JSON for bad parameters (client not android|ios, challenge not `/^[A-Za-z0-9_-]{43}$/`, any other parameter).
-3. After the sign-in, the page does a full navigation to `GET /api/auth/admin/app-complete`, which always
-   302s to the app (never to a web page or another URL):
+3. The sign-in page in app hand-off mode:
+   - always shows the email + password form, then the authenticator step (or recovery code; first-time
+     enrolment as usual), **even when this browser is already signed in to the Control Center**. It
+     never forwards by itself. The new sign-in replaces the browser's admin session;
+   - after the sign-in, shows **"Open Yard Admin on your phone?"** ("The Yard app will be signed in to
+     Admin with this account.") with **Open the Yard app** and **Cancel** (Cancel goes to `/admin`, still
+     signed in on the website);
+   - only the tap on **Open the Yard app** navigates to `GET /api/auth/admin/app-complete`. The tap is the
+     consent, and the user gesture that lets Chrome / Safari open `yard://` without their own
+     "Continue to Yard?" prompt.
+4. `GET /api/auth/admin/app-complete` always 302s to the app (never to a web page or another URL). It
+   needs the start from step 2 in this browser and a live admin session that is a website sign-in
+   (method `password`; not demo, not an app session) whose authenticator code was passed **during this
+   flow**: at or after the start, and at most 10 minutes ago. A navigation from another site is refused.
    - success: `yard://admin/complete?code=<43 chars>&result=signed_in`. The code is single use, lives
-     2 minutes and is bound to the challenge and to that admin; audit `admin.app_handoff_issued` (with the client).
+     2 minutes and is bound to the challenge and to the approving browser session; audit
+     `admin.app_handoff_issued` (client, hand-off id, source session id, start id).
    - refusal: `yard://admin/complete?result=<result>&message=<words>` (no code). Show `message` for a
      result the app doesn't know; never the raw code.
 
      | `result` | Meaning |
      |---|---|
      | `expired` | Nothing remembered for this browser: app-start wasn't opened in it, more than 10 minutes passed, or it was already used. |
-     | `not_signed_in` | No Control Center session when app-complete ran. |
-     | `reauth_required` | The session's authenticator code is more than 10 minutes old. |
-     | `not_allowed` | A demo, suspended, removed or deleting admin account. |
+     | `not_signed_in` | No Control Center session when app-complete ran (or it was opened from another site). |
+     | `reauth_required` | The session's authenticator code wasn't passed during this flow, or is more than 10 minutes old. |
+     | `not_allowed` | A demo, suspended, removed or deleting admin account, or a session that isn't a website sign-in. |
      | `rate_limited` | Too many starts (from step 2). |
      | `error` | Anything else (logged on the server). |
 
-     Each refusal is logged once: `[yard] auth: admin app sign-in refused: <result> (<reason>)`.
-     The remembered start is used up whatever the outcome: start again from step 1.
-4. The app calls `POST /api/auth/admin/app-exchange` `{ code, verifier }` (the same `Origin`,
+     Each refusal is logged: `[yard] auth: admin app sign-in refused: <result> (<reason>)`, and audited
+     as `admin.app_handoff_refused` when it follows a real start. The remembered start is used up whatever
+     the outcome: start again from step 1.
+5. The app calls `POST /api/auth/admin/app-exchange` `{ code, verifier }` (the same `Origin`,
    `X-Yard-Client: 1` and `Content-Type: application/json` as every app POST):
    - 200 `{ status: "signed_in", actor: "admin", profile }` and **`Set-Cookie: yard_a`** (`__Host-yard_a`
-     on https; httpOnly, SameSite=Strict, 12 h idle / 7 days absolute, renewed hourly). It is a NEW admin
-     session for the app (the browser keeps its own), recorded exactly like a website Control Center
-     sign-in: method `password`, authenticator passed now (so a sensitive action within the next minutes
-     needs no re-confirm). `profile` is the admin profile `GET /api/session` returns
-     (`{ id, name, role, permissions, demo, photoSrc }`); call `GET /api/session` for the full picture.
-     Audit `admin.signed_in` and `admin.app_sign_in`.
+     on https; httpOnly, SameSite=Strict, 12 h idle, renewed hourly). It is a NEW admin session for the
+     app (the browser keeps its own), recorded with method `admin_app`. It **carries the approving browser
+     session's** authenticator and re-confirm times (it does not reset them to now), and its absolute
+     expiry is the browser session's (at most 7 days), never later. So a sensitive action in the app asks
+     for the authenticator code like it would on the website, and a hand-off can't extend a session.
+     `profile` is the admin profile `GET /api/session` returns (`{ id, name, role, permissions, demo,
+     photoSrc }`); call `GET /api/session` for the full picture. Audit `admin.signed_in` (method
+     `admin_app`) and `admin.app_sign_in`, both with the hand-off id and the source session id.
    - 400 `{ error: { code: "invalid_code" } }`: unknown, used, expired, not an admin code (a shopper/brand
      code from `yard://auth/complete` never works here, nor an admin code at `/api/auth/oauth/app-exchange`),
-     the verifier doesn't match (a wrong verifier doesn't spend the code), or the account stopped being an
-     active, non-demo admin. 403 `csrf` without the headers. 429 when rate limited (30 per IP per 10 minutes).
+     the verifier doesn't match (a wrong verifier doesn't spend the code), the approving browser session
+     has ended or expired, or the account stopped being an active, non-demo admin. Every refusal is counted
+     (`auth.app_exchange_fail.admin`). 403 `csrf` without the headers. 429 when rate limited (30 per IP per
+     10 minutes).
    - The session then works on every admin API (`?as=admin` where an endpoint serves several actors). It
-     ends like any admin session (sign-out, idle/absolute expiry, MFA reset, suspension).
+     ends like any admin session (sign-out, idle/absolute expiry, MFA reset, password change or reset,
+     suspension). Unused codes are deleted when the browser session that approved them ends, and on a
+     password change or reset, an MFA reset, a suspension or an account deletion.
 
 ## Bot protection (sign-up, password reset, magic link, brand application)
 
