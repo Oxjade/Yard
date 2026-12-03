@@ -91,10 +91,10 @@ struct AdminOnboardHubView: View {
                     .frame(width: 38, height: 38)
                     .background(accent ? Color.yard.studioAccent : Color.yard.studioTile2, in: Circle())
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.yardBodyEmphasis)
                     .foregroundStyle(Color.yard.ink)
                 Text(detail)
-                    .font(.caption)
+                    .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink2)
             }
             .padding(Spacing.l)
