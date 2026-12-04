@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Admin mode: the sign-in step when no admin session is open, else Admin Home with the pages the
-/// admin's role allows. One NavigationStack; presented full screen over Studio or the shopper app.
+/// Admin mode: the sign-in step when no admin session is open, else the tabs the admin's role
+/// allows (Home, up to three queues, Me) under the floating bar. Presented full screen over Studio
+/// or the shopper app; the only way out is Home's Close Admin.
 @MainActor
 struct AdminRootView: View {
     @Environment(AdminStore.self) private var admin
@@ -9,14 +10,10 @@ struct AdminRootView: View {
     @State private var checked = false
 
     var body: some View {
-        @Bindable var admin = admin
         ZStack {
             if admin.isSignedIn {
-                NavigationStack(path: $admin.path) {
-                    AdminHomeView()
-                        .adminDestinations()
-                }
-                .transition(.opacity)
+                AdminTabsShell()
+                    .transition(.opacity)
             } else if checked {
                 NavigationStack {
                     AdminSignInView()
@@ -33,6 +30,70 @@ struct AdminRootView: View {
         .task {
             await admin.refresh()
             checked = true
+        }
+    }
+}
+
+/// Studio's shell for Admin: one NavigationStack per tab, each built on its first visit and kept
+/// (hidden) after, under the shared floating bar, which shows only at a tab's root. No Studio or
+/// Shop item: Admin has no switch.
+@MainActor
+struct AdminTabsShell: View {
+    @Environment(AdminStore.self) private var admin
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var visited: Set<AdminTab> = [.home]
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            ForEach(admin.tabs) { tab in
+                if visited.contains(tab) {
+                    stack(tab)
+                        .opacity(admin.selectedTab == tab ? 1 : 0)
+                        .allowsHitTesting(admin.selectedTab == tab)
+                        .accessibilityHidden(admin.selectedTab != tab)
+                }
+            }
+            if admin.depth == 0 {
+                YardFloatingTabBar(
+                    tabs: admin.tabs,
+                    selected: admin.selectedTab,
+                    title: { $0.title },
+                    image: { $0.systemImage },
+                    selectedImage: { $0.selectedSystemImage },
+                    badge: { admin.badge(for: $0) },
+                    onSelect: { admin.select($0) }
+                )
+                .padding(.bottom, Spacing.s)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion), value: admin.depth == 0)
+        .onChange(of: admin.selectedTab, initial: true) { _, tab in
+            visited.insert(tab)
+        }
+    }
+
+    private func stack(_ tab: AdminTab) -> some View {
+        NavigationStack(path: Binding(
+            get: { admin.paths[tab] ?? [] },
+            set: { admin.setPath($0, for: tab) }
+        )) {
+            root(tab)
+                .adminDestinations()
+                .safeAreaPadding(.bottom, Spacing.tabPillClearance)
+        }
+    }
+
+    @ViewBuilder
+    private func root(_ tab: AdminTab) -> some View {
+        switch tab {
+        case .home: AdminHomeView()
+        case .payouts: AdminPayoutsView(asTabRoot: true)
+        case .review: AdminReviewView(asTabRoot: true)
+        case .support: AdminSupportView(asTabRoot: true)
+        case .users: AdminUsersView(asTabRoot: true)
+        case .me: AdminMeView()
         }
     }
 }
@@ -54,7 +115,7 @@ extension View {
     }
 }
 
-/// A page from Admin Home's menu.
+/// A page pushed from a Home tile or row, or from Me's Tools (its usual frame: title and back).
 @MainActor
 struct AdminPageView: View {
     let page: AdminPage

@@ -59,9 +59,8 @@ import space.yardstore.app.designsystem.yard
 
 // Building blocks shared by Studio and the "Sell on Yard" flow.
 
-/** Money in a brand's currency (minor units). */
-fun studioMoney(minor: Long, currency: String): String =
-    MoneyFormatter.format(minor.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(), currency)
+/** Money in a brand's currency (minor units), never capped (platform totals pass Int). */
+fun studioMoney(minor: Long, currency: String): String = MoneyFormatter.format(minor, currency)
 
 /** A brand's logo, or its initials on a violet disc while there is none (or it fails to load). */
 @Composable

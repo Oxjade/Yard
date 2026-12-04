@@ -21,6 +21,10 @@ import SwiftUI
 //   Section { … } header: { FilterBar().yardPinnedSubheader() }   // a pinned strip joins the chrome
 //   .safeAreaInset(edge: .top, spacing: 0) { ContextBar().yardPinnedSubheader() }
 //
+//   .yardTopChrome(surface: .whenScrolled)              // a full-bleed hero under the status bar
+//                                                       // (Admin Home): the surface fades in only
+//                                                       // once probed content has scrolled under it
+//
 // How it works: the system bar background is hidden, and a zero-height view at the top of the
 // screen's safe area paints `Color.yard.bg` up through the nav bar and status bar, ABOVE the
 // scroll view (so it also covers the iOS 26 scroll-edge effect) and below the bar's own title and
@@ -77,6 +81,15 @@ final class YardTopChromeState {
     }
 }
 
+/// When the chrome paints its solid surface.
+enum YardChromeSurfaceMode: Sendable {
+    /// Always: every screen with a visible navigation bar (the default).
+    case always
+    /// Only while content is scrolled under it: a screen whose own colour runs under the status bar
+    /// (Admin Home's violet hero) keeps it until the probed content has passed the bar's edge.
+    case whenScrolled
+}
+
 /// The bottom edge of the chrome: a hairline, then a short fade from the screen colour so a row
 /// half-way under the chrome dissolves instead of showing a sliver of text.
 struct YardChromeEdge: View {
@@ -113,6 +126,15 @@ struct YardChromeEdge: View {
 @MainActor
 private struct YardChromeSurface: View {
     let state: YardTopChromeState
+    var mode: YardChromeSurfaceMode = .always
+
+    /// 1 always paints the surface; `.whenScrolled` paints it only while content is under it.
+    private var surfaceOpacity: Double {
+        switch mode {
+        case .always: return 1
+        case .whenScrolled: return state.isScrolled ? 1 : 0
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -126,7 +148,8 @@ private struct YardChromeSurface: View {
         .frame(height: 0)
         .frame(maxWidth: .infinity)
         // Paints from the top of the safe area up through the nav bar and the status bar.
-        .background(Color.yard.bg, ignoresSafeAreaEdges: .top)
+        .background(Color.yard.bg.opacity(surfaceOpacity), ignoresSafeAreaEdges: .top)
+        .animation(Motion.fade, value: surfaceOpacity)
         .overlay(alignment: .top) {
             YardChromeEdge(isVisible: state.isScrolled && !state.isSubheaderPinned)
         }
@@ -137,6 +160,7 @@ private struct YardChromeSurface: View {
 
 @MainActor
 private struct YardTopChromeModifier: ViewModifier {
+    var surface: YardChromeSurfaceMode = .always
     @State private var state = YardTopChromeState()
 
     func body(content: Content) -> some View {
@@ -144,7 +168,7 @@ private struct YardTopChromeModifier: ViewModifier {
             .environment(state)
             .toolbarBackground(.hidden, for: .navigationBar)
             .overlay(alignment: .top) {
-                YardChromeSurface(state: state)
+                YardChromeSurface(state: state, mode: surface)
             }
     }
 }
@@ -202,8 +226,9 @@ private struct YardPinnedSubheaderModifier: ViewModifier {
 
 extension View {
     /// The solid top chrome for a screen with a visible navigation bar (see the file header).
-    func yardTopChrome() -> some View {
-        modifier(YardTopChromeModifier())
+    /// `surface: .whenScrolled` keeps the status bar clear until content scrolls under it.
+    func yardTopChrome(surface: YardChromeSurfaceMode = .always) -> some View {
+        modifier(YardTopChromeModifier(surface: surface))
     }
 
     /// Put on the outer container of a ScrollView's content so the chrome knows when content is

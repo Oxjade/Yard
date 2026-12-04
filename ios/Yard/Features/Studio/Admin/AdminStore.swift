@@ -19,7 +19,14 @@ final class AdminStore {
 
     private(set) var profile: AdminProfile?
     var isPresented: Bool = false
-    var path: [AdminRoute] = []
+
+    // Navigation: one stack per tab of the floating bar (Home, the role's queues, Me).
+    private(set) var selectedTab: AdminTab = .home
+    private(set) var paths: [AdminTab: [AdminRoute]] = [:]
+    /// Home's queue counts (the card, the rows and the bar's badges). Memory only.
+    private(set) var queues: AdminQueueSnapshot?
+    /// Hero cards closed on Home (by id). Memory only.
+    private(set) var dismissedCards: Set<String> = []
     /// Where the website sign-in stands (the sign-in screen shows it).
     enum WebSignIn: Equatable {
         case idle
@@ -50,6 +57,10 @@ final class AdminStore {
 
     var isSignedIn: Bool { profile != nil }
     var pages: [AdminPage] { AdminPage.visible(for: profile) }
+    /// The floating bar's tabs for this role (at most five).
+    var tabs: [AdminTab] { AdminTab.tabs(for: pages) }
+    /// The role reads the platform overview (Home's money figure and the Orders tiles).
+    var readsOverview: Bool { profile?.permissions.contains("abuse.view") == true }
 
     func can(_ page: AdminPage) -> Bool { pages.contains(page) }
 
@@ -58,6 +69,7 @@ final class AdminStore {
         do {
             let admin = try await AdminAPI.currentAdmin()
             profile = admin
+            keepSelectedTabValid()
         } catch {
             // Offline or the session endpoint failed: keep what we know.
         }
@@ -66,6 +78,7 @@ final class AdminStore {
     func didSignIn(_ admin: AdminProfile?) async {
         if let admin {
             profile = admin
+            keepSelectedTabValid()
         } else {
             await refresh()
         }
@@ -75,7 +88,7 @@ final class AdminStore {
     /// admin cookie included.
     func sessionEnded() {
         profile = nil
-        path = []
+        resetNavigation()
         AdminAPI.forgetSessionCookie()
     }
 
@@ -96,7 +109,10 @@ final class AdminStore {
     /// only when the person taps its button, or with `startSignIn` (they already tapped "Sign in to
     /// Yard Admin"). `yard://admin` calls this with `startSignIn: false`.
     func present(startSignIn: Bool = false) {
-        path = []
+        let wasPresented = isPresented
+        resetNavigation()
+        // Already open (a second yard://admin): Home reloads the counts it just forgot.
+        if wasPresented { bumpData() }
         if profile == nil && webSignIn != .waiting && webSignIn != .exchanging {
             webSignIn = .idle
             startRequested = startSignIn
@@ -181,7 +197,7 @@ final class AdminStore {
                 webSignIn = .failed(AdminHandoff.fallbackMessage)
             } else {
                 webSignIn = .idle
-                path = []
+                resetNavigation()
                 isPresented = true
             }
         } catch let error as APIError where error.status == 400 || error.code == "invalid_code" {
@@ -200,8 +216,81 @@ final class AdminStore {
         if webSignIn != .exchanging { webSignIn = .idle }
     }
 
+    // MARK: Navigation
+
+    /// The open tab's stack depth (the bar shows only at a tab's root).
+    var depth: Int { paths[selectedTab]?.count ?? 0 }
+
+    /// Picks a tab; picking the open tab again goes back to its root.
+    func select(_ tab: AdminTab) {
+        if tab == selectedTab {
+            paths[tab] = []
+        } else {
+            selectedTab = tab
+        }
+    }
+
+    /// Pushes onto the open tab's stack.
     func push(_ route: AdminRoute) {
-        path.append(route)
+        paths[selectedTab, default: []].append(route)
+    }
+
+    /// Goes back one screen on the open tab.
+    func pop() {
+        guard var path = paths[selectedTab], !path.isEmpty else { return }
+        path.removeLast()
+        paths[selectedTab] = path
+    }
+
+    /// Switches to `tab` and shows `route` there.
+    func show(_ route: AdminRoute, in tab: AdminTab) {
+        selectedTab = tab
+        paths[tab] = [route]
+    }
+
+    /// A tab's stack (the NavigationStack's binding writes it back).
+    func setPath(_ path: [AdminRoute], for tab: AdminTab) {
+        paths[tab] = path
+    }
+
+    /// Opens an admin page: its tab when it has one in the bar, else pushed on the open tab.
+    func open(_ page: AdminPage) {
+        if let tab = AdminTab.destination(for: page, in: tabs) {
+            selectedTab = tab
+        } else {
+            push(.page(page))
+        }
+    }
+
+    /// The count on a tab's badge (0 hides it).
+    func badge(for tab: AdminTab) -> Int {
+        queues?.badge(for: tab) ?? 0
+    }
+
+    func setQueues(_ snapshot: AdminQueueSnapshot) {
+        if queues != snapshot { queues = snapshot }
+    }
+
+    /// Closes a Home hero card until Admin opens again.
+    func dismissCard(_ id: String) {
+        dismissedCards.insert(id)
+    }
+
+    /// Back to Home with every stack empty, and Home's counts and closed cards forgotten: on open,
+    /// sign-in, sign-out and session end.
+    private func resetNavigation() {
+        selectedTab = .home
+        paths = [:]
+        queues = nil
+        dismissedCards = []
+    }
+
+    /// A role change (session refresh) can take the open tab away: back to Home then.
+    private func keepSelectedTabValid() {
+        if !tabs.contains(selectedTab) {
+            selectedTab = .home
+            paths = [:]
+        }
     }
 
     func bumpData() {

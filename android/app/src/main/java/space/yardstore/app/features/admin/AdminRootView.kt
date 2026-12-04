@@ -10,108 +10,83 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
-import space.yardstore.app.core.Config
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.glassBackdropSource
+import space.yardstore.app.designsystem.or
+import space.yardstore.app.designsystem.rememberGlassBackdrop
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
-import space.yardstore.app.designsystem.components.EmptyState
-import space.yardstore.app.designsystem.components.LocalToastCenter
-import space.yardstore.app.designsystem.components.Toast
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonStyle
+import space.yardstore.app.designsystem.components.YardFloatingTabBar
 import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.components.YardSheetHeader
 import space.yardstore.app.designsystem.components.adaptiveContentWidth
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.studio.StudioTextField
-import space.yardstore.app.features.studio.studioMoney
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.runtime.saveable.rememberSaveable
-import space.yardstore.app.core.Formatters
-import space.yardstore.app.features.studio.HomeActivityTile
-import space.yardstore.app.features.studio.HomeContrastTile
-import space.yardstore.app.features.studio.HomeGreeting
-import space.yardstore.app.features.studio.HomeHeroButton
-import space.yardstore.app.features.studio.HomeHeroCard
-import space.yardstore.app.features.studio.HomeHeroFigure
-import space.yardstore.app.features.studio.HomeHeroSurface
-import space.yardstore.app.features.studio.HomeQuickActions
-import space.yardstore.app.features.studio.HomeRangePicker
-import space.yardstore.app.features.studio.HomeRow
-import space.yardstore.app.features.studio.HomeSectionTitle
-import space.yardstore.app.features.studio.HomeSkeleton
-import space.yardstore.app.features.studio.HomeTile
-import space.yardstore.app.features.studio.StudioRange
 import kotlin.coroutines.cancellation.CancellationException
 
 // region Navigation
 
-/** A screen pushed on Admin Home. */
+/** A screen pushed on an Admin tab. */
 sealed interface AdminRoute {
     data object Onboard : AdminRoute
     data object FromWebsite : AdminRoute
@@ -128,67 +103,256 @@ sealed interface AdminRoute {
     data class User(val id: String) : AdminRoute
 }
 
-/** Admin navigation: one stack over Admin Home. Plain state (no NavHost), like Studio's. */
+/** Admin's tabs in the floating bar: Home, up to three of the role's queues, Me. Never a Studio or Shop item. */
+enum class AdminTab(val title: String, val page: AdminPage?) {
+    Home("Home", null),
+    Payouts("Payouts", AdminPage.Payouts),
+    Review("Brand review", AdminPage.BrandReview),
+    Support("Support", AdminPage.Support),
+    Users("Users", AdminPage.Users),
+    Me("Me", null),
+    ;
+
+    /** Outlined, and filled when selected. */
+    fun icon(selected: Boolean): ImageVector = when (this) {
+        Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
+        Payouts -> if (selected) Icons.Filled.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet
+        Review -> if (selected) Icons.Filled.FactCheck else Icons.Outlined.FactCheck
+        Support -> if (selected) Icons.Filled.SupportAgent else Icons.Outlined.SupportAgent
+        Users -> if (selected) Icons.Filled.ManageAccounts else Icons.Outlined.ManageAccounts
+        Me -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
+    }
+}
+
+/** The pure rules behind Admin's shell (unit-tested). */
+object AdminTabs {
+    private val queueTabs = listOf(AdminTab.Payouts, AdminTab.Review, AdminTab.Support, AdminTab.Users)
+
+    /** Home, the first three of Payouts, Review, Support and Users the role has, then Me (at most five). */
+    fun forPages(pages: List<AdminPage>): List<AdminTab> =
+        listOf(AdminTab.Home) + queueTabs.filter { it.page in pages }.take(3) + AdminTab.Me
+
+    /** The tab that is [page]'s own root, when the role's bar has one. */
+    fun tabFor(page: AdminPage, tabs: List<AdminTab>): AdminTab? = tabs.firstOrNull { it.page == page }
+
+    /** The bar's count on [tab] (0 hides it): Payouts, Review and Support only. */
+    fun badge(tab: AdminTab, queues: AdminQueueSnapshot?): Int = when (tab) {
+        AdminTab.Payouts -> queues?.payoutsWaiting
+        AdminTab.Review -> queues?.brandsWaiting
+        AdminTab.Support -> queues?.supportUnread
+        else -> null
+    } ?: 0
+
+    /**
+     * Light status-bar icons: always in the dark theme; in the light theme only while Home's violet
+     * hero is behind the status bar (dark icons once it scrolls away, on other tabs and pushed screens).
+     */
+    fun lightStatusIcons(dark: Boolean, homeVisible: Boolean, heroUnderStatusBar: Boolean): Boolean =
+        dark || (homeVisible && heroUnderStatusBar)
+}
+
+/** Admin navigation: the selected tab and one stack per tab. Plain state (no NavHost), like Studio's. */
 class AdminNav {
-    val stack = mutableStateListOf<AdminRoute>()
+    var tab: AdminTab by mutableStateOf(AdminTab.Home)
+        private set
+    private val stacks: Map<AdminTab, SnapshotStateList<AdminRoute>> = AdminTab.entries.associateWith { mutableStateListOf() }
+    /** Set when the last action was a pop (screens slide the other way). */
     var popping: Boolean by mutableStateOf(false)
         private set
+    /** Home's violet hero is behind the status bar (Home sets it while it scrolls). */
+    var heroUnderStatusBar: Boolean by mutableStateOf(true)
 
-    fun push(route: AdminRoute) {
+    fun stack(t: AdminTab): SnapshotStateList<AdminRoute> = stacks.getValue(t)
+    /** The selected tab's stack. */
+    val stack: SnapshotStateList<AdminRoute> get() = stack(tab)
+    val depth: Int get() = stack(tab).size
+
+    /** Another tab; the current one again goes back to its root. */
+    fun select(t: AdminTab) {
+        if (t == tab) stack(t).clear() else tab = t
+    }
+
+    fun push(route: AdminRoute, on: AdminTab = tab) {
         popping = false
-        stack.add(route)
+        if (on != tab) tab = on
+        stack(on).add(route)
     }
 
     /** Replaces the top screen (a finished flow opens its result in place). */
     fun replace(route: AdminRoute) {
         popping = false
-        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
-        stack.add(route)
+        val s = stack(tab)
+        if (s.isNotEmpty()) s.removeAt(s.lastIndex)
+        s.add(route)
     }
 
     fun pop(): Boolean {
-        if (stack.isEmpty()) return false
+        val s = stack(tab)
+        if (s.isEmpty()) return false
         popping = true
-        stack.removeAt(stack.lastIndex)
+        s.removeAt(s.lastIndex)
         return true
+    }
+
+    /** Android back: the screen under this one, else Home, else false (Admin closes). */
+    fun back(): Boolean = when {
+        pop() -> true
+        tab != AdminTab.Home -> {
+            tab = AdminTab.Home
+            true
+        }
+        else -> false
+    }
+
+    /** Opens [page]: its own tab when the bar has one, else pushed on the current tab. */
+    fun open(page: AdminPage, tabs: List<AdminTab>) {
+        val t = AdminTabs.tabFor(page, tabs)
+        if (t != null) {
+            popping = false
+            if (t == tab) stack(t).clear() else tab = t
+        } else {
+            push(page.route())
+        }
     }
 }
 
 val LocalAdminNav = staticCompositionLocalOf<AdminNav> { error("AdminNav not provided") }
 
+/** The tab a screen is composed in (a hidden tab's screens read their own stack, not the selected one). */
+val LocalAdminTab = staticCompositionLocalOf { AdminTab.Home }
+
+/** True for a screen that is a tab's root: a big title, no back, room for the floating bar. */
+val LocalAdminTabRoot = staticCompositionLocalOf { false }
+
+/** How many screens sit on the tab this screen is in (a screen reloads when it is on top again). */
+@Composable
+internal fun AdminNav.depthHere(): Int = stack(LocalAdminTab.current).size
+
+internal fun AdminPage.route(): AdminRoute = when (this) {
+    AdminPage.Onboard -> AdminRoute.Onboard
+    AdminPage.FoundingBrands -> AdminRoute.FoundingBrands
+    AdminPage.Payouts -> AdminRoute.Payouts
+    AdminPage.BrandReview -> AdminRoute.BrandReview
+    AdminPage.Support -> AdminRoute.Support
+    AdminPage.Users -> AdminRoute.Users
+}
+
 // endregion
 
-/** Admin mode: Admin Home and the screens pushed on it, Studio's push/pop motion. */
+/**
+ * Admin mode, full screen: a stack per tab and the floating glass bar (Studio's), shown at each
+ * tab's root. Home's violet runs under the status bar and edge to edge; every screen's content is
+ * capped at 640dp and centred on wide windows, the violet and the bar are not.
+ */
 @Composable
 fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
     val admin = LocalAdminStore.current
     val reduce = rememberReducedMotion()
-    BackHandler { if (!nav.pop()) admin.close() }
+    val tabs = AdminTabs.forPages(admin.pages)
+    // A tab the role no longer has falls back to Home.
+    LaunchedEffect(tabs) { if (nav.tab !in tabs) nav.select(AdminTab.Home) }
+    BackHandler { if (!nav.back()) admin.close() }
     CompositionLocalProvider(LocalAdminNav provides nav) {
+        val backdrop = rememberGlassBackdrop()
+        var visited by remember { mutableStateOf(setOf(AdminTab.Home)) }
+        LaunchedEffect(nav.tab) { visited = visited + nav.tab }
         Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
-            Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = 640.dp)) {
+            Box(Modifier.fillMaxSize().glassBackdropSource(backdrop).background(Color.yard.bg)) {
+                for (tab in tabs) {
+                    val selected = nav.tab == tab
+                    // Built on first visit, kept (scroll, loaded data), placed only while selected.
+                    if (!selected && tab !in visited) continue
+                    Box(
+                        Modifier.fillMaxSize().layout { m, c ->
+                            val p = m.measure(c)
+                            layout(p.width, p.height) { if (selected) p.place(0, 0) }
+                        },
+                    ) {
+                        CompositionLocalProvider(LocalAdminTab provides tab) { AdminTabStack(tab, nav) }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = nav.depth == 0,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(Motion.or(reduce) { Motion.emphasized() }) { it } + fadeIn(),
+                exit = slideOutVertically(Motion.or(reduce) { Motion.standard() }) { it } + fadeOut(),
+            ) {
+                val queues = admin.queues
+                YardFloatingTabBar(
+                    tabs = tabs,
+                    selected = nav.tab,
+                    onSelect = { nav.select(it) },
+                    icon = { t, selected -> t.icon(selected) },
+                    label = { it.title },
+                    badge = { AdminTabs.badge(it, queues) },
+                    backdrop = backdrop,
+                    modifier = Modifier.navigationBarsPadding().padding(bottom = Spacing.s),
+                )
+            }
+        }
+        AdminStatusBarIcons(homeVisible = nav.tab == AdminTab.Home && nav.depth == 0, heroUnderStatusBar = nav.heroUnderStatusBar)
+    }
+}
+
+@Composable
+private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
+    val stack = nav.stack(tab)
+    val reduce = rememberReducedMotion()
+    Box(Modifier.fillMaxSize()) {
+        // The root stays composed under pushed screens (scroll position, loaded data).
+        Box(
+            Modifier.fillMaxSize().layout { m, c ->
+                val p = m.measure(c)
+                layout(p.width, p.height) { if (stack.isEmpty()) p.place(0, 0) }
+            },
+        ) {
+            if (tab == AdminTab.Home) {
+                // Home caps its own content: its violet runs the full width.
                 AdminHomeView()
-                AnimatedContent(
-                    targetState = nav.stack.lastOrNull(),
-                    transitionSpec = {
-                        if (reduce) {
-                            fadeIn(Motion.instant()) togetherWith fadeOut(Motion.instant())
-                        } else if (nav.popping) {
-                            (slideInHorizontally(Motion.navigation()) { -it / 4 } + fadeIn(Motion.crossfade()))
-                                .togetherWith(slideOutHorizontally(Motion.navigation()) { it } + fadeOut(Motion.crossfade()))
-                        } else {
-                            (slideInHorizontally(Motion.navigation()) { it } + fadeIn(Motion.crossfade()))
-                                .togetherWith(slideOutHorizontally(Motion.navigation()) { -it / 4 } + fadeOut(Motion.crossfade()))
+            } else {
+                Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
+                    Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) {
+                        CompositionLocalProvider(LocalAdminTabRoot provides true) {
+                            when (tab) {
+                                AdminTab.Payouts -> AdminPayoutsView()
+                                AdminTab.Review -> AdminBrandReviewView()
+                                AdminTab.Support -> AdminSupportView()
+                                AdminTab.Users -> AdminUsersView()
+                                AdminTab.Me -> AdminMeView()
+                                AdminTab.Home -> Unit
+                            }
                         }
-                    },
-                    label = "admin-stack",
-                ) { route ->
-                    if (route != null) Box(Modifier.fillMaxSize().background(Color.yard.bg)) { AdminRouteView(route) }
+                    }
+                }
+            }
+        }
+        AnimatedContent(
+            targetState = stack.lastOrNull(),
+            transitionSpec = {
+                if (reduce) {
+                    fadeIn(Motion.instant()) togetherWith fadeOut(Motion.instant())
+                } else if (nav.popping) {
+                    (slideInHorizontally(Motion.navigation()) { -it / 4 } + fadeIn(Motion.crossfade()))
+                        .togetherWith(slideOutHorizontally(Motion.navigation()) { it } + fadeOut(Motion.crossfade()))
+                } else {
+                    (slideInHorizontally(Motion.navigation()) { it } + fadeIn(Motion.crossfade()))
+                        .togetherWith(slideOutHorizontally(Motion.navigation()) { -it / 4 } + fadeOut(Motion.crossfade()))
+                }
+            },
+            label = "admin-stack-${tab.name}",
+        ) { route ->
+            if (route != null) {
+                Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
+                    Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) { AdminRouteView(route) }
                 }
             }
         }
     }
 }
+
+/** Admin's readable column on wide windows (content only: never the violet or the bar). */
+internal val AdminContentMaxWidth = 640.dp
 
 @Composable
 private fun AdminRouteView(route: AdminRoute) {
@@ -208,364 +372,21 @@ private fun AdminRouteView(route: AdminRoute) {
     }
 }
 
-
-// region Home
-
-/** What Admin Home shows: the attention counts (each from the endpoint the role may read) and the overview's figures. */
-class AdminHomeModel(private val store: AdminStore?, preview: AdminHomeData? = null) : ViewModel() {
-    var data by mutableStateOf(preview)
-        private set
-    var error by mutableStateOf<String?>(null)
-        private set
-    /** The hero's window when it shows orders (sales only come as a 30-day total). Month first, as in Studio. */
-    var range by mutableStateOf(StudioRange.Month)
-
-    suspend fun load() {
-        val store = store ?: return
-        val pages = store.pages
-        try {
-            data = coroutineScope {
-                // Each source alone: one the role can't read (or a failure) only hides its part.
-                val counts = async { runCatching { store.queueCounts() }.getOrNull() }
-                val overview = async { runCatching { store.overview() }.getOrNull() }
-                val finance = async { if (AdminPage.Payouts in pages) runCatching { store.financeOverview() }.getOrNull() else null }
-                val review = async { if (AdminPage.BrandReview in pages) runCatching { store.onboardings() }.getOrNull() else null }
-                AdminHomeData.from(counts.await(), overview.await(), finance.await(), review.await())
-            }
-            error = if (data?.isEmpty == true && store.profile == null) "Sign in to Admin again." else null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = adminMessage(e)
-        }
-    }
-}
-
-/** Admin Home's figures (pure, unit-tested). Null means the role can't see that queue or figure. */
-data class AdminHomeData(
-    val payoutsWaiting: Int? = null,
-    val brandsWaiting: Int? = null,
-    val supportOpen: Int? = null,
-    val deliveryProblems: Int? = null,
-    val ordersToday: Int? = null,
-    /** Paid sales of the last 30 days per currency, largest first (zero totals left out). */
-    val sales30: List<AdminOverview.Sales> = emptyList(),
-    /** Orders placed in the last 30 days, and how many of them are paid. */
-    val orders30: Int? = null,
-    val paid30: Int? = null,
-    /** Orders per day (UTC) for the last 7 days, today last; empty without the overview. */
-    val week: List<Int> = emptyList(),
-) {
-    val isEmpty: Boolean get() = listOf(payoutsWaiting, brandsWaiting, supportOpen, deliveryProblems, ordersToday).all { it == null }
-
-    companion object {
-        /** Statuses still waiting on an admin's approval (the website's "Awaiting first/second approval"). */
-        val awaitingApproval = setOf("requested", "awaiting_second_approval")
-
-        fun from(counts: AdminQueueCounts?, overview: AdminOverview?, finance: AdminFinanceOverview?, review: AdminOnboardings?) = AdminHomeData(
-            payoutsWaiting = finance?.payoutQueue?.filter { it.status in awaitingApproval }?.sumOf { it.n },
-            brandsWaiting = review?.onboardings?.count { it.status == "submitted" } ?: overview?.brands?.pendingReview,
-            supportOpen = counts?.support,
-            deliveryProblems = counts?.delivery,
-            ordersToday = overview?.daily?.lastOrNull()?.orders,
-            sales30 = overview?.sales30.orEmpty().filter { it.minor > 0 }.sortedByDescending { it.minor },
-            orders30 = overview?.orders?.last30,
-            paid30 = overview?.orders?.paid30,
-            week = overview?.daily?.takeLast(7)?.map { it.orders }.orEmpty(),
-        )
-    }
-}
-
 /**
- * How Admin Home lays its figures into Studio Home's look (pure, unit-tested). Only what the admin
- * endpoints return: the overview has paid sales as one 30-day total per currency and orders per day,
- * so the sales hero has no Today/Week and no money delta; orders can be windowed.
+ * The status-bar icons while Admin shows ([AdminTabs.lightStatusIcons]). A LaunchedEffect, so it
+ * runs after MainActivity's own `LaunchedEffect(dark)` (enableEdgeToEdge) when the theme changes;
+ * the theme's own icons come back when Admin closes.
  */
-object AdminHome {
-    /** The hero's figure. [currency] null means [value] is a count of orders. */
-    data class Hero(val label: String, val value: Long, val currency: String?, val delta: String?, val also: List<AdminOverview.Sales> = emptyList())
-
-    /** The hero's inset card: something real waiting, opened on its own screen (never approved from here). */
-    data class Card(val id: String, val lead: String, val text: String, val cta: String, val page: AdminPage)
-
-    /** One "needs attention" row: [page] opens in the app, else [webPath] on the website. */
-    data class Attention(val id: String, val title: String, val detail: String, val count: Int, val page: AdminPage? = null, val webPath: String? = null)
-
-    /** The quick tiles, in order, for the pages the role has (at most four). */
-    private val tileOrder = listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Support, AdminPage.Users)
-
-    fun tiles(pages: List<AdminPage>): List<AdminPage> = tileOrder.filter { it in pages }.take(4)
-
-    fun tileTitle(page: AdminPage): String = if (page == AdminPage.Onboard) "Onboard brand" else page.title
-
-    /** The windows the hero can switch between: orders by day allow all three; the sales total only the month. */
-    fun ranges(d: AdminHomeData): List<StudioRange> = when {
-        d.sales30.isNotEmpty() -> emptyList()
-        d.week.isNotEmpty() -> StudioRange.entries.toList()
-        else -> emptyList()
-    }
-
-    private fun orders(n: Int) = "$n ${if (n == 1) "order" else "orders"}"
-
-    /** "+12 orders past week", from the orders per day (null without 7 days of them). */
-    fun weekDelta(week: List<Int>): String? {
-        if (week.size < 7) return null
-        val n = week.sum()
-        return if (n == 0) "No orders past week" else "+${orders(n)} past week"
-    }
-
-    /** Platform sales of the last 30 days; with none, orders (in [range]) are the number. */
-    fun hero(d: AdminHomeData, range: StudioRange): Hero? {
-        d.sales30.firstOrNull()?.let { top ->
-            return Hero("Platform sales, past 30 days", top.minor, top.currency, weekDelta(d.week), d.sales30.drop(1))
-        }
-        val today = d.ordersToday ?: return null
-        if (d.week.isEmpty()) return Hero("Orders today", today.toLong(), null, null)
-        return when (range) {
-            StudioRange.Today -> Hero("Orders", today.toLong(), null, null)
-            StudioRange.Week -> Hero("Orders", d.week.sum().toLong(), null, if (today == 0) "No orders today" else "+${orders(today)} today")
-            StudioRange.Month -> Hero("Orders", (d.orders30 ?: d.week.sum()).toLong(), null, weekDelta(d.week))
-        }
-    }
-
-    fun card(d: AdminHomeData, pages: List<AdminPage>): Card? {
-        val n = d.payoutsWaiting ?: return null
-        if (n <= 0 || AdminPage.Payouts !in pages) return null
-        return Card(
-            "payouts",
-            "$n ${if (n == 1) "payout" else "payouts"} waiting for approval",
-            "Check each one on Payouts before you approve it.",
-            "Open payouts",
-            AdminPage.Payouts,
-        )
-    }
-
-    /** The rows with something waiting (zero counts are left out; Payouts too while the card shows it). */
-    fun attention(d: AdminHomeData, pages: List<AdminPage>, card: Card?): List<Attention> = buildList {
-        d.payoutsWaiting?.takeIf { it > 0 && card?.id != "payouts" }?.let {
-            add(Attention("payouts", "Payouts waiting", "Waiting for an approval", it, page = AdminPage.Payouts.takeIf { p -> p in pages }))
-        }
-        d.brandsWaiting?.takeIf { it > 0 }?.let {
-            add(Attention("review", "Brands waiting for review", "Applications to approve or send back", it, page = AdminPage.BrandReview.takeIf { p -> p in pages }))
-        }
-        d.supportOpen?.takeIf { it > 0 }?.let {
-            add(Attention("support", "Unread support tickets", "Shoppers and brands waiting on Yard", it, page = AdminPage.Support.takeIf { p -> p in pages }))
-        }
-        d.deliveryProblems?.takeIf { it > 0 }?.let {
-            add(Attention("delivery", "Problem deliveries", "Opens on the Yard website", it, webPath = "/admin/delivery"))
-        }
-    }
-
-    /** True when the role can read at least one queue (so "All caught up" means something). */
-    fun readsAnyQueue(d: AdminHomeData): Boolean = listOf(d.payoutsWaiting, d.brandsWaiting, d.supportOpen, d.deliveryProblems).any { it != null }
-
-    fun weekCaption(week: List<Int>): String = week.sum().let { if (it == 0) "No orders yet this week" else "${orders(it)} this week" }
-
-    /** "Ada Obi" → "AO". */
-    fun initials(name: String): String =
-        name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { "A" }
-}
-
-/** Screenshots only: a model to show instead of loading. */
-val LocalAdminHomePreview = staticCompositionLocalOf<AdminHomeModel?> { null }
-
 @Composable
-fun AdminHomeView() {
-    LocalAdminHomePreview.current?.let { AdminHomeScreen(it); return }
-    val admin = LocalAdminStore.current
-    val model: AdminHomeModel = viewModel(key = "admin-home-${admin.profile?.id}") { AdminHomeModel(admin) }
-    val depth = LocalAdminNav.current.stack.size
-    // Back on Home after an approval or a reply: the counts may have moved.
-    LaunchedEffect(model, depth) { if (depth == 0) model.load() }
-    AdminHomeScreen(model)
-}
-
-private fun AdminPage.icon(): ImageVector = when (this) {
-    AdminPage.Onboard -> Icons.Outlined.AddBusiness
-    AdminPage.FoundingBrands -> Icons.Outlined.Storefront
-    AdminPage.Payouts -> Icons.Outlined.AccountBalanceWallet
-    AdminPage.BrandReview -> Icons.Outlined.FactCheck
-    AdminPage.Support -> Icons.Outlined.SupportAgent
-    AdminPage.Users -> Icons.Outlined.ManageAccounts
-}
-
-private fun AdminPage.route(): AdminRoute = when (this) {
-    AdminPage.Onboard -> AdminRoute.Onboard
-    AdminPage.FoundingBrands -> AdminRoute.FoundingBrands
-    AdminPage.Payouts -> AdminRoute.Payouts
-    AdminPage.BrandReview -> AdminRoute.BrandReview
-    AdminPage.Support -> AdminRoute.Support
-    AdminPage.Users -> AdminRoute.Users
-}
-
-private fun AdminPage.detail(): String = when (this) {
-    AdminPage.Onboard -> "From their website, or by hand"
-    AdminPage.FoundingBrands -> "Claim links: sent, claimed"
-    AdminPage.Payouts -> "Approve or reject brand payouts"
-    AdminPage.BrandReview -> "Applications waiting for Yard"
-    AdminPage.Support -> "Read and answer Yard Support"
-    AdminPage.Users -> "Search, sign-in help, password reset"
-}
-
-/**
- * Admin Home in Studio Home's look (StudioHomeParts): the violet hero (greeting, platform sales or
- * orders, a real pending item), quick tiles, the Orders and Weekly activity tiles, the rows that
- * need attention, the tools, and Sign out of Admin.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun AdminHomeScreen(model: AdminHomeModel) {
-    val admin = LocalAdminStore.current
-    val nav = LocalAdminNav.current
-    val context = LocalContext.current
-    val toast = LocalToastCenter.current
-    val haptics = rememberYardHaptics()
-    val scope = rememberCoroutineScope()
+internal fun AdminStatusBarIcons(homeVisible: Boolean, heroUnderStatusBar: Boolean) {
+    val view = LocalView.current
     val dark = Color.yard.isDark
-    var refreshing by remember { mutableStateOf(false) }
-    var signingOut by remember { mutableStateOf(false) }
-    // The inset card the admin closed (this visit only): closing it puts Payouts back in the rows.
-    var dismissed by rememberSaveable { mutableStateOf("") }
-    val profile = admin.profile
-    val pages = admin.pages
-    val d = model.data
-    val name = profile?.name?.ifBlank { null } ?: "Yard admin"
-    val card = d?.let { AdminHome.card(it, pages) }?.takeIf { it.id != dismissed }
-    val openWeb = { path: String -> WebPages.open(context, Config.webUrl(path), darkTheme = dark) }
-
-    PullToRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = {
-            refreshing = true
-            haptics.tick()
-            model.viewModelScope.launch {
-                model.load()
-                refreshing = false
-            }
-        },
-        modifier = Modifier.fillMaxSize().background(Color.yard.studioCanvas),
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = Spacing.xxxl),
-        ) {
-            HomeHeroSurface {
-                HomeGreeting(
-                    initials = AdminHome.initials(name),
-                    imageSrc = profile?.photoSrc,
-                    name = name,
-                    detail = profile?.role?.ifBlank { null }?.let { AdminRules.roleLabel(it) },
-                ) {
-                    HomeHeroButton(Icons.Filled.Close, label = "Close Admin") { admin.close() }
-                }
-                val hero = d?.let { AdminHome.hero(it, model.range) }
-                if (d == null && model.error == null || hero != null) {
-                    Spacer(Modifier.height(Spacing.xl))
-                    val amount = hero?.let { if (it.currency != null) studioMoney(it.value, it.currency) else Formatters.count(it.value.toInt()) }
-                    val ranges = d?.let { AdminHome.ranges(it) }.orEmpty()
-                    HomeHeroFigure(
-                        label = hero?.label ?: "Platform sales",
-                        amount = amount,
-                        amountDescription = "${hero?.label.orEmpty()}: ${amount.orEmpty()}",
-                        delta = hero?.delta,
-                        note = hero?.also?.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "Also ") { studioMoney(it.minor, it.currency) },
-                        picker = if (ranges.size > 1) ({ HomeRangePicker(ranges, model.range, { it.title }) { r -> model.range = r } }) else null,
-                    )
-                }
-                AnimatedVisibility(card != null, exit = fadeOut() + shrinkVertically()) {
-                    val c = card ?: return@AnimatedVisibility
-                    HomeHeroCard(
-                        c.lead, c.text, c.cta,
-                        onOpen = { nav.push(c.page.route()) },
-                        onClose = { haptics.tick(); dismissed = c.id },
-                    )
-                }
-            }
-
-            Column(
-                Modifier.padding(horizontal = Spacing.gutter).padding(top = Spacing.l),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s),
-            ) {
-                HomeQuickActions(AdminHome.tiles(pages).mapIndexed { i, page ->
-                    HomeTile(AdminHome.tileTitle(page), page.icon(), accent = i == 0) { nav.push(page.route()) }
-                })
-                when {
-                    d == null && model.error != null -> Box(Modifier.padding(top = Spacing.xl)) { EmptyState.Error(model.error.orEmpty()) { model.load() } }
-                    d == null -> HomeSkeleton()
-                    else -> AdminHomeBody(d, pages, card, onOpen = { nav.push(it.route()) }, onWeb = openWeb)
-                }
-
-                if (pages.isNotEmpty()) {
-                    HomeSectionTitle("Tools")
-                    pages.forEach { page -> HomeRow(page.title, page.detail(), page.icon()) { nav.push(page.route()) } }
-                } else if (profile != null) {
-                    Text("Your role has no admin pages in the app yet. Use the Yard website.", style = YardFonts.callout, color = Color.yard.ink3, modifier = Modifier.padding(top = Spacing.m))
-                }
-
-                Spacer(Modifier.height(Spacing.m))
-                HomeRow(
-                    "Sign out of Admin",
-                    "Studio and shopping stay signed in",
-                    Icons.AutoMirrored.Filled.Logout,
-                    tint = Color.yard.danger,
-                    busy = signingOut,
-                ) {
-                    if (signingOut) return@HomeRow
-                    signingOut = true
-                    scope.launch {
-                        admin.signOut()
-                        signingOut = false
-                        toast.show("Signed out of Admin", Toast.Style.Info)
-                    }
-                }
-            }
-        }
-    }
+    val controller = remember(view) { view.context.adminActivity()?.window?.let { WindowCompat.getInsetsController(it, view) } }
+    val light = AdminTabs.lightStatusIcons(dark, homeVisible, heroUnderStatusBar)
+    LaunchedEffect(controller, light, dark) { controller?.isAppearanceLightStatusBars = !light }
+    val darkNow by rememberUpdatedState(dark)
+    DisposableEffect(controller) { onDispose { controller?.isAppearanceLightStatusBars = !darkNow } }
 }
-
-/** The loaded part under the tiles: Orders beside Weekly activity (when the role reads the overview), then what needs attention. */
-@Composable
-private fun AdminHomeBody(d: AdminHomeData, pages: List<AdminPage>, card: AdminHome.Card?, onOpen: (AdminPage) -> Unit, onWeb: (String) -> Unit) {
-    if (d.orders30 != null) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            HomeContrastTile(
-                "Orders",
-                Icons.AutoMirrored.Outlined.ReceiptLong,
-                value = Formatters.count(d.orders30),
-                caption = "Past 30 days",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                extra = d.paid30?.let { "${Formatters.count(it)} paid" },
-            )
-            HomeActivityTile(
-                "Weekly activity",
-                AdminHome.weekCaption(d.week),
-                d.week.map { it.toFloat() },
-                description = "Orders each day of the last 7 days, today last",
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-        }
-    }
-    val items = AdminHome.attention(d, pages, card)
-    if (items.isEmpty()) {
-        if (AdminHome.readsAnyQueue(d)) HomeRow("All caught up", "Nothing is waiting on you right now", Icons.Outlined.CheckCircle, onClick = null)
-        return
-    }
-    items.forEach { item ->
-        val icon = when (item.id) {
-            "payouts" -> Icons.Outlined.AccountBalanceWallet
-            "review" -> Icons.Outlined.FactCheck
-            "support" -> Icons.Outlined.SupportAgent
-            else -> Icons.Outlined.LocalShipping
-        }
-        val open: (() -> Unit)? = item.page?.let { p -> { onOpen(p) } } ?: item.webPath?.let { path -> { onWeb(path) } }
-        HomeRow(item.title, item.detail, icon, value = Formatters.count(item.count), onClick = open)
-    }
-}
-
-// endregion
 
 // region Sign-in
 
@@ -685,7 +506,10 @@ fun AdminOverlay() {
         enter = fadeIn(if (reduce) Motion.instant() else Motion.crossfade()),
         exit = fadeOut(if (reduce) Motion.instant() else Motion.crossfade()),
     ) {
-        AdminRootView()
+        // Forgets the visit's counts and closed cards once Admin has left the screen (after its fade).
+        DisposableEffect(admin) { onDispose { admin.endVisit() } }
+        // A fresh shell (Home selected, every stack empty) for each opening.
+        key(admin.visit) { AdminRootView() }
     }
     AdminSecureWindow(secure = admin.showing)
     if (admin.showsSignIn) AdminSignInSheet(onDismiss = { admin.cancelWebSignIn() })

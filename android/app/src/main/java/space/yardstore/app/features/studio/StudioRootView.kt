@@ -86,6 +86,7 @@ import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.components.YardSheetHeader
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.adaptiveContentWidth
+import space.yardstore.app.designsystem.components.YardFloatingTabBar
 
 /** Studio's tabs. Add is not a bar item: it opens Quick add over everything (Home's tile, Products' +). */
 enum class StudioTab(val title: String, val icon: ImageVector, val selectedIcon: ImageVector) {
@@ -318,51 +319,22 @@ private fun StudioRouteView(route: StudioRoute) {
 }
 
 /**
- * The Studio tab bar: the shopper app's own floating pill (`TabPill` in app/RootView.kt) — the
- * same glass capsule, 5dp inset, 58×48dp buttons with 6dp gaps, 22dp icons, no labels and the
- * acid selection that slides between tabs. Only the tabs differ: Home, Orders, Products, Me. Add
- * is not in the bar: Home's "Add product" tile and the Products header (+) open Quick add
- * (`nav.select(StudioTab.Add)`), as before.
+ * The Studio tab bar: the shared floating pill ([YardFloatingTabBar], the shopper app's `TabPill`
+ * measurements) with Studio's tabs: Home, Orders, Products, Me. Add is not in the bar: Home's
+ * "Add product" tile and the Products header (+) open Quick add (`nav.select(StudioTab.Add)`), as before.
  */
 @Composable
 private fun StudioPill(nav: StudioNav, backdrop: GlassBackdrop, modifier: Modifier = Modifier) {
-    val haptics = rememberYardHaptics()
-    val reduce = rememberReducedMotion()
-    val tabs = StudioTab.entries.filter { it != StudioTab.Add }
-    // The shopper pill's measurements (TabPill, not collapsed).
-    val buttonWidth = 58.dp
-    val gap = 6.dp
-    val index = tabs.indexOf(nav.tab).coerceAtLeast(0)
-    val indicatorX by animateDpAsState((buttonWidth + gap) * index, Motion.or(reduce) { Motion.spring() }, label = "studio-indicator")
-    Box(modifier.yardGlass(YardShapes.pill, backdrop = backdrop).padding(5.dp)) {
-        Box(
-            Modifier
-                .offset(x = indicatorX)
-                .size(width = buttonWidth, height = 48.dp)
-                .background(Color.yard.acid, YardShapes.pill),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-            for (t in tabs) {
-                val isSelected = nav.tab == t
-                val tint by animateColorAsState(if (isSelected) Color.yard.onAcid else Color.yard.ink, Motion.snappy(), label = "studio-tint")
-                Box(
-                    Modifier
-                        .size(width = buttonWidth, height = 48.dp)
-                        .semantics {
-                            contentDescription = t.title
-                            selected = isSelected
-                        }
-                        .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Tab) {
-                            if (!isSelected) haptics.tick()
-                            nav.select(t)
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (isSelected) t.selectedIcon else t.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                }
-            }
-        }
-    }
+    YardFloatingTabBar(
+        tabs = StudioTab.entries.filter { it != StudioTab.Add },
+        selected = nav.tab,
+        onSelect = { nav.select(it) },
+        icon = { t, selected -> if (selected) t.selectedIcon else t.icon },
+        label = { it.title },
+        badge = { 0 },
+        backdrop = backdrop,
+        modifier = modifier,
+    )
 }
 
 /** Pick which brand Studio runs (several memberships). */

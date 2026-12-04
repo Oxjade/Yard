@@ -30,14 +30,84 @@ object AdminFixtures {
         listOf("brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose"),
     )
 
-    val counts = AdminQueueCounts(support = 4, delivery = 2)
+    val counts = AdminQueueCounts(support = 4, delivery = 2, golive = 1)
+    private val dailyOrders = listOf(19, 22, 17, 25, 21, 18, 24, 20, 23, 19, 26, 22, 18, 21, 25, 20, 17, 23, 24, 19, 22, 21, 26, 24, 18, 27, 22, 29, 31, 18)
+    private fun day(i: Int) = java.time.LocalDate.of(2026, 11, 3).plusDays(i.toLong()).toString()
+
+    /** An older server's overview: sales only as one 30-day total per currency (no salesDaily). */
     val overview = AdminOverview(
         brands = AdminOverview.Brands(listed = 112, pendingReview = 3, total = 140),
         orders = AdminOverview.Orders(total = 4_210, last30 = 661, paid30 = 604),
         sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000)),
-        daily = listOf(19, 22, 17, 25, 21, 18, 24, 20, 23, 19, 26, 22, 18, 21, 25, 20, 17, 23, 24, 19, 22, 21, 26, 24, 18, 27, 22, 29, 31, 18)
-            .mapIndexed { i, n -> AdminOverview.Day(java.time.LocalDate.of(2026, 11, 3).plusDays(i.toLong()).toString(), orders = n) },
+        daily = dailyOrders.mapIndexed { i, n -> AdminOverview.Day(day(i), orders = n) },
     )
+
+    /**
+     * Today's server: the same overview plus salesDaily, whose sum per currency equals sales30
+     * (₦7,300 an order, ₦300 less on the first day; £5,000, £4,500 and £3,000 on three days).
+     */
+    val overviewDaily = overview.copy(
+        salesDaily = dailyOrders.mapIndexed { i, n -> AdminOverview.SalesDay(day(i), "NGN", n * 730_000L - if (i == 0) 30_000L else 0L) } + listOf(
+            AdminOverview.SalesDay(day(17), "GBP", 500_000),
+            AdminOverview.SalesDay(day(26), "GBP", 450_000),
+            AdminOverview.SalesDay(day(29), "GBP", 300_000),
+        ),
+    )
+
+    /** Who Admin Home's screenshots are signed in as, and what the fake backend answers for them. */
+    enum class Variant { OwnerDaily, OwnerOld, Finance, Support, NoPages, Error }
+
+    /** The variant [respond] serves (reset after every capture). */
+    @Volatile var variant: Variant = Variant.OwnerDaily
+
+    /** The variant a screenshot key asks for ("admin-home-finance" → Finance). */
+    fun variantFor(screen: String): Variant = when (screen.removePrefix("admin-home-").substringBefore("-inset").substringBefore("-cutout").substringBefore("-scrolled")) {
+        "owner-b" -> Variant.OwnerOld
+        "finance" -> Variant.Finance
+        "support" -> Variant.Support
+        "nopages" -> Variant.NoPages
+        "error" -> Variant.Error
+        else -> Variant.OwnerDaily
+    }
+
+    fun profileFor(v: Variant): AdminProfile = when (v) {
+        Variant.OwnerDaily, Variant.OwnerOld, Variant.Error -> profile
+        Variant.Finance -> AdminProfile("adm_2", "Tunde Bello", "finance", emptyList())
+        Variant.Support -> AdminProfile("adm_3", "Jade Mensah", "support", listOf("support.manage", "abuse.view"))
+        Variant.NoPages -> AdminProfile("adm_4", "Sam Reid", "ads_ops", emptyList())
+    }
+
+    private fun refusal(status: Int, message: String) = MockResponse().setResponseCode(status)
+        .setHeader("Content-Type", "application/json")
+        .setBody("""{"error":{"code":"${if (status == 403) "forbidden" else "server"}","message":"$message"}}""")
+
+    private fun forbidden() = refusal(403, "Your role can't open this.")
+
+    /** The variant's answer for Home's four sources (null: the shared fixtures below). */
+    private fun homeSource(path: String): MockResponse? = when (variant) {
+        Variant.OwnerDaily -> if (path == "/api/admin/overview") json(overviewDaily) else null
+        Variant.OwnerOld -> null
+        Variant.Error -> when (path) {
+            "/api/admin/queues/counts", "/api/admin/overview", "/api/admin/finance/overview", "/api/admin/catalog/onboardings" ->
+                refusal(503, "Yard Admin can't be reached right now. Try again in a moment.")
+            else -> null
+        }
+        Variant.Finance -> when (path) {
+            "/api/admin/queues/counts" -> json(AdminQueueCounts())
+            "/api/admin/overview" -> forbidden()
+            else -> null
+        }
+        Variant.Support -> when (path) {
+            "/api/admin/queues/counts" -> json(AdminQueueCounts(support = 4))
+            "/api/admin/finance/overview" -> forbidden()
+            else -> null
+        }
+        Variant.NoPages -> when (path) {
+            "/api/admin/queues/counts" -> json(AdminQueueCounts())
+            "/api/admin/overview", "/api/admin/finance/overview" -> forbidden()
+            else -> null
+        }
+    }
     val finance = AdminFinanceOverview(listOf(
         AdminFinanceOverview.QueueRow("requested", "NGN", 3, 9_200_000),
         AdminFinanceOverview.QueueRow("awaiting_second_approval", "GBP", 1, 84_000),
@@ -113,7 +183,7 @@ object AdminFixtures {
         MockResponse().setHeader("Content-Type", "application/json").setBody(YardJson.encodeToString(value))
 
     /** GET /api/admin/... for the screenshots (everything else 404s, as for an unknown route). */
-    fun respond(path: String): MockResponse? = when {
+    fun respond(path: String): MockResponse? = homeSource(path) ?: when {
         path == "/api/admin/queues/counts" -> json(counts)
         path == "/api/admin/overview" -> json(overview)
         path == "/api/admin/finance/overview" -> json(finance)

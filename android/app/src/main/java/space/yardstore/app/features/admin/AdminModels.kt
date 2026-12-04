@@ -62,18 +62,25 @@ data class AdminQueueCounts(
     val golive: Int? = null,
 )
 
-/** GET /api/admin/overview (abuse.view). */
+/**
+ * GET /api/admin/overview (abuse.view). [salesDaily] is newer than the rest: an older server
+ * doesn't send it, so it decodes to empty and Home keeps its 30-day-total hero (AdminHome.hero).
+ */
 @Serializable
 data class AdminOverview(
     val brands: Brands = Brands(),
     val orders: Orders = Orders(),
     val sales30: List<Sales> = emptyList(),
     val daily: List<Day> = emptyList(),
+    /** Paid sales per UTC day and currency, last 30 days (same definition as [sales30]); days with none may be absent. */
+    val salesDaily: List<SalesDay> = emptyList(),
 ) {
     @Serializable data class Brands(val listed: Int = 0, val pendingReview: Int = 0, val total: Int = 0)
     @Serializable data class Orders(val total: Int = 0, val last30: Int = 0, val paid30: Int = 0)
     @Serializable data class Sales(val currency: String = "", val minor: Long = 0)
     @Serializable data class Day(val day: String = "", val signups: Int = 0, val orders: Int = 0)
+    /** One day's paid sales in one currency ("YYYY-MM-DD", minor units). */
+    @Serializable data class SalesDay(val day: String = "", val currency: String = "", val minor: Long = 0)
 }
 
 /** GET /api/admin/finance/overview (Owner and Finance): only the payout queue is read here. */

@@ -278,6 +278,66 @@ class AdminHandoffTest {
         assertFalse(store.hasPendingSignIn)
     }
 
+    @Test fun visitStateIsForgottenWhenAVisitStartsOrEnds() = runBlocking {
+        val owner = AdminProfile("a1", "Ada", "owner", listOf("support.manage"))
+        store.didSignIn(owner)
+        val first = store.visit
+        store.queues = AdminQueueSnapshot(payoutsWaiting = 2)
+        store.dismissCard("payouts")
+        store.close()
+        // Closing keeps them until Admin has left the screen (the overlay's dispose calls endVisit).
+        assertEquals(setOf("payouts"), store.dismissedCards)
+        store.endVisit()
+        assertNull(store.queues)
+        assertTrue(store.dismissedCards.isEmpty())
+        // Opening again starts a new visit (a fresh shell: Home, every stack empty).
+        store.dismissCard("review")
+        store.queues = AdminQueueSnapshot(supportUnread = 1)
+        store.open()
+        assertTrue(store.dismissedCards.isEmpty())
+        assertNull(store.queues)
+        assertEquals(first + 1, store.visit)
+        // Signing out forgets them too.
+        store.dismissCard("support")
+        store.queues = AdminQueueSnapshot(supportUnread = 1)
+        store.signOut()
+        assertTrue(store.dismissedCards.isEmpty())
+        assertNull(store.queues)
+        // A queue action bumps the data counter (Home reloads its counts).
+        val v = store.dataVersion
+        store.bumpData()
+        assertEquals(v + 1, store.dataVersion)
+    }
+
+    @Test fun supportReadSendsOnlyWhenTheReadPointMovesAndNeverReloadsHome() = runBlocking {
+        signIn()
+        store.queues = AdminQueueSnapshot(payoutsWaiting = 2, supportUnread = 5)
+        val version = store.dataVersion
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(json("""{"support":3,"delivery":1}"""))
+        store.supportRead("case_1", 12)
+        assertEquals("/api/admin/support/case_1/read", server.takeRequest().path)
+        // The Support badge from the queue counts alone; the other counts stay; Home isn't reloaded.
+        assertEquals("/api/admin/queues/counts", server.takeRequest().path)
+        assertEquals(AdminQueueSnapshot(payoutsWaiting = 2, supportUnread = 3), store.queues)
+        assertEquals(version, store.dataVersion)
+        // The thread's next polls with nothing new: no request at all.
+        val sent = server.requestCount
+        store.supportRead("case_1", 12)
+        store.supportRead("case_1", 9)
+        assertEquals(sent, server.requestCount)
+        // A new message moves it again.
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(json("""{"support":2}"""))
+        store.supportRead("case_1", 13)
+        assertEquals(sent + 2, server.requestCount)
+        assertEquals(2, store.queues?.supportUnread)
+        assertEquals(version, store.dataVersion)
+        // A new visit forgets the read marks.
+        store.endVisit()
+        assertTrue(store.supportReadUpTo.isEmpty())
+    }
+
     @Test fun signOutDeletesOnlyTheAdminCookieEvenWhenTheServerFails() = runBlocking {
         signIn()
         server.enqueue(json("""{"error":{"code":"server","message":"Down."}}""", 500))

@@ -164,7 +164,7 @@ internal fun AdminBrandReviewScreen(model: AdminReviewModel) {
             list == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.load() }
             list == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { repeat(3) { Skeleton(Modifier.fillMaxWidth().height(110.dp)) } }
             list.isEmpty() -> EmptyState("No brands waiting", Modifier.weight(1f), message = "New applications from Studio and the app land here.", icon = Icons.Outlined.FactCheck)
-            else -> LazyColumn(Modifier.weight(1f).navigationBarsPadding().imePadding(), contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding().imePadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 items(list, key = { it.id }) { a -> ApplicationCard(model, AdminApplicationRow.of(a)) }
             }
         }
@@ -253,7 +253,7 @@ fun AdminSupportView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
     val model: AdminSupportModel = viewModel(key = adminModelKey("admin-support", admin)) { AdminSupportModel(admin) }
-    val depth = nav.stack.size
+    val depth = nav.depthHere()
     LaunchedEffect(model, depth) { model.load() }
     AdminSupportScreen(model)
 }
@@ -271,7 +271,7 @@ internal fun AdminSupportScreen(model: AdminSupportModel) {
             l == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.load() }
             l == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { repeat(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp)) } }
             l.items.isEmpty() -> EmptyState(if (model.filter == "open") "No open tickets" else "Nothing closed yet", Modifier.weight(1f), message = "Shoppers and brands write to Yard Support from the app and Studio.", icon = Icons.Outlined.SupportAgent)
-            else -> LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 items(l.items, key = { it.id }) { c ->
                     val unread = c.unread > 0
                     Row(
@@ -528,7 +528,7 @@ internal fun AdminUsersScreen(model: AdminUsersModel) {
             list == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.search() }
             list == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { repeat(3) { Skeleton(Modifier.fillMaxWidth().height(64.dp)) } }
             list.isEmpty() -> EmptyState("No one matches", Modifier.weight(1f), message = "Try part of their email.", icon = Icons.Outlined.ManageAccounts)
-            else -> LazyColumn(Modifier.weight(1f).navigationBarsPadding().imePadding(), contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding().imePadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 items(list, key = { it.id }) { u ->
                     Row(
                         Modifier.fillMaxWidth().background(Color.yard.surface, YardShapes.card)

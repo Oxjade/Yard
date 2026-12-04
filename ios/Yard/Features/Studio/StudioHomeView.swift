@@ -73,33 +73,40 @@ struct StudioHomeView: View {
         let brand = studio.activeBrand
         let name = model.dashboard?.brand.name ?? brand?.name ?? "your shop"
         let handle = model.dashboard?.brand.handle ?? brand?.handle ?? ""
-        ScrollView {
-            StudioHomeContent(
-                brandName: name,
-                initials: brand?.initials ?? String(name.prefix(1)).uppercased(),
-                logoURL: brand.flatMap { ($0.isPrivateLogo && studio.profile == nil) ? nil : $0.logoURL },
-                status: brand?.isRestricted == true ? .restricted : (brand?.isPending == true ? .inReview : .live),
-                dashboard: model.dashboard,
-                error: model.error,
-                suggestions: model.suggestions.count,
-                suggestionsAllNew: model.suggestions.allSatisfy { $0.isNew },
-                showsPayouts: brand?.canSeePayouts ?? false,
-                shareURL: handle.isEmpty ? nil : Config.webURL("/brands/\(handle)"),
-                range: $range,
-                dismissedCard: $dismissedCard,
-                onAction: perform,
-                onRetry: { await model.load(studio: studio, force: true) }
-            )
-        }
-        .scrollIndicators(.hidden)
-        .background(Color.yard.studioCanvas.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .refreshable {
-            await model.load(studio: studio, force: true)
-            Haptics.success()
-        }
-        .task(id: "\(studio.activeBrandId ?? "")-\(studio.dataVersion)") {
-            await model.load(studio: studio, force: studio.dataVersion > 0)
+        // The violet runs up under the status bar: the backdrop paints it behind the scroll view
+        // (a scroll view insets its content below the status bar), and the content keeps its own
+        // canvas at least a screen tall so the violet only ever shows above the hero.
+        GeometryReader { geo in
+            ScrollView {
+                StudioHomeContent(
+                    brandName: name,
+                    initials: brand?.initials ?? String(name.prefix(1)).uppercased(),
+                    logoURL: brand.flatMap { ($0.isPrivateLogo && studio.profile == nil) ? nil : $0.logoURL },
+                    status: brand?.isRestricted == true ? .restricted : (brand?.isPending == true ? .inReview : .live),
+                    dashboard: model.dashboard,
+                    error: model.error,
+                    suggestions: model.suggestions.count,
+                    suggestionsAllNew: model.suggestions.allSatisfy { $0.isNew },
+                    showsPayouts: brand?.canSeePayouts ?? false,
+                    shareURL: handle.isEmpty ? nil : Config.webURL("/brands/\(handle)"),
+                    range: $range,
+                    dismissedCard: $dismissedCard,
+                    onAction: perform,
+                    onRetry: { await model.load(studio: studio, force: true) }
+                )
+                .frame(minHeight: geo.size.height, alignment: .top)
+                .background { Color.yard.studioCanvas }
+            }
+            .scrollIndicators(.hidden)
+            .studioHomeScrollBackdrop()
+            .toolbar(.hidden, for: .navigationBar)
+            .refreshable {
+                await model.load(studio: studio, force: true)
+                Haptics.success()
+            }
+            .task(id: "\(studio.activeBrandId ?? "")-\(studio.dataVersion)") {
+                await model.load(studio: studio, force: studio.dataVersion > 0)
+            }
         }
     }
 
@@ -276,7 +283,6 @@ struct StudioHomeContent: View {
 
             if let card {
                 insetCard(card)
-                    .padding(.top, 20)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }

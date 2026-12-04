@@ -98,6 +98,100 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// The floating tab bar's tabs: Home, up to three of the role's queues, and Me. Never a Studio or
+/// Shop item (Admin has no switch).
+enum AdminTab: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case home
+    case payouts
+    case review
+    case support
+    case users
+    case me
+
+    var id: String { rawValue }
+
+    /// The tab that holds `page`; nil for a page that is never a tab (Onboard brands).
+    init?(page: AdminPage) {
+        switch page {
+        case .home: self = .home
+        case .payouts: self = .payouts
+        case .review: self = .review
+        case .support: self = .support
+        case .users: self = .users
+        case .onboard: return nil
+        }
+    }
+
+    /// The page a tab shows (Me is a page of its own).
+    var page: AdminPage? {
+        switch self {
+        case .home: return .home
+        case .payouts: return .payouts
+        case .review: return .review
+        case .support: return .support
+        case .users: return .users
+        case .me: return nil
+        }
+    }
+
+    /// The page's own title (the tab's accessibility label).
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .payouts: return "Payouts"
+        case .review: return "Brand review"
+        case .support: return "Support"
+        case .users: return "Users"
+        case .me: return "Me"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .home: return "house"
+        case .payouts: return "banknote"
+        case .review: return "checkmark.seal"
+        case .support: return "lifepreserver"
+        case .users: return "person.2"
+        case .me: return "person"
+        }
+    }
+
+    var selectedSystemImage: String {
+        switch self {
+        case .home: return "house.fill"
+        case .payouts: return "banknote.fill"
+        case .review: return "checkmark.seal.fill"
+        case .support: return "lifepreserver.fill"
+        case .users: return "person.2.fill"
+        case .me: return "person.fill"
+        }
+    }
+
+    /// The queue tabs, in bar order.
+    static let queueTabs: [AdminTab] = [.payouts, .review, .support, .users]
+
+    /// Home, the first three queue tabs the role's pages allow, then Me: at most five.
+    static func tabs(for pages: [AdminPage]) -> [AdminTab] {
+        let queues = queueTabs.filter { tab in tab.page.map { pages.contains($0) } ?? false }
+        return [.home] + Array(queues.prefix(3)) + [.me]
+    }
+
+    /// The tab that opens `page` when it is one of `tabs`; nil means push the page instead.
+    static func destination(for page: AdminPage, in tabs: [AdminTab]) -> AdminTab? {
+        guard let tab = AdminTab(page: page), tabs.contains(tab) else { return nil }
+        return tab
+    }
+
+    /// Me's Tools: the role's pages that are not tabs (Home aside).
+    static func meTools(pages: [AdminPage], tabs: [AdminTab]) -> [AdminPage] {
+        pages.filter { page in
+            guard page != .home else { return false }
+            return destination(for: page, in: tabs) == nil
+        }
+    }
+}
+
 /// Plain labels for the admin roles (lib/permissions.ts adminRoleLabels).
 enum AdminRoleLabel {
     static func label(_ role: String) -> String {
@@ -150,14 +244,53 @@ struct AdminOverview: Decodable, Sendable {
     struct Orders: Decodable, Sendable { let total: Int; let last30: Int; let paid30: Int }
     struct Sales: Decodable, Sendable, Equatable { let currency: String; let minor: Int }
     struct Day: Decodable, Sendable { let day: String; let signups: Int; let orders: Int }
+    /// Paid sales of one UTC day in one currency (the same sales as `sales30`).
+    struct SalesDay: Decodable, Sendable, Equatable { let day: String; let currency: String; let minor: Int }
     let accounts: Accounts
     let brands: Brands
     let orders: Orders
     let sales30: [Sales]
     let daily: [Day]
+    /// Paid sales per UTC day and currency for the same 30 days; a day with no sales may be absent.
+    /// nil from a server older than this field (Home then keeps the 30-day total only).
+    let salesDaily: [SalesDay]?
 
     /// Today (UTC) is the last point of the 30-day series.
     var today: Day? { daily.last }
+}
+
+/// GET /api/admin/finance/overview (owner and finance), reading only the payout queue: one row per
+/// status and currency with how many payouts are in it.
+struct AdminFinanceOverview: Decodable, Sendable {
+    struct QueueRow: Decodable, Sendable, Equatable { let status: String; let currency: String; let n: Int }
+    let payoutQueue: [QueueRow]
+}
+
+/// The queue counts behind Admin Home's card, rows and the tab bar's badges. nil means the role
+/// can't read that queue (or it didn't load). Memory only; cleared on sign-out and session end.
+struct AdminQueueSnapshot: Equatable, Sendable {
+    var payoutsWaiting: Int? = nil
+    var brandsWaiting: Int? = nil
+    var supportUnread: Int? = nil
+    var deliveryProblems: Int? = nil
+    var claimedNotLive: Int? = nil
+
+    /// True when the role reads at least one queue (so "All caught up" means something).
+    var readsAnyQueue: Bool {
+        [payoutsWaiting, brandsWaiting, supportUnread, deliveryProblems, claimedNotLive].contains { $0 != nil }
+    }
+
+    /// The count on a tab's badge (0 hides it): payouts waiting, brands waiting, unread support.
+    func badge(for tab: AdminTab) -> Int {
+        let count: Int?
+        switch tab {
+        case .payouts: count = payoutsWaiting
+        case .review: count = brandsWaiting
+        case .support: count = supportUnread
+        case .home, .users, .me: count = nil
+        }
+        return max(0, count ?? 0)
+    }
 }
 
 // MARK: - Founding brands

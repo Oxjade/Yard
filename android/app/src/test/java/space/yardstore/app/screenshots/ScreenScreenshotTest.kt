@@ -98,6 +98,9 @@ import space.yardstore.app.features.admin.AdminRootView
 import space.yardstore.app.features.admin.AdminRoute
 import space.yardstore.app.features.admin.AdminSignInSheet
 import space.yardstore.app.features.admin.LocalAdminStore
+import space.yardstore.app.features.admin.LocalAdminHomePreview
+import space.yardstore.app.features.admin.AdminHomeModel
+import space.yardstore.app.features.admin.AdminTab
 import space.yardstore.app.features.studio.LocalStudioHomePreview
 import space.yardstore.app.features.studio.StudioHomeModel
 import space.yardstore.app.features.studio.QuickAddStep
@@ -166,6 +169,7 @@ object ScreenshotHarness {
             "studio-home-new" -> FakeYardBackend.StudioDashboardMode.NewShop
             else -> FakeYardBackend.StudioDashboardMode.Normal
         }
+        AdminFixtures.variant = AdminFixtures.variantFor(screen)
         val server = FakeYardBackend.start(context)
         FakeImages.install(context)
         try {
@@ -182,6 +186,7 @@ object ScreenshotHarness {
         } finally {
             server.shutdown()
             FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.Normal
+            AdminFixtures.variant = AdminFixtures.Variant.OwnerDaily
         }
     }
 }
@@ -216,7 +221,7 @@ object YardScreens {
 
     /** Admin mode inside Studio (features/admin): Home, onboarding, payouts and the queues. */
     val admin = listOf(
-        "studio-me-admin", "admin-home", "admin-onboard", "admin-founding", "admin-claim-link",
+        "studio-me-admin", "admin-home", "admin-me", "admin-onboard", "admin-founding", "admin-claim-link",
         "admin-payouts", "admin-payout-detail", "admin-brand-review", "admin-support", "admin-support-thread",
         "admin-user", "admin-sign-in-sheet",
     )
@@ -227,7 +232,7 @@ object YardScreens {
         screen.startsWith("studio-") || screen.startsWith("admin-") || screen.startsWith("suggestions-") || screen == "you-studio" -> listOf(StudioFixtures.liveBrand)
         else -> emptyList()
     }
-    val tablet = listOf("root", "home", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet")
+    val tablet = listOf("root", "home", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet", "admin-home", "studio-home")
 
     /** Screens drawn in a dialog window (sheets). */
     val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet")
@@ -423,22 +428,31 @@ object YardScreens {
                 StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } })
                 AdminSignInSheet(onDismiss = {})
             }
-            "admin-home", "admin-onboard", "admin-founding", "admin-claim-link", "admin-payouts", "admin-payout-detail",
-            "admin-brand-review", "admin-support", "admin-support-thread", "admin-user" -> StudioHarness(enter = true) {
+            "admin-home-loading" -> StudioHarness(enter = true) {
                 val admin = LocalAdminStore.current
                 remember { admin.didSignIn(AdminFixtures.profile) }
+                CompositionLocalProvider(LocalAdminHomePreview provides remember { AdminHomeModel(null) }) { AdminRootView(remember { AdminNav() }) }
+            }
+            "admin-home", "admin-home-owner-b", "admin-home-finance", "admin-home-support", "admin-home-nopages", "admin-home-error", "admin-me",
+            "admin-onboard", "admin-founding", "admin-claim-link", "admin-payouts", "admin-payout-detail",
+            "admin-brand-review", "admin-support", "admin-support-thread", "admin-user" -> StudioHarness(enter = true) {
+                val admin = LocalAdminStore.current
+                remember { admin.didSignIn(AdminFixtures.profileFor(AdminFixtures.variant)) }
                 val nav = remember {
                     AdminNav().also { n ->
                         when (screen) {
+                            "admin-me" -> n.select(AdminTab.Me)
                             "admin-onboard" -> n.push(AdminRoute.Onboard)
                             "admin-founding" -> n.push(AdminRoute.FoundingBrands)
                             "admin-claim-link" -> n.push(AdminRoute.ClaimLink("fb_1", "https://yard.space/claim/k7Qx2mPa9", "hello@kachistudio.com"))
-                            "admin-payouts" -> n.push(AdminRoute.Payouts)
-                            "admin-payout-detail" -> n.push(AdminRoute.Payout("po_2"))
-                            "admin-brand-review" -> n.push(AdminRoute.BrandReview)
-                            "admin-support" -> n.push(AdminRoute.Support)
-                            "admin-support-thread" -> n.push(AdminRoute.SupportThread("sc_1"))
-                            "admin-user" -> n.push(AdminRoute.User("u1"))
+                            // The owner's queues are tabs: their roots, and details pushed on those tabs.
+                            "admin-payouts" -> n.select(AdminTab.Payouts)
+                            "admin-payout-detail" -> { n.select(AdminTab.Payouts); n.push(AdminRoute.Payout("po_2")) }
+                            "admin-brand-review" -> n.select(AdminTab.Review)
+                            "admin-support" -> n.select(AdminTab.Support)
+                            "admin-support-thread" -> { n.select(AdminTab.Support); n.push(AdminRoute.SupportThread("sc_1")) }
+                            // Users has no tab for the owner: it opens from Me's Tools.
+                            "admin-user" -> { n.select(AdminTab.Me); n.push(AdminRoute.User("u1")) }
                         }
                     }
                 }

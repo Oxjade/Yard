@@ -46,7 +46,10 @@ object MoneyFormatter {
         currencies[currency.uppercase()] ?: CurrencyInfo(currency.uppercase(), 2, "en_US")
 
     /** Minor units → major units (4500 USD → 45.0). */
-    fun toMajor(minor: Int, currency: String): Double {
+    fun toMajor(minor: Int, currency: String): Double = toMajor(minor.toLong(), currency)
+
+    /** [toMajor] for totals past Int (platform sales over 30 days). */
+    fun toMajor(minor: Long, currency: String): Double {
         val digits = info(currency).minor
         var divisor = 1.0
         repeat(digits) { divisor *= 10 }
@@ -57,7 +60,11 @@ object MoneyFormatter {
      * Formats minor units. Cents show only when the amount has them (unless [showCents]).
      * [compact] gives "$1.2K".
      */
-    fun format(minor: Int, currency: String, showCents: Boolean? = null, compact: Boolean = false): String {
+    fun format(minor: Int, currency: String, showCents: Boolean? = null, compact: Boolean = false): String =
+        format(minor.toLong(), currency, showCents, compact)
+
+    /** [format] for totals past Int (no clamping: 3,000,000,000 kobo is ₦30,000,000). */
+    fun format(minor: Long, currency: String, showCents: Boolean? = null, compact: Boolean = false): String {
         val code = currency.uppercase()
         val c = info(code)
         val major = toMajor(minor, code)

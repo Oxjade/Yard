@@ -55,6 +55,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -195,6 +197,7 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
     val onSuggestions = { nav.push(StudioRoute.Suggestions(focusAcceptAll = true), StudioTab.Products) }
     val onShare = { shareShop(context, handle, brandName) }
     val card = homeCard(brand, d, model.suggestions, brandName).takeIf { it?.id != dismissed }
+    val refreshState = rememberPullToRefreshState()
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -207,6 +210,9 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
             }
         },
         modifier = Modifier.fillMaxSize().background(Color.yard.studioCanvas),
+        state = refreshState,
+        // The spinner comes down below the status bar, not under it (the hero runs under it).
+        indicator = { PullToRefreshDefaults.Indicator(refreshState, refreshing, Modifier.align(Alignment.TopCenter).statusBarsPadding()) },
     ) {
         Column(
             Modifier

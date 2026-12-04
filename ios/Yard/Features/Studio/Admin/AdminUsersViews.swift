@@ -11,9 +11,23 @@ struct AdminUsersView: View {
     @State private var loaded = false
     @State private var error: String?
 
+    /// Shown as a tab of the Admin bar (its own big title, no navigation bar) rather than pushed.
+    let asTabRoot: Bool
+
+    init(asTabRoot: Bool = false) {
+        self.asTabRoot = asTabRoot
+        _error = State(initialValue: nil)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
+                if asTabRoot {
+                    // A tab's root: the big title, as Studio's tab roots (no navigation bar).
+                    Text("Users")
+                        .yardDisplay(40)
+                        .foregroundStyle(Color.yard.ink)
+                }
                 searchField
                 if !loaded {
                     StudioRowsSkeleton()
@@ -38,12 +52,14 @@ struct AdminUsersView: View {
             }
             .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
-            .padding(.vertical, Spacing.l)
+            .padding(.top, asTabRoot ? Spacing.s : Spacing.l)
+            .padding(.bottom, Spacing.l)
         }
         .scrollDismissesKeyboard(.interactively)
         .yardScreenBackground()
-        .navigationTitle("Users")
+        .navigationTitle(asTabRoot ? "" : "Users")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(asTabRoot ? .hidden : .automatic, for: .navigationBar)
         .yardTopChrome()
         .refreshable { await load() }
         .task(id: committed) { await load() }

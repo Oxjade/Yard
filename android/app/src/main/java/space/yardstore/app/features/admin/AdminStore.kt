@@ -2,6 +2,7 @@ package space.yardstore.app.features.admin
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -76,6 +77,18 @@ object AdminRules {
     fun idempotencyKey(): String = "app-" + UUID.randomUUID().toString()
 }
 
+/**
+ * The queue counts Admin Home last read, for the tab bar's badges. Each is null when the role can't
+ * read that queue (or its source failed). Memory only.
+ */
+data class AdminQueueSnapshot(
+    val payoutsWaiting: Int? = null,
+    val brandsWaiting: Int? = null,
+    val supportUnread: Int? = null,
+    val deliveryProblems: Int? = null,
+    val claimedNotLive: Int? = null,
+)
+
 /** Thrown by [AdminStore.call] when the admin session is gone (401): Admin asks to sign in again. */
 class AdminSignedOut : Exception("Your admin session ended. Sign in again.")
 
@@ -113,6 +126,55 @@ class AdminStore(
     var showsSignIn: Boolean by mutableStateOf(false)
 
     internal fun p(path: String): String = baseOverride?.let { it.trimEnd('/') + path } ?: path
+
+    // region Visit state (memory only, never saved: cleared when a visit starts and when it ends)
+
+    /** Home's last counts: the tab bar's badges. */
+    var queues: AdminQueueSnapshot? by mutableStateOf(null)
+        internal set
+
+    /** The hero cards closed during this visit (by id). Closing one shows no other card (Studio's rule). */
+    var dismissedCards: Set<String> by mutableStateOf(emptySet())
+        private set
+
+    fun dismissCard(id: String) {
+        dismissedCards = dismissedCards + id
+    }
+
+    /**
+     * Bumped after an approve, reject, review, reply or status change: Home reloads in full when it is
+     * on top again, and meanwhile reads only the counts behind the bar's badges.
+     */
+    var dataVersion: Int by mutableIntStateOf(0)
+        private set
+
+    fun bumpData() {
+        dataVersion++
+    }
+
+    /** One per opening of Admin: the shell (selected tab, every tab's stack) is rebuilt for each visit. */
+    var visit: Int by mutableIntStateOf(0)
+        private set
+
+    /**
+     * How far each support thread was marked read this visit (thread id → last seq sent), so the
+     * thread's 15 s poll sends nothing when nothing new came in.
+     */
+    internal val supportReadUpTo: MutableMap<String, Int> = mutableMapOf()
+
+    /** Forgets this visit's counts, closed cards and read marks (Admin left the screen, or the session ended). */
+    fun endVisit() {
+        queues = null
+        dismissedCards = emptySet()
+        supportReadUpTo.clear()
+    }
+
+    private fun startVisit() {
+        endVisit()
+        visit++
+    }
+
+    // endregion
 
     val pages: List<AdminPage> get() = AdminRules.pages(profile)
     fun can(page: AdminPage): Boolean = page in pages
@@ -173,6 +235,7 @@ class AdminStore(
      */
     fun open(startSignIn: Boolean = false) {
         if (profile != null) {
+            startVisit()
             showing = true
             return
         }
@@ -240,6 +303,7 @@ class AdminStore(
         }
     }
 
+    /** Back to Studio / shopping. The visit's counts and closed cards go once Admin has left the screen ([endVisit]). */
     fun close() {
         showing = false
     }
@@ -248,6 +312,7 @@ class AdminStore(
     fun didSignIn(p: AdminProfile?) {
         profile = p
         showsSignIn = false
+        if (p != null) startVisit()
         showing = p != null
     }
 
@@ -300,6 +365,7 @@ class AdminStore(
         api.deleteCookies(ADMIN_COOKIES)
         profile = null
         showing = false
+        endVisit()
     }
 
     // endregion
@@ -381,12 +447,15 @@ suspend fun AdminStore.payouts(statuses: List<String>, before: String? = null): 
 suspend fun AdminStore.payout(id: String): AdminPayoutDetail = call { it.get(p("/api/admin/finance/payouts/${enc(id)}")) }
 suspend fun AdminStore.approvePayout(id: String, note: String?): AdminPayout =
     call { it.post<AdminPayoutEnvelope>(p("/api/admin/finance/payouts/${enc(id)}/approve"), PayoutApproveBody(note?.trim()?.ifEmpty { null })).payout }
+        .also { bumpData() }
 suspend fun AdminStore.rejectPayout(id: String, reason: String): AdminPayout =
     call { it.post<AdminPayoutEnvelope>(p("/api/admin/finance/payouts/${enc(id)}/reject"), PayoutRejectBody(reason.trim())).payout }
+        .also { bumpData() }
 
 suspend fun AdminStore.onboardings(): AdminOnboardings = call { it.get(p("/api/admin/catalog/onboardings"), listOf("limit" to "100")) }
 suspend fun AdminStore.reviewOnboarding(id: String, approve: Boolean, note: String?) {
     call { it.send(HTTPMethod.POST, p("/api/admin/catalog/onboardings/${enc(id)}/review"), OnboardingReviewBody(if (approve) "approve" else "reject", note?.trim()?.ifEmpty { null })) }
+    bumpData()
 }
 
 suspend fun AdminStore.supportCases(filter: String = "open"): SupportList = call { it.get(p("/api/admin/support"), listOf("filter" to filter)) }
@@ -395,12 +464,39 @@ suspend fun AdminStore.supportThread(id: String): space.yardstore.app.features.s
     call { it.get(p("/api/admin/support/${enc(id)}/messages"), listOf("limit" to "50")) }
 suspend fun AdminStore.supportReply(id: String, text: String, clientId: String = UUID.randomUUID().toString()) {
     call { it.send(HTTPMethod.POST, p("/api/admin/support/${enc(id)}/messages"), SupportSendBody(clientId, text)) }
+    bumpData()
 }
+/**
+ * Marks support thread [id] read up to [upToSeq], only when that moves its read point (the thread's
+ * 15 s poll usually finds nothing new, and then sends nothing). The Support badge is then read again
+ * from the queue counts alone: Home is not reloaded for a read.
+ */
 suspend fun AdminStore.supportRead(id: String, upToSeq: Int) {
+    if (upToSeq <= (supportReadUpTo[id] ?: 0)) return
     call { it.send(HTTPMethod.POST, p("/api/admin/support/${enc(id)}/read"), space.yardstore.app.features.studio.StudioReadBody(upToSeq)) }
+    supportReadUpTo[id] = upToSeq
+    refreshSupportBadge()
+}
+
+/**
+ * The unread support count behind the Support badge, again from GET /api/admin/queues/counts (one
+ * light request). Only once Home has counts to update and when the role has Support; a failure keeps
+ * the last count.
+ */
+internal suspend fun AdminStore.refreshSupportBadge() {
+    if (queues == null || AdminPage.Support !in pages) return
+    val counts = try {
+        queueCounts()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        return
+    }
+    queues = queues?.copy(supportUnread = counts.support ?: return)
 }
 suspend fun AdminStore.setSupportStatus(id: String, resolved: Boolean): SupportCase =
     call { it.patch<SupportCaseEnvelope>(p("/api/admin/support/${enc(id)}"), SupportPatchBody(if (resolved) "resolved" else "open")).case }
+        .also { bumpData() }
 
 suspend fun AdminStore.users(q: String): AdminUsersPage = call { it.get(p("/api/admin/users"), listOf("q" to q.trim(), "limit" to "50")) }
 suspend fun AdminStore.signInHelp(id: String): SignInHelp = call { it.get(p("/api/admin/users/${enc(id)}/sign-in")) }

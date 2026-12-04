@@ -116,12 +116,26 @@ import space.yardstore.app.features.you.YouPickedPhoto
 import space.yardstore.app.features.you.youLoadPickedPhoto
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.cancellation.CancellationException
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.sp
+import space.yardstore.app.designsystem.YardDisplayText
+import space.yardstore.app.features.studio.StudioPillClearance
 
 // Onboard a brand: from their website or by hand, the founding brands list and the claim link.
 
-/** The pushed screens' frame: Studio's top bar with back, then the content. */
+/**
+ * An Admin screen's frame. Pushed: Studio's top bar with back, then the content. A tab's root
+ * ([root], set by the shell): the big title Studio Orders uses, no back, below the status bar.
+ */
 @Composable
-internal fun AdminScreen(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdminScreen(title: String, root: Boolean = LocalAdminTabRoot.current, content: @Composable ColumnScope.() -> Unit) {
+    if (root) {
+        Column(Modifier.fillMaxSize().background(Color.yard.bg).statusBarsPadding()) {
+            YardDisplayText(title, size = 40.sp, modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.m))
+            content()
+        }
+        return
+    }
     val nav = LocalAdminNav.current
     val back = remember(nav) { BackAction(isClose = false) { nav.pop() } }
     Column(Modifier.fillMaxSize().background(Color.yard.bg)) {
@@ -129,6 +143,16 @@ internal fun AdminScreen(title: String, content: @Composable ColumnScope.() -> U
         content()
     }
 }
+
+/** A list's padding on an Admin screen: at a tab's root it ends above the floating bar. */
+@Composable
+internal fun adminListPadding(): PaddingValues =
+    if (LocalAdminTabRoot.current) PaddingValues(start = Spacing.gutter, top = Spacing.gutter, end = Spacing.gutter, bottom = StudioPillClearance + Spacing.l)
+    else PaddingValues(Spacing.gutter)
+
+/** The navigation bar inset under a pushed screen's list (a tab root's padding already clears the bar). */
+@Composable
+internal fun Modifier.adminNavigationBarsPadding(): Modifier = if (LocalAdminTabRoot.current) this else navigationBarsPadding()
 
 /** A scrolling form column on a pushed screen (Studio's order detail spacing). */
 @Composable
@@ -745,7 +769,7 @@ fun AdminFoundingBrandsView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
     val model: AdminFoundingModel = viewModel(key = adminModelKey("admin-founding", admin)) { AdminFoundingModel(admin) }
-    val depth = nav.stack.size
+    val depth = nav.depthHere()
     LaunchedEffect(model, depth) { model.load() }
     AdminFoundingBrandsScreen(model)
 }

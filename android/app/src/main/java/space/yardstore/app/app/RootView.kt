@@ -111,6 +111,7 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.RollingNumber
+import space.yardstore.app.designsystem.components.YardCountBadge
 import space.yardstore.app.designsystem.components.BackAction
 import space.yardstore.app.designsystem.components.LocalBackAction
 import space.yardstore.app.designsystem.components.LocalToastCenter
@@ -440,47 +441,6 @@ private fun RouteSheetHost(router: Router) {
 
 // region Floating tab pill
 
-@Composable
-private fun BagBadge(count: Int, modifier: Modifier = Modifier) {
-    val reduce = rememberReducedMotion()
-    // The last non-zero count, so the badge keeps its number while it scales out.
-    var shown by remember { mutableIntStateOf(count) }
-    if (count > 0) shown = count
-    // A small pop each time the count goes up (add to bag), settling back with the app spring.
-    val pop = remember { Animatable(1f) }
-    var last by remember { mutableIntStateOf(count) }
-    LaunchedEffect(count) {
-        if (count > last && last > 0 && !reduce) {
-            pop.snapTo(1.25f)
-            pop.animateTo(1f, Motion.emphasized())
-        }
-        last = count
-    }
-    AnimatedVisibility(
-        visible = count > 0,
-        modifier = modifier,
-        enter = if (reduce) fadeIn(snap()) else scaleIn(Motion.emphasized()) + fadeIn(),
-        exit = if (reduce) fadeOut(snap()) else scaleOut() + fadeOut(),
-    ) {
-        Box(
-            Modifier
-                .graphicsLayer {
-                    scaleX = pop.value
-                    scaleY = pop.value
-                }
-                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                .background(Color.yard.ink, YardShapes.pill)
-                .padding(horizontal = 5.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // The number rolls (up when it grows, down when it shrinks).
-            RollingNumber(shown, style = YardFonts.micro.monospacedDigits(), color = Color.yard.bg, label = "bag-count") { n ->
-                if (n > 99) "99+" else "$n"
-            }
-        }
-    }
-}
-
 /**
  * Home · Search · Bag (count badge) · You, in a translucent capsule hovering over content.
  * Collapses to a smaller pill while the user scrolls down (`Modifier.tabPillScrollSensor()`).
@@ -536,7 +496,7 @@ fun TabPill(modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null) {
                 ) {
                     Icon(if (isSelected) tab.selectedIcon else tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                     if (tab == AppTab.Bag) {
-                        BagBadge(cart.count, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 4.dp))
+                        YardCountBadge(cart.count, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 4.dp))
                     }
                 }
             }
@@ -593,7 +553,7 @@ fun TabRail(modifier: Modifier = Modifier, backdrop: GlassBackdrop? = null) {
                 ) {
                     Icon(if (isSelected) tab.selectedIcon else tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
                     if (tab == AppTab.Bag) {
-                        BagBadge(cart.count, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp))
+                        YardCountBadge(cart.count, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp))
                     }
                 }
             }

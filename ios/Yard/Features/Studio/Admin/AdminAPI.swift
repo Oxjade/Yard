@@ -120,6 +120,12 @@ enum AdminAPI {
         try await request(.get, "/api/admin/overview", as: AdminOverview.self)
     }
 
+    /// GET /api/admin/finance/overview (owner and finance): Home reads its payout queue, the total
+    /// of payouts waiting for an approval (not the length of one page).
+    static func financeOverview() async throws -> AdminFinanceOverview {
+        try await request(.get, "/api/admin/finance/overview", as: AdminFinanceOverview.self)
+    }
+
     // MARK: Founding brands
 
     static func foundingBrands(cursor: String?) async throws -> AdminFoundingPage {

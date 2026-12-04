@@ -134,7 +134,7 @@ fun AdminPayoutsView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
     val model: AdminPayoutsModel = viewModel(key = adminModelKey("admin-payouts", admin)) { AdminPayoutsModel(admin) }
-    val depth = nav.stack.size
+    val depth = nav.depthHere()
     LaunchedEffect(model, depth) { model.load() }
     AdminPayoutsScreen(model)
 }
@@ -167,7 +167,7 @@ internal fun AdminPayoutsScreen(model: AdminPayoutsModel) {
                         message = "New requests from approved brands appear here.",
                         icon = Icons.Outlined.AccountBalanceWallet,
                     )
-                    else -> LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    else -> LazyColumn(Modifier.fillMaxSize().adminNavigationBarsPadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                         items(list, key = { it.id }) { p -> PayoutRow(p) { nav.push(AdminRoute.Payout(p.id)) } }
                     }
                 }

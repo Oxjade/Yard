@@ -570,7 +570,7 @@ struct AdminWebsiteOnboardView: View {
                     Haptics.success()
                     toast.show("\(brand.name) created", style: .success)
                     admin.bumpData()
-                    if !admin.path.isEmpty { admin.path.removeLast() }
+                    admin.pop()
                     admin.push(.claim(brandId: brand.id))
                 } else {
                     Haptics.error()
@@ -795,7 +795,7 @@ struct AdminManualOnboardView: View {
                             Haptics.success()
                             toast.show("\(brand.name) created", style: .success)
                             admin.bumpData()
-                            if !admin.path.isEmpty { admin.path.removeLast() }
+                            admin.pop()
                             admin.push(.claim(brandId: brand.id))
                         } else {
                             Haptics.error()

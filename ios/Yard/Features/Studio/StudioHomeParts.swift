@@ -12,8 +12,13 @@ enum StudioHomeRadius {
 
 // MARK: - Hero
 
-/// The violet hero: rounded bottom corners under the status bar, the gutter inside.
+/// The violet hero: rounded bottom corners, the gutter inside. The violet above it, under the
+/// status bar, is the scroll view's backdrop (`studioHomeScrollBackdrop()`): a scroll view turns the
+/// top safe area into a content inset, so a background inside the content never reaches the top
+/// edge. `contentMaxWidth` keeps the words in a column on wide screens while the violet runs edge to
+/// edge (Admin Home: 640, its body's cap).
 struct StudioHomeHero<Content: View>: View {
+    var contentMaxWidth: CGFloat? = nil
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -22,15 +27,37 @@ struct StudioHomeHero<Content: View>: View {
         }
         // The gutter, so the hero's words and inset card line up with the tiles below.
         .padding(.horizontal, Spacing.gutter)
+        .frame(maxWidth: contentMaxWidth ?? .infinity)
+        .frame(maxWidth: .infinity)
         .padding(.top, Spacing.m)
         .padding(.bottom, Spacing.l)
         .background {
             UnevenRoundedRectangle(bottomLeadingRadius: StudioHomeRadius.hero, bottomTrailingRadius: StudioHomeRadius.hero, style: .continuous)
                 .fill(Color.yard.studioAccent)
-                .ignoresSafeArea(edges: .top)
         }
     }
 }
+
+extension View {
+    /// Behind a Home scroll view (Studio, Admin): violet over the top half, the canvas under the
+    /// bottom half, out through the safe areas. The violet fills the status bar above the hero and
+    /// a pull to refresh; the canvas fills under the tab bar and an overscroll at the bottom. The
+    /// content keeps its own canvas (`frame(minHeight:)` + `background`) so the violet never shows
+    /// below the hero.
+    func studioHomeScrollBackdrop() -> some View {
+        background {
+            VStack(spacing: 0) {
+                Color.yard.studioAccent
+                Color.yard.studioCanvas
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+/// How the greeting shows its small line: plain words under the name (Studio) or a darker violet
+/// chip (Admin's role).
+enum StudioHomeGreetingDetail: Sendable { case text, chip }
 
 /// Avatar, "Hello 👋 / Name" (and an optional small line under it), one round button on the right.
 struct StudioHomeGreeting<Trailing: View>: View {
@@ -38,6 +65,7 @@ struct StudioHomeGreeting<Trailing: View>: View {
     var logoURL: URL? = nil
     let name: String
     var detail: String? = nil
+    var detailStyle: StudioHomeGreetingDetail = .text
     var avatarLabel: String? = nil
     var onAvatar: (() -> Void)? = nil
     @ViewBuilder var trailing: Trailing
@@ -62,15 +90,35 @@ struct StudioHomeGreeting<Trailing: View>: View {
                     .foregroundStyle(on)
                     .lineLimit(1)
                 if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(on.opacity(0.8))
-                        .lineLimit(1)
+                    switch detailStyle {
+                    case .text:
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(on.opacity(0.8))
+                            .lineLimit(1)
+                    case .chip:
+                        Text(detail)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(on)
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.yard.studioAccentDeep, in: Capsule())
+                            .padding(.top, Spacing.xs)
+                    }
                 }
             }
+            // One VoiceOver stop: "Hello, Name, detail".
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(spokenGreeting))
             Spacer(minLength: Spacing.s)
             trailing
         }
+    }
+
+    private var spokenGreeting: String {
+        guard let detail, !detail.isEmpty else { return "Hello, \(name)" }
+        return "Hello, \(name), \(detail)"
     }
 }
 
@@ -186,10 +234,18 @@ struct StudioHomeHeroFigure<Accessory: View>: View {
 }
 
 /// The pill beside the amount ("+₦300,000 past week"); an acid arrow when it starts with "+".
+/// At accessibility text sizes it may wrap to two lines instead of running off the screen.
 struct StudioHomeDeltaPill: View {
     let text: String
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(text: String) {
+        self.text = text
+    }
+
     var body: some View {
+        let large = dynamicTypeSize.isAccessibilitySize
         HStack(spacing: 4) {
             // A small acid arrow when the latest days added something (one of the acid traces).
             if text.hasPrefix("+") {
@@ -201,12 +257,12 @@ struct StudioHomeDeltaPill: View {
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.yard.onStudioAccent)
-                .lineLimit(1)
+                .lineLimit(large ? 2 : 1)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
         .background(Color.yard.onStudioAccent.opacity(0.2), in: Capsule())
-        .fixedSize()
+        .fixedSize(horizontal: !large, vertical: true)
     }
 }
 
@@ -230,9 +286,13 @@ struct StudioHomeRangePicker<Value: Hashable>: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(selection == r ? on : Color.clear, in: Capsule())
-                        .contentShape(Capsule())
+                        // A 44pt-tall hit area around the 30pt segment; the negative padding
+                        // below keeps the picker's drawn size.
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -8)
                 .accessibilityAddTraits(selection == r ? .isSelected : [])
             }
         }
@@ -241,7 +301,8 @@ struct StudioHomeRangePicker<Value: Hashable>: View {
     }
 }
 
-/// The darker inset card inside the hero: the words, a close X, then its call to action.
+/// The darker inset card inside the hero (20pt under the figure): the words, a close X, then its
+/// call to action.
 struct StudioHomeHeroCard<CTA: View>: View {
     let lead: String
     let text: String
@@ -282,6 +343,8 @@ struct StudioHomeHeroCard<CTA: View>: View {
         }
         .padding(Spacing.l)
         .background(Color.yard.studioAccentDeep, in: RoundedRectangle(cornerRadius: StudioHomeRadius.tile, style: .continuous))
+        // Its gap under the figure, part of the card so it comes and goes with it.
+        .padding(.top, 20)
     }
 }
 

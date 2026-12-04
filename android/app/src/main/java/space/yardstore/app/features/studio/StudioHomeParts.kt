@@ -2,6 +2,7 @@ package space.yardstore.app.features.studio
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +58,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import space.yardstore.app.core.Config
 import space.yardstore.app.designsystem.Motion
@@ -66,9 +78,11 @@ import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.RemoteImage
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonStyle
+import space.yardstore.app.designsystem.components.yardChromeEdge
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.shimmering
 import space.yardstore.app.designsystem.monospacedDigits
+import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
@@ -84,23 +98,72 @@ internal object HomeRadius {
     val small = 16.dp
 }
 
+/** The horizontal padding of the hero's small pills (the delta pill, the greeting's chip). */
+private val HomePillPadding = 10.dp
+
 // region Hero
 
-/** The violet hero: rounded bottom corners, under the status bar, the gutter inside. */
+/**
+ * The violet hero: rounded bottom corners, painted from the very top of the window (under the
+ * status bar) and edge to edge; its words start below the status bar, the gutter inside.
+ * [contentMaxWidth] caps and centres the words on wide windows while the violet still runs the full
+ * width (Admin: 640dp; Studio leaves it unset). [clearSideCutout] moves the words clear of a side
+ * display cutout; only for a screen whose body under the hero clears it the same way (Admin Home),
+ * so the two still line up (Studio leaves it off: its body doesn't).
+ */
 @Composable
-internal fun HomeHeroSurface(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier
+internal fun HomeHeroSurface(
+    contentMaxWidth: Dp = Dp.Unspecified,
+    clearSideCutout: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(bottomStart = HomeRadius.hero, bottomEnd = HomeRadius.hero))
             .background(Color.yard.studioAccent)
-            .statusBarsPadding()
-            // The gutter, so the hero's words and inset card line up with the tiles below.
-            .padding(horizontal = Spacing.gutter)
-            .padding(top = Spacing.m, bottom = Spacing.l),
-        content = content,
+            .then(if (clearSideCutout) Modifier.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)) else Modifier),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .then(if (contentMaxWidth.isSpecified) Modifier.widthIn(max = contentMaxWidth) else Modifier)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                // The gutter, so the hero's words and inset card line up with the tiles below.
+                .padding(horizontal = Spacing.gutter)
+                .padding(top = Spacing.m, bottom = Spacing.l),
+            content = content,
+        )
+    }
+}
+
+/**
+ * The canvas strip over the status bar once the hero has scrolled away from under it (Admin Home),
+ * with the shared chrome edge. Gone (transparent) while the violet hero is behind the status bar.
+ * Decorative: never hit-tested, hidden from TalkBack.
+ */
+@Composable
+internal fun HomeStatusBarScrim(visible: Boolean, modifier: Modifier = Modifier) {
+    val reduce = rememberReducedMotion()
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, Motion.or(reduce) { Motion.fade() }, label = "home-status-scrim")
+    Box(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsTopHeight(WindowInsets.statusBars)
+            .yardChromeEdge(visible)
+            .background(Color.yard.studioCanvas.copy(alpha = alpha))
+            .clearAndSetSemantics {},
     )
 }
+
+/** How [HomeGreeting] shows its small line: plain words (Studio), or a chip on its own line (Admin's role). */
+internal enum class HomeGreetingDetail { Text, Chip }
+
+/** What TalkBack reads for the greeting: "Hello, Ada Obi, Owner" (never the waving hand). */
+internal fun homeGreetingLabel(name: String, detail: String?): String =
+    "Hello, $name" + (detail?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: "")
 
 /** Avatar, "Hello 👋 / Name" (and an optional small line under it), one round button on the right. */
 @Composable
@@ -109,6 +172,7 @@ internal fun HomeGreeting(
     imageSrc: String?,
     name: String,
     detail: String? = null,
+    detailStyle: HomeGreetingDetail = HomeGreetingDetail.Text,
     avatarLabel: String? = null,
     onAvatar: (() -> Unit)? = null,
     trailing: @Composable () -> Unit,
@@ -120,11 +184,28 @@ internal fun HomeGreeting(
             imageSrc,
             if (onAvatar != null) Modifier.pressableClick(pressedScale = 0.94f, onClickLabel = avatarLabel, onClick = onAvatar) else Modifier,
         )
-        Column(Modifier.weight(1f).padding(start = Spacing.m)) {
+        // One element for TalkBack ("Hello, Ada Obi, Owner"): the emoji is not read.
+        Column(Modifier.weight(1f).padding(start = Spacing.m).clearAndSetSemantics { contentDescription = homeGreetingLabel(name, detail) }) {
             Text("Hello 👋", style = YardFonts.caption.copy(fontSize = 13.sp), color = on.copy(alpha = 0.8f), maxLines = 1)
             Text(name, style = YardFonts.headline.copy(fontSize = 17.sp), color = on, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!detail.isNullOrBlank()) {
-                Text(detail, style = YardFonts.caption, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                when (detailStyle) {
+                    HomeGreetingDetail.Text ->
+                        Text(detail, style = YardFonts.caption, color = on.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // The hero card's pairing (white on the deep violet, about 5.5:1), on its own line.
+                    HomeGreetingDetail.Chip ->
+                        Text(
+                            detail,
+                            style = YardFonts.captionEmphasis,
+                            color = on,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(top = Spacing.xs)
+                                .background(Color.yard.studioAccentDeep, YardShapes.pill)
+                                .padding(horizontal = HomePillPadding, vertical = Spacing.xs),
+                        )
+                }
             }
         }
         trailing()
@@ -139,7 +220,15 @@ internal fun HomeAvatar(initials: String, imageSrc: String?, modifier: Modifier 
         modifier.size(44.dp).clip(CircleShape).background(on.copy(alpha = 0.22f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(initials.take(2), style = YardFonts.captionEmphasis.copy(fontSize = 15.sp), color = on)
+        // The initials grow with the font size only so far (1.3×): they stay inside the 44dp circle.
+        val fontScale = LocalDensity.current.fontScale
+        Text(
+            initials.take(2),
+            style = YardFonts.captionEmphasis.copy(fontSize = 15.sp * (minOf(fontScale, 1.3f) / fontScale)),
+            color = on,
+            maxLines = 1,
+            softWrap = false,
+        )
         if (!imageSrc.isNullOrBlank()) {
             RemoteImage(Config.url(imageSrc), Modifier.fillMaxSize(), maxPixelSize = 200, placeholder = {})
         }
@@ -168,7 +257,8 @@ internal fun HomeHeroButton(icon: ImageVector, label: String, description: Strin
 
 /**
  * The hero's figure: its label (and the window picker beside it), then the big amount and the pill.
- * [amount] null is loading: soft blocks in their place (the hero itself never flashes).
+ * [amount] null is loading: soft blocks in their place (the hero itself never flashes), read by
+ * TalkBack as [loadingLabel] when one is given.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -178,16 +268,28 @@ internal fun HomeHeroFigure(
     amountDescription: String,
     delta: String?,
     note: String? = null,
+    loadingLabel: String? = null,
     picker: (@Composable () -> Unit)? = null,
 ) {
     val on = Color.yard.onStudioAccent
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = YardFonts.caption.copy(fontSize = 13.sp), color = on.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+    // The label left, the picker right; at large font scales the picker drops under the label
+    // instead of squeezing it into broken words.
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = YardFonts.caption.copy(fontSize = 13.sp), color = on.copy(alpha = 0.8f))
         picker?.invoke()
     }
     Spacer(Modifier.height(Spacing.xs))
     if (amount == null) {
-        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.padding(vertical = 6.dp).then(if (loadingLabel != null) Modifier.clearAndSetSemantics { contentDescription = loadingLabel } else Modifier),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Box(Modifier.width(170.dp).height(38.dp).background(on.copy(alpha = 0.18f), RoundedCornerShape(10.dp)).shimmering())
             Box(Modifier.width(96.dp).height(26.dp).background(on.copy(alpha = 0.14f), YardShapes.pill))
         }
@@ -223,14 +325,16 @@ internal fun HomeHeroFigure(
 internal fun HomeDeltaPill(delta: String) {
     val on = Color.yard.onStudioAccent
     val up = delta.startsWith("+")
+    // At large font scales the words may take two lines instead of running off the screen.
+    val wraps = LocalDensity.current.fontScale >= 1.5f
     Row(
-        Modifier.background(on.copy(alpha = 0.2f), YardShapes.pill).padding(start = if (up) 7.dp else 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+        Modifier.background(on.copy(alpha = 0.2f), YardShapes.pill).padding(start = if (up) 7.dp else HomePillPadding, end = HomePillPadding, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // A small acid arrow when the latest days added something (one of the acid traces).
         if (up) Icon(Icons.Filled.ArrowUpward, contentDescription = null, tint = Color.yard.acid, modifier = Modifier.size(13.dp))
-        Text(delta, style = YardFonts.captionEmphasis.monospacedDigits(), color = on, maxLines = 1)
+        Text(delta, style = YardFonts.captionEmphasis.monospacedDigits(), color = on, maxLines = if (wraps) 2 else 1)
     }
 }
 
@@ -266,7 +370,15 @@ internal fun <T> HomeRangePicker(options: List<T>, selected: T, title: (T) -> St
  * "Accept all" look (● ›  Label  »); it is still a plain tap, never a drag.
  */
 @Composable
-internal fun HomeHeroCard(lead: String, text: String, cta: String, slide: Boolean = false, onOpen: () -> Unit, onClose: () -> Unit) {
+internal fun HomeHeroCard(
+    lead: String,
+    text: String,
+    cta: String,
+    slide: Boolean = false,
+    ctaBeside: Boolean = false,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+) {
     val on = Color.yard.onStudioAccent
     val haptics = rememberYardHaptics()
     Column(
@@ -276,10 +388,15 @@ internal fun HomeHeroCard(lead: String, text: String, cta: String, slide: Boolea
             .background(Color.yard.studioAccentDeep, RoundedCornerShape(HomeRadius.tile))
             .padding(Spacing.l),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = if (ctaBeside && !slide) Alignment.CenterVertically else Alignment.Top) {
             Column(Modifier.weight(1f).padding(end = Spacing.m), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(lead, style = YardFonts.headline.copy(fontSize = 15.sp, lineHeight = 20.sp), color = on)
                 Text(text, style = YardFonts.callout.copy(fontSize = 13.sp, lineHeight = 18.sp), color = on.copy(alpha = 0.85f))
+            }
+            // A short, wide window (a phone on its side): the button beside the words, so the card
+            // stays short enough to sit above the floating tab bar.
+            if (ctaBeside && !slide) {
+                YardButton(cta, style = YardButtonStyle.OnPhoto, fullWidth = false, modifier = Modifier.padding(end = Spacing.m)) { haptics.click(); onOpen() }
             }
             Box(
                 Modifier
@@ -292,6 +409,7 @@ internal fun HomeHeroCard(lead: String, text: String, cta: String, slide: Boolea
                 Icon(Icons.Filled.Close, contentDescription = null, tint = Color.yard.studioAccentDeep, modifier = Modifier.size(15.dp))
             }
         }
+        if (ctaBeside && !slide) return@Column
         Spacer(Modifier.height(14.dp))
         if (!slide) {
             YardButton(cta, style = YardButtonStyle.OnPhoto) { haptics.click(); onOpen() }
@@ -340,8 +458,16 @@ internal data class HomeTile(val title: String, val icon: ImageVector, val accen
 @Composable
 internal fun HomeQuickActions(tiles: List<HomeTile>) {
     if (tiles.isEmpty()) return
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        tiles.forEach { t -> QuickAction(t.title, t.icon, Modifier.weight(1f).fillMaxHeight(), accent = t.accent, onClick = t.onClick) }
+    // One row; two per row at large font scales, so a title breaks between words, not inside one.
+    val perRow = if (LocalDensity.current.fontScale >= 1.5f && tiles.size > 2) 2 else tiles.size
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        tiles.chunked(perRow).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                row.forEach { t -> QuickAction(t.title, t.icon, Modifier.weight(1f).fillMaxHeight(), accent = t.accent, onClick = t.onClick) }
+                // A short last row keeps the grid's tile width.
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
     }
 }
 
@@ -406,7 +532,7 @@ internal fun HomeContrastTile(
 
 /** "Weekly activity": a title, one line, and seven thin rounded bars, today in violet. */
 @Composable
-internal fun HomeActivityTile(title: String, caption: String, values: List<Float>, description: String, modifier: Modifier) {
+internal fun HomeActivityTile(title: String, caption: String, values: List<Float>, description: String, modifier: Modifier, captionMaxLines: Int = 1) {
     Column(
         modifier
             .heightIn(min = 156.dp)
@@ -414,7 +540,7 @@ internal fun HomeActivityTile(title: String, caption: String, values: List<Float
             .padding(Spacing.l),
     ) {
         Text(title, style = YardFonts.headline.copy(fontSize = 15.sp), color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-        Text(caption, style = YardFonts.caption.monospacedDigits(), color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(caption, style = YardFonts.caption.monospacedDigits(), color = Color.yard.ink2, maxLines = captionMaxLines, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.weight(1f).heightIn(min = Spacing.m))
         WeekBars(values, Modifier.fillMaxWidth().height(64.dp), description = description)
     }

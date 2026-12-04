@@ -81,9 +81,24 @@ struct AdminReviewView: View {
     @State private var composer: AdminReviewModel.Action?
     @State private var text: String = ""
 
+    /// Shown as a tab of the Admin bar (its own big title, no navigation bar) rather than pushed.
+    let asTabRoot: Bool
+
+    init(asTabRoot: Bool = false) {
+        self.asTabRoot = asTabRoot
+        _open = State(initialValue: nil)
+        _composer = State(initialValue: nil)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
+                if asTabRoot {
+                    // A tab's root: the big title, as Studio's tab roots (no navigation bar).
+                    Text("Brand review")
+                        .yardDisplay(40)
+                        .foregroundStyle(Color.yard.ink)
+                }
                 if !model.loaded {
                     StudioRowsSkeleton()
                 } else if let error = model.error, model.items.isEmpty {
@@ -100,14 +115,16 @@ struct AdminReviewView: View {
             }
             .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
-            .padding(.vertical, Spacing.l)
+            .padding(.top, asTabRoot ? Spacing.s : Spacing.l)
+            .padding(.bottom, Spacing.l)
             .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: open)
             .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: composer)
         }
         .scrollDismissesKeyboard(.interactively)
         .yardScreenBackground()
-        .navigationTitle("Brand review")
+        .navigationTitle(asTabRoot ? "" : "Brand review")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(asTabRoot ? .hidden : .automatic, for: .navigationBar)
         .yardTopChrome()
         .refreshable { await model.load(admin: admin) }
         .task { await model.load(admin: admin) }

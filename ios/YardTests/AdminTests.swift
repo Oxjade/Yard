@@ -407,14 +407,49 @@ final class AdminCookieTests: XCTestCase {
 
 final class AdminAttentionTests: XCTestCase {
     func testOnlyNonZeroCountsTheRoleCanSee() {
-        let items = AdminAttention.items(payoutsWaiting: 2, brandsWaiting: 0, supportOpen: nil, deliveryProblems: 1, claimedNotLive: nil)
+        let items = AdminAttention.items(payoutsWaiting: 2, brandsWaiting: 0, supportUnread: nil, deliveryProblems: 1, claimedNotLive: nil)
         XCTAssertEqual(items.map(\.id), ["payouts", "delivery"])
         XCTAssertEqual(items.first?.target, .page(.payouts))
         XCTAssertEqual(items.last?.target, .web("/admin/delivery"))
     }
 
     func testNothingNeedsAttention() {
-        XCTAssertTrue(AdminAttention.items(payoutsWaiting: nil, brandsWaiting: nil, supportOpen: 0, deliveryProblems: nil, claimedNotLive: 0).isEmpty)
+        XCTAssertTrue(AdminAttention.items(payoutsWaiting: nil, brandsWaiting: nil, supportUnread: 0, deliveryProblems: nil, claimedNotLive: 0).isEmpty)
+        XCTAssertTrue(AdminAttention.items(nil).isEmpty)
+    }
+
+    func testRowsInOrderWithTheirWordsAndTargets() {
+        let q = AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 3, supportUnread: 5, deliveryProblems: 2, claimedNotLive: 1)
+        let items = AdminAttention.items(q)
+        XCTAssertEqual(items.map(\.id), ["payouts", "review", "support", "delivery", "golive"])
+        XCTAssertEqual(items.map(\.count), [4, 3, 5, 2, 1])
+        XCTAssertEqual(items[2].title, "Unread support tickets")
+        XCTAssertEqual(items[2].detail, "Shoppers and brands waiting on Yard")
+        XCTAssertEqual(items[2].target, .page(.support))
+        XCTAssertEqual(items[1].target, .page(.review))
+        XCTAssertEqual(items[4].target, .web("/admin/brands"))
+    }
+
+    func testTheCardsQueueLeavesTheRowsWhileTheCardShows() {
+        let q = AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 3, deliveryProblems: 2)
+        let card = AdminHomeFigures.card(queues: q, pages: [.home, .payouts, .review], dismissed: [])
+        XCTAssertEqual(card?.id, "payouts")
+        XCTAssertEqual(AdminAttention.rows(q, card: card).map(\.id), ["review", "delivery"])
+        // Closing the card brings its row back.
+        let closed = AdminHomeFigures.card(queues: q, pages: [.home, .payouts, .review], dismissed: ["payouts"])
+        XCTAssertNil(closed)
+        XCTAssertEqual(AdminAttention.rows(q, card: closed).map(\.id), ["payouts", "review", "delivery"])
+    }
+
+    func testAllCaughtUpOnlyWhenARoleReadsAQueueAndNothingWaits() {
+        XCTAssertTrue(AdminAttention.allCaughtUp(AdminQueueSnapshot(payoutsWaiting: 0, deliveryProblems: 0)))
+        XCTAssertFalse(AdminAttention.allCaughtUp(nil))
+        XCTAssertFalse(AdminAttention.allCaughtUp(AdminQueueSnapshot()))
+        // The card shows the only queue with work: its row is hidden, but this isn't "all caught up".
+        let q = AdminQueueSnapshot(payoutsWaiting: 2, deliveryProblems: 0)
+        let card = AdminHomeFigures.card(queues: q, pages: [.home, .payouts], dismissed: [])
+        XCTAssertTrue(AdminAttention.rows(q, card: card).isEmpty)
+        XCTAssertFalse(AdminAttention.allCaughtUp(q))
     }
 }
 
@@ -471,23 +506,68 @@ final class AdminHomeFiguresTests: XCTestCase {
         XCTAssertTrue(AdminHomeFigures.week(nil).isEmpty)
     }
 
-    func testQuickTilesFollowTheRolesPages() {
+    func testQuickTilesPutPagesThatAreNotTabsFirst() {
         let owner = AdminPage.visible(role: "owner", permissions: ["brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose"])
-        XCTAssertEqual(AdminHomeFigures.tiles(owner), [.onboard, .payouts, .review, .support])
-        XCTAssertEqual(AdminHomeFigures.tiles(AdminPage.visible(role: "finance", permissions: [])), [.payouts])
-        XCTAssertEqual(AdminHomeFigures.tiles([.home, .onboard, .payouts, .review, .users]), [.onboard, .payouts, .review, .users])
-        XCTAssertTrue(AdminHomeFigures.tiles([.home]).isEmpty)
+        let ownerTabs = AdminTab.tabs(for: owner)
+        // Onboard and Users are not in the owner's bar: they lead, then the queues, four at most.
+        XCTAssertEqual(AdminHomeFigures.tiles(owner, tabs: ownerTabs), [.onboard, .users, .payouts, .review])
+        XCTAssertEqual(AdminHomeFigures.tileRow(owner, tabs: ownerTabs), [.onboard, .users, .payouts, .review])
+        // Finance has one page: a single tile is hidden.
+        let finance = AdminPage.visible(role: "finance", permissions: [])
+        XCTAssertEqual(AdminHomeFigures.tiles(finance, tabs: AdminTab.tabs(for: finance)), [.payouts])
+        XCTAssertTrue(AdminHomeFigures.tileRow(finance, tabs: AdminTab.tabs(for: finance)).isEmpty)
+        // Trust & safety and support: every page is a tab, in tile order.
+        let trust: [AdminPage] = [.home, .review, .support, .users]
+        XCTAssertEqual(AdminHomeFigures.tileRow(trust, tabs: AdminTab.tabs(for: trust)), [.review, .support, .users])
+        let support: [AdminPage] = [.home, .support, .users]
+        XCTAssertEqual(AdminHomeFigures.tileRow(support, tabs: AdminTab.tabs(for: support)), [.support, .users])
+        XCTAssertTrue(AdminHomeFigures.tileRow([.home], tabs: AdminTab.tabs(for: [.home])).isEmpty)
         XCTAssertEqual(AdminHomeFigures.tileTitle(.onboard), "Onboard brand")
         XCTAssertEqual(AdminHomeFigures.tileTitle(.review), "Brand review")
+        XCTAssertEqual(AdminHomeFigures.tileTitle(.users), "Users")
     }
 
-    func testHeroCardOnlyForRealPayoutsTheRoleCanOpen() {
-        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.payouts])?.lead, "3 payouts waiting for approval")
-        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 1, pages: [.payouts])?.lead, "1 payout waiting for approval")
-        XCTAssertEqual(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.payouts])?.page, .payouts)
-        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: 0, pages: [.payouts]))
-        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: 3, pages: [.support]))
-        XCTAssertNil(AdminHomeFigures.card(payoutsWaiting: nil, pages: [.payouts]))
+    func testHeroCardPriorityAndWords() throws {
+        let all: [AdminPage] = [.home, .payouts, .review, .support]
+        let q = AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 3, supportUnread: 5)
+        let payouts = try XCTUnwrap(AdminHomeFigures.card(queues: q, pages: all, dismissed: []))
+        XCTAssertEqual(payouts.id, "payouts")
+        XCTAssertEqual(payouts.lead, "4 payouts waiting for approval")
+        XCTAssertEqual(payouts.text, "Check each one on Payouts before you approve it.")
+        XCTAssertEqual(payouts.cta, "Open payouts")
+        XCTAssertEqual(payouts.page, .payouts)
+        XCTAssertEqual(AdminHomeFigures.card(queues: AdminQueueSnapshot(payoutsWaiting: 1), pages: all, dismissed: [])?.lead, "1 payout waiting for approval")
+
+        let review = try XCTUnwrap(AdminHomeFigures.card(queues: AdminQueueSnapshot(payoutsWaiting: 0, brandsWaiting: 3, supportUnread: 5), pages: all, dismissed: []))
+        XCTAssertEqual(review.id, "review")
+        XCTAssertEqual(review.lead, "3 brands waiting for review")
+        XCTAssertEqual(review.text, "Read each application, then approve it or send it back.")
+        XCTAssertEqual(review.cta, "Open brand review")
+        XCTAssertEqual(review.page, .review)
+        XCTAssertEqual(AdminHomeFigures.card(queues: AdminQueueSnapshot(brandsWaiting: 1), pages: all, dismissed: [])?.lead, "1 brand waiting for review")
+
+        let support = try XCTUnwrap(AdminHomeFigures.card(queues: AdminQueueSnapshot(supportUnread: 5), pages: all, dismissed: []))
+        XCTAssertEqual(support.id, "support")
+        XCTAssertEqual(support.lead, "5 unread support tickets")
+        XCTAssertEqual(support.text, "Shoppers and brands are waiting on Yard.")
+        XCTAssertEqual(support.cta, "Open support")
+        XCTAssertEqual(support.page, .support)
+        XCTAssertEqual(AdminHomeFigures.card(queues: AdminQueueSnapshot(supportUnread: 1), pages: all, dismissed: [])?.lead, "1 unread support ticket")
+    }
+
+    func testHeroCardOnlyForRealWorkTheRoleCanOpenAndNoFallThrough() {
+        let q = AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 3, supportUnread: 5)
+        // Payouts the role can't open: the next queue it can.
+        XCTAssertEqual(AdminHomeFigures.card(queues: q, pages: [.home, .review, .support], dismissed: [])?.id, "review")
+        XCTAssertEqual(AdminHomeFigures.card(queues: q, pages: [.home, .support, .users], dismissed: [])?.id, "support")
+        XCTAssertNil(AdminHomeFigures.card(queues: q, pages: [.home, .users], dismissed: []))
+        // Closed: no card until Admin opens again, and the next queue doesn't take its place.
+        XCTAssertNil(AdminHomeFigures.card(queues: q, pages: [.home, .payouts, .review, .support], dismissed: ["payouts"]))
+        XCTAssertNil(AdminHomeFigures.card(queues: q, pages: [.home, .review, .support], dismissed: ["review"]))
+        // Nothing waiting, nothing loaded, or a count the role can't read: no card.
+        XCTAssertNil(AdminHomeFigures.card(queues: AdminQueueSnapshot(payoutsWaiting: 0, brandsWaiting: 0, supportUnread: 0), pages: [.home, .payouts, .review, .support], dismissed: []))
+        XCTAssertNil(AdminHomeFigures.card(queues: nil, pages: [.home, .payouts], dismissed: []))
+        XCTAssertNil(AdminHomeFigures.card(queues: AdminQueueSnapshot(), pages: [.home, .payouts], dismissed: []))
     }
 
     func testInitials() {
@@ -497,6 +577,372 @@ final class AdminHomeFiguresTests: XCTestCase {
         XCTAssertEqual(AdminHomeFigures.initials(""), "A")
     }
 }
+
+/// 30 UTC days, "2026-11-01" … "2026-11-30" (today last).
+private let adminDays: [String] = (1...30).map { String(format: "2026-11-%02d", $0) }
+
+/// An overview fixture: `orders` per day (oldest first), the 30-day sales per currency, and
+/// `salesDaily` as (day, currency, minor); nil leaves the key out (a server older than it).
+private func adminOverview(orders: [Int], sales30: [(String, Int)], salesDaily: [(String, String, Int)]?,
+                           last30: Int = 661, paid30: Int = 604, pendingReview: Int = 3) throws -> AdminOverview {
+    let days = Array(adminDays.suffix(orders.count))
+    let daily = zip(days, orders).map { #"{ "day": "\#($0)", "signups": 2, "orders": \#($1) }"# }.joined(separator: ", ")
+    let sales = sales30.map { #"{ "currency": "\#($0)", "minor": \#($1) }"# }.joined(separator: ", ")
+    var json = """
+    { "accounts": { "total": 5120, "today": 14 },
+      "brands": { "listed": 112, "pendingReview": \(pendingReview), "total": 140 },
+      "orders": { "total": 4210, "last30": \(last30), "paid30": \(paid30) },
+      "sales30": [\(sales)],
+      "daily": [\(daily)]
+    """
+    if let salesDaily {
+        let rows = salesDaily.map { #"{ "day": "\#($0)", "currency": "\#($1)", "minor": \#($2) }"# }.joined(separator: ", ")
+        json += #", "salesDaily": [\#(rows)]"#
+    }
+    json += " }"
+    return try decode(AdminOverview.self, json)
+}
+
+/// Mode A: platform sales by day. Today (11-30) NGN 10,000 and GBP 20,000; 11-28 has no entry
+/// (counts as 0); 11-23 and 11-01 are outside the week.
+private let adminSalesDaily: [(String, String, Int)] = [
+    ("2026-11-30", "NGN", 10_000), ("2026-11-30", "GBP", 20_000),
+    ("2026-11-29", "NGN", 2_000_000),
+    ("2026-11-27", "NGN", 500_000),
+    ("2026-11-26", "USD", 30_000),
+    ("2026-11-25", "GBP", 100_000),
+    ("2026-11-24", "NGN", 300_000),
+    ("2026-11-23", "NGN", 9_000_000),
+    ("2026-11-10", "GBP", 5_000),
+    ("2026-11-01", "NGN", 7_000_000),
+]
+
+/// The same sales as one total per currency (as the server sends `sales30`), plus a zero total.
+private let adminSales30: [(String, Int)] = [("GBP", 125_000), ("EUR", 0), ("NGN", 18_810_000), ("USD", 30_000)]
+
+/// 30 days of orders, 3 today; the last 7 sum to 9 + 2 + 0 + 3 + 1 + 0 + 3 = 18.
+private let adminOrders: [Int] = Array(repeating: 20, count: 23) + [9, 2, 0, 3, 1, 0, 3]
+
+final class AdminSalesWindowsTests: XCTestCase {
+    private func money(_ minor: Int, _ currency: String = "NGN") -> String { Formatters.price(minor: minor, currency: currency) }
+
+    func testDecodesSalesDailyAndToleratesItsAbsence() throws {
+        let withDays = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
+        XCTAssertEqual(withDays.salesDaily?.count, adminSalesDaily.count)
+        XCTAssertEqual(withDays.salesDaily?.first, AdminOverview.SalesDay(day: "2026-11-30", currency: "NGN", minor: 10_000))
+        let old = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
+        XCTAssertNil(old.salesDaily)
+        XCTAssertTrue(AdminHomeFigures.salesDaily(old).isEmpty)
+    }
+
+    func testModeAOnlyWithSalesSalesByDayAndAWeekOfDays() throws {
+        XCTAssertTrue(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)))
+        // Missing or empty salesDaily: the older behaviour.
+        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)))
+        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: [])))
+        // No sales at all, or fewer than 7 days: no money windows.
+        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: [("NGN", 0)], salesDaily: adminSalesDaily)))
+        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: [1, 2, 3, 4, 5, 6], sales30: adminSales30, salesDaily: adminSalesDaily)))
+        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(nil))
+    }
+
+    func testPeriodSumsPerCurrencyWithMissingDaysAsZero() {
+        let today: Set<String> = ["2026-11-30"]
+        let week = Set(adminDays.suffix(7))
+        XCTAssertEqual(AdminHomeFigures.sum(adminSalesDaily.map { AdminOverview.SalesDay(day: $0.0, currency: $0.1, minor: $0.2) }, currency: "NGN", days: today), 10_000)
+        let rows = adminSalesDaily.map { AdminOverview.SalesDay(day: $0.0, currency: $0.1, minor: $0.2) }
+        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "NGN", days: week), 2_810_000)
+        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "GBP", days: week), 120_000)
+        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "NGN", days: ["2026-11-28"]), 0)
+        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "EUR", days: week), 0)
+        XCTAssertEqual(AdminHomeFigures.others(rows, primary: "NGN", days: week),
+                       [AdminOverview.Sales(currency: "GBP", minor: 120_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
+        XCTAssertTrue(AdminHomeFigures.others(rows, primary: "NGN", days: ["2026-11-28"]).isEmpty)
+    }
+
+    func testTodayWeekAndMonthInTheLargestCurrency() throws {
+        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
+        XCTAssertEqual(AdminHomeFigures.ranges(o), StudioSalesRange.allCases)
+        XCTAssertEqual(AdminHomeFigures.defaultRange, .month)
+
+        let today = try XCTUnwrap(AdminHomeFigures.hero(o, range: .today))
+        XCTAssertEqual(today.label, "Platform sales")
+        XCTAssertEqual(today.spoken, "Platform sales today")
+        XCTAssertEqual(today.currency, "NGN")
+        // GBP sold more minor units today, but the currency stays the 30-day largest.
+        XCTAssertEqual(today.value, 10_000)
+        XCTAssertEqual(today.delta, "3 orders")
+        XCTAssertEqual(today.also, [AdminOverview.Sales(currency: "GBP", minor: 20_000)])
+        XCTAssertEqual(AdminHomeFigures.note(today), "Also \(money(20_000, "GBP"))")
+
+        let week = try XCTUnwrap(AdminHomeFigures.hero(o, range: .week))
+        XCTAssertEqual(week.label, "Platform sales")
+        XCTAssertEqual(week.spoken, "Platform sales, past 7 days")
+        XCTAssertEqual(week.currency, "NGN")
+        XCTAssertEqual(week.value, 2_810_000)
+        XCTAssertEqual(week.delta, "+\(money(10_000)) today")
+        XCTAssertEqual(AdminHomeFigures.note(week), "Also \(money(120_000, "GBP")) · \(money(30_000, "USD"))")
+
+        let month = try XCTUnwrap(AdminHomeFigures.hero(o, range: .month))
+        XCTAssertEqual(month.spoken, "Platform sales, past 30 days")
+        XCTAssertEqual(month.currency, "NGN")
+        // The month is the server's 30-day total for the primary currency.
+        XCTAssertEqual(month.value, 18_810_000)
+        XCTAssertEqual(month.value, AdminHomeFigures.sales(o).first?.minor)
+        XCTAssertEqual(month.delta, "+\(money(2_810_000)) past week")
+        XCTAssertEqual(month.also, [AdminOverview.Sales(currency: "GBP", minor: 125_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
+        XCTAssertEqual(AdminHomeFigures.amount(month), money(18_810_000))
+    }
+
+    func testTodayChipCountsOrders() throws {
+        func chip(_ ordersToday: Int) throws -> String? {
+            let o = try adminOverview(orders: Array(repeating: 2, count: 29) + [ordersToday], sales30: adminSales30, salesDaily: adminSalesDaily)
+            return AdminHomeFigures.hero(o, range: .today)?.delta
+        }
+        XCTAssertEqual(try chip(0), "No orders yet")
+        XCTAssertEqual(try chip(1), "1 order")
+        XCTAssertEqual(try chip(12), "12 orders")
+    }
+
+    func testQuietDaysSayNoSales() throws {
+        // Nothing in NGN today, nor in the last 7 days.
+        let quiet = adminSalesDaily.filter { $0.0 <= "2026-11-23" || $0.1 != "NGN" }
+        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: quiet)
+        XCTAssertEqual(AdminHomeFigures.hero(o, range: .today)?.value, 0)
+        XCTAssertEqual(AdminHomeFigures.hero(o, range: .week)?.value, 0)
+        XCTAssertEqual(AdminHomeFigures.hero(o, range: .week)?.delta, "No sales today")
+        XCTAssertEqual(AdminHomeFigures.hero(o, range: .month)?.delta, "No sales past week")
+        XCTAssertEqual(AdminHomeFigures.hero(o, range: .month)?.currency, "NGN")
+        // No other currency sold today: no "Also" line.
+        let ngnOnly = try adminOverview(orders: adminOrders, sales30: [("NGN", 18_810_000)], salesDaily: adminSalesDaily.filter { $0.1 == "NGN" })
+        XCTAssertNil(AdminHomeFigures.note(try XCTUnwrap(AdminHomeFigures.hero(ngnOnly, range: .today))))
+        XCTAssertNil(AdminHomeFigures.note(try XCTUnwrap(AdminHomeFigures.hero(ngnOnly, range: .month))))
+    }
+
+    func testWithoutSalesDailyHomeKeepsTheOlderFigures() throws {
+        // Mode B: exactly the 30-day total, an orders chip and no picker, whatever the window.
+        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
+        XCTAssertTrue(AdminHomeFigures.ranges(o).isEmpty)
+        for range in StudioSalesRange.allCases {
+            let h = try XCTUnwrap(AdminHomeFigures.hero(o, range: range))
+            XCTAssertEqual(h, AdminHomeFigures.hero(sales: AdminHomeFigures.sales(o), week: AdminHomeFigures.week(o), ordersToday: 3, orders30: 661, range: range))
+            XCTAssertEqual(h.label, "Platform sales, past 30 days")
+            XCTAssertEqual(h.spoken, "Platform sales, past 30 days")
+            XCTAssertEqual(h.value, 18_810_000)
+            XCTAssertEqual(h.delta, "+18 orders past week")
+        }
+        // Mode C: no sales, orders windowed.
+        let none = try adminOverview(orders: adminOrders, sales30: [], salesDaily: [])
+        XCTAssertEqual(AdminHomeFigures.ranges(none), StudioSalesRange.allCases)
+        XCTAssertEqual(AdminHomeFigures.hero(none, range: .today)?.label, "Orders")
+        XCTAssertEqual(AdminHomeFigures.hero(none, range: .week)?.value, 18)
+        XCTAssertEqual(AdminHomeFigures.hero(none, range: .month)?.value, 661)
+        XCTAssertNil(AdminHomeFigures.hero(none, range: .month)?.currency)
+        XCTAssertEqual(AdminHomeFigures.amount(try XCTUnwrap(AdminHomeFigures.hero(none, range: .week))), "18")
+        // Mode D: no overview, no figure and no picker.
+        XCTAssertNil(AdminHomeFigures.hero(nil, range: .month))
+        XCTAssertTrue(AdminHomeFigures.ranges(nil).isEmpty)
+    }
+
+    func testOrdersTileFollowsTheWindowOnlyWithSalesByDay() throws {
+        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
+        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .today), .init(value: 3, caption: "Today", paid: nil))
+        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .week), .init(value: 18, caption: "Past 7 days", paid: nil))
+        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .month), .init(value: 661, caption: "Past 30 days", paid: 604))
+        let old = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
+        for range in StudioSalesRange.allCases {
+            XCTAssertEqual(AdminHomeFigures.ordersTile(old, range: range), .init(value: 661, caption: "Past 30 days", paid: 604))
+        }
+    }
+}
+
+final class AdminHomeQueuesTests: XCTestCase {
+    func testPayoutsWaitingIsTheFinanceQueueTotal() throws {
+        let finance = try decode(AdminFinanceOverview.self, """
+        { "payoutQueue": [ { "status": "requested", "currency": "NGN", "n": 3 },
+                           { "status": "awaiting_second_approval", "currency": "GBP", "n": 1 },
+                           { "status": "approved", "currency": "NGN", "n": 7 },
+                           { "status": "failed", "currency": "NGN", "n": 2 } ],
+          "balances": [] }
+        """)
+        XCTAssertEqual(AdminHomeFigures.payoutsWaiting(finance), 4)
+        XCTAssertEqual(AdminHomeFigures.payoutsWaiting(try decode(AdminFinanceOverview.self, #"{ "payoutQueue": [] }"#)), 0)
+    }
+
+    func testOneSourcePerCountAndNilWhereTheRoleCantRead() throws {
+        let counts = try decode(AdminQueueCounts.self, #"{ "support": 5, "delivery": 2, "golive": 1 }"#)
+        let overview = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil, pendingReview: 3)
+        let finance = try decode(AdminFinanceOverview.self, #"{ "payoutQueue": [ { "status": "requested", "currency": "NGN", "n": 4 } ] }"#)
+        let owner = AdminHomeFigures.queues(counts: counts, overview: overview, finance: finance, submittedBrands: 2, canReview: true, canSupport: true)
+        XCTAssertEqual(owner, AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 2, supportUnread: 5, deliveryProblems: 2, claimedNotLive: 1))
+        // No Brand review page: no brands count (no row, card or badge, as no tile); no Support page:
+        // no unread count.
+        let other = AdminHomeFigures.queues(counts: counts, overview: overview, finance: nil, submittedBrands: nil, canReview: false, canSupport: false)
+        XCTAssertEqual(other, AdminQueueSnapshot(payoutsWaiting: nil, brandsWaiting: nil, supportUnread: nil, deliveryProblems: 2, claimedNotLive: 1))
+        XCTAssertEqual(AdminAttention.rows(other, card: nil, pages: [.home, .users]).map(\.id), ["delivery", "golive"])
+        // Brand review whose list didn't load: the overview's count.
+        let reviewer = AdminHomeFigures.queues(counts: counts, overview: overview, finance: nil, submittedBrands: nil, canReview: true, canSupport: false)
+        XCTAssertEqual(reviewer.brandsWaiting, 3)
+        // A count for a page the role can't open (a stale snapshot) still never makes a row.
+        let stale = AdminQueueSnapshot(brandsWaiting: 3, supportUnread: 2, deliveryProblems: 1)
+        XCTAssertEqual(AdminAttention.rows(stale, card: nil, pages: [.home, .support]).map(\.id), ["support", "delivery"])
+        // Nothing loaded: nothing read.
+        XCTAssertFalse(AdminHomeFigures.queues(counts: nil, overview: nil, finance: nil, submittedBrands: nil, canReview: false, canSupport: true).readsAnyQueue)
+    }
+
+    func testBadgesArePayoutsBrandsAndUnreadSupportOnly() {
+        let q = AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 3, supportUnread: 120, deliveryProblems: 2, claimedNotLive: 1)
+        XCTAssertEqual(q.badge(for: .payouts), 4)
+        XCTAssertEqual(q.badge(for: .review), 3)
+        XCTAssertEqual(q.badge(for: .support), 120)
+        XCTAssertEqual(q.badge(for: .home), 0)
+        XCTAssertEqual(q.badge(for: .users), 0)
+        XCTAssertEqual(q.badge(for: .me), 0)
+        XCTAssertEqual(AdminQueueSnapshot().badge(for: .payouts), 0)
+    }
+}
+
+final class AdminTabTests: XCTestCase {
+    private let owner: [AdminPage] = [.home, .onboard, .payouts, .review, .support, .users]
+
+    func testTabsPerRole() {
+        XCTAssertEqual(AdminTab.tabs(for: owner), [.home, .payouts, .review, .support, .me])
+        XCTAssertEqual(AdminTab.tabs(for: [.home, .payouts]), [.home, .payouts, .me])
+        XCTAssertEqual(AdminTab.tabs(for: [.home, .review, .support, .users]), [.home, .review, .support, .users, .me])
+        XCTAssertEqual(AdminTab.tabs(for: [.home, .support, .users]), [.home, .support, .users, .me])
+        XCTAssertEqual(AdminTab.tabs(for: [.home]), [.home, .me])
+        XCTAssertEqual(AdminTab.tabs(for: []), [.home, .me])
+        XCTAssertEqual(AdminTab.tabs(for: AdminPage.visible(role: "finance", permissions: [])), [.home, .payouts, .me])
+    }
+
+    func testNoSwitchInTheBar() {
+        // Admin has no Studio, Shop or Shopping item anywhere in its bar.
+        XCTAssertEqual(AdminTab.allCases.map(\.rawValue), ["home", "payouts", "review", "support", "users", "me"])
+        XCTAssertEqual(AdminTab.allCases.map(\.title), ["Home", "Payouts", "Brand review", "Support", "Users", "Me"])
+        XCTAssertLessThanOrEqual(AdminTab.tabs(for: owner).count, 5)
+    }
+
+    func testAPageOpensItsTabElseIsPushed() {
+        let tabs = AdminTab.tabs(for: owner)
+        XCTAssertEqual(AdminTab.destination(for: .payouts, in: tabs), .payouts)
+        XCTAssertEqual(AdminTab.destination(for: .support, in: tabs), .support)
+        XCTAssertNil(AdminTab.destination(for: .users, in: tabs))
+        XCTAssertNil(AdminTab.destination(for: .onboard, in: tabs))
+        XCTAssertNil(AdminTab(page: .onboard))
+        XCTAssertNil(AdminTab.me.page)
+        XCTAssertEqual(AdminTab.users.page, .users)
+    }
+
+    func testMeToolsAreThePagesNotInTheBar() {
+        XCTAssertEqual(AdminTab.meTools(pages: owner, tabs: AdminTab.tabs(for: owner)), [.onboard, .users])
+        XCTAssertTrue(AdminTab.meTools(pages: [.home, .payouts], tabs: AdminTab.tabs(for: [.home, .payouts])).isEmpty)
+        let trust: [AdminPage] = [.home, .review, .support, .users]
+        XCTAssertTrue(AdminTab.meTools(pages: trust, tabs: AdminTab.tabs(for: trust)).isEmpty)
+        XCTAssertTrue(AdminTab.meTools(pages: [.home], tabs: AdminTab.tabs(for: [.home])).isEmpty)
+    }
+}
+
+@MainActor
+final class AdminNavigationTests: XCTestCase {
+    private func signedIn(role: String = "owner", permissions: [String] = ["brands.founding", "brands.restrict", "support.manage", "abuse.view"]) async throws -> AdminStore {
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-navigation-tests") ?? .standard)
+        let quoted = permissions.map { "\"\($0)\"" }.joined(separator: ", ")
+        let profile = try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "\#(role)", "permissions": [\#(quoted)], "demo": false }"#)
+        await store.didSignIn(profile)
+        return store
+    }
+
+    func testOpenSelectsTheTabOrPushesOnTheOpenTab() async throws {
+        let store = try await signedIn()
+        XCTAssertEqual(store.tabs, [.home, .payouts, .review, .support, .me])
+        XCTAssertEqual(store.selectedTab, .home)
+        store.open(.payouts)
+        XCTAssertEqual(store.selectedTab, .payouts)
+        XCTAssertEqual(store.depth, 0)
+        store.select(.home)
+        store.open(.onboard)
+        XCTAssertEqual(store.selectedTab, .home)
+        XCTAssertEqual(store.paths[.home], [.page(.onboard)])
+        XCTAssertEqual(store.depth, 1)
+        store.pop()
+        XCTAssertEqual(store.depth, 0)
+        store.pop()
+        XCTAssertEqual(store.depth, 0)
+        // Users is not one of the owner's tabs: pushed.
+        store.open(.users)
+        XCTAssertEqual(store.paths[.home], [.page(.users)])
+    }
+
+    func testTappingTheOpenTabGoesBackToItsRoot() async throws {
+        let store = try await signedIn()
+        store.select(.payouts)
+        store.push(.payout(id: "po_1"))
+        XCTAssertEqual(store.depth, 1)
+        store.select(.support)
+        XCTAssertEqual(store.depth, 0)
+        store.select(.payouts)
+        XCTAssertEqual(store.depth, 1, "another tab keeps its stack")
+        store.select(.payouts)
+        XCTAssertEqual(store.selectedTab, .payouts)
+        XCTAssertEqual(store.depth, 0)
+        store.show(.supportCase(id: "sc_1"), in: .support)
+        XCTAssertEqual(store.selectedTab, .support)
+        XCTAssertEqual(store.paths[.support], [.supportCase(id: "sc_1")])
+    }
+
+    func testOpeningAgainSignOutAndSessionEndForgetEverything() async throws {
+        let store = try await signedIn()
+        func dirty() {
+            store.setQueues(AdminQueueSnapshot(payoutsWaiting: 4, supportUnread: 2))
+            store.dismissCard("payouts")
+            store.select(.support)
+            store.push(.supportCase(id: "sc_1"))
+        }
+        dirty()
+        XCTAssertEqual(store.badge(for: .payouts), 4)
+        XCTAssertEqual(store.dismissedCards, ["payouts"])
+        store.present()
+        XCTAssertEqual(store.selectedTab, .home)
+        XCTAssertTrue(store.paths.isEmpty)
+        XCTAssertNil(store.queues)
+        XCTAssertTrue(store.dismissedCards.isEmpty)
+        XCTAssertEqual(store.badge(for: .payouts), 0)
+
+        // Already open (a second yard://admin): Home reloads what it forgot.
+        dirty()
+        let version = store.dataVersion
+        store.present()
+        XCTAssertEqual(store.dataVersion, version + 1)
+        XCTAssertNil(store.queues)
+
+        dirty()
+        store.sessionEnded()
+        XCTAssertNil(store.profile)
+        XCTAssertEqual(store.selectedTab, .home)
+        XCTAssertTrue(store.paths.isEmpty)
+        XCTAssertNil(store.queues)
+        XCTAssertTrue(store.dismissedCards.isEmpty)
+        store.dismiss()
+    }
+
+    func testARoleWithoutTheOpenTabGoesBackHome() async throws {
+        let store = try await signedIn()
+        store.select(.payouts)
+        let profile = try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "support", "permissions": ["support.manage", "abuse.view"], "demo": false }"#)
+        await store.didSignIn(profile)
+        XCTAssertEqual(store.tabs, [.home, .support, .users, .me])
+        XCTAssertEqual(store.selectedTab, .home)
+    }
+
+    func testReadsOverviewOnlyWithAbuseView() async throws {
+        let owner = try await signedIn()
+        XCTAssertTrue(owner.readsOverview)
+        let finance = try await signedIn(role: "finance", permissions: [])
+        XCTAssertFalse(finance.readsOverview)
+        XCTAssertEqual(finance.tabs, [.home, .payouts, .me])
+    }
+}
+
 
 // MARK: - Payouts
 

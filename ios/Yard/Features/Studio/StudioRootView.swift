@@ -110,14 +110,12 @@ struct StudioTabPill: View {
     }
 }
 
-/// The bar itself, without the store (the Home snapshot draws it too).
+/// The bar itself, without the store (the Home snapshot draws it too): the shared floating bar with
+/// Studio's four tabs.
 struct StudioTabBar: View {
     let selected: StudioTab
     var badge: (StudioTab) -> Int = { _ in 0 }
     var onSelect: (StudioTab) -> Void = { _ in }
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var namespace
 
     static let tabs: [StudioTab] = [.home, .orders, .products, .me]
 
@@ -128,53 +126,14 @@ struct StudioTabBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Self.tabs) { tab in
-                tabButton(tab)
-            }
-        }
-        .padding(5)
-        .yardGlass(Capsule(), elevation: .floating)
-        .animation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion), value: selected)
-        .sensoryFeedback(.selection, trigger: selected)
-    }
-
-    private func tabButton(_ tab: StudioTab) -> some View {
-        let isSelected = selected == tab
-        let count = badge(tab)
-        return Button {
-            onSelect(tab)
-        } label: {
-            ZStack(alignment: .topTrailing) {
-                Image(systemName: isSelected ? tab.selectedSystemImage : tab.systemImage)
-                    .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Color.yard.onAcid : Color.yard.ink)
-                    .frame(width: 58, height: 48)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.yard.acid)
-                                .matchedGeometryEffect(id: "studio-tab", in: namespace)
-                        }
-                    }
-                if count > 0 {
-                    // The shopper pill's Bag count badge.
-                    Text(count > 99 ? "99+" : "\(count)")
-                        .font(.yardMicro)
-                        .monospacedDigit()
-                        .foregroundStyle(Color.yard.bg)
-                        .padding(.horizontal, 5)
-                        .frame(minWidth: 18, minHeight: 18)
-                        .background(Color.yard.ink, in: Capsule())
-                        .offset(x: -6, y: 4)
-                        .contentTransition(.numericText())
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(count > 0 ? "\(tab.title), \(count)" : tab.title))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        YardFloatingTabBar(
+            tabs: Self.tabs,
+            selected: selected,
+            title: { $0.title },
+            image: { $0.systemImage },
+            selectedImage: { $0.selectedSystemImage },
+            badge: badge,
+            onSelect: onSelect
+        )
     }
 }

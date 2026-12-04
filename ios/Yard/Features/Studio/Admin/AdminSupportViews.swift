@@ -12,9 +12,23 @@ struct AdminSupportView: View {
     @State private var loaded = false
     @State private var error: String?
 
+    /// Shown as a tab of the Admin bar (its own big title, no navigation bar) rather than pushed.
+    let asTabRoot: Bool
+
+    init(asTabRoot: Bool = false) {
+        self.asTabRoot = asTabRoot
+        _error = State(initialValue: nil)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
+                if asTabRoot {
+                    // A tab's root: the big title, as Studio's tab roots (no navigation bar).
+                    Text("Support")
+                        .yardDisplay(40)
+                        .foregroundStyle(Color.yard.ink)
+                }
                 HStack(spacing: Spacing.s) {
                     Chip("Open", isSelected: filter == "open") { select("open") }
                     Chip("Resolved", isSelected: filter == "resolved") { select("resolved") }
@@ -41,11 +55,13 @@ struct AdminSupportView: View {
             }
             .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
-            .padding(.vertical, Spacing.l)
+            .padding(.top, asTabRoot ? Spacing.s : Spacing.l)
+            .padding(.bottom, Spacing.l)
         }
         .yardScreenBackground()
-        .navigationTitle("Support")
+        .navigationTitle(asTabRoot ? "" : "Support")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(asTabRoot ? .hidden : .automatic, for: .navigationBar)
         .yardTopChrome()
         .refreshable { await load() }
         .task(id: "\(filter)|\(admin.dataVersion)") { await load() }

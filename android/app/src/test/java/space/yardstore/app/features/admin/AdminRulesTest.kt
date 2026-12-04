@@ -190,6 +190,36 @@ class AdminRulesTest {
         assertTrue(none.week.isEmpty())
     }
 
+    @Test fun homeHasNoCountForAQueueTheRoleCantOpen() {
+        val counts = AdminQueueCounts(support = 3, delivery = 1, golive = 2)
+        val overview = AdminOverview(brands = AdminOverview.Brands(pendingReview = 5))
+        // Finance: no Brand review and no Support page, so no brands or support count (no row, card or badge).
+        val finance = AdminHomeData.from(counts, overview, null, null, listOf(AdminPage.Payouts))
+        assertNull(finance.brandsWaiting)
+        assertNull(finance.supportOpen)
+        assertEquals(1, finance.deliveryProblems)
+        assertEquals(2, finance.claimedNotLive)
+        assertEquals(listOf("delivery", "golive"), AdminHome.attention(finance, listOf(AdminPage.Payouts), null).map { it.id })
+        // Brand review: the review list's count, else (the list failed) the overview's.
+        val reviewer = listOf(AdminPage.BrandReview, AdminPage.Support)
+        assertEquals(5, AdminHomeData.from(counts, overview, null, null, reviewer).brandsWaiting)
+        val list = AdminOnboardings(listOf(AdminOnboardings.Application("o1", status = "submitted"), AdminOnboardings.Application("o2", status = "approved")))
+        assertEquals(1, AdminHomeData.from(counts, overview, null, list, reviewer).brandsWaiting)
+        assertEquals(3, AdminHomeData.from(counts, overview, null, list, reviewer).supportOpen)
+    }
+
+    @Test fun badgeRefreshKeepsTheFiguresAndAnyCountThatDidntLoad() {
+        val shown = AdminHomeData(payoutsWaiting = 4, brandsWaiting = 3, supportOpen = 5, deliveryProblems = 2, ordersToday = 7, orders30 = 40)
+        val fresh = AdminHomeData(payoutsWaiting = 3, supportOpen = null, deliveryProblems = 0)
+        val next = shown.withQueues(fresh)
+        assertEquals(3, next.payoutsWaiting)
+        assertEquals(3, next.brandsWaiting)
+        assertEquals(5, next.supportOpen)
+        assertEquals(0, next.deliveryProblems)
+        assertEquals(7, next.ordersToday)
+        assertEquals(40, next.orders30)
+    }
+
     private fun days(vararg orders: Int) = orders.mapIndexed { i, n -> AdminOverview.Day("2026-11-${10 + i}", orders = n) }
 
     private val month = days(*IntArray(23) { 1 }, 2, 0, 3, 1, 0, 4, 5)
@@ -248,16 +278,21 @@ class AdminRulesTest {
         assertEquals("1 order this week", AdminHome.weekCaption(listOf(0, 0, 0, 0, 0, 0, 1)))
     }
 
-    @Test fun quickTilesFollowTheRolesPages() {
+    @Test fun quickTilesPutPagesWithoutATabFirstAndHideALoneTile() {
         val owner = AdminRules.pages(admin("owner", "brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose"))
-        assertEquals(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Support), AdminHome.tiles(owner))
-        assertEquals(listOf(AdminPage.Payouts), AdminHome.tiles(AdminRules.pages(admin("finance"))))
-        // Users fills in when Support (or another) isn't there.
+        // Users has no tab for the owner (the bar holds Payouts, Review, Support), so it comes before them.
+        assertEquals(listOf(AdminPage.Onboard, AdminPage.Users, AdminPage.Payouts, AdminPage.BrandReview), AdminHome.tiles(owner))
+        // Finance has one page: a single tile is hidden.
+        assertTrue(AdminHome.tiles(AdminRules.pages(admin("finance"))).isEmpty())
+        assertEquals(listOf(AdminPage.BrandReview, AdminPage.Support, AdminPage.Users),
+            AdminHome.tiles(AdminRules.pages(admin("trust_safety", "brands.restrict", "support.manage", "abuse.view"))))
+        assertEquals(listOf(AdminPage.Support, AdminPage.Users), AdminHome.tiles(AdminRules.pages(admin("support", "support.manage", "abuse.view"))))
         assertEquals(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Users),
             AdminHome.tiles(listOf(AdminPage.Onboard, AdminPage.Payouts, AdminPage.BrandReview, AdminPage.Users)))
         assertTrue(AdminHome.tiles(emptyList()).isEmpty())
         assertEquals("Onboard brand", AdminHome.tileTitle(AdminPage.Onboard))
         assertEquals("Brand review", AdminHome.tileTitle(AdminPage.BrandReview))
+        assertEquals("Users", AdminHome.tileTitle(AdminPage.Users))
     }
 
     @Test fun heroCardOnlyForRealPayoutsTheRoleCanOpen() {
@@ -280,11 +315,286 @@ class AdminRulesTest {
         assertEquals(listOf("payouts", "support", "delivery"), all.map { it.id })
         assertEquals(AdminPage.Payouts, all[0].page)
         assertEquals("/admin/delivery", all[2].webPath)
-        // A row whose page the role can't open has nowhere to go.
-        assertNull(AdminHome.attention(AdminHomeData(brandsWaiting = 2), pages, null).single().page)
+        // A queue whose page the role can't open has no row (no dead end), as it has no tile.
+        assertTrue(AdminHome.attention(AdminHomeData(brandsWaiting = 2), pages, null).isEmpty())
         assertTrue(AdminHome.readsAnyQueue(AdminHomeData(supportOpen = 0)))
         assertFalse(AdminHome.readsAnyQueue(AdminHomeData(ordersToday = 3)))
     }
+
+    // region Tabs, shell and store (Admin Home v2)
+
+    private val ownerProfile = admin("owner", "brands.founding", "brands.restrict", "support.manage", "abuse.view", "catalog.propose")
+
+    @Test fun tabsPerRoleAreHomeUpToThreeQueuesAndMe() {
+        assertEquals(listOf(AdminTab.Home, AdminTab.Payouts, AdminTab.Review, AdminTab.Support, AdminTab.Me), AdminTabs.forPages(AdminRules.pages(ownerProfile)))
+        assertEquals(listOf(AdminTab.Home, AdminTab.Payouts, AdminTab.Me), AdminTabs.forPages(AdminRules.pages(admin("finance"))))
+        assertEquals(listOf(AdminTab.Home, AdminTab.Review, AdminTab.Support, AdminTab.Users, AdminTab.Me),
+            AdminTabs.forPages(AdminRules.pages(admin("trust_safety", "brands.restrict", "support.manage", "abuse.view"))))
+        assertEquals(listOf(AdminTab.Home, AdminTab.Support, AdminTab.Users, AdminTab.Me), AdminTabs.forPages(AdminRules.pages(admin("support", "support.manage", "abuse.view"))))
+        assertEquals(listOf(AdminTab.Home, AdminTab.Me), AdminTabs.forPages(AdminRules.pages(admin("ads_ops"))))
+        assertEquals(listOf(AdminTab.Home, AdminTab.Me), AdminTabs.forPages(AdminRules.pages(admin("engineering"))))
+        // Never more than five, never a Studio or Shop item.
+        assertTrue(AdminTabs.forPages(AdminPage.entries.toList()).size <= 5)
+        assertEquals(listOf("Home", "Payouts", "Brand review", "Support", "Users", "Me"), AdminTab.entries.map { it.title })
+    }
+
+    @Test fun tabBadgesAreTheQueueCountsOnly() {
+        val q = AdminQueueSnapshot(payoutsWaiting = 4, brandsWaiting = 3, supportUnread = 120, deliveryProblems = 2, claimedNotLive = 1)
+        assertEquals(4, AdminTabs.badge(AdminTab.Payouts, q))
+        assertEquals(3, AdminTabs.badge(AdminTab.Review, q))
+        assertEquals(120, AdminTabs.badge(AdminTab.Support, q))
+        assertEquals(0, AdminTabs.badge(AdminTab.Home, q))
+        assertEquals(0, AdminTabs.badge(AdminTab.Users, q))
+        assertEquals(0, AdminTabs.badge(AdminTab.Me, q))
+        assertEquals(0, AdminTabs.badge(AdminTab.Payouts, null))
+        assertEquals(0, AdminTabs.badge(AdminTab.Payouts, AdminQueueSnapshot()))
+    }
+
+    @Test fun navKeepsAStackPerTabAndBackGoesHomeThenCloses() {
+        val nav = AdminNav()
+        nav.push(AdminRoute.Onboard)
+        assertEquals(1, nav.depth)
+        nav.select(AdminTab.Support)
+        assertEquals(0, nav.depth)
+        nav.push(AdminRoute.SupportThread("sc_1"))
+        assertEquals(listOf<AdminRoute>(AdminRoute.SupportThread("sc_1")), nav.stack(AdminTab.Support).toList())
+        assertEquals(listOf<AdminRoute>(AdminRoute.Onboard), nav.stack(AdminTab.Home).toList())
+        // Re-tapping the current tab goes back to its root.
+        nav.select(AdminTab.Support)
+        assertEquals(0, nav.depth)
+        nav.push(AdminRoute.SupportThread("sc_2"))
+        // Back: pop, then Home, then nothing left (Admin closes).
+        assertTrue(nav.back())
+        assertEquals(AdminTab.Support, nav.tab)
+        assertTrue(nav.back())
+        assertEquals(AdminTab.Home, nav.tab)
+        assertTrue(nav.back())
+        assertEquals(0, nav.depth)
+        assertFalse(nav.back())
+    }
+
+    @Test fun openingAPageSelectsItsTabOrPushesIt() {
+        val tabs = AdminTabs.forPages(AdminRules.pages(ownerProfile))
+        val nav = AdminNav()
+        nav.open(AdminPage.Payouts, tabs)
+        assertEquals(AdminTab.Payouts, nav.tab)
+        assertEquals(0, nav.depth)
+        nav.select(AdminTab.Home)
+        // Users has no tab for the owner: pushed on Home.
+        nav.open(AdminPage.Users, tabs)
+        assertEquals(AdminTab.Home, nav.tab)
+        assertEquals(listOf<AdminRoute>(AdminRoute.Users), nav.stack(AdminTab.Home).toList())
+    }
+
+    @Test fun lightStatusIconsOnlyOverTheVioletInTheLightTheme() {
+        assertTrue(AdminTabs.lightStatusIcons(dark = true, homeVisible = false, heroUnderStatusBar = false))
+        assertTrue(AdminTabs.lightStatusIcons(dark = false, homeVisible = true, heroUnderStatusBar = true))
+        assertFalse(AdminTabs.lightStatusIcons(dark = false, homeVisible = true, heroUnderStatusBar = false))
+        assertFalse(AdminTabs.lightStatusIcons(dark = false, homeVisible = false, heroUnderStatusBar = true))
+    }
+
+    @Test fun greetingLabelSkipsTheEmoji() {
+        assertEquals("Hello, Jade, Owner", space.yardstore.app.features.studio.homeGreetingLabel("Jade", "Owner"))
+        assertEquals("Hello, Jade", space.yardstore.app.features.studio.homeGreetingLabel("Jade", null))
+        assertEquals("Hello, Jade", space.yardstore.app.features.studio.homeGreetingLabel("Jade", " "))
+    }
+
+    @Test fun tabBarButtonsNarrowOnlyWhenTheyMustAndNeverBelow48() {
+        // Studio's four tabs and Admin's five on a 360dp phone: 58dp.
+        assertEquals(58f, space.yardstore.app.designsystem.components.YardTabBar.buttonWidth(androidx.compose.ui.unit.Dp(412f), 4).value, 0.01f)
+        assertEquals(58f, space.yardstore.app.designsystem.components.YardTabBar.buttonWidth(androidx.compose.ui.unit.Dp(360f), 5).value, 0.01f)
+        // Five at 320dp: (320 − 16 − 10 − 24) / 5 = 54.
+        assertEquals(54f, space.yardstore.app.designsystem.components.YardTabBar.buttonWidth(androidx.compose.ui.unit.Dp(320f), 5).value, 0.01f)
+        assertEquals(48f, space.yardstore.app.designsystem.components.YardTabBar.buttonWidth(androidx.compose.ui.unit.Dp(200f), 5).value, 0.01f)
+        assertEquals("Payouts, 4", space.yardstore.app.designsystem.components.YardTabBar.accessibilityLabel("Payouts", 4))
+        assertEquals("Home", space.yardstore.app.designsystem.components.YardTabBar.accessibilityLabel("Home", 0))
+        assertEquals("4", space.yardstore.app.designsystem.components.YardTabBar.badgeText(4))
+        assertEquals("99", space.yardstore.app.designsystem.components.YardTabBar.badgeText(99))
+        assertEquals("99+", space.yardstore.app.designsystem.components.YardTabBar.badgeText(100))
+    }
+
+    // endregion
+
+    // region Figures (Admin Home v2)
+
+    /** Seven UTC days, today last. */
+    private val week7 = (24..30).map { "2026-11-$it" }
+
+    private fun salesDay(day: String, currency: String, minor: Long) = AdminOverview.SalesDay(day, currency, minor)
+
+    /** Owner data with salesDaily: NGN on most days (none on the 26th), GBP twice, USD once a month ago. */
+    private val withDaily = AdminHomeData(
+        ordersToday = 12,
+        sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000), AdminOverview.Sales("USD", 30_000)),
+        orders30 = 661,
+        paid30 = 604,
+        week = listOf(19, 22, 17, 25, 21, 18, 12),
+        days = (1..23).map { "2026-11-${"%02d".format(it)}" } + week7,
+        salesDaily = listOf(
+            salesDay("2026-11-01", "NGN", 400_000_000),
+            salesDay("2026-11-01", "USD", 30_000),
+            salesDay("2026-11-24", "NGN", 20_000_000),
+            salesDay("2026-11-25", "NGN", 15_000_000),
+            // 26th: no row (counts as 0).
+            salesDay("2026-11-27", "NGN", 10_000_000),
+            salesDay("2026-11-28", "GBP", 1_000_000),
+            salesDay("2026-11-29", "NGN", 25_000_000),
+            salesDay("2026-11-30", "NGN", 12_500_000),
+            salesDay("2026-11-30", "GBP", 250_000),
+        ),
+    )
+
+    @Test fun salesDailyIsOptionalAndDecodesWhenSent() {
+        val old = space.yardstore.app.core.models.YardJson.decodeFromString(AdminOverview.serializer(), """{"sales30":[{"currency":"NGN","minor":100}]}""")
+        assertTrue(old.salesDaily.isEmpty())
+        val new = space.yardstore.app.core.models.YardJson.decodeFromString(AdminOverview.serializer(),
+            """{"sales30":[{"currency":"NGN","minor":3000000000}],"salesDaily":[{"day":"2026-11-30","currency":"NGN","minor":3000000000}]}""")
+        assertEquals(listOf(salesDay("2026-11-30", "NGN", 3_000_000_000)), new.salesDaily)
+        val d = AdminHomeData.from(AdminQueueCounts(golive = 2), new, null, null)
+        assertEquals(new.salesDaily, d.salesDaily)
+        assertEquals(2, d.claimedNotLive)
+    }
+
+    @Test fun modesPickTheFirstThatHolds() {
+        assertEquals(AdminHome.Mode.MoneyWindows, AdminHome.mode(withDaily))
+        // Fewer than 7 days, or no salesDaily (an older server): the 30-day total.
+        assertEquals(AdminHome.Mode.MoneyTotal, AdminHome.mode(withDaily.copy(days = week7.take(6))))
+        assertEquals(AdminHome.Mode.MoneyTotal, AdminHome.mode(withDaily.copy(salesDaily = emptyList())))
+        assertEquals(AdminHome.Mode.Orders, AdminHome.mode(AdminHomeData(ordersToday = 3)))
+        assertEquals(AdminHome.Mode.None, AdminHome.mode(AdminHomeData(payoutsWaiting = 1)))
+        assertEquals(StudioRange.entries.toList(), AdminHome.ranges(withDaily))
+        assertTrue(AdminHome.ranges(withDaily.copy(salesDaily = emptyList())).isEmpty())
+    }
+
+    @Test fun moneyWindowsSumSalesDailyInTheLargestCurrency() {
+        val today = AdminHome.hero(withDaily, StudioRange.Today)!!
+        assertEquals("Platform sales", today.label)
+        assertEquals("Platform sales today", today.amountLabel)
+        assertEquals(12_500_000L, today.value)
+        assertEquals("NGN", today.currency)
+        assertEquals("12 orders", today.delta)
+        assertEquals(listOf(AdminOverview.Sales("GBP", 250_000)), today.also)
+
+        val week = AdminHome.hero(withDaily, StudioRange.Week)!!
+        // 20m + 15m + 0 (no row on the 26th) + 10m + 25m + 12.5m.
+        assertEquals(82_500_000L, week.value)
+        assertEquals("NGN", week.currency)
+        assertEquals("Platform sales, past 7 days", week.amountLabel)
+        assertEquals("+${space.yardstore.app.features.studio.studioMoney(12_500_000, "NGN")} today", week.delta)
+        assertEquals(listOf(AdminOverview.Sales("GBP", 1_250_000)), week.also)
+
+        val month = AdminHome.hero(withDaily, StudioRange.Month)!!
+        // The Month amount is sales30's own total, the same currency in every window.
+        assertEquals(482_500_000L, month.value)
+        assertEquals("NGN", month.currency)
+        assertEquals("Platform sales, past 30 days", month.amountLabel)
+        assertEquals("+${space.yardstore.app.features.studio.studioMoney(82_500_000, "NGN")} past week", month.delta)
+        assertEquals(listOf("GBP", "USD"), month.also.map { it.currency })
+        // Month is the default window.
+        assertEquals(StudioRange.Month, AdminHomeModel(null).range)
+    }
+
+    @Test fun moneyChipsSayWhenNothingSold() {
+        val quiet = withDaily.copy(ordersToday = 0, salesDaily = listOf(salesDay("2026-11-01", "NGN", 482_500_000)))
+        assertEquals("No orders yet", AdminHome.hero(quiet, StudioRange.Today)!!.delta)
+        assertEquals("1 order", AdminHome.hero(quiet.copy(ordersToday = 1), StudioRange.Today)!!.delta)
+        assertEquals("No sales today", AdminHome.hero(quiet, StudioRange.Week)!!.delta)
+        assertEquals("No sales past week", AdminHome.hero(quiet, StudioRange.Month)!!.delta)
+        assertEquals(0L, AdminHome.hero(quiet, StudioRange.Today)!!.value)
+        assertTrue(AdminHome.hero(quiet, StudioRange.Week)!!.also.isEmpty())
+    }
+
+    @Test fun withoutSalesDailyTheHeroIsExactlyTheOldOne() {
+        val old = withDaily.copy(salesDaily = emptyList())
+        for (r in StudioRange.entries) {
+            val h = AdminHome.hero(old, r)!!
+            assertEquals("Platform sales, past 30 days", h.label)
+            assertEquals(h.label, h.amountLabel)
+            assertEquals(482_500_000L, h.value)
+            assertEquals("+134 orders past week", h.delta)
+            assertEquals(listOf("GBP", "USD"), h.also.map { it.currency })
+        }
+    }
+
+    @Test fun ordersTileFollowsTheWindowOnlyWithMoneyWindows() {
+        assertEquals(AdminHome.OrdersTile(12, "Today", null), AdminHome.ordersTile(withDaily, StudioRange.Today))
+        assertEquals(AdminHome.OrdersTile(134, "Past 7 days", null), AdminHome.ordersTile(withDaily, StudioRange.Week))
+        assertEquals(AdminHome.OrdersTile(661, "Past 30 days", "604 paid"), AdminHome.ordersTile(withDaily, StudioRange.Month))
+        // Older server: always the 30 days.
+        assertEquals(AdminHome.OrdersTile(661, "Past 30 days", "604 paid"), AdminHome.ordersTile(withDaily.copy(salesDaily = emptyList()), StudioRange.Today))
+        // No overview: no tile.
+        assertNull(AdminHome.ordersTile(AdminHomeData(payoutsWaiting = 1), StudioRange.Month))
+    }
+
+    @Test fun bigTotalsAreNotCapped() {
+        val shown = space.yardstore.app.features.studio.studioMoney(3_000_000_000, "NGN")
+        assertTrue(shown, shown.filter { it.isDigit() }.startsWith("30000000"))
+        val capped = space.yardstore.app.features.studio.studioMoney(Int.MAX_VALUE.toLong(), "NGN")
+        assertFalse(shown == capped)
+    }
+
+    @Test fun cardPriorityIsPayoutsThenReviewThenSupportWithNoFallThrough() {
+        val all = AdminHomeData(payoutsWaiting = 4, brandsWaiting = 3, supportOpen = 5)
+        val owner = AdminRules.pages(ownerProfile)
+        assertEquals("payouts", AdminHome.card(all, owner)!!.id)
+        // The role can't open Payouts: Review is first.
+        val review = AdminHome.card(all, owner - AdminPage.Payouts)!!
+        assertEquals("review", review.id)
+        assertEquals("3 brands waiting for review", review.lead)
+        assertEquals("Read each application, then approve it or send it back.", review.text)
+        assertEquals("Open brand review", review.cta)
+        assertEquals(AdminPage.BrandReview, review.page)
+        val support = AdminHome.card(all.copy(payoutsWaiting = 0, brandsWaiting = 0), owner)!!
+        assertEquals("5 unread support tickets", support.lead)
+        assertEquals("Shoppers and brands are waiting on Yard.", support.text)
+        assertEquals("Open support", support.cta)
+        assertEquals("1 unread support ticket", AdminHome.card(AdminHomeData(supportOpen = 1), owner)!!.lead)
+        assertEquals("1 brand waiting for review", AdminHome.card(AdminHomeData(brandsWaiting = 1), owner)!!.lead)
+        // Closed this visit: no card at all, not the next one.
+        assertNull(AdminHome.card(all, owner, dismissed = setOf("payouts")))
+        // The closed card's queue comes back as a row.
+        assertEquals(listOf("payouts", "review", "support"), AdminHome.attention(all, owner, null).map { it.id })
+        assertEquals(listOf("payouts", "support"), AdminHome.attention(all, owner, review).map { it.id })
+    }
+
+    @Test fun claimedNotLiveIsARowOnTheWebsite() {
+        val rows = AdminHome.attention(AdminHomeData(claimedNotLive = 2, deliveryProblems = 0), emptyList(), null)
+        val golive = rows.single()
+        assertEquals("golive", golive.id)
+        assertEquals("Claimed, not live yet", golive.title)
+        assertEquals("Brands that claimed but haven't published", golive.detail)
+        assertEquals("/admin/brands", golive.webPath)
+        assertTrue(AdminHome.readsAnyQueue(AdminHomeData(claimedNotLive = 0)))
+    }
+
+    @Test fun allCaughtUpNeverSitsUnderACardThatSaysSomethingIsWaiting() {
+        val finance = AdminRules.pages(admin("finance"))
+        val d = AdminHomeData(payoutsWaiting = 4, supportOpen = 0, deliveryProblems = 0)
+        val card = AdminHome.card(d, finance)
+        // The card shows the payouts and hides their row: no rows, but not caught up either.
+        assertTrue(AdminHome.attention(d, finance, card).isEmpty())
+        assertFalse(AdminHome.caughtUp(d, finance, card))
+        // Card closed: the payouts row is back, still not caught up.
+        assertFalse(AdminHome.caughtUp(d, finance, null))
+        // Nothing waiting in any queue the role reads: caught up.
+        assertTrue(AdminHome.caughtUp(d.copy(payoutsWaiting = 0), finance, null))
+        // No queue the role reads: nothing to say.
+        assertFalse(AdminHome.caughtUp(AdminHomeData(ordersToday = 3), finance, null))
+    }
+
+    @Test fun meToolTitlesMatchIos() {
+        assertEquals("Onboard brands", AdminHome.toolTitle(AdminPage.Onboard))
+        assertEquals("Founding brands", AdminHome.toolTitle(AdminPage.FoundingBrands))
+        assertEquals("Users", AdminHome.toolTitle(AdminPage.Users))
+    }
+
+    @Test fun figureShowsOnlyForRolesThatReadThePlatformsFigures() {
+        assertTrue(AdminHome.showsFigure(ownerProfile))
+        assertFalse(AdminHome.showsFigure(admin("finance")))
+        assertFalse(AdminHome.showsFigure(null))
+    }
+
+    // endregion
 
     @Test fun initialsFromTheAdminsName() {
         assertEquals("AO", AdminHome.initials("Ada Obi"))

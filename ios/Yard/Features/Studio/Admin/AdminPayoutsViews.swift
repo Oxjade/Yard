@@ -84,9 +84,22 @@ struct AdminPayoutsView: View {
     @State private var model = AdminPayoutsModel()
     @State private var filter: AdminPayoutsFilter = .waiting
 
+    /// Shown as a tab of the Admin bar (its own big title, no navigation bar) rather than pushed.
+    let asTabRoot: Bool
+
+    init(asTabRoot: Bool = false) {
+        self.asTabRoot = asTabRoot
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
+                if asTabRoot {
+                    // A tab's root: the big title, as Studio's tab roots (no navigation bar).
+                    Text("Payouts")
+                        .yardDisplay(40)
+                        .foregroundStyle(Color.yard.ink)
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s) {
                         ForEach(AdminPayoutsFilter.allCases, id: \.self) { f in
@@ -102,11 +115,13 @@ struct AdminPayoutsView: View {
             }
             .yardScrollEdgeProbe()
             .padding(.horizontal, Spacing.gutter)
-            .padding(.vertical, Spacing.l)
+            .padding(.top, asTabRoot ? Spacing.s : Spacing.l)
+            .padding(.bottom, Spacing.l)
         }
         .yardScreenBackground()
-        .navigationTitle("Payouts")
+        .navigationTitle(asTabRoot ? "" : "Payouts")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(asTabRoot ? .hidden : .automatic, for: .navigationBar)
         .yardTopChrome()
         .refreshable { await model.load(admin: admin, filter: filter) }
         .task(id: "\(filter.rawValue)|\(admin.dataVersion)") { await model.load(admin: admin, filter: filter) }
