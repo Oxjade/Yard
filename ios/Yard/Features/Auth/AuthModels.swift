@@ -120,13 +120,6 @@ struct AuthTokenBody: Encodable, Sendable {
     let token: String
 }
 
-/// POST /api/auth/oauth/{provider}/start.
-struct AuthOAuthStartBody: Encodable, Sendable {
-    let mode: String
-    let actor: String
-    let connection: String?
-}
-
 /// POST /api/auth/demo.
 struct AuthDemoBody: Encodable, Sendable {
     let actor: String
@@ -147,11 +140,6 @@ struct AuthStatusResponse: Decodable, Sendable {
         status = c.lenient(.status, "")
         signedIn = c.lenientOptional(.signedIn)
     }
-}
-
-/// POST /api/auth/oauth/{provider}/start → `{ url }`.
-struct AuthOAuthStartResponse: Decodable, Sendable {
-    let url: String
 }
 
 // MARK: - OAuth results
@@ -209,41 +197,6 @@ enum AuthOAuthResult {
             text = String(text.prefix(maxServerMessageLength - 1)).trimmingCharacters(in: .whitespaces) + "…"
         }
         return text
-    }
-}
-
-/// The query of a completion URL (`/auth/complete?result=…&provider=…&message=…`).
-struct AuthOAuthCompletion: Equatable {
-    let result: String
-    let provider: String?
-    /// Server copy for a failure; always nil for a success.
-    let message: String?
-
-    init(result: String, provider: String? = nil, message: String? = nil) {
-        self.result = result
-        self.provider = provider
-        self.message = AuthOAuthResult.isSuccess(result) ? nil : message
-    }
-
-    /// Parses `result`, `provider` and `message` (form-decoded: the server builds the
-    /// query with URLSearchParams, so '+' means a space and %2B a literal plus). A missing
-    /// or empty `result` reads as "error".
-    static func parse(_ url: URL) -> AuthOAuthCompletion {
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        if let query = components?.percentEncodedQuery {
-            components?.percentEncodedQuery = query.replacingOccurrences(of: "+", with: "%20")
-        }
-        let items = components?.queryItems ?? []
-        func value(_ name: String) -> String? {
-            guard let v = items.first(where: { $0.name == name })?.value, !v.isEmpty else { return nil }
-            return v
-        }
-        return AuthOAuthCompletion(result: value("result") ?? "error", provider: value("provider"), message: value("message"))
-    }
-
-    /// The words to show; nil for a success.
-    var failureMessage: String? {
-        AuthOAuthResult.isSuccess(result) ? nil : AuthOAuthResult.message(for: result, serverMessage: message)
     }
 }
 

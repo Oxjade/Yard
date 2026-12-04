@@ -27,8 +27,5 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   registration token (Firebase iOS SDK, a third-party package, not allowed here). iOS gets pushes once
   the server sends to APNs directly, or the Firebase SDK is added and its token sent instead. Also needed:
   the Push Notifications capability (`aps-environment` entitlement) and an APNs key (in Firebase if FCM).
-- Sign-in still uses the in-app WKWebView (`AuthWebSheet`), which Google refuses. The PKCE +
-  `ASWebAuthenticationSession` helper used for re-confirmation (`StudioProviderReauth`) is the pattern
-  to move sign-in to `app-start?client=ios` (then `isNew` from `app-exchange` can drive the role screen).
 - Payout account setup and payout requests stay on the website (v1).
 - Inbox: text replies only (no photo replies yet).

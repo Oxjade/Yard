@@ -29,16 +29,11 @@ enum AuthAPI {
         try await APIClient.shared.send(.post, "/api/auth/password/forgot", body: AuthEmailBody(email: email))
     }
 
-    /// POST /api/auth/oauth/{provider}/start → the provider URL. The response also sets the
-    /// browser-binding cookie (`yard_oauth`) in the app's cookie jar; `AuthWebSheet` carries it
-    /// into the web view so the callback can complete.
-    static func startOAuth(_ button: AuthSocialButton) async throws -> URL {
-        let body = AuthOAuthStartBody(mode: "signin", actor: "shopper", connection: button.connection)
-        let response: AuthOAuthStartResponse = try await APIClient.shared.post("/api/auth/oauth/\(button.provider)/start", body: body, as: AuthOAuthStartResponse.self)
-        guard let url = Config.url(for: response.url) else {
-            throw APIError(status: 0, code: "bad_url", message: "Couldn't start \(button.label) sign-in. Try again.")
-        }
-        return url
+    /// POST /api/auth/oauth/app-exchange { code, verifier }: the last step of a social sign-in
+    /// (AuthAppHandoff). Sets the session cookie (`yard_s`, or `yard_b` for a brand) in the app's jar.
+    /// 400 `invalid_code`: unknown, used, expired, or the verifier doesn't match.
+    static func exchangeAppCode(_ body: AuthAppExchangeBody) async throws -> AuthAppExchangeResponse {
+        try await APIClient.shared.post(AuthAppHandoff.exchangePath, body: body, as: AuthAppExchangeResponse.self)
     }
 
     /// POST /api/auth/demo { actor: "shopper", account: "u_ada" } (only when providers.demo.shopper).

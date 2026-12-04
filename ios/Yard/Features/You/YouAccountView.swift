@@ -9,7 +9,9 @@ import Observation
 //   DELETE /api/account/email?as=shopper            → { account } with pendingEmail null
 // The email only changes once the link sent to the NEW address is opened (usually in Mail or
 // Safari), so the screen re-reads the account whenever the app comes back to the foreground.
-// Accounts without a password confirm it's them with Google / Apple first (403 reauth).
+// Accounts without a password confirm it's them with Google / Apple first (403 reauth): a fresh
+// sign-in through the app hand-off (AuthAppHandoff.swift; app-start only takes mode=signin), whose
+// new session counts as re-confirmed for 10 minutes (docs/APP.md › Email change).
 
 // MARK: - API models
 
@@ -166,7 +168,8 @@ final class YouAccountModel {
     private(set) var needsReauth = false
     private(set) var reauthButtons: [AuthSocialButton] = []
     private(set) var startingReauthKey: String?
-    var reauthFlow: AuthWebFlow?
+    /// Runs the provider sign-in for "Confirm with …".
+    private let handoff = AuthHandoffSession()
 
     private static let asShopper: [URLQueryItem] = [URLQueryItem(name: "as", value: "shopper")]
 
@@ -342,42 +345,31 @@ final class YouAccountModel {
         }
     }
 
-    /// POST /api/auth/oauth/{provider}/start { mode: "reauth", actor: "shopper" } → the in-app web
-    /// sheet, which carries this session's cookies, so the provider round trip confirms this session.
-    func startReauth(_ button: AuthSocialButton) async {
-        guard startingReauthKey == nil else { return }
+    /// "Confirm with Google": a fresh sign-in with the provider (GET …/app-start?client=ios&mode=signin&actor=shopper
+    /// in a sheet that shares Safari's session, then POST /api/auth/oauth/app-exchange). The website
+    /// uses mode `reauth`, which app-start doesn't take; a new session counts as re-confirmed for 10
+    /// minutes, as Android does. Returns true when the same account is confirmed (then send again).
+    func confirmWithProvider(_ button: AuthSocialButton, session: SessionStore) async -> Bool {
+        guard startingReauthKey == nil else { return false }
         startingReauthKey = button.key
         defer { startingReauthKey = nil }
-        do {
-            let body = AuthOAuthStartBody(mode: "reauth", actor: "shopper", connection: button.connection)
-            let r: AuthOAuthStartResponse = try await APIClient.shared.post("/api/auth/oauth/\(button.provider)/start", body: body)
-            guard let url = Config.url(for: r.url) else {
-                formError = "Couldn't start \(button.label). Try again."
-                return
-            }
-            reauthFlow = AuthWebFlow(url: url, label: button.label)
-        } catch {
-            formError = APIError.message(for: error)
-        }
-    }
-
-    /// The web sheet ended. Returns true when the session is confirmed (then send again).
-    func finishReauth(_ outcome: AuthWebOutcome) -> Bool {
-        reauthFlow = nil
+        let startedAs = session.shopper?.id
+        let outcome = await handoff.run(provider: button.provider, connection: button.connection, label: button.label, actor: .shopper)
         switch outcome {
-        case .completed(let result, let serverMessage):
-            if result == "reauthed" || result == "signed_in" {
-                needsReauth = false
-                formError = nil
-                return true
-            }
-            formError = AuthOAuthResult.message(for: result, serverMessage: serverMessage)
-            return false
         case .cancelled:
             return false
-        case .failed(let message):
+        case .failed(let message, _):
             formError = message
             return false
+        case .signedIn:
+            await session.didSignIn()
+            guard let now = session.shopper?.id, now == startedAs else {
+                formError = "You signed in to a different account, so your email wasn't changed."
+                return false
+            }
+            needsReauth = false
+            formError = nil
+            return true
         }
     }
 }
@@ -410,7 +402,6 @@ struct YouAccountView: View {
     }
 
     var body: some View {
-        @Bindable var bindable = model
         content
             .yardScreenBackground()
             .navigationTitle("Your details")
@@ -429,13 +420,6 @@ struct YouAccountView: View {
                     if let after = model.account?.email, let before, after != before {
                         await session.refresh()
                         toast.show("Your email is now \(after).", style: .success)
-                    }
-                }
-            }
-            .sheet(item: $bindable.reauthFlow) { flow in
-                AuthWebSheet(flow: flow) { outcome in
-                    if model.finishReauth(outcome) {
-                        Task { @MainActor in await sendLink() }
                     }
                 }
             }
@@ -710,7 +694,9 @@ struct YouAccountView: View {
                         size: .medium,
                         isLoading: model.startingReauthKey == button.key
                     ) {
-                        Task { @MainActor in await model.startReauth(button) }
+                        Task { @MainActor in
+                            if await model.confirmWithProvider(button, session: session) { await sendLink() }
+                        }
                     }
                 }
             }

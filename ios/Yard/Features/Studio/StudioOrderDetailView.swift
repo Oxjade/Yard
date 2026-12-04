@@ -575,7 +575,7 @@ struct StudioReauthPanel: View {
         Task { @MainActor in
             defer { busy = false }
             do {
-                let brandId = try await provider.run(provider: p.name, connection: p.connection)
+                let brandId = try await provider.run(provider: p.name, connection: p.connection, label: request.providerLabel)
                 await studio.adoptReconfirmedSession(brandId: brandId)
                 Haptics.success()
                 onConfirmed()

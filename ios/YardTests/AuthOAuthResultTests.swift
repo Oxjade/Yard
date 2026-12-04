@@ -2,44 +2,6 @@ import XCTest
 @testable import Yard
 
 final class AuthOAuthResultTests: XCTestCase {
-    private func u(_ s: String) -> URL { URL(string: s)! }
-
-    // MARK: Parsing
-
-    func testParsesFailureWithMessage() {
-        let c = AuthOAuthCompletion.parse(u("yard://auth/complete?result=team_account&provider=auth0&message=This%20is%20a%20Yard%20team%20account."))
-        XCTAssertEqual(c.result, "team_account")
-        XCTAssertEqual(c.provider, "auth0")
-        XCTAssertEqual(c.message, "This is a Yard team account.")
-    }
-
-    func testParsesPlusAsSpaceAndEncodedPlusAsPlus() {
-        let c = AuthOAuthCompletion.parse(u("yard://auth/complete?result=brand_new&provider=google&message=Too+many+sign-in+attempts.+1%2B1"))
-        XCTAssertEqual(c.message, "Too many sign-in attempts. 1+1")
-        XCTAssertEqual(c.failureMessage, "Too many sign-in attempts. 1+1")
-    }
-
-    func testParsesWebsiteCompletionURL() {
-        let c = AuthOAuthCompletion.parse(u("https://yardstore.space/auth/complete?result=cancelled&provider=google"))
-        XCTAssertEqual(c.result, "cancelled")
-        XCTAssertEqual(c.provider, "google")
-        XCTAssertNil(c.message)
-    }
-
-    func testMissingOrEmptyResultReadsAsError() {
-        XCTAssertEqual(AuthOAuthCompletion.parse(u("yard://auth/complete")).result, "error")
-        XCTAssertEqual(AuthOAuthCompletion.parse(u("yard://auth/complete?result=&message=")).result, "error")
-        XCTAssertNil(AuthOAuthCompletion.parse(u("yard://auth/complete?result=x&message=")).message)
-    }
-
-    func testSuccessDropsMessage() {
-        let c = AuthOAuthCompletion.parse(u("yard://auth/complete?code=abc&result=signed_in&provider=google&message=Injected"))
-        XCTAssertEqual(c.result, "signed_in")
-        XCTAssertNil(c.message)
-        XCTAssertNil(c.failureMessage)
-        XCTAssertNil(AuthOAuthCompletion(result: "reauthed", message: "x").message)
-    }
-
     // MARK: Mapping
 
     func testNewResultsUseServerCopy() {
@@ -106,14 +68,18 @@ final class AuthOAuthResultTests: XCTestCase {
     func testSocialTeamAccountOffersAdminSignIn() {
         let model = SignInModel(previewProviders: AuthProviders())
         XCTAssertFalse(model.offersAdminSignIn)
-        XCTAssertFalse(model.finishSocial(.completed(result: "team_account")))
+        let teamWords = AuthAppHandoff.failureMessage(result: "team_account")
+        XCTAssertFalse(model.finishSocial(.failed(message: teamWords, result: "team_account")))
         XCTAssertEqual(model.failure, "This is a Yard team account. Sign in to Yard Admin instead.")
         XCTAssertTrue(model.offersAdminSignIn)
         // Any other failure hides it again.
-        XCTAssertFalse(model.finishSocial(.completed(result: "cancelled")))
+        XCTAssertFalse(model.finishSocial(.failed(message: AuthAppHandoff.failureMessage(result: "cancelled"), result: "cancelled")))
         XCTAssertFalse(model.offersAdminSignIn)
-        XCTAssertFalse(model.finishSocial(.completed(result: "suspended")))
+        XCTAssertFalse(model.finishSocial(.failed(message: AuthAppHandoff.failureMessage(result: "suspended"), result: "suspended")))
         XCTAssertFalse(model.offersAdminSignIn)
+        // Closing the sign-in sheet shows nothing.
+        XCTAssertFalse(model.finishSocial(.cancelled))
+        XCTAssertTrue(model.finishSocial(.signedIn(isNew: true, provider: "google", brandId: nil)))
     }
 
     func testKnownResultIgnoresServerMessage() {
@@ -122,8 +88,6 @@ final class AuthOAuthResultTests: XCTestCase {
 
     func testUnknownResultShowsTrimmedServerMessage() {
         XCTAssertEqual(AuthOAuthResult.message(for: "brand_new", serverMessage: "  Try again later.\n"), "Try again later.")
-        let c = AuthOAuthCompletion.parse(u("yard://auth/complete?result=brand_new&message=%20New%20words.%20"))
-        XCTAssertEqual(c.failureMessage, "New words.")
     }
 
     func testUnknownResultWithoutMessageUsesFallback() {

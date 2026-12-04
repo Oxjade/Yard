@@ -51,6 +51,12 @@ struct YardApp: App {
                     if AdminEligibility.isAdminHandoff(url) {
                         return
                     }
+                    // The social sign-in callback (yard://auth/complete?code=…) is accepted only from
+                    // the sign-in's own web session (AuthHandoffSession). Arriving as a link it is
+                    // ignored: not a route, never exchanged, never handed to Safari.
+                    if AuthHandoffCallback.matches(url) {
+                        return
+                    }
                     // yard://admin shows a neutral sign-in screen; nothing opens until its button
                     // is tapped (admins are separate accounts).
                     if AdminEligibility.isAdminLink(url) {

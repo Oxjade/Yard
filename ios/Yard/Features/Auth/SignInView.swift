@@ -4,7 +4,9 @@ import SafariServices
 /// Sign in or join (presented as a sheet by `router.present(.signIn)`, or pushed).
 ///
 /// - "Continue with Google" (and any other provider the server lists at GET /api/auth/providers)
-///   → POST /api/auth/oauth/{provider}/start → in-app web sheet → /auth/complete (AuthWebSheet).
+///   → GET /api/auth/oauth/{provider}/app-start?client=ios in an ASWebAuthenticationSession that
+///   shares Safari's cookies → yard://auth/complete?code=… → POST /api/auth/oauth/app-exchange
+///   (AuthAppHandoff.swift).
 ///   An account with no recorded "shop or sell" choice then sees the root's full-screen
 ///   "What brings you to Yard?" (RoleChoiceView); brand members go straight to Studio.
 /// - Email + password: POST /api/auth/sign-in (handles `verify_email`).
@@ -78,11 +80,6 @@ struct SignInView: View {
             // Welcome closed itself (pushed case): leave sign-in too.
             if !isShowing && justSignedIn { close() }
         }
-        .sheet(item: $model.webFlow) { flow in
-            AuthWebSheet(flow: flow) { outcome in
-                handleWebOutcome(outcome)
-            }
-        }
         .sensoryFeedback(.success, trigger: signedInTick)
         .task {
             await model.loadProviders()
@@ -144,7 +141,9 @@ struct SignInView: View {
                 }
                 ForEach(buttons) { button in
                     AuthSocialButtonView(button: button, isLoading: model.busy == .social(button.key)) {
-                        Task { @MainActor in await model.startSocial(button) }
+                        Task { @MainActor in
+                            if await model.startSocial(button) { await completeSignIn(social: true) }
+                        }
                     }
                     .disabled(model.busy != nil && model.busy != .social(button.key))
                 }
@@ -323,12 +322,6 @@ struct SignInView: View {
             // The person tapped "Sign in to Yard Admin": open the website sign-in straight away.
             AdminStore.shared.present(startSignIn: true)
         }
-    }
-
-    private func handleWebOutcome(_ outcome: AuthWebOutcome) {
-        let signedIn = model.finishSocial(outcome)
-        guard signedIn else { return }
-        Task { @MainActor in await completeSignIn(social: true) }
     }
 
     /// The server says signed in: re-read the session, confirm a shopper is there, then go on.

@@ -47,10 +47,8 @@ final class SignInModel {
     var signUpSentTo: String?
 
     var busy: Busy?
-    /// The social sign-in being shown in the web sheet.
-    var webFlow: AuthWebFlow?
-    /// The social button that started `webFlow`.
-    private var webFlowButton: AuthSocialButton?
+    /// Runs social sign-in (Safari's session, then the app hand-off; AuthAppHandoff.swift).
+    private let handoff = AuthHandoffSession()
 
     private(set) var providers: AuthProviders?
     private(set) var providersLoaded: Bool = false
@@ -225,40 +223,32 @@ final class SignInModel {
         }
     }
 
-    /// Starts a social sign-in; on success `webFlow` is set and the view shows the web sheet.
-    func startSocial(_ button: AuthSocialButton) async {
-        guard busy == nil else { return }
+    /// Social sign-in: the provider in a sheet that shares Safari's session (someone already
+    /// signed in to Google there just picks their account), then the app hand-off sets the session
+    /// cookie. Returns true when signed in (the caller then refreshes the session and confirms a
+    /// shopper is really there). Closing the sheet is silent.
+    func startSocial(_ button: AuthSocialButton) async -> Bool {
+        guard busy == nil else { return false }
         busy = .social(button.key)
         failure = nil
         notice = nil
-        do {
-            let url = try await AuthAPI.startOAuth(button)
-            webFlowButton = button
-            webFlow = AuthWebFlow(url: url, label: button.label)
-        } catch {
-            busy = nil
-            failure = message(for: error, fallback: "Couldn't start \(button.label) sign-in. Try again.")
-        }
+        teamAccountFailure = nil
+        let outcome = await handoff.run(provider: button.provider, connection: button.connection, label: button.label, actor: .shopper)
+        return finishSocial(outcome)
     }
 
-    /// The web sheet ended. Returns true when the server reported `signed_in` (the caller then
-    /// refreshes the session and confirms a shopper is really there).
-    func finishSocial(_ outcome: AuthWebOutcome) -> Bool {
-        webFlow = nil
+    /// A social sign-in ended. Returns true when signed in; a refusal shows the app's words (a Yard
+    /// team account also offers "Sign in to Yard Admin"); a cancel shows nothing.
+    func finishSocial(_ outcome: AuthHandoffOutcome) -> Bool {
         busy = nil
-        let label = webFlowButton?.label ?? "social"
-        webFlowButton = nil
         switch outcome {
-        case .completed(let result, let serverMessage):
-            if result == "signed_in" { return true }
-            let words = AuthOAuthResult.message(for: result, serverMessage: serverMessage)
-            failure = words
-            teamAccountFailure = TeamAccountRefusal.fromOAuthResult(result) ? words : nil
-            return false
+        case .signedIn:
+            return true
         case .cancelled:
             return false
-        case .failed(let message):
-            failure = "Couldn't finish \(label) sign-in. \(message)"
+        case .failed(let message, let result):
+            failure = message
+            teamAccountFailure = TeamAccountRefusal.fromOAuthResult(result) ? message : nil
             return false
         }
     }

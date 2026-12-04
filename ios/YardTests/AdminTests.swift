@@ -375,17 +375,6 @@ final class AdminCookieTests: XCTestCase {
         return storage
     }
 
-    func testWebViewNeverGetsAdminOrBrandCookies() throws {
-        let all = try ["yard_s", "__Host-yard_s", "yard_oauth", "yard_cart", "yard_a", "__Host-yard_a", "yard_b", "__Host-yard_b"].map { try cookie($0) }
-        XCTAssertEqual(YardCookies.webViewShareable(all).map(\.name), ["yard_s", "__Host-yard_s", "yard_oauth", "yard_cart"])
-        for name in ["yard_a", "__Host-yard_a", "yard_b", "__Host-yard_b"] {
-            XCTAssertTrue(YardCookies.isWebViewExcluded(name), name)
-        }
-        for name in ["yard_s", "__Host-yard_s", "yard_oauth", "yard_ab", "xyard_a"] {
-            XCTAssertFalse(YardCookies.isWebViewExcluded(name), name)
-        }
-    }
-
     func testDeleteByNameLeavesTheRestOfTheJar() throws {
         let storage = try jar()
         for name in ["yard_s", "yard_a", "__Host-yard_a", "yard_b", "yard_cart"] { storage.setCookie(try cookie(name)) }
