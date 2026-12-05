@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { countries, type CountryCode, type CurrencyCode } from "@/config/markets"
 import { duration, ease } from "@/lib/motion"
-import { cn } from "@/lib/utils"
+import { cn, possessive } from "@/lib/utils"
 import type { BrandGroup } from "@/lib/cart"
 import { describedBy, Field, inputClass, Notice, OptionCard, OptionGroup } from "./fields"
 import { fillEmpty, UseMyLocation, useMyLocation, type LocationFix } from "@/components/location/use-my-location"
@@ -410,7 +410,7 @@ function TestModeNote({ className }: { className?: string }) {
   const { providerName } = useCheckoutOptions()
   return (
     <p className={cn("text-xs leading-relaxed text-ink-3", className)}>
-      Test mode: no real money moves. On {providerName}&apos;s page, use one of the test cards or test details {providerName} lists in its testing guide.
+      Test mode: no real money moves. On {possessive(providerName)} page, use one of the test cards or test details {providerName} lists in its testing guide.
     </p>
   )
 }

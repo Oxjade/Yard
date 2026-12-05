@@ -12,3 +12,12 @@ export const cn = createCn({
 export function pluralize(n: number, one: string, many = `${one}s`) {
   return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`
 }
+
+/**
+ * A name in the possessive, as Yard writes it: "Paystack's", and an apostrophe alone after a final
+ * s ("Bachs' page", never "Bachs's").
+ */
+export function possessive(name: string) {
+  const n = name.trim()
+  return /s$/i.test(n) ? `${n}'` : `${n}'s`
+}
