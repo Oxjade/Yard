@@ -16,6 +16,7 @@ import { inStockFirstOrder, productInStockSql } from "./availability"
 import { brandPageVisibility, productPageVisibility } from "@/lib/page-visibility"
 import { demoSampleBrand, refusedSampleBrand } from "./sample-guard"
 import { priceRangeFacet, priceRangeSql } from "./price-sql"
+import { freshOrder, freshSort } from "./fresh-sql"
 import { PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
 
 /**
@@ -51,11 +52,18 @@ const brandSummary = {
  * A page of public products. `opts.priceRange` (the public API) adds the `priceRange` facet: the
  * lowest and highest price, in `cur`, of everything the other filters match (the price filter left
  * out, so a slider keeps its full bounds). It is null for an `ids` lookup or when nothing matches.
+ *
+ * `sort=fresh` is the For You order (fresh-sql.ts), shuffled by `seed`. A page for a client's own
+ * seed is not memoised: apps send a new seed on every refresh, so those keys never repeat and would
+ * only pile up in the memo (it has no size cap). Plain `sort=fresh` (today's seed) is memoised like
+ * the other sorts, keyed by the day.
  */
-export async function listPublicProducts(q: PublicProductsQuery, opts: { priceRange?: boolean } = {}) {
+export async function listPublicProducts(query: PublicProductsQuery, opts: { priceRange?: boolean } = {}) {
   await requestScope()
-  const key = `catalog:list:${opts.priceRange ? "r:" : ""}${JSON.stringify(q)}`
-  return memo(key, TTL, async () => {
+  // Only sort=fresh reads the seed; the other sorts drop it, so it can't split their memo keys.
+  const { seed, ...q } = query
+  const fresh = q.sort === "fresh" ? freshSort(seed) : null
+  const load = async () => {
     const d = await db()
     const cur = q.cur ?? PRICE_FILTER_DEFAULT_CURRENCY
     const where: (SQL | undefined)[] = [productPublicWhere()]
@@ -88,7 +96,9 @@ export async function listPublicProducts(q: PublicProductsQuery, opts: { priceRa
           ? [desc(catalogProducts.priceMinor), asc(catalogProducts.id)]
           : q.sort === "title"
             ? [asc(catalogProducts.title), asc(catalogProducts.id)]
-            : [desc(sql`coalesce(${catalogProducts.publishedAt}, ${catalogProducts.createdAt})`), asc(catalogProducts.id)]),
+            : fresh
+              ? freshOrder(fresh)
+              : [desc(sql`coalesce(${catalogProducts.publishedAt}, ${catalogProducts.createdAt})`), asc(catalogProducts.id)]),
     ]
     const [rows, range] = await Promise.all([
       d
@@ -120,7 +130,9 @@ export async function listPublicProducts(q: PublicProductsQuery, opts: { priceRa
       nextOffset: q.offset + rows.length < total ? q.offset + rows.length : null,
       ...(opts.priceRange ? { priceRange: range ? priceRangeFacet(range, cur) : null } : {}),
     }
-  })
+  }
+  if (fresh && seed !== undefined) return load()
+  return memo(`catalog:list:${opts.priceRange ? "r:" : ""}${fresh ? `fresh:${fresh.day}:` : ""}${JSON.stringify(q)}`, TTL, load)
 }
 
 async function countWhere(d: Awaited<ReturnType<typeof db>>, where: SQL | undefined) {

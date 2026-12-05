@@ -530,7 +530,8 @@ strategies, so `etaDate` is a **Date's default encoding: seconds since 2001-01-0
 
 `GET /api/catalog/products` (public, no session; 120 a minute per IP; cached 30 s) filters by price
 alongside its other filters (`brand`, `category`, `subcategory`, `collection`, `tag`, `drop`, `ids`,
-`inStock=1`, `sort=new|price_asc|price_desc|title`, `limit` 1–60, `offset` 0–5000):
+`inStock=1`, `sort=new|fresh|price_asc|price_desc|title` (`fresh`: see "For You feed" below),
+`limit` 1–60, `offset` 0–5000):
 
 | Param | Value | Notes |
 |---|---|---|
@@ -572,6 +573,39 @@ Response (the existing shape plus `priceRange`):
   product's currency; checkout charges the brand's price.
 - Website links: `/shop?minPrice=10000&maxPrice=25000` (and `&cur=USD` when not naira) open the shop
   with the filter set; category pages and searches take the same parameters.
+
+## For You feed: `sort=fresh`
+
+The same `GET /api/catalog/products` (filters, `limit`/`offset`, response and caching as above) with
+`sort=fresh` lists the newest pieces near the top, reshuffled by `seed`, so the feed changes on every
+refresh instead of showing everyone the same newest-first list (`sort=new`).
+
+| Param | Value | Notes |
+|---|---|---|
+| `sort` | `fresh` | |
+| `seed` | whole number `0`–`2147483647`, optional | Pick a new random one each time the feed loads or is pulled to refresh, and keep it for that feed's next pages. Without it: today's seed (UTC day), the same order for everyone all day. Only `sort=fresh` reads it; other sorts ignore it. |
+
+```
+GET /api/catalog/products?sort=fresh&seed=1739120&limit=24
+GET /api/catalog/products?sort=fresh&seed=1739120&limit=24&offset=24    (nextOffset of page 1)
+```
+
+- **Order.** Pieces a shopper can buy first (as with every sort), then by
+  `0.55 · exp(−ageDays / 4) + 0.45 · h(id, seed)`, highest first, ties by id. `ageDays` runs from
+  when the piece was listed (`publishedAt`, else `createdAt`) to the start of the current UTC day;
+  `h` is a hash of the product id and the seed, spread evenly over 0–1. So pieces from the last few
+  days usually lead (one listed today always ranks above everything over about a week old), and
+  older pieces still reach the first page, a different few each refresh.
+- **Paging.** One seed is one fixed order for the whole UTC day: page with `offset` / `nextOffset`
+  as usual, with no duplicates or gaps. A different seed gives a different order. As with every
+  sort, a piece listed, sold out or removed between two pages can shift it; at 00:00 UTC ages move
+  on a day, so a feed kept open overnight should start again (new seed, `offset=0`) on refresh.
+- Any random seed will do (for example `Random.nextInt(Int.MAX_VALUE)`); it needn't be unique per
+  shopper. Combine it with any filter (`category`, `brand`, `collection`, `inStock=1`,
+  `minPrice`/`maxPrice`, …); within a filter the order is the same seed's order. `total`,
+  `nextOffset` and `priceRange` are as for any sort.
+- Errors: 400 `validation` with `fields.seed` for a seed that isn't a plain whole number in range
+  (negative, decimal, `1e3`, over 2147483647), and `fields.sort` for an unknown sort.
 
 ## Environment
 

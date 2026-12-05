@@ -143,6 +143,9 @@ const priceBound = z
   .transform(Number)
   .pipe(z.number().min(0).max(PRICE_FILTER_MAX_MAJOR, { error: "That amount is too high." }))
 
+/** The largest `seed` for sort=fresh (Postgres int4 max). */
+export const FRESH_SEED_MAX = 2_147_483_647
+
 export const publicProductsQuery = z.object({
   brand: safeId().optional(),
   category: safeId().optional(),
@@ -152,7 +155,15 @@ export const publicProductsQuery = z.object({
   drop: safeId().optional(),
   ids: z.array(safeId()).max(100).optional(),
   inStock: z.enum(["1", "0"]).optional(),
-  sort: z.enum(["new", "price_asc", "price_desc", "title"]).default("new"),
+  sort: z.enum(["new", "fresh", "price_asc", "price_desc", "title"]).default("new"),
+  /** sort=fresh only (ignored by the other sorts): the shuffle, 0–2147483647; a new one per refresh. Default: today's (UTC). */
+  seed: z
+    .string()
+    .trim()
+    .regex(/^\d{1,10}$/, { error: `Use a whole number from 0 to ${FRESH_SEED_MAX}.` })
+    .transform(Number)
+    .pipe(z.number().max(FRESH_SEED_MAX, { error: `Use a whole number from 0 to ${FRESH_SEED_MAX}.` }))
+    .optional(),
   limit: z.coerce.number().int().min(1).max(60).default(24),
   offset: z.coerce.number().int().min(0).max(5000).default(0),
   /** Price range in major units of `cur` (both ends included), e.g. minPrice=10000&maxPrice=25000. */
