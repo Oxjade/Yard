@@ -15,6 +15,9 @@ Owner: orders agent. References: `06-order-confirmed-ticket.jpg`, `07-order-stat
   See your orders; abandoned → Pay now (provider page) / Check again. While pending it polls
   every 2.5 s for 60 s (every 4th read is `POST …/verify`), then "Still confirming…" + Retry —
   same as the website. Back button hidden; × pops the tab to root. Reloads the cart once paid.
+  Once "Order confirmed" has shown for 1.5 s it offers delivery updates
+  (`YardPushCenter.offerPermission(reason: .order)`, the shared soft prompt; nothing when
+  notifications are already allowed or denied, or within 7 days of "Not now"; Docs/notifications.md).
 - **OrdersListView()** (`.orders`): GET /api/orders grouped by checkout (checkout id, else group
   reference), one card per checkout ("Checkout REF", "Placed …, N brands shipping separately",
   payment line, total) and one row per brand order with `OrderStatusChip`. Filter chips All /

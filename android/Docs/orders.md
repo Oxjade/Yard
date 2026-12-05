@@ -11,7 +11,10 @@ References: `06-order-confirmed-ticket.jpg`, `07-order-status-timeline.jpg`.
   (→ order), copy order ID. Track order / Keep shopping; abandoned → Pay now (Custom Tab) / Check
   again; failed → Return to bag / See your orders. Polls every 2.5 s for 60 s while pending (every
   4th read is `POST …/verify`), then "Still confirming…" + Retry. × and system back pop the tab to
-  root (iOS hides back). Reloads the cart once paid (+ haptic).
+  root (iOS hides back). Reloads the cart once paid (+ haptic). Once "Order confirmed" has shown for
+  1.5 s it offers delivery updates (`YardPushCenter.offerPermission(context, PrimingReason.Order)`, the
+  shared soft prompt; nothing when already allowed or denied, or within 7 days of "Not now";
+  Docs/notifications.md). `OrderConfirmationModel.offersDeliveryUpdates` is the gate (tested).
 - **OrdersListView()**: grouped by checkout, filter chips All / In progress / Completed with counts,
   pull to refresh, "Load older orders" (also auto-loads when it scrolls into view), skeleton,
   empty, error, signed-out.

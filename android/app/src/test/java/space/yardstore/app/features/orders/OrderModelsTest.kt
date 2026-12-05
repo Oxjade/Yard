@@ -215,6 +215,23 @@ class OrderModelsTest {
         assertEquals(OrderConfirmationOutcome.Failed, model.outcome(OrderCheckout(status = "failed")))
     }
 
+    @Test fun confirmationOffersDeliveryUpdatesOnlyOncePaid() = runTest {
+        routes = confirmationRoutes(listOf(OrderFixtures.checkoutJson("pending_payment"), OrderFixtures.checkoutJson()))
+        val model = OrderConfirmationModel(clock = { testScheduler.currentTime })
+        assertFalse(model.offersDeliveryUpdates) // nothing loaded yet
+        model.load("chk_1")
+        assertEquals(OrderConfirmationOutcome.Placed, model.outcome(model.checkout!!))
+        assertFalse(model.offersDeliveryUpdates) // payment still pending
+        model.poll("chk_1")
+        assertEquals(OrderConfirmationOutcome.Confirmed, model.outcome(model.checkout!!))
+        assertTrue(model.offersDeliveryUpdates)
+
+        assertTrue(OrderConfirmationModel(OrderCheckout(status = "paid"), emptyList()).offersDeliveryUpdates)
+        assertFalse(OrderConfirmationModel(OrderCheckout(status = "failed"), emptyList()).offersDeliveryUpdates)
+        val abandoned = OrderCheckout(status = "pending_payment", payment = OrderCheckoutPayment(providerStatus = "abandoned"))
+        assertFalse(OrderConfirmationModel(abandoned, emptyList()).offersDeliveryUpdates)
+    }
+
     @Test fun confirmationErrorOnlyWhenNothingShown() = runTest {
         routes = { error(404, "We couldn't find that.") }
         val model = OrderConfirmationModel()

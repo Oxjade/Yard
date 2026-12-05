@@ -7,7 +7,7 @@ Folder: `ios/Yard/Features/Notifications/`
 | `NotificationsView.swift` | `NotificationsView()` (route `.notifications`): the in-app list. Title + subtitle, All / Unread pill, groups **Today / Earlier**, icon tile per kind, unread dot (violet), relative time, tap → route + mark read, long-press → mark read/unread, toolbar **Mark all read**, pull to refresh. Skeleton, empty, unread-empty, error and signed-out states. `NotificationsListRow` is the row. |
 | `NotificationsViewModel.swift` | `@Observable @MainActor` loader/marker, optimistic with rollback. |
 | `NotificationsModels.swift` | `ShopperNotification` (the `notificationDto`), `ShopperNotificationKind` (category → icon/label), `NotificationsRouting.route(for: href)`. |
-| `NotificationsPush.swift` | `NotificationsPermission`, `YardPushCenter`, `YardPushAppDelegate`, `.yardPushNotifications()`, the soft "Never miss a drop" sheet. |
+| `NotificationsPush.swift` | `NotificationsPermission`, `YardPushCenter`, `YardPushAppDelegate`, `.yardPushNotifications()`, the soft prompt sheet ("Never miss a drop" / "Get your reminder" / "Get delivery updates?"). |
 
 ## Endpoints
 
@@ -32,7 +32,15 @@ Also needed in `project.yml` for real pushes: the Push Notifications capability 
 
 ## Permission timing
 
-Never on launch. `.yardPushNotifications()` watches `FollowStore.followedIds`: the first time the shopper taps Follow (one id added after the list has loaded) and the system has never asked, a soft sheet offers notifications; "Turn on" shows the system prompt and registers for remote notifications; "Not now" waits 7 days. Drops agent: after a drop reminder is set, call `NotificationsPermission.didSetDropReminder(dropName:)` (or `didSetDropReminder()`). You agent: `NotificationsPermission.status()` / `request()` / `openSystemSettings()` are available for the notification-settings screen.
+Never on launch. Yard asks at three moments, each with the same soft sheet (`YardPushCenter.PrimingReason` → its title and message) before the system prompt:
+
+- **First follow** (`.follow`, "Never miss a drop"): `.yardPushNotifications()` watches `FollowStore.followedIds`; the first time the shopper taps Follow (one id added after the list has loaded).
+- **Drop reminder** (`.dropReminder(name)`, "Get your reminder"): Drops agent calls `NotificationsPermission.didSetDropReminder(dropName:)` (or `didSetDropReminder()`) after a reminder is set.
+- **Successful order** (`.order`, "Get delivery updates?" / "We'll tell you when your order ships, when it's close, and when it arrives."): `OrderConfirmationView` offers it 1.5 s after the screen shows "Order confirmed" (payment through; not while pending or after a failure), so the badge lands first. Leaving the screen before then cancels it.
+
+Same rule for all three (`YardPushCenter.shouldOffer`): only while the system prompt has never been shown (`.notDetermined`; allowed or denied → nothing, no nagging) and not within 7 days of "Not now". "Turn on" shows the system prompt and, when allowed, registers for remote notifications, which uploads the token (`POST /api/devices`) as on every sign-in. You agent: `NotificationsPermission.status()` / `request()` / `openSystemSettings()` are available for the notification-settings screen.
+
+Tests: `YardTests/NotificationsPrimingTests.swift` (the offer rule, each moment's copy).
 
 ## Device token — server gap
 

@@ -1,7 +1,9 @@
 package space.yardstore.app.features.notifications
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -67,7 +70,7 @@ import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.yard
 
 // Notifications on the device: permission (Android 13+ POST_NOTIFICATIONS), channels, the soft
-// "Never miss a drop" prompt, tap routing. Mirrors `NotificationsPush.swift`.
+// "Never miss a drop" / "Get delivery updates?" prompt, tap routing. Mirrors `NotificationsPush.swift`.
 //
 // Wiring (foundation, read-only for this package — the orchestrator adds these):
 //
@@ -86,15 +89,17 @@ enum class NotificationsAuthorization { NotDetermined, Denied, Authorized }
 
 /**
  * Asks for notification permission at good moments (never on launch): after the shopper's first
- * follow (automatic, via [YardPushNotifications]) and after they set a drop reminder
- * ([didSetDropReminder], for the Drops screen). For the You › Notifications screen: [status],
+ * follow (automatic, via [YardPushNotifications]), after they set a drop reminder
+ * ([didSetDropReminder], for the Drops screen) and after a successful order (`OrderConfirmationView`,
+ * [YardPushCenter.PrimingReason.Order]). For the You › Notifications screen: [status],
  * [rememberNotificationsPermissionRequest] and [openSystemSettings].
  */
 object NotificationsPermission {
     /**
      * The current status. Android 12 and lower have no runtime permission: notifications are on
      * unless the shopper turned them off in Settings, so it is never [NotificationsAuthorization.NotDetermined] there.
-     * Android 13+: [NotificationsAuthorization.NotDetermined] until the system prompt has been shown once by Yard.
+     * Android 13+: [NotificationsAuthorization.NotDetermined] until the system prompt has been shown once by Yard,
+     * or the shopper said no to one shown elsewhere (a drop reminder, live tracking: [deniedOnce]).
      */
     fun status(context: Context): NotificationsAuthorization {
         if (NotificationManagerCompat.from(context).areNotificationsEnabled()) {
@@ -106,11 +111,29 @@ object NotificationsPermission {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-            !YardPushCenter.prefs(context).getBoolean(YardPushCenter.REQUESTED_KEY, false)
+            !YardPushCenter.prefs(context).getBoolean(YardPushCenter.REQUESTED_KEY, false) &&
+            !deniedOnce(context)
         ) {
             return NotificationsAuthorization.NotDetermined
         }
         return NotificationsAuthorization.Denied
+    }
+
+    /**
+     * Android 13+: true after the shopper said no to the system prompt once (the system then offers
+     * a rationale), also when a screen other than the soft prompt showed it — those don't record
+     * [YardPushCenter.REQUESTED_KEY]. Needs an Activity context; false without one.
+     */
+    private fun deniedOnce(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) {
+                return ActivityCompat.shouldShowRequestPermissionRationale(current, Manifest.permission.POST_NOTIFICATIONS)
+            }
+            current = current.baseContext
+        }
+        return false
     }
 
     /** True while the system prompt has never been shown. */
@@ -246,12 +269,38 @@ object YardPushCenter {
     internal const val TOKEN_KEY = "yard.push.token"
     /** When the soft prompt was last dismissed with "Not now" (epoch seconds). */
     internal const val DECLINED_AT_KEY = "yard.push.softPromptDeclinedAt"
+    /** How long "Not now" keeps the soft prompt away: 7 days, in seconds. */
+    const val NOT_NOW_COOLDOWN_SECONDS: Long = 7 * 86_400
     /** Whether Yard has shown the Android 13+ system prompt (Android can't tell "never asked" from "denied"). */
     internal const val REQUESTED_KEY = "yard.push.permissionRequested"
 
     sealed interface PrimingReason {
         data object Follow : PrimingReason
         data class DropReminder(val dropName: String?) : PrimingReason
+        /** After a successful order (the order confirmation screen). */
+        data object Order : PrimingReason
+
+        /** The soft prompt's headline for this moment. */
+        val title: String
+            get() = when (this) {
+                Follow -> "Never miss a drop"
+                is DropReminder -> "Get your reminder"
+                Order -> "Get delivery updates?"
+            }
+
+        /** The soft prompt's message for this moment. */
+        val message: String
+            get() = when (this) {
+                Follow ->
+                    "Turn on notifications for drops from the brands you follow, order updates and replies from brands."
+                is DropReminder ->
+                    if (!dropName.isNullOrEmpty()) {
+                        "Turn on notifications so we can tell you the moment $dropName drops, plus order updates and replies from brands."
+                    } else {
+                        "Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands."
+                    }
+                Order -> "We'll tell you when your order ships, when it's close, and when it arrives."
+            }
     }
 
     /** This install's FCM token (null until Firebase gives one, or without Firebase). */
@@ -336,11 +385,21 @@ object YardPushCenter {
      * shopper didn't say "Not now" in the last 7 days.
      */
     fun offerPermission(context: Context, reason: PrimingReason) {
-        if (!NotificationsPermission.canAsk(context)) return
         val declinedAt = prefs(context).getLong(DECLINED_AT_KEY, 0L)
         val now = System.currentTimeMillis() / 1000
-        if (declinedAt > 0 && now - declinedAt < 7 * 86_400) return
+        if (!shouldOffer(NotificationsPermission.status(context), declinedAt, now)) return
         primingReason = reason
+    }
+
+    /**
+     * The soft prompt's rule, for every reason: only while the system prompt has never been shown
+     * (allowed or denied → never), and not within 7 days of "Not now". Times are epoch seconds;
+     * [declinedAtSeconds] is 0 when never declined.
+     */
+    fun shouldOffer(status: NotificationsAuthorization, declinedAtSeconds: Long, nowSeconds: Long): Boolean {
+        if (status != NotificationsAuthorization.NotDetermined) return false
+        if (declinedAtSeconds > 0 && nowSeconds - declinedAtSeconds < NOT_NOW_COOLDOWN_SECONDS) return false
+        return true
     }
 
     /** "Turn on": closes the soft prompt; the caller shows the system prompt. */
@@ -458,8 +517,9 @@ fun YardPushNotifications() {
 // region Soft prompt
 
 /**
- * "Never miss a drop" — shown right after the first follow or a drop reminder, before the system
- * prompt, so the one-time system dialog appears when it makes sense.
+ * "Never miss a drop" / "Get delivery updates?" — shown right after the first follow, a drop
+ * reminder or a successful order, before the system prompt, so the one-time system dialog appears
+ * when it makes sense.
  */
 @Composable
 private fun NotificationsPrimingSheet(
@@ -467,20 +527,8 @@ private fun NotificationsPrimingSheet(
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
-    val title = when (reason) {
-        YardPushCenter.PrimingReason.Follow -> "Never miss a drop"
-        is YardPushCenter.PrimingReason.DropReminder -> "Get your reminder"
-    }
-    val message = when (reason) {
-        YardPushCenter.PrimingReason.Follow ->
-            "Turn on notifications for drops from the brands you follow, order updates and replies from brands."
-        is YardPushCenter.PrimingReason.DropReminder ->
-            if (!reason.dropName.isNullOrEmpty()) {
-                "Turn on notifications so we can tell you the moment ${reason.dropName} drops, plus order updates and replies from brands."
-            } else {
-                "Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands."
-            }
-    }
+    val title = reason.title
+    val message = reason.message
 
     Column(
         Modifier
@@ -521,6 +569,12 @@ private fun PrimingDarkPreview() = YardPreview(darkTheme = true) {
 @Composable
 private fun PrimingLightPreview() = YardPreview(darkTheme = false) {
     NotificationsPrimingSheet(reason = YardPushCenter.PrimingReason.DropReminder("Night Shift"), onAccept = {}, onDecline = {})
+}
+
+@Preview(name = "Push soft prompt, order — dark")
+@Composable
+private fun PrimingOrderDarkPreview() = YardPreview(darkTheme = true) {
+    NotificationsPrimingSheet(reason = YardPushCenter.PrimingReason.Order, onAccept = {}, onDecline = {})
 }
 
 // endregion

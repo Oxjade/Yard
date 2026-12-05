@@ -245,4 +245,47 @@ class NotificationsTest {
     }
 
     // endregion
+
+    // region Soft prompt (mirrors iOS NotificationsPrimingTests)
+
+    private val now = 1_800_000_000L
+    private val day = 86_400L
+
+    @Test fun softPromptOffersOnlyWhileTheSystemHasNeverAsked() {
+        assertTrue(YardPushCenter.shouldOffer(NotificationsAuthorization.NotDetermined, 0, now))
+        // Already allowed: nothing to ask. Denied: no nagging, even long after a "Not now".
+        assertFalse(YardPushCenter.shouldOffer(NotificationsAuthorization.Authorized, 0, now))
+        assertFalse(YardPushCenter.shouldOffer(NotificationsAuthorization.Denied, 0, now))
+        assertFalse(YardPushCenter.shouldOffer(NotificationsAuthorization.Denied, now - 30 * day, now))
+    }
+
+    @Test fun softPromptNotNowWaitsSevenDays() {
+        val notDetermined = NotificationsAuthorization.NotDetermined
+        assertFalse(YardPushCenter.shouldOffer(notDetermined, now - 60, now))
+        assertFalse(YardPushCenter.shouldOffer(notDetermined, now - 6 * day, now))
+        assertFalse(YardPushCenter.shouldOffer(notDetermined, now - 7 * day + 1, now))
+        assertTrue(YardPushCenter.shouldOffer(notDetermined, now - 7 * day, now))
+        assertTrue(YardPushCenter.shouldOffer(notDetermined, now - 30 * day, now))
+        assertEquals(7 * day, YardPushCenter.NOT_NOW_COOLDOWN_SECONDS)
+    }
+
+    @Test fun softPromptOrderCopy() {
+        val order = YardPushCenter.PrimingReason.Order
+        assertEquals("Get delivery updates?", order.title)
+        assertEquals("We'll tell you when your order ships, when it's close, and when it arrives.", order.message)
+    }
+
+    @Test fun softPromptExistingMomentsKeepTheirCopy() {
+        val follow = YardPushCenter.PrimingReason.Follow
+        assertEquals("Never miss a drop", follow.title)
+        assertEquals("Turn on notifications for drops from the brands you follow, order updates and replies from brands.", follow.message)
+        val named = YardPushCenter.PrimingReason.DropReminder("Night Shift")
+        assertEquals("Get your reminder", named.title)
+        assertEquals("Turn on notifications so we can tell you the moment Night Shift drops, plus order updates and replies from brands.", named.message)
+        val unnamed = YardPushCenter.PrimingReason.DropReminder(null).message
+        assertEquals("Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands.", unnamed)
+        assertEquals(unnamed, YardPushCenter.PrimingReason.DropReminder("").message)
+    }
+
+    // endregion
 }

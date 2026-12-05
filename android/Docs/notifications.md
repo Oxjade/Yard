@@ -8,10 +8,11 @@ Package: `app/src/main/java/space/yardstore/app/features/notifications/`. Mirror
 | `NotificationsViewModel.kt` | Loader/marker, optimistic with rollback (`setRead`, `markAllRead` run in `viewModelScope`, report errors via callback → toast). |
 | `NotificationsModels.kt` | `ShopperNotification`, lossy `NotificationsListResponse`, `NotificationsReadBody/Result`, `ShopperNotificationKind` (category → icon/label), `NotificationsRouting.route(href)`. |
 | `NotificationsRemotePush.kt` | FCM: `YardMessagingService` (onNewToken / onMessageReceived), `YardPushMessage` (payload → notification, href safety, background-tap extras), `YardPushNotifier` (channel `yard_updates`), `PushDevicesAPI` (POST/DELETE /api/devices), `YardFirebase` (safe when Firebase isn't configured). See `Docs/connect.md`. |
-| `NotificationsPush.kt` | `NotificationsPermission`, `rememberNotificationsPermissionRequest`, `YardNotificationChannels`, `YardPushCenter`, `YardPushNotifications()` root host, the soft "Never miss a drop" sheet. |
+| `NotificationsPush.kt` | `NotificationsPermission`, `rememberNotificationsPermissionRequest`, `YardNotificationChannels`, `YardPushCenter`, `YardPushNotifications()` root host, the soft prompt sheet ("Never miss a drop" / "Get your reminder" / "Get delivery updates?"). |
 
-Tests: `app/src/test/java/space/yardstore/app/features/notifications/NotificationsTest.kt` (MockWebServer),
-`NotificationsRemotePushTest.kt` (9: mapping, href safety, tap extras, exact /api/devices requests, DELETE before sign-out).
+Tests: `app/src/test/java/space/yardstore/app/features/notifications/NotificationsTest.kt` (MockWebServer; soft prompt rule and copy),
+`NotificationsRemotePushTest.kt` (9: mapping, href safety, tap extras, exact /api/devices requests, DELETE before sign-out),
+`NotificationsPrimingTest.kt` (Robolectric: `offerPermission` never asked / allowed / denied / "Not now").
 
 ## Endpoints
 
@@ -20,8 +21,9 @@ Tests: `app/src/test/java/space/yardstore/app/features/notifications/Notificatio
 
 ## Permission (Android 13+ `POST_NOTIFICATIONS`, declared in the manifest)
 
-- `NotificationsPermission.status(context)` → `NotDetermined` / `Denied` / `Authorized`. Android can't tell "never asked" from "denied", so Yard stores `yard.push.permissionRequested` (SharedPreferences `yard.push`) when it shows the system prompt. Android ≤ 12: no runtime prompt, never `NotDetermined`.
-- Soft prompt timing as iOS: after the first Follow (watched by `YardPushNotifications()`), or `NotificationsPermission.didSetDropReminder(context, dropName)` from Drops. "Not now" waits 7 days (`yard.push.softPromptDeclinedAt`).
+- `NotificationsPermission.status(context)` → `NotDetermined` / `Denied` / `Authorized`. Android can't tell "never asked" from "denied", so Yard stores `yard.push.permissionRequested` (SharedPreferences `yard.push`) when it shows the system prompt; a "no" to a system prompt shown elsewhere (drop reminder, live tracking) also reads as `Denied` once the system offers a rationale (needs an Activity context). Android ≤ 12: no runtime prompt, never `NotDetermined`.
+- Soft prompt moments as iOS (`YardPushCenter.PrimingReason`, each with its title and message): after the first Follow (`Follow`, watched by `YardPushNotifications()`); `NotificationsPermission.didSetDropReminder(context, dropName)` from Drops (`DropReminder`); and after a successful order (`Order`, "Get delivery updates?"): `OrderConfirmationView` offers it 1.5 s after "Order confirmed" (payment through; not while pending or after a failure), cancelled if the screen goes away first.
+- Same rule for all (`YardPushCenter.shouldOffer`): only while `NotDetermined` (allowed or denied → nothing) and not within 7 days of "Not now" (`yard.push.softPromptDeclinedAt`). "Turn on" shows the system prompt; the FCM token is registered with `POST /api/devices` on sign-in and app start whatever the permission, so nothing else is needed once allowed.
 - You › Notification settings: `val request = rememberNotificationsPermissionRequest { allowed -> }`, `NotificationsPermission.status(context)`, `NotificationsPermission.openSystemSettings(context)`.
 
 ## Channels

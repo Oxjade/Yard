@@ -23,8 +23,9 @@ import Observation
 // MARK: - Permission
 
 /// Asks for notification permission at good moments (never on launch):
-/// after the shopper's first follow (automatic, via `.yardPushNotifications()`), and after they
-/// set a drop reminder (`NotificationsPermission.didSetDropReminder()`, for the Drops screen).
+/// after the shopper's first follow (automatic, via `.yardPushNotifications()`), after they
+/// set a drop reminder (`NotificationsPermission.didSetDropReminder()`, for the Drops screen), and
+/// after a successful order (`OrderConfirmationView`, `YardPushCenter.PrimingReason.order`).
 @MainActor
 enum NotificationsPermission {
     /// The current system authorization status.
@@ -95,10 +96,14 @@ final class YardPushCenter {
     nonisolated static let tokenDefaultsKey = "yard.push.apnsToken"
     /// UserDefaults key: when the soft prompt was last dismissed with "Not now".
     nonisolated static let declinedAtDefaultsKey = "yard.push.softPromptDeclinedAt"
+    /// How long "Not now" keeps the soft prompt away (7 days).
+    nonisolated static let notNowCooldown: TimeInterval = 7 * 86_400
 
     enum PrimingReason: Equatable {
         case follow
         case dropReminder(String?)
+        /// After a successful order (the order confirmation screen).
+        case order
     }
 
     /// The APNs device token (hex) once registered.
@@ -173,11 +178,21 @@ final class YardPushCenter {
     /// the shopper didn't say "Not now" in the last 7 days.
     func offerPermission(reason: PrimingReason) {
         Task { @MainActor in
-            guard await NotificationsPermission.canAsk() else { return }
-            let declinedAt = UserDefaults.standard.double(forKey: Self.declinedAtDefaultsKey)
-            if declinedAt > 0, Date().timeIntervalSince1970 - declinedAt < 7 * 86_400 { return }
+            let status: UNAuthorizationStatus = await NotificationsPermission.status()
+            let declinedAt: TimeInterval = UserDefaults.standard.double(forKey: Self.declinedAtDefaultsKey)
+            let now: TimeInterval = Date().timeIntervalSince1970
+            guard Self.shouldOffer(status: status, declinedAt: declinedAt, now: now) else { return }
             self.primingReason = reason
         }
+    }
+
+    /// The soft prompt's rule, for every reason: only while the system prompt has never been shown
+    /// (allowed, denied or provisional → never), and not within 7 days of "Not now".
+    /// `declinedAt` and `now` are seconds since 1970; `declinedAt` is 0 when never declined.
+    nonisolated static func shouldOffer(status: UNAuthorizationStatus, declinedAt: TimeInterval, now: TimeInterval) -> Bool {
+        guard status == .notDetermined else { return false }
+        if declinedAt > 0 && now - declinedAt < Self.notNowCooldown { return false }
+        return true
     }
 
     func acceptPriming() {
@@ -377,22 +392,19 @@ private struct YardPushNotificationsModifier: ViewModifier {
 
 // MARK: - Soft prompt
 
-/// "Get drop alerts?" — shown right after the first follow or a drop reminder, before the system
-/// prompt, so the one-time system dialog appears when it makes sense.
-private struct NotificationsPrimingSheet: View {
-    let reason: YardPushCenter.PrimingReason
-    let onAccept: () -> Void
-    let onDecline: () -> Void
-
-    private var title: String {
-        switch reason {
+extension YardPushCenter.PrimingReason {
+    /// The soft prompt's headline for this moment.
+    var title: String {
+        switch self {
         case .follow: return "Never miss a drop"
         case .dropReminder: return "Get your reminder"
+        case .order: return "Get delivery updates?"
         }
     }
 
-    private var message: String {
-        switch reason {
+    /// The soft prompt's message for this moment.
+    var message: String {
+        switch self {
         case .follow:
             return "Turn on notifications for drops from the brands you follow, order updates and replies from brands."
         case .dropReminder(let name):
@@ -400,8 +412,19 @@ private struct NotificationsPrimingSheet: View {
                 return "Turn on notifications so we can tell you the moment \(name) drops, plus order updates and replies from brands."
             }
             return "Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands."
+        case .order:
+            return "We'll tell you when your order ships, when it's close, and when it arrives."
         }
     }
+}
+
+/// "Never miss a drop" / "Get delivery updates?" — shown right after the first follow, a drop
+/// reminder or a successful order, before the system prompt, so the one-time system dialog
+/// appears when it makes sense.
+private struct NotificationsPrimingSheet: View {
+    let reason: YardPushCenter.PrimingReason
+    let onAccept: () -> Void
+    let onDecline: () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.l) {
@@ -414,10 +437,10 @@ private struct NotificationsPrimingSheet: View {
                 .padding(.top, Spacing.xl)
 
             VStack(spacing: Spacing.s) {
-                Text(title).yardDisplay(34)
+                Text(reason.title).yardDisplay(34)
                     .foregroundStyle(Color.yard.ink)
                     .multilineTextAlignment(.center)
-                Text(message)
+                Text(reason.message)
                     .font(.yardBody)
                     .foregroundStyle(Color.yard.ink2)
                     .multilineTextAlignment(.center)
@@ -446,4 +469,9 @@ private struct NotificationsPrimingSheet: View {
 #Preview("Push soft prompt — light") {
     NotificationsPrimingSheet(reason: .dropReminder("Night Shift"), onAccept: {}, onDecline: {})
         .preferredColorScheme(.light)
+}
+
+#Preview("Push soft prompt, order — dark") {
+    NotificationsPrimingSheet(reason: .order, onAccept: {}, onDecline: {})
+        .preferredColorScheme(.dark)
 }

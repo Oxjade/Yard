@@ -23,6 +23,8 @@ final class OrderConfirmationModel {
     private static let pollEvery: Duration = .milliseconds(2_500)
     private static let pollFor: TimeInterval = 60
     private static let verifyEvery: Int = 4
+    /// How long a confirmed order's screen settles (the badge lands) before delivery updates are offered.
+    static let deliveryPromptDelay: Duration = .milliseconds(1_500)
 
     init() {}
 
@@ -144,6 +146,18 @@ struct OrderConfirmationView: View {
                 guard !isPreview, session.isSignedIn else { return }
                 await model.start(checkoutId: checkoutId)
             }
+            .task(id: offersDeliveryUpdates) {
+                // A successful order: once the screen has settled, offer delivery updates (the
+                // shared soft prompt). The push center only shows it while the system has never
+                // asked and not within 7 days of "Not now"; allowed or denied → nothing.
+                guard offersDeliveryUpdates, !isPreview else { return }
+                do {
+                    try await Task.sleep(for: OrderConfirmationModel.deliveryPromptDelay)
+                } catch {
+                    return
+                }
+                YardPushCenter.shared.offerPermission(reason: .order)
+            }
             .onChange(of: model.checkout?.isPaid ?? false) { _, paid in
                 // The cart was emptied server-side when the checkout was placed; resync the badge.
                 if paid { Task { @MainActor in await cart.load() } }
@@ -182,6 +196,13 @@ struct OrderConfirmationView: View {
         if checkout.isAbandoned { return .notPaid }
         if checkout.isPending || model.orders.contains(where: { $0.status == .pendingPayment }) { return .placed }
         return .confirmed
+    }
+
+    /// Delivery updates are offered only once the payment went through ("Order confirmed"), not
+    /// while it's pending or after it failed.
+    private var offersDeliveryUpdates: Bool {
+        guard let checkout = model.checkout else { return false }
+        return outcomeFor(checkout) == .confirmed
     }
 
     private func loaded(_ checkout: OrderCheckout) -> some View {

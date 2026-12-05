@@ -89,6 +89,7 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardCard
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.features.notifications.YardPushCenter
 
 /**
  * Loads one checkout and its brand orders; while the payment is pending it re-reads every
@@ -197,8 +198,17 @@ class OrderConfirmationModel(
         else -> OrderConfirmationOutcome.Confirmed
     }
 
+    /**
+     * Delivery updates are offered only once the payment went through ("Order confirmed"), not
+     * while it's pending or after it failed.
+     */
+    val offersDeliveryUpdates: Boolean
+        get() = checkout?.let { outcome(it) } == OrderConfirmationOutcome.Confirmed
+
     companion object {
         const val VERIFY_EVERY = 4
+        /** How long a confirmed order's screen settles (the badge lands) before delivery updates are offered. */
+        const val DELIVERY_PROMPT_DELAY_MILLIS = 1_500L
     }
 }
 
@@ -235,6 +245,18 @@ internal fun OrderConfirmationScreen(checkoutId: String, model: OrderConfirmatio
         if (isPaid && !isPreview) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             cart.load()
+        }
+    }
+
+    // A successful order: once the screen has settled, offer delivery updates (the shared soft
+    // prompt). The push center only shows it while the system has never asked and not within
+    // 7 days of "Not now"; allowed or denied → nothing.
+    val context = LocalContext.current
+    val offersDeliveryUpdates = model.offersDeliveryUpdates
+    LaunchedEffect(offersDeliveryUpdates) {
+        if (offersDeliveryUpdates && !isPreview) {
+            delay(OrderConfirmationModel.DELIVERY_PROMPT_DELAY_MILLIS)
+            YardPushCenter.offerPermission(context, YardPushCenter.PrimingReason.Order)
         }
     }
 
