@@ -47,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -110,8 +109,8 @@ enum class SlideToCompleteStyle {
 
     /**
      * Always dark, in both themes (#0B0B0B in the light theme, #161616 in the dark one) with a
-     * white hairline; a light label with a soft shimmer; an acid fill growing behind an acid knob
-     * with a soft acid glow; faint trailing chevrons that fade as it slides. For black screens and
+     * white hairline; a light label with a soft shimmer; a faint white fill growing behind a solid
+     * acid knob (no glow); faint trailing chevrons that fade as it slides. For black screens and
      * footers (the seller application's last step).
      */
     Dark,
@@ -269,7 +268,7 @@ fun SlideToComplete(
             else -> Color.yard.ink3
         }
 
-        // The trail behind the thumb fills in as it moves (acid on the dark track).
+        // The trail behind the thumb fills in as it moves (a faint white one on the dark track, no yellow haze).
         Box(
             Modifier
                 .fillMaxHeight()
@@ -278,7 +277,7 @@ fun SlideToComplete(
                 .clip(YardShapes.pill)
                 .background(
                     if (dark) {
-                        Brush.horizontalGradient(listOf(acid.copy(alpha = 0.08f), acid.copy(alpha = 0.34f)))
+                        Brush.horizontalGradient(listOf(light.copy(alpha = 0.04f), light.copy(alpha = 0.10f)))
                     } else {
                         Brush.horizontalGradient(listOf(thumbColor.copy(alpha = 0.0f), thumbColor.copy(alpha = 0.16f)))
                     },
@@ -343,24 +342,6 @@ fun SlideToComplete(
                     scaleX = s
                     scaleY = s
                 }
-                .then(
-                    if (dark) {
-                        // A soft acid glow around the knob (stronger once a release would complete).
-                        Modifier.drawBehind {
-                            val r = size.minDimension * 0.95f
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    listOf(acid.copy(alpha = if (armed || done) 0.55f else 0.32f), acid.copy(alpha = 0f)),
-                                    center = center,
-                                    radius = r,
-                                ),
-                                radius = r,
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
                 .background(knob, CircleShape)
                 .draggable(
                     state = dragState,

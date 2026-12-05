@@ -8,6 +8,7 @@
 #   ANDROID_KEY_ALIAS           the key alias
 #   ANDROID_KEY_PASSWORD        the key password
 #   PLAY_SERVICE_ACCOUNT_JSON   a Google Cloud service account JSON with Release manager access in Play Console
+#   GOOGLE_SERVICES_JSON        optional: the contents of google-services.json from Firebase (turns push on)
 name: Android release (Play)
 
 on:
@@ -68,6 +69,19 @@ jobs:
         run: |
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
           echo "YARD_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      # Push notifications: Firebase starts only when android/app/google-services.json is present
+      # at build time. Without the secret the app still builds; push is simply off in that build.
+      - name: Write the Firebase config (push)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "Firebase config written: push is on in this build."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON is not set: this build has push notifications off."
+          fi
 
       - name: Build the signed bundle
         env:
