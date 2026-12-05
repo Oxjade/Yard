@@ -227,8 +227,11 @@ export async function brandName(tx: Tx, brandId: string) {
 
 export const isOrderRefId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)
 
+/** The shopper's order page (or their orders list) as a Yard path, for in-app notifications and pushes: the apps open it on their order screen. */
+export const orderPath = (orderRefId?: string) => `/you/orders${orderRefId ? `/${orderRefId}` : ""}`
+
 /** Absolute link to the shopper's order page, for emails. */
-export const orderUrl = (orderRefId?: string) => `${getEnv().publicOrigin}/you/orders${orderRefId ? `/${orderRefId}` : ""}`
+export const orderUrl = (orderRefId?: string) => `${getEnv().publicOrigin}${orderPath(orderRefId)}`
 
 /** A shopper email about an order (ENGAGEMENT's outbox; never throws for a bad address). */
 export async function emailCustomer(tx: Tx, customerId: string, template: string, vars: Record<string, string | number>, dedupeKey: string) {

@@ -13,9 +13,10 @@ import { enqueueEmail } from "../email"
 import { badRequest, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
+import { notify } from "../notify"
 import { COURIER_PROVIDER_PREFIX, courierShopperPrice, type CourierChoice } from "../shipping/courier-core"
 import { computeEstimate, estimateValues } from "../shipping/orders"
-import { addEvent, announce, assertAmbientTx, brandName, customerEmail, orderUrl, setMerchantStatus, updateState } from "./core"
+import { addEvent, announce, assertAmbientTx, brandName, customerEmail, orderPath, orderUrl, setMerchantStatus, updateState } from "./core"
 import { refundCancelledPaidOrder } from "./cancel"
 import { receiptItemsJson } from "./receipt-email"
 import { money } from "./refunds"
@@ -214,11 +215,11 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
   if (newlyPaid.length) await queueNewOrderPushes(tx, newlyPaid)
 
   if (newlyPaid.length) {
+    const total = newlyPaid.reduce((s, o) => s + o.totalMinor, 0)
+    const brands: string[] = []
+    for (const o of newlyPaid) brands.push(await brandName(tx, o.brandId))
     const who = await customerEmail(tx, newlyPaid[0].customerId)
     if (who?.email) {
-      const total = newlyPaid.reduce((s, o) => s + o.totalMinor, 0)
-      const brands: string[] = []
-      for (const o of newlyPaid) brands.push(await brandName(tx, o.brandId))
       await enqueueEmail(tx, {
         template: "order_confirmation",
         to: who.email,
@@ -226,6 +227,16 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
         dedupeKey: `order-confirmation:${input.checkoutId}`,
       })
     }
+    // The shopper's in-app notification, and so a push to their phones: one per checkout, like the email.
+    await notify(
+      { kind: "shopper", id: newlyPaid[0].customerId },
+      {
+        key: `order-confirmation:${input.checkoutId}`,
+        template: "order.confirmed",
+        vars: { total: money(total, newlyPaid[0].currency), brand: brands[0], brands: new Set(newlyPaid.map((o) => o.brandId)).size },
+        href: newlyPaid.length === 1 ? orderPath(newlyPaid[0].id) : orderPath(),
+      },
+    )
   }
 
   if (cancelledPaid.length) {

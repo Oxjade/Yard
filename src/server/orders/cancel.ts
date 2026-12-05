@@ -6,7 +6,8 @@ import type { Tx } from "../db"
 import { orderEvents, orderLines, orderRefunds } from "../db/schema/orders-v3"
 import { conflict, notFound, rule } from "../http/errors"
 import { log } from "../log"
-import { addEvent, announce, brandName, committedRefunds, deriveFulfilment, emailCustomer, linesOf, lockOrder, orderUrl, setMerchantStatus, shipmentEventsFor, SYSTEM, updateState, type OrderActor, type OrderLineRow, type OrderRefRow } from "./core"
+import { notify } from "../notify"
+import { addEvent, announce, brandName, committedRefunds, deriveFulfilment, emailCustomer, linesOf, lockOrder, orderPath, orderUrl, setMerchantStatus, shipmentEventsFor, SYSTEM, updateState, type OrderActor, type OrderLineRow, type OrderRefRow } from "./core"
 import { issueRefund, money } from "./refunds"
 
 const CANCELLABLE_MERCHANT = new Set(["pending_payment", "paid", "processing"])
@@ -94,6 +95,8 @@ export async function cancelOrder(tx: Tx, input: CancelInput) {
     })
   }
   await emailCustomer(tx, order.customerId, "order_cancelled", { reference: order.reference, brand: await brandName(tx, order.brandId), by, reason: input.reason.slice(0, 200), charged: CAPTURED.has(state.paymentStatus) ? 1 : 0, ...(refundId && refundMinor > 0 ? { amount: money(refundMinor, state.currency) } : {}), url: orderUrl(order.id) }, `order-cancelled:${order.id}`)
+  // The shopper's in-app notification and push when the brand, Yard or the system cancelled it (not their own cancel).
+  if (input.actor.kind !== "shopper") await notify({ kind: "shopper", id: order.customerId }, { key: `order-cancelled:${order.id}`, template: "order.cancelled", vars: { reference: order.reference, reason: input.reason.slice(0, 200) }, href: orderPath(order.id) })
   await announce(order, "cancelled")
   return { orderId: order.id, alreadyCancelled: false, refundId }
 }

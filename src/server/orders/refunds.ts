@@ -5,12 +5,14 @@ import { formatMoney } from "@/lib/money"
 import { writeAudit } from "../audit"
 import type { Tx } from "../db"
 import { orderRefunds, type REFUND_KINDS } from "../db/schema/orders-v3"
+import { payments } from "../db/schema/payments"
 import { postRefund } from "../ledger"
 import { conflict, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
+import { notify } from "../notify"
 import { requestRefund } from "../payments"
-import { addEvent, announce, committedRefunds, emailCustomer, lockOrder, orderUrl, setMerchantStatus, updateState, type OrderActor, type OrderRefRow, type OrderStateRow } from "./core"
+import { addEvent, announce, committedRefunds, emailCustomer, lockOrder, orderPath, orderUrl, setMerchantStatus, updateState, type OrderActor, type OrderRefRow, type OrderStateRow } from "./core"
 
 export type RefundRow = typeof orderRefunds.$inferSelect
 
@@ -160,7 +162,26 @@ async function settleRefund(tx: Tx, refund: RefundRow, order: OrderRefRow, state
   else if (!full && order.status === "refund_requested") await setMerchantStatus(tx, order.id, state.fulfilmentStatus === "delivered" ? "delivered" : state.fulfilmentStatus === "shipped" ? "shipped" : "paid")
   await addEvent(tx, order.id, "refund.succeeded", actor, { refundId: refund.id, amountMinor: refund.amountMinor, currency: refund.currency, full })
   await emailCustomer(tx, order.customerId, "refund", { reference: order.reference, amount: money(refund.amountMinor, refund.currency), amountMinor: refund.amountMinor, currency: refund.currency, full: full ? 1 : 0, url: orderUrl(order.id) }, `order-refund:${refund.id}`)
+  // The shopper's in-app notification and push, one per refund like the email.
+  const to = refund.kind === "dispute" ? { dispute: 1 } : { method: await refundDestination(tx, state.paymentId) }
+  await notify({ kind: "shopper", id: order.customerId }, { key: `order-refund:${refund.id}`, template: "order.refund_sent", vars: { amount: money(refund.amountMinor, refund.currency), ...to }, href: orderPath(order.id) })
   return settled
+}
+
+/** PAYMENTS' channel → where a refund goes back, in the shopper's words. Other channels say "payment method". */
+const REFUND_DESTINATION = new Map([
+  ["card", "card"],
+  ["bank", "bank account"],
+  ["bank_transfer", "bank account"],
+  ["eft", "bank account"],
+  ["mobile_money", "mobile money account"],
+])
+
+/** Where a refund on this payment goes back ("card"…), or undefined when the payment doesn't say. */
+async function refundDestination(tx: Tx, paymentId: string | null) {
+  if (!paymentId) return undefined
+  const [p] = await tx.select({ channel: payments.channel }).from(payments).where(eq(payments.id, paymentId)).limit(1)
+  return p?.channel ? REFUND_DESTINATION.get(p.channel) : undefined
 }
 
 async function failRefund(tx: Tx, refund: RefundRow, order: OrderRefRow, reason: string): Promise<RefundRow> {

@@ -18,6 +18,18 @@ const detector = (v: string | number | undefined) => {
   return detectorLabels[raw] ?? byLabel ?? raw.charAt(0).toUpperCase() + raw.slice(1)
 }
 
+/**
+ * "Reason: …" for a reason a person wrote for the shopper (a cancellation), on one line and cut at
+ * a word to at most 80 characters; null when there is none.
+ */
+const reasonLine = (v: string | number | undefined) => {
+  const t = String(v ?? "").replace(/\s+/g, " ").trim()
+  if (!t) return null
+  // 81 characters, then drop the partial last word: a word ending exactly at 80 stays.
+  const cut = t.length > 80 ? `${t.slice(0, 81).replace(/\s+\S*$/, "").replace(/[\s,;:.-]+$/, "")}…` : t
+  return `Reason: ${/[.!?…]$/.test(cut) ? cut : `${cut}.`}`
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 /** "week of 2 Nov" for the Monday of an edition's ISO week ('YYYY-MM-DD'), or null. */
 const weekOf = (v: string | number | undefined) => {
@@ -99,6 +111,24 @@ export const templates = {
   "delivery.courier_for_brand": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: ${s(v.step, "courier update")}`, body: `${s(v.courier, "The courier")}${v.tracking ? `, tracking ${s(v.tracking)}` : ""}.` }) },
   // A parcel that came back to the brand (shipment event `returned`, D's caller).
   "delivery.returned": { category: "delivery_update", build: (v) => ({ title: `${s(v.brand)} says your parcel came back to them`, body: "Open your order for what happens next." }) },
+  // Orders (O), to the shopper, beside the order emails (order_confirmation, order_cancelled, refund).
+  // Transactional like those emails: not in notification preferences, always pushed.
+  // `brands`: how many brands the checkout's orders are from; with 1, `brand` names it.
+  "order.confirmed": {
+    category: "order_update",
+    build: (v) => {
+      const n = Number(v.brands) || 1
+      return { title: "Order confirmed ✓", body: n > 1 ? `${s(v.total)} from ${n} brands. We'll tell you as each one ships.` : `${s(v.total)} from ${s(v.brand, "the brand")}. We'll tell you when it ships.` }
+    },
+  },
+  // `reason`: the brand's or Yard's reason, as the cancellation email shows it.
+  "order.cancelled": { category: "order_update", build: (v) => ({ title: `Order ${s(v.reference)} was cancelled`, body: reasonLine(v.reason) ?? "Open your order for the details." }) },
+  // `method`: where the money goes back ("card", "bank account", "mobile money account"), when the payment says.
+  // `dispute` 1: the shopper's bank took the money back through a payment dispute (chargeback).
+  "order.refund_sent": {
+    category: "order_update",
+    build: (v) => ({ title: `Refund sent: ${s(v.amount)}`, body: v.dispute === 1 || v.dispute === "1" ? "Your bank returned it to you through your payment dispute." : `It's on its way back to your ${s(v.method, "payment method")}.` }),
+  },
   // Social (S)
   "social.status": { category: "social_status", build: (v) => ({ title: `${s(v.provider, "Social")} needs attention`, body: s(v.detail, "Reconnect to keep your feed updating.") }) },
   // Content and places (M, A)

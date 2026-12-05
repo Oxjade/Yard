@@ -42,6 +42,8 @@ export type NotificationCategory =
   | "new_message"
   | "delivery_update"
   | "report_update"
+  /** Order confirmed, cancelled by the brand or Yard, refund sent (src/server/notify-templates.ts › order.*). */
+  | "order_update"
   // v2: merchant (new_message and delivery updates above are shared)
   | "social_status"
   | "content_moderation"
@@ -338,6 +340,7 @@ export const categoryLabel: Record<NotificationCategory, string> = {
   new_message: "Inbox",
   delivery_update: "Delivery",
   report_update: "Reports",
+  order_update: "Order",
   social_status: "Social",
   content_moderation: "Content",
   location_review: "Locations",

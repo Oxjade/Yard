@@ -43,6 +43,7 @@ const icons: Partial<Record<NotificationCategory, React.ComponentType<{ classNam
   new_message: ChatCircleDotsIcon,
   delivery_update: Truck,
   report_update: Flag,
+  order_update: ShoppingBag,
   social_status: ShareNetworkIcon,
   content_moderation: ImagesSquareIcon,
   location_review: MapPinIcon,
