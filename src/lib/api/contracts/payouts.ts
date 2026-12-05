@@ -36,7 +36,8 @@ export type PayoutAccountDto = {
   bankName: string
   accountName: string
   accountLast4: string
-  recipientProvider: "stub" | "paystack"
+  /** "bachs": the account was checked with the bank through Bachs (the name is the bank's). */
+  recipientProvider: "stub" | "paystack" | "bachs"
   verified: boolean
   changedAt: string
   cooldownUntil: string | null
@@ -83,3 +84,16 @@ export type StatementEntryDto = {
 }
 
 export type PayoutStatementDto = { entries: StatementEntryDto[]; nextBefore: string | null }
+
+/**
+ * GET /api/studio/payouts/banks: the banks a payout account can be at. `lookup` true: Yard checks
+ * the account with the bank (POST /api/studio/payouts/account/lookup) and saves the bank's name for
+ * it; false (no Bachs key on this deployment): the owner types the name on the account.
+ */
+export type PayoutBanksDto = { country: string; currency: string; lookup: boolean; banks: { code: string; name: string }[] }
+
+/**
+ * POST /api/studio/payouts/account/lookup: the account as the bank has it. Nothing is saved:
+ * the owner confirms the name, then PUT /api/studio/payouts/account with `destinationId`.
+ */
+export type PayoutAccountLookupDto = { destinationId: string; accountName: string; bankCode: string; bankName: string; accountLast4: string }

@@ -232,7 +232,7 @@ export const brandPayoutAccounts = pgTable(
   () => [
     check("brand_payout_accounts_last4_ck", raw("account_last4 ~ '^[0-9]{4}$'")),
     check("brand_payout_accounts_currency_ck", raw("currency ~ '^[A-Z]{3}$'")),
-    oneOf("brand_payout_accounts_provider_ck", "recipient_provider", ["stub", "paystack"]),
+    oneOf("brand_payout_accounts_provider_ck", "recipient_provider", ["stub", "paystack", "bachs"]),
   ],
 )
 

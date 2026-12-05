@@ -1,0 +1,2 @@
+ALTER TABLE "brand_payout_accounts" DROP CONSTRAINT "brand_payout_accounts_provider_ck";--> statement-breakpoint
+ALTER TABLE "brand_payout_accounts" ADD CONSTRAINT "brand_payout_accounts_provider_ck" CHECK (recipient_provider in ('stub', 'paystack', 'bachs'));

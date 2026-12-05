@@ -51,7 +51,7 @@ export type PayoutAccountDto = {
   bankName: string
   accountName: string
   accountLast4: string
-  recipientProvider: "stub" | "paystack"
+  recipientProvider: "stub" | "paystack" | "bachs"
   verified: boolean
   changedAt: string
   /** Payout requests are refused until this time after a change. */
@@ -145,7 +145,7 @@ export function toAccountDto(a: typeof brandPayoutAccounts.$inferSelect): Payout
     bankName: a.bankName,
     accountName: a.accountName,
     accountLast4: a.accountLast4,
-    recipientProvider: a.recipientProvider as "stub" | "paystack",
+    recipientProvider: a.recipientProvider as "stub" | "paystack" | "bachs",
     verified: !!a.recipientCode && a.recipientProvider !== "stub",
     changedAt: a.changedAt.toISOString(),
     cooldownUntil: until > new Date() ? until.toISOString() : null,

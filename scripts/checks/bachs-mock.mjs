@@ -114,6 +114,16 @@ export function startBachsMock({ port = 3248, host = "127.0.0.1", webhookUrl = n
       return send(res, status, out)
     }
 
+    // Payout banks and destinations (payout accounts checked with the bank): account numbers
+    // 0000000000 aren't found, 1111111111 can't receive payouts, anything else is "ADA OBI".
+    if (req.method === "GET" && path === "/v1/reference/banks") return send(res, 200, { country: "NG", banks: [{ name: "Access Bank", code: "044" }, { name: "GTBank", code: "058" }, { name: "Kuda Microfinance Bank", code: "50211" }, { name: "OPay", code: "999992" }, { name: "Zenith Bank", code: "057" }] })
+    if (req.method === "POST" && path === "/v1/payouts/destinations") {
+      if (!body || !/^\d{10}$/.test(body.account_number ?? "")) return err(res, 400, "VALIDATION_ERROR", "account_number must be 10 digits.")
+      if (body.account_number === "0000000000") return err(res, 422, "ACCOUNT_NOT_FOUND", "Could not resolve account.")
+      const pd = id("pd")
+      return send(res, 201, { id: pd, type: "bank_account", currency: body.currency ?? "NGN", bank_code: body.bank_code, account_number: `******${body.account_number.slice(-4)}`, account_name: "ADA OBI", is_usable: body.account_number !== "1111111111" })
+    }
+
     // POST /v1/checkout-sessions
     if (req.method === "POST" && path === "/v1/checkout-sessions") {
       if (!body || (!!body.pricing === !!body.product_cart)) return err(res, 400, "VALIDATION_ERROR", "Provide exactly one of product_cart or pricing.")

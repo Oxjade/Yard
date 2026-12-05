@@ -33,6 +33,7 @@ import { useStudio } from "@/lib/stores/studio"
 import { duration, ease, spring } from "@/lib/motion"
 import { cn } from "@/lib/utils"
 import { formatDateTime } from "./model"
+import { LivePayoutAccountForm } from "./payout-account-form"
 import { FeesPanel, LiveReturnsSection, LiveTeamSection, ReturnsSection, ShippingSection, TeamSection } from "./settings-more"
 import { settingsDescription, accountNumberError, accountNumberLabel, bankCodeFor, banksFor, checkHandle, countryOptions, currencyOptions, providerLabel, providersFor, scheduleLabel } from "./settings-model"
 import { SaveRow } from "./settings-parts"
@@ -559,7 +560,11 @@ function LivePayoutAccount({ brandId, role, fallbackCountry }: { brandId: string
       <AnimatePresence initial={false} mode="wait">
         {changing ? (
           <motion.div key="form" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: duration.dropdown, ease: ease.out }}>
-            <AccountForm country={country} onDone={() => setChanging(false)} live={{ currency: countries[country].currency, manual: method === "manual", onSaved: () => summary.revalidate() }} />
+            {countries[country].currency === "NGN" ? (
+              <LivePayoutAccountForm currency="NGN" manual={method === "manual"} onDone={() => setChanging(false)} onSaved={() => summary.revalidate()} />
+            ) : (
+              <AccountForm country={country} onDone={() => setChanging(false)} live={{ currency: countries[country].currency, manual: method === "manual", onSaved: () => summary.revalidate() }} />
+            )}
           </motion.div>
         ) : owner ? (
           <motion.div key="button" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: duration.hover }} className="mt-3">

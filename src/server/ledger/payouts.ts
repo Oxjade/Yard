@@ -9,7 +9,7 @@ import type { AdminActor, BrandActor } from "../auth/dal"
 import { afterCommit, withTx, type Tx } from "../db"
 import { brandMembers, brands, users } from "../db/schema"
 import { brandPayoutAccounts, ledgerBrandSettings, payoutApprovals, payoutBatches, payouts } from "../db/schema/ledger"
-import { conflict, notFound, rule } from "../http/errors"
+import { badRequest, conflict, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import type { CurrencyCode } from "@/config/markets"
@@ -21,6 +21,7 @@ import { assertAdminFinance, assertBankAccountEditor, assertBrandPayoutRequest, 
 import { ledgerConfig, minPayoutFor } from "./config"
 import { brandAccount, lockAccount, move, platformAccount, post } from "./core"
 import { getPayout, toAccountDto, toPayoutDto, type PayoutDto } from "./read"
+import { bankCheckedAccount } from "./payout-banks"
 import { recipientProvider } from "./recipients"
 import { payoutAad, sealPayout } from "./vault"
 
@@ -71,14 +72,28 @@ async function emailPayout(tx: Tx, p: PayoutRow, outcome: "paid" | "failed" | "r
 
 /* ---------- Bank account ---------- */
 
-export type SavePayoutAccountInput = { country: string; currency: string; bankCode: string; bankName: string; accountName: string; accountNumber: string }
+export type SavePayoutAccountInput = { country: string; currency: string; bankCode: string; bankName: string; accountName?: string; accountNumber: string }
 
-/** Owner only, re-authenticated. Creates the provider recipient first (outside a transaction), then seals and saves. */
+/**
+ * Owner only, re-authenticated. With Bachs (payout-banks.ts) the account is checked with the bank
+ * and saved under the bank's name for it; otherwise the provider recipient is created (Paystack, or
+ * the stub). Both happen first, outside a transaction; then the number is sealed and saved.
+ */
 export async function savePayoutAccount(actor: BrandActor, input: SavePayoutAccountInput, ipHash: string | null) {
   assertBankAccountEditor(actor)
   await assertRecentReauth(actor)
-  const created = await recipientProvider().create({ brandId: actor.brandId, country: input.country, currency: input.currency, bankCode: input.bankCode, accountNumber: input.accountNumber, accountName: input.accountName })
-  if (!created.ok) throw rule(created.message)
+  const checked = await bankCheckedAccount(input)
+  let created: { provider: "stub" | "paystack" | "bachs"; recipientCode: string; resolvedName: string | null }
+  if (checked) {
+    created = { provider: checked.provider, recipientCode: checked.recipientCode, resolvedName: checked.accountName }
+  } else {
+    if (!input.accountName) throw badRequest({ accountName: "Enter the name on the account, exactly as your bank has it." })
+    const made = await recipientProvider().create({ brandId: actor.brandId, country: input.country, currency: input.currency, bankCode: input.bankCode, accountNumber: input.accountNumber, accountName: input.accountName })
+    if (!made.ok) throw rule(made.message)
+    created = made
+  }
+  const bankName = checked?.bankName ?? input.bankName
+  const accountName = created.resolvedName ?? input.accountName ?? ""
   return withTx(async (tx) => {
     const now = new Date()
     const row = {
@@ -86,8 +101,8 @@ export async function savePayoutAccount(actor: BrandActor, input: SavePayoutAcco
       country: input.country,
       currency: input.currency,
       bankCode: input.bankCode,
-      bankName: input.bankName,
-      accountName: created.resolvedName ?? input.accountName,
+      bankName,
+      accountName,
       accountNumberEnc: sealPayout(input.accountNumber, payoutAad(actor.brandId)),
       accountLast4: input.accountNumber.slice(-4),
       recipientCode: created.recipientCode,
@@ -103,7 +118,7 @@ export async function savePayoutAccount(actor: BrandActor, input: SavePayoutAcco
     await writeAudit({
       actor: { kind: "brand", id: actor.userId, name: actor.name, role: actor.role },
       action: "payout_account.changed",
-      target: `${input.bankName} ••${row.accountLast4}`,
+      target: `${bankName} ••${row.accountLast4}`,
       subjectType: "payout_account",
       subjectId: actor.brandId,
       brandId: actor.brandId,
@@ -396,8 +411,9 @@ export async function runBatch(actor: AdminActor, batchId: string, ipHash: strin
       results.push({ payoutId: p.id, status: "approved" })
       continue
     }
-    if (p.recipientProvider === "stub" && paymentsConfig().provider === "paystack") {
-      // A stub recipient can never be paid by the live provider: send it back for a real account.
+    if (p.recipientProvider !== "paystack" && paymentsConfig().provider === "paystack") {
+      // Only a Paystack recipient can be paid by Paystack (a stub or a Bachs-checked account can't):
+      // send it back for a real account.
       await withTx(async (tx) => {
         await tx.update(payouts).set({ status: "approved", lastError: "stub_recipient", updatedAt: new Date() }).where(eq(payouts.id, p.id))
       })

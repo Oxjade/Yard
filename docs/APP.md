@@ -1164,11 +1164,38 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
   plus `reserveMinor` and `inPayoutMinor`. `PayoutDto`: `{ id, brandId, currency, amountMinor, status:
   "requested"|"awaiting_second_approval"|"approved"|"sending"|"processing"|"paid"|"failed"|"rejected"|"cancelled",
   requestedAt, approvedAt, sentAt, paidAt, failedAt, closedAt, batchId, providerRef, stubRecipient, lastError, rejectReason, approvals[] }`.
-- Payout account status: `account` null = "Add a payout account" (on the website for v1);
-  otherwise `{ country, currency, bankCode, bankName, accountName, accountLast4, recipientProvider, verified, changedAt, cooldownUntil }`.
+- Payout account status: `account` null = "Add a payout account" (in the app, below);
+  otherwise `{ country, currency, bankCode, bankName, accountName, accountLast4, recipientProvider: "stub"|"paystack"|"bachs", verified, changedAt, cooldownUntil }`.
   `rules.onHold` / `cooldownUntil` explain why payouts are paused.
-- Requesting a payout (`POST /api/studio/payouts { amountMinor, idempotencyKey }`) and changing the
-  account (`PUT /api/studio/payouts/account`, owner + re-confirmation) exist; not needed for v1.
+- Requesting a payout (`POST /api/studio/payouts { amountMinor, idempotencyKey }`) exists; not needed for v1.
+
+#### Payout account (owner only), checked with the bank
+
+Like a Nigerian banking app: choose the bank, type the 10-digit number, the bank's name for the
+account appears, the owner confirms and saves. The same flow on the website (Settings › Payouts)
+and in the app (Studio › Me).
+
+| Method | Path | Role | Body | Success |
+|---|---|---|---|---|
+| GET | `/api/studio/payouts/banks` | owner, admin, finance | – | 200 `{ country: "NG", currency: "NGN", lookup, banks: [{ code, name }] }` |
+| POST | `/api/studio/payouts/account/lookup` | owner | `{ bankCode, accountNumber }` (10 digits) | 200 `{ destinationId, accountName, bankCode, bankName, accountLast4 }` |
+| PUT | `/api/studio/payouts/account` | owner + re-confirmation | `{ country: "NG", currency: "NGN", bankCode, bankName, accountNumber, accountName? }` | 200 `{ account: PayoutAccountDto }` |
+
+- `lookup` true (payments run on Bachs): the bank list is Bachs' (`GET /v1/reference/banks`, cached
+  6 hours per process) and the check creates a Bachs payout destination, which resolves the
+  account name with the bank (no fee: Bachs charges per payout). Look up once all 10 digits are in,
+  never per keystroke, and not twice for the same bank and number: **10 checks in 10 minutes, 30 a
+  day** per member (429 after). Every check is audited (`payout_account.checked`, bank and last 4 only).
+- Lookup refusals are field errors: 400 `fields.accountNumber` ("We couldn't find this account at
+  that bank…", "The bank couldn't confirm this account for payouts…"); 403 for anyone but the owner;
+  409 when this deployment can't check accounts (treat as `lookup` false); 503 the bank check didn't answer.
+- Saving checks the account with the bank **again** and saves the bank's name (`accountName` sent
+  is ignored), `recipientProvider: "bachs"`, `verified: true`. 403 `fields.reauth = "required"`:
+  re-confirm (password: `POST /api/auth/reauth?as=brand { password }`; no password: the provider
+  hand-off, as for other money actions) and save again. Payout requests pause 24 hours after a
+  change (`cooldownUntil`). 5 saves an hour.
+- `lookup` false (no Bachs key): the banks are a short built-in list and the owner types
+  `accountName` exactly as the bank has it (required then).
 
 #### Inbox
 

@@ -17,10 +17,16 @@ export const requestPayoutBody = z.strictObject({ amountMinor: minor, currency: 
 export const payoutAccountBody = z.strictObject({
   country: z.string().regex(/^[A-Z]{2}$/, { error: "Use a 2-letter country code." }),
   currency,
-  bankCode: z.string().regex(/^[A-Za-z0-9-]{2,20}$/, { error: "Choose your bank." }),
+  bankCode: z.string().regex(/^[A-Za-z0-9_-]{2,40}$/, { error: "Choose your bank." }),
   bankName: safeLine({ max: 80 }).pipe(z.string().min(2)),
-  accountName: safeLine({ max: 100 }).pipe(z.string().min(2)),
+  /** Ignored when Yard checks accounts with the bank (Bachs): the bank's name is saved instead. */
+  accountName: safeLine({ max: 100 }).pipe(z.string().min(2)).optional(),
   accountNumber: z.string().regex(/^[0-9]{6,20}$/, { error: "Use the account number, digits only." }),
+})
+
+export const payoutLookupBody = z.strictObject({
+  bankCode: z.string().regex(/^[A-Za-z0-9_-]{2,40}$/, { error: "Choose your bank." }),
+  accountNumber: z.string().regex(/^\d{10}$/, { error: "Enter the 10-digit account number." }),
 })
 
 export const statementQuery = z.strictObject({ currency: currency.optional(), account: z.enum(["brand_pending", "brand_available", "brand_reserve", "brand_payout_hold"]).optional(), before: entryCursor, limit })
