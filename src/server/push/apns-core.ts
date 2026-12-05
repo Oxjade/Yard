@@ -1,18 +1,22 @@
 /**
- * Apple Push Notification service, Live Activity pushes: pure helpers (settings, the provider JWT
- * and its cache, the payload, what an APNs answer means). No database, no network and no
- * "server-only", so `tsx --test` checks them (apns.test.ts). Sending is in apns.ts; when to send is
- * in live-activity.ts.
+ * Apple Push Notification service: pure helpers (settings, the provider JWT and its cache, the
+ * payloads, what an APNs answer means) for the iOS Live Activity pushes and the iOS notifications
+ * (alert pushes). No database, no network and no "server-only", so `tsx --test` checks them
+ * (apns.test.ts). Sending is in apns.ts, over one connection shared by both (apns-shared.ts); when
+ * to send is in live-activity.ts (Live Activity) and index.ts (notifications).
  *
  * Settings (all in /etc/yard.env; the key itself stays a file on the server, never inline):
  *   APNS_KEY_PATH   the .p8 key file (readable by the yard user, mode 600 or 640)
  *   APNS_KEY_ID     the key's 10-character id (Apple Developer › Keys)
  *   APNS_TEAM_ID    the 10-character Team ID
- *   APNS_BUNDLE_ID  the app's bundle id (space.yardstore.app); the topic adds `.push-type.liveactivity`
- *   APNS_ENV        production (default: App Store and TestFlight builds) or development (Xcode builds)
- * Anything missing or unreadable: Live Activity pushes are off (one log line at boot).
+ *   APNS_BUNDLE_ID  the app's bundle id (space.yardstore.app): the topic of notifications; Live
+ *                   Activity pushes add `.push-type.liveactivity`
+ *   APNS_ENV        production (default: App Store and TestFlight builds) or development (Xcode
+ *                   builds), for both kinds of push
+ * Anything missing or unreadable: both are off (one log line each at boot).
  */
 import { createPrivateKey, createSign, type KeyObject } from "node:crypto"
+import type { PushNotice } from "./fcm-core"
 import type { LiveState } from "./live-activity-state"
 
 export type ApnsEnv = "production" | "development"
@@ -26,8 +30,8 @@ export const APNS_ORIGINS: Record<ApnsEnv, string> = { production: "https://api.
 export const liveActivityTopic = (bundleId: string) => `${bundleId}.push-type.liveactivity`
 
 /**
- * Reads the settings. `config` is null when Live Activity pushes are off, and `problem` says why
- * in one line (for the boot log; it never contains the key).
+ * Reads the settings. `config` is null when APNs pushes (Live Activity and notifications) are off,
+ * and `problem` says why in one line (for the boot log; it never contains the key).
  */
 export function readApnsConfig(env: EnvLike, readKey: (path: string) => string): { config: ApnsConfig | null; problem: string | null } {
   const v = (k: string) => env[k]?.trim() || ""
@@ -137,16 +141,31 @@ export function buildLiveActivityPayload(p: LivePush) {
 /** Relevance (which of several Yard activities leads the Dynamic Island): nearer the door ranks higher. */
 export const RELEVANCE: Record<LiveState["step"], number> = { packed: 20, shipped: 40, arrivingSoon: 70, outForDelivery: 100, delivered: 60 }
 
-/** The request headers (besides authorization). Priority 10 = now (counts against Apple's budget), 5 = when convenient. */
-export function apnsHeaders(topic: string, priority: 5 | 10) {
-  return { "apns-push-type": "liveactivity", "apns-topic": topic, "apns-priority": String(priority), "content-type": "application/json" }
+export type ApnsPushType = "liveactivity" | "alert"
+
+/**
+ * How one request differs from the client's default (a Live Activity push on the liveactivity
+ * topic): an alert push names its type, the plain bundle id as topic, and may carry a collapse id.
+ */
+export type ApnsRequest = { pushType?: ApnsPushType; topic?: string; collapseId?: string | null }
+
+/**
+ * The request headers (besides authorization). Priority 10 = now (counts against Apple's budget),
+ * 5 = when convenient. `apns-collapse-id`: a later push with the same id replaces the earlier one.
+ */
+export function apnsHeaders(topic: string, priority: 5 | 10, pushType: ApnsPushType = "liveactivity", collapseId: string | null = null) {
+  return { "apns-push-type": pushType, "apns-topic": topic, "apns-priority": String(priority), ...(collapseId ? { "apns-collapse-id": collapseId } : {}), "content-type": "application/json" }
 }
 
 /* ---------- Answers ---------- */
 
-/** The token will never work again: 410, or 400 BadDeviceToken / DeviceTokenNotForTopic. Delete it. */
+/**
+ * The token will never work again: 410 (Unregistered, ExpiredToken), Unregistered, or 400
+ * BadDeviceToken / DeviceTokenNotForTopic. Delete it (an app that is still installed registers
+ * its token again on its next launch).
+ */
 export function apnsTokenGone(status: number, reason: string | null | undefined) {
-  if (status === 410) return true
+  if (status === 410 || reason === "Unregistered") return true
   return status === 400 && (reason === "BadDeviceToken" || reason === "DeviceTokenNotForTopic")
 }
 
@@ -155,6 +174,94 @@ export const apnsAuthRefused = (status: number, reason: string | null | undefine
 
 /** An ActivityKit push token as the app sends it: hex. */
 export const LIVE_TOKEN_RE = /^[0-9a-f]{32,512}$/i
+/** An APNs device token as the iOS app registers it (POST /api/devices): hex too. */
+export const DEVICE_TOKEN_RE = LIVE_TOKEN_RE
+
+/* ---------- Notifications (alert pushes) ---------- */
+
+/** Apple's limit for a notification's JSON body, in bytes. */
+export const ALERT_PAYLOAD_MAX_BYTES = 4096
+/** Apple's limit for `apns-collapse-id`, in bytes. */
+export const COLLAPSE_ID_MAX_BYTES = 64
+/** Title and body are cut to these many characters first, as on Android (fcm-core.ts). */
+const TITLE_MAX = 120
+const BODY_MAX = 240
+
+const utf8Bytes = (s: string) => Buffer.byteLength(s, "utf8")
+
+/** `s` shortened to `k` characters (code points, so an emoji is never split), the last one "…". */
+function clip(s: string, k: number) {
+  const cps = Array.from(s)
+  if (cps.length <= k) return s
+  return k <= 0 ? "" : `${cps.slice(0, k - 1).join("")}…`
+}
+
+/** The longest clip of `s` whose payload (`size`) fits Apple's limit; "" when none does. */
+function shrinkToFit(s: string, size: (v: string) => number) {
+  let lo = 0
+  let hi = Array.from(s).length - 1
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (size(clip(s, mid)) <= ALERT_PAYLOAD_MAX_BYTES) lo = mid
+    else hi = mid - 1
+  }
+  return clip(s, lo)
+}
+
+/**
+ * The APNs body of an iOS notification: `aps` with the alert, the default sound and `thread-id`
+ * (the kind, so the phone groups notifications of a kind), and at the top level the same keys as
+ * the FCM message's `data`: url, kind, id, plus scope, brandId and link on Studio pushes. They
+ * are what the app reads when the notification is tapped (NotificationsPush.swift › handleTap);
+ * `data` never replaces url, kind, id or aps. Over Apple's 4 KB, the body is shortened (then the
+ * title).
+ */
+export function buildAlertPayload(n: PushNotice) {
+  const extra = Object.fromEntries(Object.entries(n.data ?? {}).filter(([k]) => k !== "aps"))
+  const custom = { ...extra, url: n.url, kind: n.kind, id: n.id }
+  const make = (title: string, body: string) => ({ aps: { alert: { title, body }, sound: "default", "thread-id": n.kind }, ...custom })
+  const size = (title: string, body: string) => utf8Bytes(JSON.stringify(make(title, body)))
+  let title = clip(n.title, TITLE_MAX)
+  let body = clip(n.body, BODY_MAX)
+  if (size(title, body) > ALERT_PAYLOAD_MAX_BYTES) body = shrinkToFit(body, (b) => size(title, b))
+  if (size(title, body) > ALERT_PAYLOAD_MAX_BYTES) title = shrinkToFit(title, (t) => size(t, body))
+  return make(title, body)
+}
+
+/** The notice id as `apns-collapse-id` (a repeat replaces the earlier notification, like FCM's tag), when it fits 64 bytes. */
+export const alertCollapseId = (id: string) => (id && utf8Bytes(id) <= COLLAPSE_ID_MAX_BYTES ? id : null)
+
+/** The request for an alert push: type alert, the plain bundle id as topic (not the liveactivity one), the collapse id. */
+export const alertRequest = (bundleId: string, noticeId: string): ApnsRequest => ({ pushType: "alert", topic: bundleId, collapseId: alertCollapseId(noticeId) })
+
+export type AlertSender = { send(deviceToken: string, payload: unknown, priority: 5 | 10, req: ApnsRequest): Promise<{ status: number; reason: string | null }> }
+
+/**
+ * Sends one notice to these iOS devices, one after another, at priority 10. Returns the ids of the
+ * devices to delete: those whose token APNs reports gone, and those whose token isn't hex (never
+ * sent: it would end up in the request path, and Apple would refuse it anyway). Other failures
+ * go to `warn` and keep the device.
+ */
+export async function sendAlerts(sender: AlertSender, devices: { id: string; token: string }[], n: PushNotice, bundleId: string, warn: (msg: string, e?: unknown) => void): Promise<string[]> {
+  const payload = buildAlertPayload(n)
+  const req = alertRequest(bundleId, n.id)
+  const gone: string[] = []
+  for (const dev of devices) {
+    if (!DEVICE_TOKEN_RE.test(dev.token)) {
+      gone.push(dev.id)
+      continue
+    }
+    try {
+      const a = await sender.send(dev.token, payload, 10, req)
+      if (a.status === 200) continue
+      if (apnsTokenGone(a.status, a.reason)) gone.push(dev.id)
+      else warn(`[yard] push: APNs answered ${a.status} ${a.reason ?? ""} for device ${dev.id}`)
+    } catch (e) {
+      warn(`[yard] push: APNs send to device ${dev.id} failed`, e)
+    }
+  }
+  return gone
+}
 
 /* ---------- When to push ---------- */
 

@@ -103,8 +103,9 @@ export const notificationPreferences = pgTable("notification_preferences", {
 export const PUSH_PLATFORMS = ["android", "ios"] as const
 
 /**
- * A phone that receives push notifications (Firebase Cloud Messaging for Android). One row per
- * token; a token registered by another account is re-pointed to whoever registered it last.
+ * A phone that receives push notifications (Firebase Cloud Messaging for Android; APNs for iOS, whose
+ * token is the APNs device token as hex). One row per token; a token registered by another account
+ * is re-pointed to whoever registered it last.
  */
 export const pushDevices = pgTable(
   "push_devices",

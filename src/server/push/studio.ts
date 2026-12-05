@@ -17,7 +17,7 @@ import { pushConfigured, sendToDevices, type Device, type PushPlatform } from ".
  * topic and who haven't switched the topic off (studio_push_preferences, per member and brand),
  * on their devices registered with `studio: true`. After commit, in the background: a slow or
  * failing push never slows or fails the request. Every send is logged on one line
- * (`[yard] push: studio …`), which is also the record when FCM isn't configured.
+ * (`[yard] push: studio …`), which is also the record when FCM (Android) or APNs (iOS) isn't configured.
  */
 
 export type StudioPushKind = "studio.order" | "studio.message" | "studio.low_stock" | "studio.payout" | "studio.approved" | "studio.test"

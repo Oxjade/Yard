@@ -1,10 +1,11 @@
 /**
  * APNs over HTTP/2 (node:http2, no SDK). One long-lived connection per process, reopened when
- * Apple closes it (GOAWAY, idle, error). No "server-only": apns.test.ts runs it against a local
- * HTTP/2 mock of the APNs endpoint (`origin` is http://127.0.0.1:<port> there).
+ * Apple closes it (GOAWAY, idle, error), shared by Live Activity pushes and notifications
+ * (apns-shared.ts). No "server-only": apns.test.ts runs it against a local HTTP/2 mock of the APNs
+ * endpoint (`origin` is http://127.0.0.1:<port> there).
  */
 import http2 from "node:http2"
-import { apnsAuthRefused, apnsHeaders, ProviderTokenCache, type ApnsConfig } from "./apns-core"
+import { apnsAuthRefused, apnsHeaders, ProviderTokenCache, type ApnsConfig, type ApnsRequest } from "./apns-core"
 
 export type ApnsAnswer = { status: number; reason: string | null; apnsId: string | null }
 
@@ -36,7 +37,7 @@ export class ApnsClient {
     return s
   }
 
-  private once(deviceToken: string, body: string, priority: 5 | 10): Promise<ApnsAnswer> {
+  private once(deviceToken: string, body: string, priority: 5 | 10, r: ApnsRequest): Promise<ApnsAnswer> {
     return new Promise<ApnsAnswer>((resolve, reject) => {
       let s: http2.ClientHttp2Session
       try {
@@ -49,7 +50,7 @@ export class ApnsClient {
         ":method": "POST",
         ":path": `/3/device/${deviceToken}`,
         authorization: `bearer ${this.tokens.get(this.now())}`,
-        ...apnsHeaders(this.config.topic, priority),
+        ...apnsHeaders(r.topic ?? this.config.topic, priority, r.pushType ?? "liveactivity", r.collapseId ?? null),
       })
       req.setTimeout(TIMEOUT_MS, () => req.close(http2.constants.NGHTTP2_CANCEL))
       let status = 0
@@ -80,15 +81,16 @@ export class ApnsClient {
   }
 
   /**
-   * Sends one push. A refused provider token (403 Expired/InvalidProviderToken) is re-signed and
-   * the push retried once.
+   * Sends one push: a Live Activity push on the configured topic, unless `r` says otherwise (an
+   * alert push: type, topic, collapse id). A refused provider token (403 Expired/InvalidProviderToken)
+   * is re-signed and the push retried once.
    */
-  async send(deviceToken: string, payload: unknown, priority: 5 | 10): Promise<ApnsAnswer> {
+  async send(deviceToken: string, payload: unknown, priority: 5 | 10, r: ApnsRequest = {}): Promise<ApnsAnswer> {
     const body = JSON.stringify(payload)
-    let answer = await this.once(deviceToken, body, priority)
+    let answer = await this.once(deviceToken, body, priority, r)
     if (apnsAuthRefused(answer.status, answer.reason)) {
       this.tokens.reset()
-      answer = await this.once(deviceToken, body, priority)
+      answer = await this.once(deviceToken, body, priority, r)
     }
     return answer
   }

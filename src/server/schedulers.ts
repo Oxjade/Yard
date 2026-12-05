@@ -141,6 +141,8 @@ export function startSchedulers() {
   // iOS Live Activities: one boot line saying whether APNs is configured, then an hourly refresh of
   // running activities (progress, "Arriving soon", stale date). Nothing runs while it's off.
   void import("./push/live-activity").then((m) => m.logLiveActivityConfig()).catch((e) => log.error("[yard] Live Activity config check failed", e))
+  // iOS notifications use the same APNs settings: one boot line saying whether they're on.
+  void import("./push").then((m) => m.logIosPushConfig()).catch((e) => log.error("[yard] iOS push config check failed", e))
   every(29 * MIN, HOUR, async () => {
     const { refreshLiveActivities } = await import("./push/live-activity")
     await refreshLiveActivities()

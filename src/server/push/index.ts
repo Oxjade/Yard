@@ -8,6 +8,8 @@ import { getPreferencesMany, type InAppCategory } from "../email/preferences"
 import { newId } from "../ids"
 import { log } from "../log"
 import { yard } from "../state"
+import { sendAlerts } from "./apns-core"
+import { apnsClient, apnsState } from "./apns-shared"
 import { queueStudioMessagePush } from "./studio"
 import { buildAssertion, buildFcmMessage, fcmSendUrl, fcmTokenGone, parseServiceAccount, pushPath, tokenCacheMs, tokenRequestBody, type PushNotice, type ServiceAccount } from "./fcm-core"
 
@@ -23,7 +25,13 @@ import { buildAssertion, buildFcmMessage, fcmSendUrl, fcmTokenGone, parseService
  * Android uses Firebase Cloud Messaging HTTP v1 (free). FCM_SERVICE_ACCOUNT_FILE names the service
  * account JSON on the server (e.g. /etc/yard/fcm-service-account.json, readable by the yard user);
  * the project id comes from that file. Unset or unreadable: pushes are a silent no-op (logged once).
- * iOS devices can register already; they get pushes once a sender is added to SENDERS.
+ *
+ * iOS uses APNs directly (free): alert pushes (topic = APNS_BUNDLE_ID, priority 10) to the APNs
+ * device token the app registered, with the APNs key, connection and provider token the Live
+ * Activity pushes already use (apns-shared.ts; settings in apns-core.ts, docs/DEPLOY.md). The
+ * payload carries the same url / kind / id (and Studio scope / brandId / link) as FCM's `data`
+ * (apns-core.ts › buildAlertPayload). APNs not configured: iOS pushes are a silent no-op (one boot
+ * line, logIosPushConfig). Tokens either service reports gone are deleted.
  */
 export type PushPlatform = (typeof PUSH_PLATFORMS)[number]
 
@@ -156,12 +164,33 @@ const sendFcm: Sender = async (devices, n) => {
   }
 }
 
-/** One sender per platform; a platform without one keeps its devices but gets no pushes yet. */
-const SENDERS: Partial<Record<PushPlatform, Sender>> = { android: sendFcm }
+/* ---------- APNs (iOS) ---------- */
 
-/** Whether a sender is configured for the platform (FCM needs its service account). */
+/** Once at boot (schedulers): one line saying whether iOS notifications are on. */
+export function logIosPushConfig() {
+  const s = apnsState()
+  if (s.config) log.once("push:apns-alert", "info", `[yard] push: iOS notifications on (APNs ${s.config.env}, topic ${s.config.bundleId}, key ${s.config.keyId})`)
+  else log.once("push:apns-alert", "info", `[yard] push: iOS notifications are off (${s.problem})`)
+}
+
+const sendApns: Sender = async (devices, n) => {
+  const { config } = apnsState()
+  const client = apnsClient()
+  if (!config || !client) return
+  const gone = await sendAlerts(client, devices, n, config.bundleId, (m, e) => log.warn(m, e))
+  if (gone.length) {
+    const d = await db()
+    await d.delete(pushDevices).where(inArray(pushDevices.id, gone))
+  }
+}
+
+/** One sender per platform; a platform without one keeps its devices but gets no pushes yet. */
+const SENDERS: Partial<Record<PushPlatform, Sender>> = { android: sendFcm, ios: sendApns }
+
+/** Whether a sender is configured for the platform (FCM needs its service account, APNs its key). */
 export function pushConfigured(platform: PushPlatform) {
   if (platform === "android") return !!fcmConfig().sa
+  if (platform === "ios") return !!apnsState().config
   return !!SENDERS[platform]
 }
 

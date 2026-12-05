@@ -301,25 +301,43 @@ once both are configured: they can still sign up on the website. If Google can't
 request goes ahead (counted as unavailable). To back out: `YARD_APP_ATTEST=monitor` (or `off`) and
 restart.
 
-## iOS Live Activity pushes: APNs (optional)
+## iOS pushes: APNs (notifications and Live Activity; optional)
 
-The iOS app tracks a shipped order on the Lock Screen and in the Dynamic Island (a Live Activity).
-With the settings below the server pushes each delivery change (shipped, in transit, arriving soon,
-out for delivery, delivered, cancelled or returned) straight to Apple, so the activity updates even
-when the app is closed. Without them it is off and the activity updates only when the app refreshes
-the order. Apple charges nothing for APNs; each push is one HTTP/2 request from the server, sent only
-when an order with a running activity changes, plus at most one an hour per running activity.
+One APNs key sends two kinds of push straight to Apple (no Firebase on iOS):
+
+- **Notifications**: every push the Android app gets through FCM (a shopper's in-app notifications,
+  and the Studio pushes for brand members) also goes to the person's iPhones as an APNs alert push
+  (docs/APP.md › Push notifications). Without the settings, iOS phones get no pushes (Android is
+  unaffected) and the in-app notification list still fills.
+- **Live Activity**: the iOS app tracks a shipped order on the Lock Screen and in the Dynamic Island.
+  The server pushes each delivery change (shipped, in transit, arriving soon, out for delivery,
+  delivered, cancelled or returned), so the activity updates even when the app is closed. Without
+  the settings the activity updates only when the app refreshes the order.
+
+Notifications need **no extra setting**: the key set up for the Live Activity below sends them too,
+over the same connection and provider token. Apple charges nothing for APNs; each push is one HTTP/2
+request from the server: one per iPhone per notification (as on Android), and for Live Activities
+only when an order with a running activity changes, plus at most one an hour per running activity.
 
 | Variable | |
 |---|---|
 | `APNS_KEY_PATH` | **path** of the `.p8` key file on the server, e.g. `/etc/yard/apns.p8` (never the key itself) |
 | `APNS_KEY_ID` | the key's 10-character Key ID |
 | `APNS_TEAM_ID` | Apple Developer Team ID (10 characters) |
-| `APNS_BUNDLE_ID` | the iOS bundle id, `space.yardstore.app` (the topic becomes `space.yardstore.app.push-type.liveactivity`) |
-| `APNS_ENV` | `production` (App Store and TestFlight builds; default) or `development` (Xcode debug builds; `api.sandbox.push.apple.com`) |
+| `APNS_BUNDLE_ID` | the iOS bundle id, `space.yardstore.app`: the topic of notifications; Live Activity pushes use `space.yardstore.app.push-type.liveactivity` |
+| `APNS_ENV` | `production` (App Store and TestFlight builds; default) or `development` (Xcode debug builds; `api.sandbox.push.apple.com`). Applies to **both** kinds of push |
 
-Missing or unreadable settings: off, said once in the boot log
-(`[yard] push: iOS Live Activity pushes are off (APNS_KEY_PATH not set); …` or
+`APNS_ENV` must match the builds the server talks to: an Xcode debug build's tokens only work with
+`development`, App Store and TestFlight tokens only with `production`. A token from the other kind of
+build is refused by Apple (`BadDeviceToken`) and deleted; the app registers it again on its next
+launch. So test notifications from an Xcode debug build against a server with `APNS_ENV=development`,
+and keep the live server on `production`. Likewise a wrong `APNS_BUNDLE_ID` makes Apple answer
+`DeviceTokenNotForTopic` and those tokens are deleted until the app registers them again.
+
+Missing or unreadable settings: off, said once each in the boot log
+(`[yard] push: iOS notifications are off (APNS_KEY_PATH not set)` and
+`[yard] push: iOS Live Activity pushes are off (APNS_KEY_PATH not set); …`, or
+`[yard] push: iOS notifications on (APNs production, topic space.yardstore.app, key …)` and
 `[yard] push: iOS Live Activity pushes on (APNs production, topic …, key …)`).
 
 **Once (Apple Developer, then the server):**
@@ -338,11 +356,14 @@ Missing or unreadable settings: off, said once in the boot log
    `APNS_KEY_ID=…`, `APNS_TEAM_ID=…` (Membership details), `APNS_BUNDLE_ID=space.yardstore.app`. Leave
    `APNS_ENV` unset (production) on the live server; a server that only serves Xcode debug builds
    uses `development`.
-5. Check the configuration (above), `sudo systemctl restart yard`, and look for the boot line.
+5. Check the configuration (above), `sudo systemctl restart yard`, and look for the two boot lines.
 
 Admin › Health › Auth failures shows "iOS Live Activity pushes": sent / failed in the last 24 hours
-and how many ended tokens APNs reported gone (those rows are deleted). One key serves every app of
-the team and doesn't expire; if it leaks, revoke it in Keys and repeat steps 2–5.
+and how many ended tokens APNs reported gone (those rows are deleted). Notification pushes are not
+counted there: a refused one is logged (`[yard] push: APNs answered <status> <reason> for device …`),
+and a device token APNs reports gone (410, `Unregistered`, `BadDeviceToken`, `DeviceTokenNotForTopic`)
+is deleted, as FCM's are. One key serves every app of the team and doesn't expire; if it leaks,
+revoke it in Keys and repeat steps 2–5.
 
 ## App links: Admin sign-in in the apps
 

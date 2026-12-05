@@ -1,5 +1,4 @@
 import "server-only"
-import { readFileSync } from "node:fs"
 import { eq } from "drizzle-orm"
 import { afterCommit, db, type Executor } from "../db"
 import { brands, orderRefs } from "../db/schema"
@@ -7,8 +6,7 @@ import { orderStates } from "../db/schema/orders-v3"
 import { log } from "../log"
 import { countEvent } from "../monitoring/minutes"
 import { yard } from "../state"
-import { ApnsClient } from "./apns"
-import { readApnsConfig, type ApnsConfig } from "./apns-core"
+import { apnsClient, apnsState as apns } from "./apns-shared"
 import { ordersWithTokens, startTokensFor, updateTokensFor, type Db, type TokenRow } from "./live-activity-db"
 import { pushToTokens, type OrderSnapshot, type SendHooks } from "./live-activity-send"
 import { liveActivityFor } from "./live-activity-state"
@@ -30,16 +28,6 @@ import { liveActivityFor } from "./live-activity-state"
  * Counted for Admin › Health: live_activity.sent / .failed / .removed.
  */
 
-type State = { config: ApnsConfig | null; problem: string | null; client?: ApnsClient }
-
-function apns(): State {
-  const slots = (yard.slots ??= {})
-  return (slots.apnsLive ??= (() => {
-    const r = readApnsConfig(process.env, (p) => readFileSync(p, "utf8"))
-    return { config: r.config, problem: r.problem }
-  })()) as State
-}
-
 /** Once at boot (schedulers): one line saying whether Live Activity pushes are on. */
 export function logLiveActivityConfig() {
   const s = apns()
@@ -48,10 +36,6 @@ export function logLiveActivityConfig() {
 }
 
 export const liveActivityPushConfigured = () => !!apns().config
-
-function client(s: State & { config: ApnsConfig }) {
-  return (s.client ??= new ApnsClient(s.config))
-}
 
 /* ---------- The order as the app sees it ---------- */
 
@@ -88,9 +72,8 @@ type Opts = { mayStart?: boolean; refresh?: boolean }
 
 /** Pushes this order's current state to its activities (and may start one). Callers catch and log. */
 export async function pushOrderActivity(orderRefId: string, opts: Opts = {}) {
-  const s = apns()
-  if (!s.config) return { sent: 0 }
-  const cfg = s as State & { config: ApnsConfig }
+  const sender = apnsClient()
+  if (!sender) return { sent: 0 }
   const ex = await db()
   const d = ex as unknown as Db
   const tokens = await updateTokensFor(d, orderRefId)
@@ -108,7 +91,7 @@ export async function pushOrderActivity(orderRefId: string, opts: Opts = {}) {
   const { destTimeZone } = await import("../shipping/quote")
   const fallbackTz = destTimeZone(snap.shipToCountry)
   const hooks: SendHooks = { count: (e) => countEvent(e), warn: (m, e) => log.warn(m, e) }
-  const r = await pushToTokens(d, client(cfg), hooks, { tokens, starts, snap, fallbackTz, now, refresh: !!opts.refresh })
+  const r = await pushToTokens(d, sender, hooks, { tokens, starts, snap, fallbackTz, now, refresh: !!opts.refresh })
   return { sent: r.sent }
 }
 

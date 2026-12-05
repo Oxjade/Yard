@@ -5,7 +5,12 @@ import type { AddressInfo } from "node:net"
 import { after, before, describe, it } from "node:test"
 import { ApnsClient } from "./apns"
 import {
+  ALERT_PAYLOAD_MAX_BYTES,
+  alertCollapseId,
+  alertRequest,
+  apnsHeaders,
   apnsTokenGone,
+  buildAlertPayload,
   buildLiveActivityPayload,
   buildProviderToken,
   contentState,
@@ -15,10 +20,12 @@ import {
   pushDecision,
   readApnsConfig,
   REFERENCE_DATE_UNIX,
+  sendAlerts,
+  type ApnsRequest,
 } from "./apns-core"
 
 /*
- * APNs Live Activity sender (apns-core.ts, apns.ts). Apple's servers can't be reached with real keys
+ * APNs Live Activity and notification (alert) senders (apns-core.ts, apns.ts). Apple's servers can't be reached with real keys
  * from CI, so the HTTP/2 sender runs against a local HTTP/2 mock of the APNs endpoint (h2c on
  * 127.0.0.1) that checks the headers and answers like APNs does.
  */
@@ -152,6 +159,152 @@ describe("Payload (matches YardOrderActivityAttributes.ContentState's Codable)",
   })
 })
 
+describe("Notifications (alert pushes, matching NotificationsPush.swift's tap handling)", () => {
+  const bytes = (p: unknown) => Buffer.byteLength(JSON.stringify(p), "utf8")
+
+  it("a shopper notice: aps alert, default sound, thread-id = kind; url, kind, id at the top level", () => {
+    const p = buildAlertPayload({ id: "nt_1", kind: "delivery_update", title: "Shipped", body: "Arrives soon.", url: "/orders/abc" })
+    assert.deepEqual(p, {
+      aps: { alert: { title: "Shipped", body: "Arrives soon." }, sound: "default", "thread-id": "delivery_update" },
+      url: "/orders/abc",
+      kind: "delivery_update",
+      id: "nt_1",
+    })
+    assert.equal("scope" in p, false)
+  })
+
+  it("a Studio notice adds scope, brandId and link; data never replaces url, kind, id or aps", () => {
+    const p = buildAlertPayload({
+      id: "studio.order:mo_1",
+      kind: "studio.order",
+      title: "New order 🎉 ₦45,000",
+      body: "₦45,000, Candle (Large)",
+      url: "/studio/orders/mo_1",
+      data: { scope: "studio", brandId: "b_1", link: "yard://studio/orders/mo_1", url: "/evil", aps: "x" },
+    })
+    assert.deepEqual(p, {
+      aps: { alert: { title: "New order 🎉 ₦45,000", body: "₦45,000, Candle (Large)" }, sound: "default", "thread-id": "studio.order" },
+      scope: "studio",
+      brandId: "b_1",
+      link: "yard://studio/orders/mo_1",
+      url: "/studio/orders/mo_1",
+      kind: "studio.order",
+      id: "studio.order:mo_1",
+    })
+  })
+
+  it("title and body are cut as on Android (120 / 240 characters), never splitting an emoji", () => {
+    const p = buildAlertPayload({ id: "x", kind: "k", title: "t".repeat(500), body: "🎉".repeat(500), url: "/" })
+    assert.equal(p.aps.alert.title, `${"t".repeat(119)}…`)
+    assert.equal(Array.from(p.aps.alert.body).length, 240)
+    assert.ok(p.aps.alert.body.endsWith("🎉…"))
+    assert.doesNotMatch(JSON.stringify(p), /\\ud[89a-f]/i) // no lone surrogate
+  })
+
+  it("stays within Apple's 4 KB: the body is shortened first, then the title", () => {
+    const longUrl = `/search?q=${"a".repeat(3700)}`
+    const p = buildAlertPayload({ id: "nt_1", kind: "k", title: "Title", body: "\u0001".repeat(240), url: longUrl })
+    assert.ok(bytes(p) <= ALERT_PAYLOAD_MAX_BYTES, `${bytes(p)} bytes`)
+    assert.equal(p.aps.alert.title, "Title")
+    assert.ok(p.aps.alert.body.endsWith("…") && p.aps.alert.body.length < 240)
+    assert.equal(p.url, longUrl)
+    // Room for ~50 bytes of text: the body goes entirely, the title is shortened.
+    const bare = bytes(buildAlertPayload({ id: "nt_1", kind: "k", title: "", body: "", url: "/" }))
+    const tight = buildAlertPayload({ id: "nt_1", kind: "k", title: "é".repeat(120), body: "b".repeat(240), url: `/${"a".repeat(ALERT_PAYLOAD_MAX_BYTES - bare - 50)}` })
+    assert.ok(bytes(tight) <= ALERT_PAYLOAD_MAX_BYTES, `${bytes(tight)} bytes`)
+    assert.ok(bytes(tight) > ALERT_PAYLOAD_MAX_BYTES - 4, "the title keeps as much as fits")
+    assert.equal(tight.aps.alert.body, "")
+    assert.ok(tight.aps.alert.title.endsWith("…") && tight.aps.alert.title.length < 120)
+    // Exactly at the limit is kept as it is.
+    const base = buildAlertPayload({ id: "i", kind: "k", title: "T", body: "", url: "/" })
+    const exact = buildAlertPayload({ id: "i", kind: "k", title: "T", body: "", url: `/${"u".repeat(ALERT_PAYLOAD_MAX_BYTES - bytes(base))}` })
+    assert.equal(bytes(exact), ALERT_PAYLOAD_MAX_BYTES)
+  })
+
+  it("apns-collapse-id is the notice id when it fits 64 bytes", () => {
+    assert.equal(alertCollapseId("nt_01HZX"), "nt_01HZX")
+    assert.equal(alertCollapseId("a".repeat(64)), "a".repeat(64))
+    assert.equal(alertCollapseId("a".repeat(65)), null)
+    assert.equal(alertCollapseId("é".repeat(33)), null) // 66 bytes
+    assert.equal(alertCollapseId(""), null)
+  })
+
+  it("an alert request: push type alert, the plain bundle id as topic, priority 10 headers", () => {
+    const r = alertRequest("space.yardstore.app", "studio.order:mo_1")
+    assert.deepEqual(r, { pushType: "alert", topic: "space.yardstore.app", collapseId: "studio.order:mo_1" })
+    assert.deepEqual(apnsHeaders(r.topic!, 10, r.pushType, r.collapseId), {
+      "apns-push-type": "alert",
+      "apns-topic": "space.yardstore.app",
+      "apns-priority": "10",
+      "apns-collapse-id": "studio.order:mo_1",
+      "content-type": "application/json",
+    })
+    assert.equal(alertRequest("space.yardstore.app", "x".repeat(120)).collapseId, null)
+    // Live Activity headers are unchanged: liveactivity type, no collapse id.
+    assert.deepEqual(apnsHeaders("t.push-type.liveactivity", 5), { "apns-push-type": "liveactivity", "apns-topic": "t.push-type.liveactivity", "apns-priority": "5", "content-type": "application/json" })
+  })
+
+  it("gone tokens: 410 (Unregistered, ExpiredToken), Unregistered, BadDeviceToken, DeviceTokenNotForTopic; not auth, size, throttle or server errors", () => {
+    assert.equal(apnsTokenGone(410, "Unregistered"), true)
+    assert.equal(apnsTokenGone(410, "ExpiredToken"), true)
+    assert.equal(apnsTokenGone(410, null), true)
+    assert.equal(apnsTokenGone(400, "Unregistered"), true)
+    assert.equal(apnsTokenGone(400, "BadDeviceToken"), true)
+    assert.equal(apnsTokenGone(400, "DeviceTokenNotForTopic"), true)
+    assert.equal(apnsTokenGone(400, "TopicDisallowed"), false)
+    assert.equal(apnsTokenGone(403, "InvalidProviderToken"), false)
+    assert.equal(apnsTokenGone(413, "PayloadTooLarge"), false)
+    assert.equal(apnsTokenGone(429, "TooManyRequests"), false)
+    assert.equal(apnsTokenGone(500, "InternalServerError"), false)
+    assert.equal(apnsTokenGone(503, "ServiceUnavailable"), false)
+  })
+
+  it("sendAlerts: returns the devices to delete (gone, or a token that isn't hex and is never sent); other failures only warn", async () => {
+    const hex = (c: string) => c.repeat(64)
+    const answers: Record<string, { status: number; reason: string | null } | "throw"> = {
+      [hex("a")]: { status: 200, reason: null },
+      [hex("b")]: { status: 410, reason: "Unregistered" },
+      [hex("c")]: { status: 400, reason: "BadDeviceToken" },
+      [hex("d")]: { status: 400, reason: "DeviceTokenNotForTopic" },
+      [hex("e")]: { status: 500, reason: "InternalServerError" },
+      [hex("f")]: "throw",
+    }
+    const sent: { token: string; payload: unknown; priority: number; req: ApnsRequest }[] = []
+    const sender = {
+      async send(token: string, payload: unknown, priority: 5 | 10, req: ApnsRequest) {
+        sent.push({ token, payload, priority, req })
+        const a = answers[token]
+        if (a === "throw") throw new Error("socket hang up")
+        return a!
+      },
+    }
+    const warned: string[] = []
+    const devices = [
+      { id: "pd_ok", token: hex("a") },
+      { id: "pd_410", token: hex("b") },
+      { id: "pd_bad", token: hex("c") },
+      { id: "pd_topic", token: hex("d") },
+      { id: "pd_500", token: hex("e") },
+      { id: "pd_throw", token: hex("f") },
+      { id: "pd_fcm", token: "fcm-token:APA91b/../x" },
+    ]
+    const notice = { id: "nt_1", kind: "delivery_update", title: "Shipped", body: "Arrives soon.", url: "/orders/abc" }
+    const gone = await sendAlerts(sender, devices, notice, "space.yardstore.app", (m) => warned.push(m))
+    assert.deepEqual(gone, ["pd_410", "pd_bad", "pd_topic", "pd_fcm"])
+    assert.equal(sent.length, 6)
+    assert.ok(!sent.some((x) => x.token.includes("/")))
+    for (const x of sent) {
+      assert.equal(x.priority, 10)
+      assert.deepEqual(x.req, { pushType: "alert", topic: "space.yardstore.app", collapseId: "nt_1" })
+      assert.deepEqual(x.payload, buildAlertPayload(notice))
+    }
+    assert.equal(warned.length, 2)
+    assert.match(warned[0]!, /500 InternalServerError for device pd_500/)
+    assert.match(warned[1]!, /pd_throw failed/)
+    assert.deepEqual(await sendAlerts(sender, [{ id: "pd_fcm", token: "not hex" }], notice, "b", () => {}), ["pd_fcm"])
+  })
+})
+
 describe("HTTP/2 sender against a local APNs mock", () => {
   type Seen = { headers: http2.IncomingHttpHeaders; body: string }
   const seen: Seen[] = []
@@ -197,6 +350,7 @@ describe("HTTP/2 sender against a local APNs mock", () => {
     assert.equal(h["apns-push-type"], "liveactivity")
     assert.equal(h["apns-topic"], "space.yardstore.app.push-type.liveactivity")
     assert.equal(h["apns-priority"], "10")
+    assert.equal(h["apns-collapse-id"], undefined)
     const auth = String(h.authorization)
     assert.match(auth, /^bearer [\w-]+\.[\w-]+\.[\w-]+$/)
     assert.equal(verifyJwt(auth.slice(7)), true)
@@ -205,6 +359,29 @@ describe("HTTP/2 sender against a local APNs mock", () => {
     await c.send(TOKEN, payload, 5)
     assert.equal(seen[1]!.headers.authorization, h.authorization)
     assert.equal(seen[1]!.headers["apns-priority"], "5")
+    c.close()
+  })
+
+  it("an alert push on the same client: type alert, the bundle id topic, collapse id, priority 10", async () => {
+    seen.length = 0
+    answer = () => ({ status: 200 })
+    const c = track(new ApnsClient({ ...CONF, origin, topic: "space.yardstore.app.push-type.liveactivity" }))
+    const notice = { id: "studio.order:mo_1", kind: "studio.order", title: "New order", body: "₦45,000, Candle", url: "/studio/orders/mo_1", data: { scope: "studio", brandId: "b_1", link: "yard://studio/orders/mo_1" } }
+    const a = await c.send(TOKEN, buildAlertPayload(notice), 10, alertRequest("space.yardstore.app", notice.id))
+    assert.equal(a.status, 200)
+    const h = seen[0]!.headers
+    assert.equal(h[":path"], `/3/device/${TOKEN}`)
+    assert.equal(h["apns-push-type"], "alert")
+    assert.equal(h["apns-topic"], "space.yardstore.app")
+    assert.equal(h["apns-priority"], "10")
+    assert.equal(h["apns-collapse-id"], "studio.order:mo_1")
+    assert.deepEqual(JSON.parse(seen[0]!.body), buildAlertPayload(notice))
+    // A Live Activity push afterwards still goes out with its own type and topic.
+    await c.send(TOKEN, payload, 5)
+    assert.equal(seen[1]!.headers["apns-push-type"], "liveactivity")
+    assert.equal(seen[1]!.headers["apns-topic"], "space.yardstore.app.push-type.liveactivity")
+    assert.equal(seen[1]!.headers["apns-collapse-id"], undefined)
+    assert.equal(seen[1]!.headers.authorization, h.authorization)
     c.close()
   })
 

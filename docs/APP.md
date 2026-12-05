@@ -441,9 +441,12 @@ the Yard app. Update the app and try again." Show it like any other form error.
 - Both need the app's shopper session, or a brand member's session; 401 without one; 400 on bad input.
 
 Every in-app notification for a shopper (src/server/notify.ts, src/server/email/inapp.ts) is also
-pushed after commit to that shopper's Android devices, in the background (src/server/push). Brand
-pushes go only to devices registered with `studio: true` (see "Studio in the app › Push for brands");
-admin notifications are not pushed. Optional categories follow the in-app preference. The FCM message:
+pushed after commit to that shopper's Android and iOS devices, in the background (src/server/push):
+a slow or failing push never slows or fails the request. Brand pushes go only to devices registered
+with `studio: true` (see "Studio in the app › Push for brands"); admin notifications are not pushed.
+Optional categories follow the in-app preference.
+
+**Android** gets the FCM message:
 
 ```json
 { "token": "…", "notification": { "title": "…", "body": "…" },
@@ -452,6 +455,28 @@ admin notifications are not pushed. Optional categories follow the in-app prefer
 ```
 
 A token FCM reports as gone (404, UNREGISTERED, INVALID_ARGUMENT) is deleted.
+
+**iOS** gets an APNs alert push sent straight to Apple (no Firebase), to the APNs device token (hex)
+the app registered: `POST https://api.push.apple.com/3/device/<token>` (sandbox host with
+`APNS_ENV=development`), HTTP/2, `authorization: bearer <ES256 JWT>` (the same key, connection and
+token as the Live Activity pushes below), `apns-push-type: alert`, `apns-topic: space.yardstore.app`
+(the plain bundle id), `apns-priority: 10`, and `apns-collapse-id: <notification id>` when the id
+fits Apple's 64 bytes (a repeat replaces the earlier notification, like Android's `tag`). Body:
+
+```json
+{ "aps": { "alert": { "title": "…", "body": "…" }, "sound": "default", "thread-id": "<notification category>" },
+  "url": "/orders/abc", "kind": "<notification category>", "id": "<notification id>" }
+```
+
+The FCM `data` keys sit at the top level, so the app reads them from `userInfo` when the notification
+is tapped (`NotificationsPush.swift` › `handleTap`: `scope == "studio"` → `link` and `brandId`;
+otherwise `url`, or `href` when present). `thread-id` groups a kind together in Notification Center.
+Title and body are cut to 120 and 240 characters as on Android; a payload that would still be over
+Apple's 4 KB has its body (then its title) shortened. A token APNs answers 410, `Unregistered`,
+`BadDeviceToken` or `DeviceTokenNotForTopic` is deleted (the app registers its token again on its
+next launch). With APNs not configured, iOS pushes are a silent no-op (one boot line). Settings:
+docs/DEPLOY.md › iOS pushes: APNs. Code: `src/server/push/apns-core.ts` (`buildAlertPayload`,
+`sendAlerts`), `apns.ts`, `apns-shared.ts`, `index.ts`.
 
 ## Live Activity push (iOS)
 
@@ -498,7 +523,7 @@ it: keys `step` (`packed`, `shipped`, `outForDelivery`, `arrivingSoon`, `deliver
 (omitted when unknown), `progress` (0…1), `statusLine`. ActivityKit decodes it with the default
 strategies, so `etaDate` is a **Date's default encoding: seconds since 2001-01-01** (Unix − 978307200;
 `817070400` is 2026-11-22 20:00 UTC). `timestamp`, `stale-date` and `dismissal-date` are Unix seconds
-(APNs). Settings: docs/DEPLOY.md › iOS Live Activity pushes. Code: `src/server/push/apns-core.ts`,
+(APNs). Settings: docs/DEPLOY.md › iOS pushes: APNs. Code: `src/server/push/apns-core.ts`,
 `apns.ts`, `live-activity*.ts`; table `live_activity_tokens` (migration `0038_live_activity_tokens`).
 
 ## Shop: price filter
@@ -552,7 +577,10 @@ Response (the existing shape plus `priceRange`):
 
 - `FCM_SERVICE_ACCOUNT_FILE`: path to the Firebase service-account JSON on the server (e.g.
   `/etc/yard/fcm-service-account.json`, mode 640 root:yard). The project id is read from it. Unset or
-  unreadable: pushes are off (logged once). Never commit the key.
+  unreadable: Android pushes are off (logged once). Never commit the key.
+- `APNS_KEY_PATH`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_ENV`: the APNs key that sends
+  both the iOS notifications and the Live Activity pushes (docs/DEPLOY.md › iOS pushes: APNs). Unset
+  or unreadable: both are off (one boot line each).
 - `YARD_ANDROID_CERT_SHA256`: comma-separated SHA-256 signing-certificate fingerprints (`AA:BB:…`,
   32 bytes), served at `/.well-known/assetlinks.json` (public, cached 1 h) for `space.yardstore.app`.
   Put the **Play App Signing** key's fingerprint (Play Console › your app › Test and release › Setup ›
@@ -1299,7 +1327,7 @@ Who gets what (active members of the brand, never Yard staff), unless they switc
 The order body is the order total, the first item with its option values in brackets (none for a
 product without options), "×n" for several units, and "and N more" for more items.
 
-FCM message (Android; same `data` for iOS once its sender is on):
+FCM message (Android):
 
 ```json
 { "token": "…", "notification": { "title": "New order 🎉 ₦45,000", "body": "₦45,000, Candle (Large)" },
@@ -1308,11 +1336,20 @@ FCM message (Android; same `data` for iOS once its sender is on):
   "android": { "priority": "high", "notification": { "channel_id": "yard_updates", "color": "#F5FF00", "tag": "studio.order:mo_…" } } }
 ```
 
+APNs body (iOS; `apns-push-type: alert`, `apns-collapse-id: studio.order:mo_…`, see "Push
+notifications"), the same keys at the top level:
+
+```json
+{ "aps": { "alert": { "title": "New order 🎉 ₦45,000", "body": "₦45,000, Candle (Large)" }, "sound": "default", "thread-id": "studio.order" },
+  "scope": "studio", "brandId": "b_…", "link": "yard://studio/orders/mo_…",
+  "url": "/studio/orders/mo_…", "kind": "studio.order", "id": "studio.order:mo_…" }
+```
+
 On tap: `data.scope == "studio"` → if the brand session isn't open on `data.brandId`, call
 `POST /api/studio/session/switch { brandId }` first, then open `data.link` in Studio mode. A shopper
 push has no `scope` (handle as before). `id` names the event, so a repeat replaces the earlier
-notification (`tag`). Every Studio push is also written to the server log as one line
-(`[yard] push: studio <kind> brand=<id> key=<…> users=<n> devices=<n> title="…"`).
+notification (`tag` on Android, `apns-collapse-id` on iOS). Every Studio push is also written to the
+server log as one line (`[yard] push: studio <kind> brand=<id> key=<…> users=<n> devices=<n> title="…"`).
 
 **Deep links** the app handles in Studio mode: `yard://studio` (home), `yard://studio/orders`,
 `yard://studio/orders/{orderId}`, `yard://studio/inbox`, `yard://studio/inbox/{conversationId}`,
