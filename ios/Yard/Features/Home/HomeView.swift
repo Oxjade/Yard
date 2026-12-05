@@ -4,21 +4,29 @@ import SwiftUI
 /// ("For you", "Following" when signed in, then every category with pieces), and an infinite
 /// two-column masonry of products mixed with brand and drop tiles.
 ///
-/// Endpoints: GET /api/catalog/categories, /api/catalog/products, /api/catalog/brands
-/// (sort=new; founding=1), /api/drops?phase=live|upcoming, /api/follows (via FollowStore),
-/// /api/notifications?as=shopper and /api/inbox/unread (badges, signed in only).
+/// The visible tab comes back fresh (to the top, new For you order, seen pieces lower) when Home
+/// is tapped again while its feed is showing, and when the app returns to the foreground with a
+/// feed that loaded 15 minutes ago or more.
+///
+/// Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed=,
+/// else sort=new), /api/catalog/brands (sort=new; founding=1), /api/drops?phase=live|upcoming,
+/// /api/follows (via FollowStore), /api/notifications?as=shopper and /api/inbox/unread (badges,
+/// signed in only).
 @MainActor
 struct HomeView: View {
     init() {}
 
     @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var selectedTabId: String = HomeTab.forYou.id
     @State private var categories: [HomeCategory] = []
     @State private var cache = HomeFeedCache()
     @State private var unreadNotifications: Int = 0
     @State private var unreadConversations: Int = 0
+    /// Bumped to send the visible feed back to the top with a fresh load.
+    @State private var freshRequest: Int = 0
 
     private var tabs: [HomeTab] {
         var list: [HomeTab] = [.forYou]
@@ -33,7 +41,7 @@ struct HomeView: View {
 
     var body: some View {
         let tab = selectedTab
-        HomeFeedView(model: cache.model(for: tab))
+        HomeFeedView(model: cache.model(for: tab), freshRequest: freshRequest)
             .id(tab.id)
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .background(Color.yard.bg.ignoresSafeArea())
@@ -45,6 +53,22 @@ struct HomeView: View {
                     selectedTabId = HomeTab.forYou.id
                 }
                 cache.drop(HomeTab.following.id)
+            }
+            .onChange(of: router.reselectCount) { _, _ in
+                // Home tapped again while its feed was showing (not when it only popped back).
+                if router.selectedTab == .home && router.reselectedAtRoot {
+                    freshRequest += 1
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    // Back after 15 minutes or more: the visible tab starts over, fresh.
+                    if cache.model(for: selectedTab).isStale(now: Date()) {
+                        freshRequest += 1
+                    }
+                } else {
+                    HomeSeenStore.shared.flush()
+                }
             }
     }
 
@@ -192,13 +216,24 @@ struct HomeTabStrip: View {
 
 // MARK: - Feed
 
-/// One tab's feed: skeleton, error, empty, or the masonry with infinite scroll.
+/// One tab's feed: skeleton, error, empty, or the masonry with infinite scroll. A change of
+/// `freshRequest` scrolls to the top and reloads; the feed on screen stays until the new one
+/// cross-fades in.
 @MainActor
 struct HomeFeedView: View {
     let model: HomeFeedModel
+    let freshRequest: Int
+
+    init(model: HomeFeedModel, freshRequest: Int = 0) {
+        self.model = model
+        self.freshRequest = freshRequest
+    }
 
     @Environment(FollowStore.self) private var follows
     @Environment(Router.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let topAnchor: String = "home-feed-top"
 
     private var followIds: [String] { follows.items.map(\.brandId) }
     private var isFollowing: Bool {
@@ -207,8 +242,21 @@ struct HomeFeedView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            feedScroll
+                .onChange(of: freshRequest) { _, _ in
+                    withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
+                        proxy.scrollTo(HomeFeedView.topAnchor, anchor: .top)
+                    }
+                    Task { @MainActor in await refreshFresh() }
+                }
+        }
+    }
+
+    private var feedScroll: some View {
         ScrollView {
             TabPillScrollSensor()
+                .id(HomeFeedView.topAnchor)
             VStack(spacing: Spacing.l) {
                 content
                     .yardCrossfade(model.phase)
@@ -229,6 +277,13 @@ struct HomeFeedView: View {
                 await model.loadIfNeeded(followIds: followIds)
             }
         }
+    }
+
+    /// Re-tap Home / back after 15 minutes. Following waits for the follows to load, as its
+    /// first load does.
+    private func refreshFresh() async {
+        if isFollowing && !follows.hasLoaded { return }
+        await model.refresh(followIds: followIds)
     }
 
     /// Only the Following tab reloads when follows change.
@@ -257,7 +312,13 @@ struct HomeFeedView: View {
                         .padding(.bottom, Spacing.s)
                 }
                 if !model.items.isEmpty {
-                    grid
+                    // A refresh's new feed cross-fades over the old one (new identity per load).
+                    ZStack(alignment: .top) {
+                        grid
+                            .id(model.feedVersion)
+                            .transition(.opacity)
+                    }
+                    .yardCrossfade(model.feedVersion)
                 }
                 footer
             }
@@ -270,6 +331,7 @@ struct HomeFeedView: View {
         return MasonryGrid(items, spacing: Spacing.gridGap, extraHeight: 0, heightRatio: { $0.heightRatio }) { item in
             tile(item)
                 .onAppear {
+                    model.markSeen(item)
                     if item.id == lastId {
                         Task { @MainActor in await model.loadMore() }
                     }

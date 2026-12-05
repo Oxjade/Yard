@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -234,6 +235,19 @@ class Router {
     var isTabPillCollapsed: Boolean by mutableStateOf(false)
     /** Force-hide the floating pill (e.g. a full-screen composer). Reset it when you leave. */
     var isTabPillSuppressed: Boolean by mutableStateOf(false)
+    /**
+     * Bumped each time the already-selected tab is tapped again (`select` on the current tab), so a
+     * tab root can react (Home: back to the top with a fresh feed). `selectedTab` doesn't change
+     * then. Mirrors iOS `reselectCount`.
+     */
+    var reselectCount: Int by mutableIntStateOf(0)
+        private set
+    /**
+     * Whether that re-tap found the tab already at its root (nothing to pop). Home refreshes its
+     * feed only then; a re-tap from a pushed screen just goes back to the feed.
+     */
+    var reselectedAtRoot: Boolean = true
+        private set
 
     private val depths = mutableStateMapOf<AppTab, Int>()
     private val controllers = mutableMapOf<AppTab, NavHostController>()
@@ -278,9 +292,15 @@ class Router {
         }
     }
 
-    /** Selects a tab; selecting the current tab pops it to root. */
+    /** Selects a tab; selecting the current tab pops it to root (and bumps [reselectCount]). */
     fun select(tab: AppTab) {
-        if (tab == selectedTab) popToRoot(tab) else selectedTab = tab
+        if (tab == selectedTab) {
+            reselectedAtRoot = depth(tab) == 0
+            popToRoot(tab)
+            reselectCount += 1
+        } else {
+            selectedTab = tab
+        }
         isTabPillCollapsed = false
     }
 

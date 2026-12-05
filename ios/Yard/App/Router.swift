@@ -251,6 +251,9 @@ final class Router {
     /// Bumped each time the already-selected tab is tapped again (`select` on the current tab),
     /// so a tab root can react (e.g. Search focuses its field). `selectedTab` doesn't change then.
     private(set) var reselectCount: Int = 0
+    /// Whether that re-tap found the tab already at its root (nothing to pop). Home refreshes its
+    /// feed only then; a re-tap from a pushed screen just goes back to the feed as it was.
+    private(set) var reselectedAtRoot: Bool = true
 
     init() {}
 
@@ -287,6 +290,7 @@ final class Router {
     /// Selects a tab; selecting the current tab pops it to root.
     func select(_ tab: AppTab) {
         if tab == selectedTab {
+            reselectedAtRoot = depth == 0
             popToRoot(tab)
             reselectCount += 1
         } else {

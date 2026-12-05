@@ -3,13 +3,23 @@ import Observation
 
 /// Loads and pages one Home tab's feed.
 ///
-/// - For you: GET /api/catalog/products?sort=new&limit=24&offset= (paged by `nextOffset`), mixed
-///   with brand tiles (GET /api/catalog/brands?sort=new&limit=24) and drop tiles
-///   (GET /api/drops?phase=live&limit=8 and ?phase=upcoming&limit=8, as the site's Discover band),
-///   plus the founding-brands row (GET /api/catalog/brands?founding=1&limit=8).
+/// - For you: GET /api/catalog/products?sort=fresh&seed=<n>&limit=24&offset= (paged by
+///   `nextOffset`), mixed with brand tiles (GET /api/catalog/brands?sort=new&limit=24, shuffled on
+///   the device with the same seed) and drop tiles (GET /api/drops?phase=live&limit=8 and
+///   ?phase=upcoming&limit=8, as the site's Discover band), plus the founding-brands row
+///   (GET /api/catalog/brands?founding=1&limit=8). Every refresh picks a new random seed (the
+///   server gives the same full order for the same seed, so paging keeps it). An older server
+///   answers 400 to `sort=fresh`: that request is retried with `sort=new`, and the rest of the
+///   session stays on `sort=new`.
 /// - Following: like the site's LiveFollowingFeed: the newest 6 pieces of each followed brand
 ///   (first 24 follows), newest first.
 /// - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
+///
+/// For you and category pages put pieces the shopper hasn't seen first (`HomeSeenStore`: tiles
+/// that appeared in the last 3 days), each page on its own, so pages on screen never move.
+/// `lastLoadedAt` (any network load: first page or next) lets the view refresh a feed that is
+/// 15 minutes old when the app comes back; `feedVersion` changes when a refresh replaces the
+/// feed, so the view cross-fades the old feed into the new one.
 @Observable
 @MainActor
 final class HomeFeedModel {
@@ -37,8 +47,23 @@ final class HomeFeedModel {
     /// Follow ids the Following feed was built from (rebuild when they change).
     private(set) var builtForFollowIds: Set<String> = []
 
-    /// Bumped by every refresh, so a next page fetched for the old feed is dropped.
+    /// Bumped each time a refresh replaces the feed (not when a page is appended).
+    private(set) var feedVersion: Int = 0
+    /// When the feed last loaded from the network (a refresh or a next page).
+    @ObservationIgnored private(set) var lastLoadedAt: Date? = nil
+    /// For you: the seed of the current order (new on every refresh; paging keeps it).
+    @ObservationIgnored private(set) var seed: Int = 0
+
+    /// Bumped by every refresh, so a next page fetched for the old feed is dropped (and a
+    /// refresh overtaken by a newer one doesn't overwrite it).
     @ObservationIgnored private var generation: Int = 0
+
+    private let seenStore: HomeSeenStore
+    private let makeSeed: () -> Int
+
+    /// Set when the server answered 400 to `sort=fresh` (an older server): For you uses
+    /// `sort=new` for the rest of the session.
+    static var freshSortUnsupported: Bool = false
 
     private static let pageSize: Int = 24
     private static let perBrand: Int = 6
@@ -46,6 +71,15 @@ final class HomeFeedModel {
 
     init(tab: HomeTab) {
         self.tab = tab
+        self.seenStore = HomeSeenStore.shared
+        self.makeSeed = HomeFeedOrder.randomSeed
+    }
+
+    /// Tests: a seen record and seeds of their own.
+    init(tab: HomeTab, seen: HomeSeenStore, makeSeed: @escaping () -> Int) {
+        self.tab = tab
+        self.seenStore = seen
+        self.makeSeed = makeSeed
     }
 
     var hasMore: Bool {
@@ -55,33 +89,55 @@ final class HomeFeedModel {
         }
     }
 
+    /// Whether the feed is 15 minutes old or more (refresh it when the app comes back).
+    func isStale(now: Date) -> Bool {
+        HomeFeedOrder.isStale(loadedAt: lastLoadedAt, now: now)
+    }
+
+    /// A tile appeared on screen: its piece counts as seen (moves down in later pages).
+    func markSeen(_ item: HomeFeedItem) {
+        if case .product(let product) = item {
+            seenStore.markSeen(product.id)
+        }
+    }
+
     /// First load (no-op when already loaded).
     func loadIfNeeded(followIds: [String]) async {
         guard phase == .idle else { return }
         await refresh(followIds: followIds)
     }
 
-    /// Reloads from scratch (pull to refresh, retry).
+    /// Reloads from scratch (pull to refresh, retry, re-tap Home, back after 15 minutes). The
+    /// feed on screen stays until the new one arrives.
     func refresh(followIds: [String]) async {
         // Fence any in-flight loadMore(): its page belongs to the feed being replaced.
         generation += 1
+        let gen: Int = generation
         isLoadingMore = false
         if items.isEmpty { phase = .loading }
         loadMoreFailed = false
+        seenStore.flush()
+        let seenIds: Set<String> = seenStore.seenIds()
         do {
             switch tab {
             case .forYou:
-                try await loadForYou()
+                seed = makeSeed()
+                try await loadForYou(generation: gen, seenIds: seenIds)
             case .following:
-                try await loadFollowing(followIds: followIds)
+                try await loadFollowing(followIds: followIds, generation: gen)
             case .category(let category):
                 let page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: 0)
-                products = page.products.map(HomeShape.shaped)
+                try ensureCurrent(gen)
+                products = HomeFeedOrder.seenFirst(page.products, seen: seenIds, id: { $0.id }).map(HomeShape.shaped)
                 nextOffset = page.nextOffset
             }
             rebuild()
+            feedVersion += 1
+            lastLoadedAt = Date()
             phase = .loaded
         } catch {
+            // A newer refresh took over: it owns the phase now.
+            guard gen == generation else { return }
             if HomeFeedModel.isCancellation(error) {
                 // Leave it loadable again (the view's task was cancelled, e.g. a tab switch).
                 phase = items.isEmpty ? .idle : .loaded
@@ -109,17 +165,23 @@ final class HomeFeedModel {
         isLoadingMore = true
         loadMoreFailed = false
         defer { if gen == generation { isLoadingMore = false } }
-        var extra: [URLQueryItem] = []
-        if case .category(let category) = tab {
-            extra.append(URLQueryItem(name: "category", value: category.slug))
-        }
         do {
-            let page = try await fetchProducts(extra: extra, offset: offset)
+            let page: ProductsPage
+            switch tab {
+            case .forYou:
+                page = try await fetchForYouProducts(offset: offset, seed: seed)
+            case .category(let category):
+                page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: offset)
+            case .following:
+                return
+            }
             // A refresh started meanwhile rebuilt the feed: this page is stale.
             guard gen == generation else { return }
             let known = Set(products.map(\.id))
-            products.append(contentsOf: page.products.filter { !known.contains($0.id) }.map(HomeShape.shaped))
+            let added: [Product] = page.products.filter { !known.contains($0.id) }
+            products.append(contentsOf: HomeFeedOrder.seenFirst(added, seen: seenStore.seenIds(), id: { $0.id }).map(HomeShape.shaped))
             nextOffset = page.nextOffset
+            lastLoadedAt = Date()
             rebuild()
         } catch {
             if HomeFeedModel.isCancellation(error) { return }
@@ -137,6 +199,11 @@ final class HomeFeedModel {
         return false
     }
 
+    /// Throws when a newer refresh started while this one was loading (its result is dropped).
+    private func ensureCurrent(_ gen: Int) throws {
+        if gen != generation { throw CancellationError() }
+    }
+
     private func fetchProducts(extra: [URLQueryItem], offset: Int) async throws -> ProductsPage {
         var query: [URLQueryItem] = [
             URLQueryItem(name: "sort", value: "new"),
@@ -147,17 +214,26 @@ final class HomeFeedModel {
         return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
     }
 
-    private func loadForYou() async throws {
-        async let productsTask: ProductsPage = APIClient.shared.get(
-            "/api/catalog/products",
-            query: [
-                URLQueryItem(name: "sort", value: "new"),
-                URLQueryItem(name: "limit", value: String(HomeFeedModel.pageSize)),
-                URLQueryItem(name: "offset", value: "0"),
-            ],
-            as: ProductsPage.self
-        )
-        // The side modules never fail the feed: without them it is just products.
+    /// One For you page in the seed's order (`sort=fresh`). An older server answers 400 to that:
+    /// the page is fetched again with `sort=new`, and the session stays on `sort=new`.
+    private func fetchForYouProducts(offset: Int, seed: Int) async throws -> ProductsPage {
+        if !HomeFeedModel.freshSortUnsupported {
+            do {
+                let query: [URLQueryItem] = HomeFeedOrder.forYouQuery(seed: seed, offset: offset, limit: HomeFeedModel.pageSize, fresh: true)
+                return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
+            } catch {
+                guard HomeFeedOrder.shouldFallBackToNew(error) else { throw error }
+                HomeFeedModel.freshSortUnsupported = true
+            }
+        }
+        let query: [URLQueryItem] = HomeFeedOrder.forYouQuery(seed: seed, offset: offset, limit: HomeFeedModel.pageSize, fresh: false)
+        return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
+    }
+
+    private func loadForYou(generation gen: Int, seenIds: Set<String>) async throws {
+        let seed: Int = self.seed
+        // The side modules never fail the feed: without them it is just products. They load
+        // while the products page (below) does.
         async let brandsTask: BrandsPage? = try? await APIClient.shared.get(
             "/api/catalog/brands",
             query: [URLQueryItem(name: "sort", value: "new"), URLQueryItem(name: "limit", value: "24")],
@@ -179,18 +255,21 @@ final class HomeFeedModel {
             as: DropsPage.self
         )
 
-        let page = try await productsTask
+        let page: ProductsPage = try await fetchForYouProducts(offset: 0, seed: seed)
         let brandsPage = await brandsTask
         let foundingPage = await foundingTask
         let livePage = await liveTask
         let upcomingPage = await upcomingTask
+        try ensureCurrent(gen)
 
-        products = page.products.map(HomeShape.shaped)
+        products = HomeFeedOrder.seenFirst(page.products, seen: seenIds, id: { $0.id }).map(HomeShape.shaped)
         nextOffset = page.nextOffset
         founding = foundingPage?.brands ?? []
         // Founding brands already have their own row; don't repeat them as tiles.
         let foundingIds = Set(founding.map(\.id))
-        brands = (brandsPage?.brands ?? []).filter { !foundingIds.contains($0.id) && $0.coverSrc != nil }
+        let tiles: [BrandCard] = (brandsPage?.brands ?? []).filter { !foundingIds.contains($0.id) && $0.coverSrc != nil }
+        // A new order with every refresh, the same while paging.
+        brands = HomeFeedOrder.seededShuffle(tiles, seed: seed)
         var seen = Set<String>()
         drops = ((livePage?.items ?? []) + (upcomingPage?.items ?? [])).filter { drop in
             guard !drop.isEnded, !seen.contains(drop.id) else { return false }
@@ -199,7 +278,7 @@ final class HomeFeedModel {
         }
     }
 
-    private func loadFollowing(followIds: [String]) async throws {
+    private func loadFollowing(followIds: [String], generation gen: Int) async throws {
         builtForFollowIds = Set(followIds)
         let ids = Array(followIds.prefix(HomeFeedModel.maxBrands))
         let limit: String = String(HomeFeedModel.perBrand)
@@ -219,6 +298,7 @@ final class HomeFeedModel {
             for await list in group { all.append(list) }
             return all
         }
+        try ensureCurrent(gen)
         let merged = pages.flatMap { $0 }.sorted { a, b in
             (a.publishedAt ?? a.createdAt) > (b.publishedAt ?? b.createdAt)
         }

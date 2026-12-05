@@ -50,11 +50,14 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -72,7 +75,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import space.yardstore.app.app.AppTab
 import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.LocalTabPillClearance
 import space.yardstore.app.app.Route
@@ -104,19 +112,28 @@ import kotlin.math.roundToInt
  * ("For you", "Following" when signed in, then every category with pieces), and an infinite
  * two-column masonry of products mixed with brand and drop tiles. Mirrors `HomeView.swift`.
  *
- * Endpoints: GET /api/catalog/categories, /api/catalog/products, /api/catalog/brands
- * (sort=new; founding=1), /api/drops?phase=live|upcoming, /api/follows (via FollowStore),
- * /api/notifications?as=shopper and /api/inbox/unread (badges, signed in only).
+ * The visible tab comes back fresh (to the top, new For you order, seen pieces lower) when Home is
+ * tapped again while its feed is showing ([space.yardstore.app.app.Router.reselectCount]), and when
+ * Home resumes (the app back in the foreground, or back from a pushed screen) with a feed that
+ * loaded 15 minutes ago or more.
+ *
+ * Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed=, else
+ * sort=new), /api/catalog/brands (sort=new; founding=1), /api/drops?phase=live|upcoming,
+ * /api/follows (via FollowStore), /api/notifications?as=shopper and /api/inbox/unread (badges,
+ * signed in only).
  */
 @Composable
 fun HomeView() {
     val model: HomeViewModel = viewModel { HomeViewModel() }
     val session = LocalSessionStore.current
+    val router = LocalRouter.current
+    val follows = LocalFollowStore.current
+    val scope = rememberCoroutineScope()
 
     var selectedTabId by rememberSaveable { mutableStateOf(HomeTab.ForYou.id) }
     var lastSignedIn by remember { mutableStateOf(session.isSignedIn) }
     // Per-tab scroll positions (iOS resets a tab's scroll on switch; Android keeps it, like the feed).
-    val gridStates = remember { HashMap<String, LazyStaggeredGridState>() }
+    val gridStates = remember { HashMap<String, HomeGridStates>() }
 
     val tabs: List<HomeTab> = buildList {
         add(HomeTab.ForYou)
@@ -135,6 +152,32 @@ fun HomeView() {
         gridStates.remove(HomeTab.Following.id)
     }
 
+    // Back to the top with a fresh feed; the feed on screen stays until the new one cross-fades in.
+    fun showFreshFeed(tab: HomeTab, animated: Boolean) {
+        if (tab == HomeTab.Following && !follows.hasLoaded) return
+        val feed = model.cache.model(tab)
+        val grid = gridStates.getOrPut(tab.id) { HomeGridStates() }.state(feed.feedVersion)
+        if (feed.phase == HomeFeedPhase.Loaded) {
+            scope.launch { if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
+        }
+        feed.refresh(follows.items.map { it.brandId })
+    }
+
+    // Home tapped again while its feed was showing (not when it only popped back to it).
+    val reselects = router.reselectCount
+    var handledReselects by remember { mutableIntStateOf(reselects) }
+    LaunchedEffect(reselects) {
+        if (reselects == handledReselects) return@LaunchedEffect
+        handledReselects = reselects
+        if (router.selectedTab == AppTab.Home && router.reselectedAtRoot) showFreshFeed(selectedTab, animated = true)
+    }
+    // Back after 15 minutes or more (iOS scenePhase .active). This is the Home root's lifecycle, so
+    // coming back to Home from a pushed screen checks too.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (model.cache.model(selectedTab).isStale()) showFreshFeed(selectedTab, animated = false)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { HomeSeenStore.shared.flush() }
+
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
         HomeHeader(unreadNotifications = model.unreadNotifications, unreadConversations = model.unreadConversations)
         HomeTabStrip(tabs = tabs, selectedId = selectedTab.id, onSelect = { selectedTabId = it })
@@ -147,7 +190,7 @@ fun HomeView() {
         ) { tab ->
             HomeFeedView(
                 model = model.cache.model(tab),
-                gridState = gridStates.getOrPut(tab.id) { LazyStaggeredGridState() },
+                gridStates = gridStates.getOrPut(tab.id) { HomeGridStates() },
             )
         }
     }
@@ -286,10 +329,27 @@ fun HomeTabStrip(tabs: List<HomeTab>, selectedId: String, onSelect: (String) -> 
 
 // region Feed
 
+/**
+ * One Home tab's grid scroll positions, one per feed version: when a refresh replaces the feed,
+ * the old grid fades out where it was while the new one fades in at the top. Keeps the last few
+ * versions only. [HomeView] keeps one per tab, so switching tabs keeps each tab's position.
+ */
+class HomeGridStates {
+    private val byVersion = HashMap<Int, LazyStaggeredGridState>()
+
+    fun state(version: Int): LazyStaggeredGridState = byVersion.getOrPut(version) {
+        byVersion.keys.removeAll { it < version - 2 }
+        LazyStaggeredGridState()
+    }
+}
+
+/** What the feed's cross-fade keys on: the phase, and which load of the feed is on screen. */
+private data class HomeFeedFrame(val phase: HomeFeedPhase, val version: Int)
+
 /** One tab's feed: skeleton, error, empty, or the masonry with infinite scroll and pull to refresh. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeFeedView(model: HomeFeedModel, gridState: LazyStaggeredGridState, modifier: Modifier = Modifier) {
+fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Modifier = Modifier) {
     val follows = LocalFollowStore.current
     val followIds = follows.items.map { it.brandId }
     val isFollowingTab = model.tab == HomeTab.Following
@@ -327,9 +387,10 @@ fun HomeFeedView(model: HomeFeedModel, gridState: LazyStaggeredGridState, modifi
             )
         },
     ) {
-        // Skeleton → feed (or → error / empty) crossfades; instant under reduced motion.
-        YardCrossfade(model.phase, label = "home-phase") { phase ->
-        when (phase) {
+        // Skeleton → feed (or → error / empty) crossfades, and so does a refreshed feed over the one it
+        // replaces (each with its own grid position); instant under reduced motion.
+        YardCrossfade(HomeFeedFrame(model.phase, model.feedVersion), label = "home-phase") { frame ->
+        when (val phase = frame.phase) {
             HomeFeedPhase.Idle, HomeFeedPhase.Loading -> HomeScrollColumn(bottomClearance) {
                 // Five rows at any column count (10 tiles on a phone, as iOS).
                 MasonrySkeleton(
@@ -344,7 +405,7 @@ fun HomeFeedView(model: HomeFeedModel, gridState: LazyStaggeredGridState, modifi
                 }
             }
             HomeFeedPhase.Loaded -> {
-                if (model.items.isEmpty() && model.founding.isEmpty()) {
+                if (model.itemsFor(frame.version).isEmpty() && model.founding.isEmpty()) {
                     HomeScrollColumn(bottomClearance) {
                         HomeFeedEmptyState(
                             model.tab,
@@ -353,7 +414,7 @@ fun HomeFeedView(model: HomeFeedModel, gridState: LazyStaggeredGridState, modifi
                         )
                     }
                 } else {
-                    HomeFeedGrid(model, gridState, bottomClearance)
+                    HomeFeedGrid(model, frame.version, gridStates.state(frame.version), bottomClearance)
                 }
             }
         }
@@ -373,10 +434,16 @@ private fun HomeScrollColumn(bottomClearance: androidx.compose.ui.unit.Dp, conte
 }
 
 @Composable
-private fun HomeFeedGrid(model: HomeFeedModel, gridState: LazyStaggeredGridState, bottomClearance: androidx.compose.ui.unit.Dp) {
+private fun HomeFeedGrid(model: HomeFeedModel, version: Int, gridState: LazyStaggeredGridState, bottomClearance: androidx.compose.ui.unit.Dp) {
     val showFounding = model.tab == HomeTab.ForYou && model.founding.isNotEmpty()
+    // Tiles that come on screen count as seen (they move down in later pages).
+    LaunchedEffect(gridState, model) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.key } }
+            .distinctUntilChanged()
+            .collect { keys -> model.markSeen(keys) }
+    }
     MasonryGrid(
-        items = model.items,
+        items = model.itemsFor(version),
         key = { it.id },
         modifier = Modifier.fillMaxSize().tabPillScrollSensor(),
         spacing = Spacing.gridGap,
@@ -403,7 +470,8 @@ private fun HomeFeedGrid(model: HomeFeedModel, gridState: LazyStaggeredGridState
         footer = {
             item(key = "home-footer", span = StaggeredGridItemSpan.FullLine) { HomeFeedFooter(model) }
         },
-        onLoadMore = { model.loadMore() },
+        // Only the current feed pages (not the one fading out after a refresh).
+        onLoadMore = { if (version == model.feedVersion) model.loadMore() },
     ) { item ->
         when (item) {
             is HomeFeedItem.ProductItem -> HomeProductTile(item.product)

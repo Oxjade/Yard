@@ -51,6 +51,7 @@ import space.yardstore.app.features.charts.ChartsView
 import space.yardstore.app.features.drops.DropDetailViewModel
 import space.yardstore.app.features.drops.DropsPreviewFixtures
 import space.yardstore.app.features.drops.DropsViewModel
+import space.yardstore.app.features.home.HomeSeenStore
 import space.yardstore.app.features.home.HomeView
 import space.yardstore.app.features.inbox.InboxThreadPreviewData
 import space.yardstore.app.features.inbox.InboxThreadScreen
@@ -175,6 +176,9 @@ object ScreenshotHarness {
             else -> FakeYardBackend.StudioDashboardMode.Normal
         }
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
+        // Home's seen record lives as long as the test process: start every screen without one, so
+        // Home's order doesn't depend on which screen ran before.
+        HomeSeenStore.shared.clear()
         val server = FakeYardBackend.start(context)
         FakeImages.install(context)
         try {

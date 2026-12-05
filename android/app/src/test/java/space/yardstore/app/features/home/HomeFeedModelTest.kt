@@ -10,17 +10,25 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeFeedModelTest {
     private var fake: HomeFakeServer? = null
 
+    @Before fun setUp() {
+        HomeFeedModel.freshSortUnsupported = false
+    }
+
     @After fun tearDown() {
         fake?.shutdown()
         Dispatchers.resetMain()
+        HomeFeedModel.freshSortUnsupported = false
     }
 
     private fun serve(route: (String, (String) -> String?) -> MockResponse) = HomeFakeServer(route).also { fake = it }
@@ -56,7 +64,8 @@ class HomeFeedModelTest {
         assertTrue(model.hasMore)
 
         val products = f.requestsTo("/api/catalog/products").single().requestUrl!!
-        assertEquals("new", products.queryParameter("sort"))
+        assertEquals("fresh", products.queryParameter("sort"))
+        assertTrue(products.queryParameter("seed")!!.toInt() >= 0)
         assertEquals("24", products.queryParameter("limit"))
         assertEquals("0", products.queryParameter("offset"))
         assertEquals(setOf("live", "upcoming"), f.requestsTo("/api/drops").map { it.requestUrl!!.queryParameter("phase") }.toSet())
@@ -253,4 +262,206 @@ class HomeFeedModelTest {
         assertTrue(vm.categories.isEmpty())
         assertEquals(0, vm.unreadNotifications)
     }
+
+    // region Fresh feed (sort=fresh + seed, brand shuffle, seen first, staleness)
+
+    /** A For you model with its own seen record and the given seeds, one per refresh. */
+    private fun freshModel(
+        tab: HomeTab,
+        f: HomeFakeServer,
+        scope: kotlinx.coroutines.CoroutineScope,
+        seen: HomeSeenStore = HomeSeenStore(prefsProvider = { null }),
+        seeds: List<Int> = listOf(42),
+        clock: () -> Long = System::currentTimeMillis,
+    ): HomeFeedModel {
+        val queue = ArrayDeque(seeds)
+        return HomeFeedModel(tab, scope, f.api, seen = seen, makeSeed = { if (queue.size > 1) queue.removeFirst() else queue.first() }, clock = clock)
+    }
+
+    @Test fun forYouAsksForTheSeedsOrderAndPagesWithTheSameSeed() = runTest {
+        val f = forYouServer()
+        val model = freshModel(HomeTab.ForYou, f, this, seeds = listOf(42, 7))
+        model.refresh(emptyList()).join()
+        assertEquals(42, model.seed)
+        val first = f.requestsTo("/api/catalog/products").single().requestUrl!!
+        assertEquals("fresh", first.queryParameter("sort"))
+        assertEquals("42", first.queryParameter("seed"))
+        assertEquals("0", first.queryParameter("offset"))
+
+        model.loadMore()!!.join()
+        val page2 = f.requestsTo("/api/catalog/products").last().requestUrl!!
+        assertEquals("fresh", page2.queryParameter("sort"))
+        assertEquals("42", page2.queryParameter("seed"))
+        assertEquals("24", page2.queryParameter("offset"))
+
+        // Every refresh starts a new order.
+        model.refresh(emptyList()).join()
+        val again = f.requestsTo("/api/catalog/products").last().requestUrl!!
+        assertEquals("7", again.queryParameter("seed"))
+        assertEquals("0", again.queryParameter("offset"))
+        // Brand tiles are shuffled on the device; the brands request keeps sort=new.
+        assertTrue(f.requestsTo("/api/catalog/brands").all { it.requestUrl!!.queryParameter("seed") == null })
+    }
+
+    @Test fun anOlderServersFourHundredFallsBackToNewForTheSession() = runTest {
+        val f = serve { path, q ->
+            when {
+                path == "/api/catalog/products" && q("sort") == "fresh" -> json("""{"error":{"code":"validation","message":"Invalid option.","fields":{"sort":"Invalid option."}}}""", 400)
+                path == "/api/catalog/products" && q("offset") == "0" -> json(productsPage(tenProducts, nextOffset = 24))
+                path == "/api/catalog/products" -> json(productsPage(listOf(productJson("prd_11")), nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val model = freshModel(HomeTab.ForYou, f, this)
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Loaded, model.phase)
+        assertEquals(10, model.items.size)
+        assertEquals(listOf("fresh", "new"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("sort") })
+        assertTrue(HomeFeedModel.freshSortUnsupported)
+
+        // The rest of the session asks for sort=new straight away (paging and other models).
+        model.loadMore()!!.join()
+        assertEquals("new", f.requestsTo("/api/catalog/products").last().requestUrl!!.queryParameter("sort"))
+        assertEquals("p-prd_11", model.items.last().id)
+        val other = freshModel(HomeTab.ForYou, f, this)
+        other.refresh(emptyList()).join()
+        assertEquals(listOf("fresh", "new", "new", "new"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("sort") })
+    }
+
+    @Test fun otherErrorsDoNotFallBack() = runTest {
+        val f = forYouServer(productsResponse = errorJson(500, "Boom"))
+        val model = freshModel(HomeTab.ForYou, f, this)
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Failed("Boom"), model.phase)
+        assertEquals(listOf("fresh"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("sort") })
+        assertFalse(HomeFeedModel.freshSortUnsupported)
+    }
+
+    @Test fun brandTilesAreShuffledWithTheFeedSeed() = runTest {
+        val brandIds = (1..5).map { "brd_$it" }
+        val f = serve { path, q ->
+            when (path) {
+                "/api/catalog/products" -> json(productsPage((1..25).map { productJson("prd_$it") }, nextOffset = null))
+                "/api/catalog/brands" -> if (q("founding") == "1") json(brandsPage(emptyList())) else json(brandsPage(brandIds.map { brandJson(it) }))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val model = freshModel(HomeTab.ForYou, f, this, seeds = listOf(42, 7))
+        fun brandTiles() = model.items.filterIsInstance<HomeFeedItem.BrandItem>().map { it.brand.id }
+
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedOrder.seededShuffle(brandIds, 42), brandTiles())
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedOrder.seededShuffle(brandIds, 7), brandTiles())
+        assertNotEquals(HomeFeedOrder.seededShuffle(brandIds, 42), brandTiles())
+    }
+
+    @Test fun seenPiecesMoveDownWithinEachPage() = runTest {
+        val f = serve { path, q ->
+            when {
+                path == "/api/catalog/products" && q("offset") == "0" -> json(productsPage((1..5).map { productJson("prd_$it") }, nextOffset = 5))
+                path == "/api/catalog/products" -> json(productsPage((6..8).map { productJson("prd_$it") }, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        listOf("prd_1", "prd_3", "prd_6").forEach { seen.markSeen(it) }
+        val model = freshModel(HomeTab.ForYou, f, this, seen = seen)
+        model.refresh(emptyList()).join()
+        assertEquals(listOf("p-prd_2", "p-prd_4", "p-prd_5", "p-prd_1", "p-prd_3"), model.items.map { it.id })
+
+        // The next page is ordered on its own; the page above doesn't move.
+        model.loadMore()!!.join()
+        assertEquals(
+            listOf("p-prd_2", "p-prd_4", "p-prd_5", "p-prd_1", "p-prd_3", "p-prd_7", "p-prd_8", "p-prd_6"),
+            model.items.map { it.id },
+        )
+    }
+
+    @Test fun categoryPagesPutSeenPiecesLastAndKeepSortNew() = runTest {
+        val f = serve { _, _ -> json(productsPage((1..3).map { productJson("prd_$it") }, nextOffset = null)) }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        seen.markSeen("prd_1")
+        val model = freshModel(HomeTab.Category(HomeCategory("tops", "Tops", 3)), f, this, seen = seen)
+        model.refresh(emptyList()).join()
+        assertEquals(listOf("p-prd_2", "p-prd_3", "p-prd_1"), model.items.map { it.id })
+        val url = f.requests.single().requestUrl!!
+        assertEquals("new", url.queryParameter("sort"))
+        assertNull(url.queryParameter("seed"))
+    }
+
+    @Test fun followingStaysNewestFirstEvenWhenSeen() = runTest {
+        val f = serve { _, q ->
+            when (q("brand")) {
+                "brd_a" -> json(productsPage((1..3).map { productJson("a$it", "brd_a", "2026-11-0${it}T10:00:00.000Z") }, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        seen.markSeen("a3")
+        val model = freshModel(HomeTab.Following, f, this, seen = seen)
+        model.refresh(listOf("brd_a")).join()
+        assertEquals(listOf("p-a3", "p-a2", "p-a1"), model.items.map { it.id })
+    }
+
+    @Test fun markSeenRecordsProductTilesOnly() = runTest {
+        val f = serve { _, _ -> errorJson(404, "unused") }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        val model = freshModel(HomeTab.ForYou, f, this, seen = seen)
+        model.markSeen(listOf("home-founding", "p-prd_1", "b-brd_1", "d-drp_1", "p-prd_2", "home-footer"))
+        assertEquals(setOf("prd_1", "prd_2"), seen.seenIds())
+    }
+
+    @Test fun refreshReplacesTheFeedAsANewVersionAndStampsTheLoad() = runTest {
+        val f = forYouServer()
+        var now = 1_800_000_000_000L
+        val model = freshModel(HomeTab.ForYou, f, this, clock = { now })
+        assertNull(model.lastLoadedAt)
+        assertFalse(model.isStale())
+        assertEquals(0, model.feedVersion)
+
+        model.refresh(emptyList()).join()
+        assertEquals(1, model.feedVersion)
+        assertEquals(now, model.lastLoadedAt)
+        assertSame(model.items, model.itemsFor(1))
+
+        now += 14 * 60_000
+        assertFalse(model.isStale())
+        now += 60_000
+        assertTrue(model.isStale())
+
+        // A next page counts as a load (an active feed isn't stale) and keeps the version.
+        model.loadMore()!!.join()
+        assertEquals(now, model.lastLoadedAt)
+        assertFalse(model.isStale())
+        assertEquals(1, model.feedVersion)
+        val beforeRefresh = model.items
+
+        model.refresh(emptyList()).join()
+        assertEquals(2, model.feedVersion)
+        // The cross-fade can still draw the feed it replaced.
+        assertEquals(beforeRefresh, model.itemsFor(1))
+        assertSame(model.items, model.itemsFor(2))
+    }
+
+    @Test fun aFailedRefreshKeepsTheFeedAndItsVersion() = runTest {
+        var fail = false
+        val f = serve { path, _ ->
+            when {
+                path == "/api/catalog/products" && fail -> errorJson(500, "Boom")
+                path == "/api/catalog/products" -> json(productsPage(tenProducts, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val model = freshModel(HomeTab.ForYou, f, this)
+        model.refresh(emptyList()).join()
+        val items = model.items
+        fail = true
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Loaded, model.phase)
+        assertEquals(1, model.feedVersion)
+        assertSame(items, model.items)
+    }
+
+    // endregion
 }

@@ -1,6 +1,7 @@
 package space.yardstore.app.features.home
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -33,13 +34,23 @@ sealed interface HomeFeedPhase {
 /**
  * Loads and pages one Home tab's feed. Mirrors `HomeFeedModel.swift`.
  *
- * - For you: GET /api/catalog/products?sort=new&limit=24&offset= (paged by `nextOffset`), mixed
- *   with brand tiles (GET /api/catalog/brands?sort=new&limit=24) and drop tiles
- *   (GET /api/drops?phase=live&limit=8 and ?phase=upcoming&limit=8, as the site's Discover band),
- *   plus the founding-brands row (GET /api/catalog/brands?founding=1&limit=8).
+ * - For you: GET /api/catalog/products?sort=fresh&seed=<n>&limit=24&offset= (paged by
+ *   `nextOffset`), mixed with brand tiles (GET /api/catalog/brands?sort=new&limit=24, shuffled on
+ *   the device with the same seed) and drop tiles (GET /api/drops?phase=live&limit=8 and
+ *   ?phase=upcoming&limit=8, as the site's Discover band), plus the founding-brands row
+ *   (GET /api/catalog/brands?founding=1&limit=8). Every refresh picks a new random seed (the server
+ *   gives the same full order for the same seed, so paging keeps it). An older server answers 400
+ *   to `sort=fresh`: that request is retried with `sort=new`, and the rest of the session stays on
+ *   `sort=new`.
  * - Following: like the site's LiveFollowingFeed: the newest 6 pieces of each followed brand
  *   (first 24 follows), newest first.
  * - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
+ *
+ * For you and category pages put pieces the shopper hasn't seen first ([HomeSeenStore]: tiles that
+ * appeared in the last 3 days), each page on its own, so pages on screen never move.
+ * [lastLoadedAt] (any network load: first page or next) lets the view refresh a feed that is 15
+ * minutes old when the app comes back; [feedVersion] changes when a refresh replaces the feed, so
+ * the view cross-fades the old feed ([itemsFor]) into the new one.
  *
  * Android: the model is owned by [HomeViewModel] and runs its loads in that ViewModel's scope,
  * so switching tabs never cancels (or repeats) a load.
@@ -48,6 +59,9 @@ class HomeFeedModel(
     val tab: HomeTab,
     private val scope: CoroutineScope,
     private val api: APIClient = APIClient.shared,
+    private val seen: HomeSeenStore = HomeSeenStore.shared,
+    private val makeSeed: () -> Int = HomeFeedOrder::randomSeed,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     var phase: HomeFeedPhase by mutableStateOf(HomeFeedPhase.Idle)
         private set
@@ -61,6 +75,17 @@ class HomeFeedModel(
         private set
     /** A pull to refresh is running over loaded content. */
     var isRefreshing: Boolean by mutableStateOf(false)
+        private set
+    /** Bumped each time a refresh replaces the feed (not when a page is appended). */
+    var feedVersion: Int by mutableIntStateOf(0)
+        private set
+    /** The feed the last refresh replaced, so the cross-fade can fade it out ([itemsFor]). */
+    private var replacedItems: List<HomeFeedItem> = emptyList()
+    /** When the feed last loaded from the network (a refresh or a next page), ms since 1970. */
+    var lastLoadedAt: Long? = null
+        private set
+    /** For you: the seed of the current order (new on every refresh; paging keeps it). */
+    var seed: Int = 0
         private set
 
     private var products: List<Product> = emptyList()
@@ -83,30 +108,53 @@ class HomeFeedModel(
             else -> nextOffset != null
         }
 
+    /** The tiles of feed [version]: the current feed, or the one a refresh just replaced. */
+    fun itemsFor(version: Int): List<HomeFeedItem> = if (version == feedVersion) items else replacedItems
+
+    /** Whether the feed is 15 minutes old or more (refresh it when the app comes back). */
+    fun isStale(nowMs: Long = clock()): Boolean = HomeFeedOrder.isStale(lastLoadedAt, nowMs)
+
+    /** Tiles that came on screen (grid item keys): their pieces count as seen (move down in later pages). */
+    fun markSeen(keys: Collection<Any>) {
+        for (key in keys) HomeFeedOrder.productId(key)?.let { seen.markSeen(it) }
+    }
+
     /** First load (no-op when already loaded or loading). */
     fun loadIfNeeded(followIds: List<String>) {
         if (phase != HomeFeedPhase.Idle || refreshJob?.isActive == true) return
         refresh(followIds)
     }
 
-    /** Reloads from scratch (pull to refresh, retry). Join the job to wait for it. */
+    /**
+     * Reloads from scratch (pull to refresh, retry, re-tap Home, back after 15 minutes). The feed on
+     * screen stays until the new one arrives. Join the job to wait for it.
+     */
     fun refresh(followIds: List<String>, pulled: Boolean = false): Job {
         refreshJob?.cancel()
         loadMoreJob?.cancel()
         val job = scope.launch {
             if (items.isEmpty()) phase = HomeFeedPhase.Loading else if (pulled) isRefreshing = true
             loadMoreFailed = false
+            seen.flush()
+            val seenIds = seen.seenIds()
             try {
                 when (tab) {
-                    HomeTab.ForYou -> loadForYou()
+                    HomeTab.ForYou -> {
+                        seed = makeSeed()
+                        loadForYou(seenIds)
+                    }
                     HomeTab.Following -> loadFollowing(followIds)
                     is HomeTab.Category -> {
                         val page = fetchProducts(listOf("category" to tab.category.slug), offset = 0)
-                        products = page.products.map(HomeShape::shaped)
+                        products = HomeFeedOrder.seenFirst(page.products, seenIds) { it.id }.map(HomeShape::shaped)
                         nextOffset = page.nextOffset
                     }
                 }
+                val previous = items
                 rebuild()
+                replacedItems = previous
+                feedVersion += 1
+                lastLoadedAt = clock()
                 phase = HomeFeedPhase.Loaded
             } catch (e: CancellationException) {
                 // Leave it loadable again (unless a newer refresh already took over).
@@ -142,13 +190,18 @@ class HomeFeedModel(
         val offset = nextOffset ?: return null
         isLoadingMore = true
         loadMoreFailed = false
-        val extra = if (tab is HomeTab.Category) listOf("category" to tab.category.slug) else emptyList()
+        val pageSeed = seed
         val job = scope.launch {
             try {
-                val page = fetchProducts(extra, offset)
+                val page = when (tab) {
+                    is HomeTab.Category -> fetchProducts(listOf("category" to tab.category.slug), offset)
+                    else -> fetchForYouProducts(offset, pageSeed)
+                }
                 val known = products.mapTo(HashSet()) { it.id }
-                products = products + page.products.filter { it.id !in known }.map(HomeShape::shaped)
+                val added = page.products.filter { it.id !in known }
+                products = products + HomeFeedOrder.seenFirst(added, seen.seenIds()) { it.id }.map(HomeShape::shaped)
                 nextOffset = page.nextOffset
+                lastLoadedAt = clock()
                 rebuild()
             } catch (e: CancellationException) {
                 throw e
@@ -176,6 +229,24 @@ class HomeFeedModel(
             listOf("sort" to "new", "limit" to PAGE_SIZE.toString(), "offset" to offset.toString()) + extra,
         )
 
+    /**
+     * One For you page in the seed's order (`sort=fresh`). An older server answers 400 to that: the
+     * page is fetched again with `sort=new`, and the session stays on `sort=new`.
+     */
+    private suspend fun fetchForYouProducts(offset: Int, seed: Int): ProductsPage {
+        if (!freshSortUnsupported) {
+            try {
+                return api.get("/api/catalog/products", HomeFeedOrder.forYouQuery(seed, offset, PAGE_SIZE, fresh = true))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!HomeFeedOrder.shouldFallBackToNew(e)) throw e
+                freshSortUnsupported = true
+            }
+        }
+        return api.get("/api/catalog/products", HomeFeedOrder.forYouQuery(seed, offset, PAGE_SIZE, fresh = false))
+    }
+
     /** A side module never fails the feed: without it the feed is just products. */
     private inline fun <T> optional(block: () -> T): T? = try {
         block()
@@ -185,8 +256,9 @@ class HomeFeedModel(
         null
     }
 
-    private suspend fun loadForYou() = coroutineScope {
-        val productsTask = async { fetchProducts(emptyList(), offset = 0) }
+    private suspend fun loadForYou(seenIds: Set<String>) = coroutineScope {
+        val pageSeed = seed
+        val productsTask = async { fetchForYouProducts(offset = 0, seed = pageSeed) }
         val brandsTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("sort" to "new", "limit" to "24")) } }
         val foundingTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("founding" to "1", "limit" to "8")) } }
         val liveTask = async { optional { api.get<DropsPage>("/api/drops", listOf("phase" to "live", "limit" to "8")) } }
@@ -198,12 +270,14 @@ class HomeFeedModel(
         val livePage = liveTask.await()
         val upcomingPage = upcomingTask.await()
 
-        products = page.products.map(HomeShape::shaped)
+        products = HomeFeedOrder.seenFirst(page.products, seenIds) { it.id }.map(HomeShape::shaped)
         nextOffset = page.nextOffset
         founding = foundingPage?.brands ?: emptyList()
         // Founding brands already have their own row; don't repeat them as tiles.
         val foundingIds = founding.mapTo(HashSet()) { it.id }
-        brands = (brandsPage?.brands ?: emptyList()).filter { it.id !in foundingIds && it.coverSrc != null }
+        val tiles = (brandsPage?.brands ?: emptyList()).filter { it.id !in foundingIds && it.coverSrc != null }
+        // A new order with every refresh, the same while paging.
+        brands = HomeFeedOrder.seededShuffle(tiles, pageSeed)
         val seen = HashSet<String>()
         drops = ((livePage?.items ?: emptyList()) + (upcomingPage?.items ?: emptyList())).filter { drop ->
             !drop.isEnded && seen.add(drop.id)
@@ -273,6 +347,14 @@ class HomeFeedModel(
         private const val PAGE_SIZE = 24
         private const val PER_BRAND = 6
         private const val MAX_BRANDS = 24
+
+        /**
+         * Set when the server answered 400 to `sort=fresh` (an older server): For you uses
+         * `sort=new` for the rest of the session (the process).
+         */
+        @Volatile
+        var freshSortUnsupported: Boolean = false
+            internal set
     }
 }
 

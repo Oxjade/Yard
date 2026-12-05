@@ -89,4 +89,20 @@ class RouteTest {
         router.select(AppTab.You) // re-select pops to root
         assertEquals(0, router.depth)
     }
+
+    @Test fun routerCountsReselectsAndWhetherTheTabWasAtItsRoot() {
+        val router = Router()
+        assertEquals(0, router.reselectCount)
+        router.select(AppTab.Home) // already selected, at its root (Home refreshes its feed)
+        assertEquals(1, router.reselectCount)
+        assertTrue(router.reselectedAtRoot)
+        router.push(Route.Product("x"))
+        router.select(AppTab.Home) // pops back to the feed only
+        assertEquals(2, router.reselectCount)
+        assertFalse(router.reselectedAtRoot)
+        assertEquals(0, router.depth)
+        router.select(AppTab.Bag) // a switch is not a re-tap
+        assertEquals(2, router.reselectCount)
+        assertEquals(AppTab.Bag, router.selectedTab)
+    }
 }
