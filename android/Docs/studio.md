@@ -52,9 +52,20 @@ sentence under the input otherwise.
 5. Review (tap a row to edit) → **Slide to apply** → `POST /api/studio/apply` (blank optional
    fields omitted: the body is strict). The slider uses `SlideToCompleteStyle.Dark`: an always-dark
    track (#0B0B0B light theme, #161616 dark) with a white 10% hairline, a light label with a slow
-   shimmer (idle only, off under reduced motion), an acid fill behind the knob, three faint chevrons
-   that fade as it moves and an acid knob with a soft glow. The footer sits on the screen colour
+   shimmer (idle only, off under reduced motion), a faint white fill behind the knob, three faint
+   chevrons that fade as it moves and a solid acid knob (no glow). The footer sits on the screen colour
    with a soft top fade over the scrolling content. Every other slider keeps the acid style.
+
+**Skip now, finish later.** Steps 1–4 have **Skip** beside Continue (`YardButton(Secondary,
+fullWidth = false)`, as in Welcome): `SellApplicationModel.skip()` moves on without checking and
+keeps everything typed; no error shows for a skipped step. On the review, each row's state comes from
+`SellRules.status(step, answers)` — the same `SellRules.problem` checks Continue runs (one source of
+truth, unit-tested): Complete (as before, "Edit"), Missing (nothing given; the country alone doesn't
+count, it defaults to the phone's region) → a `Tag(Danger)` "Missing" in place of the value and
+"Add", Invalid (given but wrong) → the value plus a "Check this" tag and "Fix". Tapping the row opens
+that step as Edit did. While `SellRules.isComplete` is false, "Add the missing details to apply."
+sits above the slider and the slider is disabled (`enabled = false`, its 40% look); once everything
+is complete it looks and works exactly as before.
 
 Then "You're on the list. We'll review {Brand} and let you know." on acid with an animated
 "ON THE LIST" tag stamp (slams down with a squash and shake, bursts confetti, then sways; static
@@ -243,12 +254,13 @@ Springs everywhere (`Motion.*`), all instant under reduced motion (`rememberRedu
 `app/src/test/java/…/features/studio/StudioTest.kt`: session brands parsing, mode/brand rules, role
 choice, switch-before-call / re-switch-and-retry-once on 401 / give up / brand change / switch 401,
 link waiting for the session, dashboard + order detail parsing, orders page merge, application step
-validation and body, You card state, deep links, push taps, nav routing, slide threshold and ticks,
+validation and body, review row status / completeness and Skip (no check, nothing cleared), You card state, deep links, push taps, nav routing, slide threshold and ticks,
 Quick add variants / SKUs / body / prices, re-confirm parsing. `StudioPayoutAccountTest.kt`: digits,
 when to check, error mapping, Save rules, body, search, cooldown; the model against MockWebServer on
 virtual time (one check after the debounce, cancel on change, no repeat for an answered pair, 409 →
 typed name, 429 pause, reauth then the same PUT, non-owner 403). Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`
-`YardScreens.studio` (FakeYardBackend serves the Studio endpoints from `StudioFixtures`).
+`YardScreens.studio` (FakeYardBackend serves the Studio endpoints from `StudioFixtures`); `sell-skip`
+and `sell-review-missing` show Skip and the review with Missing / Check this rows and the locked slider.
 
 ## Contract gaps / notes
 

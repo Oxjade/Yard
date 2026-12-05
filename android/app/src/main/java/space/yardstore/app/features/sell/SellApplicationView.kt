@@ -14,6 +14,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -60,6 +62,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +79,8 @@ import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.components.SlideToComplete
 import space.yardstore.app.designsystem.components.SlideToCompleteStyle
+import space.yardstore.app.designsystem.components.Tag
+import space.yardstore.app.designsystem.components.TagStyle
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.studio.LocalStudioStore
@@ -238,9 +244,20 @@ internal fun SellApplicationScreen(model: SellApplicationModel, onClose: () -> U
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            // Skipped or wrong answers lock the slider (its disabled look) until they're added.
+            if (!model.isComplete) {
+                Text(
+                    "Add the missing details to apply.",
+                    style = YardFonts.caption,
+                    color = fg.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             // Dark track, light shimmering label, acid knob and fill: reads on the black last screen in both themes.
             SlideToComplete(
                 "Slide to apply",
+                enabled = model.isComplete,
                 isLoading = model.isSubmitting,
                 style = SlideToCompleteStyle.Dark,
                 modifier = Modifier.padding(top = Spacing.s, bottom = Spacing.l),
@@ -250,9 +267,20 @@ internal fun SellApplicationScreen(model: SellApplicationModel, onClose: () -> U
                 }
             }
         } else {
-            StudioBlackPill("Continue", Modifier.padding(bottom = Spacing.l)) {
-                focus.clearFocus()
-                advance()
+            // Skip now, finish later (the shopper Welcome's Skip): on without checking; the review flags it.
+            Row(
+                Modifier.padding(bottom = Spacing.l),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SellSkipPill {
+                    focus.clearFocus()
+                    model.skip()
+                }
+                StudioBlackPill("Continue", Modifier.weight(1f)) {
+                    focus.clearFocus()
+                    advance()
+                }
             }
         }
     }
@@ -422,18 +450,37 @@ private fun ReviewStep(model: SellApplicationModel, fg: Color, onEdit: (SellStep
     )
     Column(Modifier.fillMaxWidth().background(fg.copy(alpha = 0.08f), YardShapes.card).padding(vertical = Spacing.s)) {
         rows.forEach { (label, value, target) ->
+            // A skipped step reads Missing / Add, a wrong one Check this / Fix (SellRules.status).
+            val status = model.status(target)
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .pressableClick(onClickLabel = "Edit $label") { onEdit(target) }
+                    .pressableClick(onClickLabel = "${status.action} $label") { onEdit(target) }
                     .padding(horizontal = Spacing.l, vertical = Spacing.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(label, style = YardFonts.caption, color = fg.copy(alpha = 0.6f))
-                    Text(value.ifEmpty { "—" }, style = YardFonts.headline, color = fg)
+                    when (status) {
+                        SellStepStatus.Complete -> Text(value.ifEmpty { "—" }, style = YardFonts.headline, color = fg)
+                        SellStepStatus.Missing -> Tag(status.flag.orEmpty(), Modifier.padding(top = 4.dp), style = TagStyle.Danger)
+                        SellStepStatus.Invalid -> Row(
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                value.ifEmpty { "—" },
+                                style = YardFonts.headline,
+                                color = fg,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Tag(status.flag.orEmpty(), style = TagStyle.Danger)
+                        }
+                    }
                 }
-                Text("Edit", style = YardFonts.captionEmphasis, color = Color.yard.acid)
+                Text(status.action, style = YardFonts.captionEmphasis, color = Color.yard.acid)
             }
         }
     }
@@ -483,5 +530,28 @@ internal fun SellSuccess(name: String, scanStarted: Boolean, site: String, alrea
             Spacer(Modifier.weight(1f))
             StudioBlackPill("Back to shopping", Modifier.padding(bottom = Spacing.s)) { onDone() }
         }
+    }
+}
+
+/**
+ * Skip beside Continue: an outlined pill on the acid step (like the Instagram / Website chips),
+ * the same height as Continue but quieter, so the two never read as equal choices.
+ */
+@Composable
+private fun SellSkipPill(onClick: () -> Unit) {
+    val haptics = rememberYardHaptics()
+    Box(
+        Modifier
+            .height(58.dp)
+            .clip(YardShapes.pill)
+            .border(1.5.dp, Color.yard.onAcid.copy(alpha = 0.35f), YardShapes.pill)
+            .pressableClick(onClickLabel = "Skip") {
+                haptics.click()
+                onClick()
+            }
+            .padding(horizontal = 26.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("Skip", style = YardFonts.bodyEmphasis, color = Color.yard.onAcid, maxLines = 1)
     }
 }

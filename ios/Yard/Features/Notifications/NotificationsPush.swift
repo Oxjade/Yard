@@ -16,10 +16,9 @@ import Observation
 // Device registration (docs/APP.md › Push notifications): `POST /api/devices { platform: "ios",
 // token, appVersion, studio }` once signed in, `DELETE /api/devices { token }` before sign-out.
 // `studio: true` when the account can open Studio, so the device also gets Studio pushes.
-// GAP: the token sent is the APNs device token (hex). The server's sender is FCM (Firebase), which
-// needs an FCM registration token; the app has no Firebase SDK (no third-party packages), so
-// pushes reach iOS only once the server sends to APNs directly (or the Firebase iOS SDK is added
-// and its FCM token is sent here instead). See ios/Docs/studio.md.
+// The token sent is the APNs device token (hex); the server sends iOS notifications straight to
+// APNs (alert pushes, topic = the bundle id) with `url`, `kind`, `id` and, for Studio, `scope`,
+// `brandId`, `link` at the top level of the payload (docs/APP.md › Push notifications).
 
 // MARK: - Permission
 

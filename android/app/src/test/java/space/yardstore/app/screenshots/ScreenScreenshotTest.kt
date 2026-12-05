@@ -218,6 +218,7 @@ object YardScreens {
     val studio = listOf(
         "role-selection", "role-interests",
         "sell-name", "sell-presence", "sell-category", "sell-location", "sell-review", "sell-success",
+        "sell-skip", "sell-review-missing",
         "you-pending", "you-studio",
         "studio-home", "studio-home-loading", "studio-home-new", "studio-orders", "studio-order-detail",
         "studio-add-photos", "studio-add-name", "studio-add-price", "studio-add-options", "studio-add-review", "studio-add-success",
@@ -361,6 +362,19 @@ object YardScreens {
             "sell-location" -> SellApplicationScreen(remember { SellApplicationModel.preview(SellStep.Location, StudioFixtures.categories) }, {}, {})
             "sell-review" -> SellApplicationScreen(remember { SellApplicationModel.preview(SellStep.Review, StudioFixtures.categories) }, {}, {})
             "sell-success" -> SellApplicationScreen(remember { SellApplicationModel.previewDone(StudioFixtures.categories) }, {}, {})
+            // Skip now, finish later: Skip from the name lands on an empty Instagram / website step (Skip beside Continue).
+            "sell-skip" -> SellApplicationScreen(remember { SellApplicationModel.preview(SellStep.Name, StudioFixtures.categories).also { it.skip() } }, {}, {})
+            // The review with a wrong handle (Check this / Fix), skipped category and city (Missing / Add), the slider locked.
+            "sell-review-missing" -> SellApplicationScreen(
+                remember {
+                    SellApplicationModel.preview(SellStep.Review, StudioFixtures.categories).also { m ->
+                        m.instagram = "kachi studio"
+                        m.selected.clear()
+                        m.city = ""
+                    }
+                },
+                {}, {},
+            )
             "you-pending", "you-studio" -> StudioHarness(enter = false) { YouView() }
             "studio-home", "studio-home-new" -> StudioHarness(enter = true) { StudioRootView() }
             // Home before its dashboard arrives: the hero stays, tiles and rows as skeletons.

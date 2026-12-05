@@ -9,6 +9,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -22,8 +23,11 @@ import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.stores.SessionStore
 import space.yardstore.app.designsystem.components.SlideToCompleteMath
+import space.yardstore.app.features.sell.SellAnswers
+import space.yardstore.app.features.sell.SellApplicationModel
 import space.yardstore.app.features.sell.SellRules
 import space.yardstore.app.features.sell.SellStep
+import space.yardstore.app.features.sell.SellStepStatus
 import space.yardstore.app.features.sell.YouSellerState
 import java.util.Locale
 
@@ -374,6 +378,76 @@ class StudioSellRulesTest {
         assertEquals(SellStep.Review, m.step)
         assertTrue(m.back())
         assertEquals(SellStep.Location, m.step)
+    }
+
+    // Skip now, finish later: the review's rows and slider come from the same checks as Continue.
+
+    @Test fun reviewStatusUsesTheContinueRules() {
+        val blank = SellAnswers(brandName = "", instagram = "", website = "", selected = emptyList(), city = "", country = "NG")
+        for (step in SellRules.questions) assertEquals(SellStepStatus.Missing, SellRules.status(step, blank))
+        assertFalse(SellRules.isComplete(blank))
+
+        val wrong = SellAnswers(brandName = "K", instagram = "bad handle!", website = "", selected = emptyList(), city = "L", country = null)
+        assertEquals(SellStepStatus.Invalid, SellRules.status(SellStep.Name, wrong))
+        assertEquals(SellStepStatus.Missing, SellRules.status(SellStep.Name, wrong.copy(brandName = "   ")))
+        assertEquals(SellStepStatus.Invalid, SellRules.status(SellStep.Presence, wrong))
+        assertEquals(SellStepStatus.Missing, SellRules.status(SellStep.Category, wrong))
+        assertEquals(SellStepStatus.Invalid, SellRules.status(SellStep.Location, wrong))
+        // A city with no country yet is started but not accepted.
+        assertEquals(SellStepStatus.Invalid, SellRules.status(SellStep.Location, wrong.copy(city = "Lagos")))
+        assertFalse(SellRules.isComplete(wrong))
+
+        val done = SellAnswers(brandName = "Kachi", instagram = "@kachi", website = "", selected = listOf("home"), city = "Lagos", country = "NG")
+        for (step in SellRules.questions) {
+            assertNull(SellRules.problem(step, done))
+            assertEquals(SellStepStatus.Complete, SellRules.status(step, done))
+        }
+        assertTrue(SellRules.isComplete(done))
+        val badSite = done.copy(website = "nope")
+        assertEquals("Enter your website address, like yourshop.com.", SellRules.problem(SellStep.Presence, badSite))
+        assertEquals(SellStepStatus.Invalid, SellRules.status(SellStep.Presence, badSite))
+        assertFalse(SellRules.isComplete(badSite))
+    }
+
+    @Test fun reviewRowFlagsAndLinks() {
+        assertNull(SellStepStatus.Complete.flag)
+        assertEquals("Edit", SellStepStatus.Complete.action)
+        assertEquals("Missing", SellStepStatus.Missing.flag)
+        assertEquals("Add", SellStepStatus.Missing.action)
+        assertEquals("Check this", SellStepStatus.Invalid.flag)
+        assertEquals("Fix", SellStepStatus.Invalid.action)
+    }
+
+    @Test fun skipMovesOnWithoutCheckingOrClearing() {
+        val m = SellApplicationModel(store = null, previewCategories = listOf(StudioCategory("home", "Home")), initialCountry = "NG")
+        m.brandName = "K"
+        assertFalse(m.next())
+        assertNotNull(m.problem)
+
+        m.skip()
+        assertEquals(SellStep.Presence, m.step)
+        assertNull("no error for a skipped step", m.problem)
+        assertEquals("nothing typed is cleared", "K", m.brandName)
+        m.instagram = "bad handle!"
+        m.skip()
+        assertEquals("bad handle!", m.instagram)
+        m.skip()
+        m.skip()
+        assertEquals(SellStep.Review, m.step)
+        m.skip()
+        assertEquals(SellStep.Review, m.step)
+
+        assertEquals(SellStepStatus.Invalid, m.status(SellStep.Name))
+        assertEquals(SellStepStatus.Invalid, m.status(SellStep.Presence))
+        assertEquals(SellStepStatus.Missing, m.status(SellStep.Category))
+        assertEquals(SellStepStatus.Missing, m.status(SellStep.Location))
+        assertFalse(m.isComplete)
+
+        m.brandName = "Kachi"
+        m.instagram = "kachi"
+        m.toggle("home")
+        m.city = "Lagos"
+        assertTrue(m.isComplete)
     }
 
     @Test fun youCardState() {

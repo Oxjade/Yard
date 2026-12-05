@@ -62,6 +62,15 @@ final class SellerApplicationModel {
         return true
     }
 
+    /// Skip: moves on without checking the current step. Nothing typed is cleared and no problem
+    /// shows; the last step marks what's still missing.
+    func skip() {
+        problem = nil
+        if let nextStep = SellerApplicationForm.Step(rawValue: step.rawValue + 1) {
+            step = nextStep
+        }
+    }
+
     func back() {
         problem = nil
         refusal = nil
@@ -257,24 +266,37 @@ struct SellerApplicationView: View {
     private var footer: some View {
         VStack(spacing: Spacing.s) {
             if model.step == .submit {
-                SlideToConfirm("Slide to submit", systemImage: "paperplane.fill", isLoading: model.submitting) {
+                if !model.form.isComplete {
+                    Text("Add the missing details to apply.")
+                        .font(.yardCaption)
+                        .foregroundStyle(Color.yard.ink2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
+                SlideToConfirm("Slide to submit", systemImage: "paperplane.fill", isLoading: model.submitting, isEnabled: model.form.isComplete) {
                     Task { @MainActor in
                         let ok = await model.submit()
                         if !ok { Haptics.error() }
                     }
                 }
             } else {
-                Button {
-                    advance()
-                } label: {
-                    HStack(spacing: Spacing.s) {
-                        Text("Continue").font(.yardBodyEmphasis)
-                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold))
+                HStack(spacing: Spacing.s) {
+                    // Quieter than Continue: text only, so the two never read as equal choices.
+                    YardButton("Skip", style: .ghost, fullWidth: false) {
+                        skip()
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 56)
+                    Button {
+                        advance()
+                    } label: {
+                        HStack(spacing: Spacing.s) {
+                            Text("Continue").font(.yardBodyEmphasis)
+                            Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 56)
+                    }
+                    .buttonStyle(YardPillButtonStyle(style: .inverted))
                 }
-                .buttonStyle(YardPillButtonStyle(style: .inverted))
             }
         }
         .padding(.horizontal, Spacing.gutter)
@@ -291,6 +313,14 @@ struct SellerApplicationView: View {
             } else {
                 Haptics.error()
             }
+        }
+    }
+
+    /// Skip now, finish later: the next step without checking this one (the last step flags it).
+    private func skip() {
+        Haptics.selection()
+        withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
+            model.skip()
         }
     }
 
@@ -448,11 +478,11 @@ struct SellerApplicationView: View {
                 .foregroundStyle(Color.yard.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
-                summaryRow("Shop", model.form.trimmedName, step: .name)
-                summaryRow("Instagram", model.form.instagram.isEmpty ? "–" : model.form.instagram, step: .link)
-                summaryRow("Website", model.form.website.isEmpty ? "–" : model.form.website, step: .link)
-                summaryRow("Category", categoryName, step: .category)
-                summaryRow("Based in", "\(model.form.trimmedCity), \(Self.countryName(model.form.country))", step: .location)
+                summaryRow("Shop", model.form.trimmedName, step: .name, status: model.form.status(of: .name))
+                summaryRow("Instagram", model.form.instagram.isEmpty ? "–" : model.form.instagram, step: .link, status: model.form.instagramRowStatus)
+                summaryRow("Website", model.form.website.isEmpty ? "–" : model.form.website, step: .link, status: model.form.websiteRowStatus)
+                summaryRow("Category", categoryName, step: .category, status: model.form.status(of: .category))
+                summaryRow("Based in", "\(model.form.trimmedCity), \(Self.countryName(model.form.country))", step: .location, status: model.form.status(of: .location))
             }
             .padding(.vertical, Spacing.xs)
             .yardCard()
@@ -464,7 +494,9 @@ struct SellerApplicationView: View {
         return model.categories.first { $0.slug == slug }?.name ?? slug
     }
 
-    private func summaryRow(_ title: String, _ value: String, step: SellerApplicationForm.Step) -> some View {
+    /// A row on the last step. A skipped or wrong answer says Missing / Check this and its link reads
+    /// Add / Fix instead of the pencil; tapping opens that step either way.
+    private func summaryRow(_ title: String, _ value: String, step: SellerApplicationForm.Step, status: SellerApplicationForm.StepStatus) -> some View {
         Button {
             Haptics.selection()
             withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) { model.step = step }
@@ -474,22 +506,35 @@ struct SellerApplicationView: View {
                     .font(.yardCallout)
                     .foregroundStyle(Color.yard.ink2)
                     .frame(width: 92, alignment: .leading)
-                Text(value)
-                    .font(.yardBodyEmphasis)
-                    .foregroundStyle(Color.yard.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                if status != .missing {
+                    Text(value)
+                        .font(.yardBodyEmphasis)
+                        .foregroundStyle(Color.yard.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                if let flag = status.flag {
+                    Tag(flag, style: .danger)
+                        .fixedSize()
+                }
                 Spacer(minLength: 0)
-                Image(systemName: "pencil")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.yard.ink3)
+                if status == .complete {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.yard.ink3)
+                } else {
+                    Text(status.actionTitle)
+                        .font(.yardCallout.weight(.semibold))
+                        .foregroundStyle(Color.yard.ink2)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, Spacing.l)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityHint(Text("Edit"))
+        .accessibilityHint(Text(status.actionTitle))
     }
 
     private func refusalCard(_ refusal: SellerApplicationModel.Refusal) -> some View {

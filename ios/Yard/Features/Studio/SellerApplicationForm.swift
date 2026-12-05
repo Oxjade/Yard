@@ -15,6 +15,32 @@ struct SellerApplicationForm: Equatable, Sendable {
         static var count: Int { allCases.count }
     }
 
+    /// How a question stands on the last step ("Skip now, finish later"): answered, skipped
+    /// (nothing given yet) or given but not accepted yet.
+    enum StepStatus: Equatable, Sendable {
+        case complete
+        case missing
+        case invalid
+
+        /// The row's flag on the last step; nil when the answer is fine.
+        var flag: String? {
+            switch self {
+            case .complete: return nil
+            case .missing: return "Missing"
+            case .invalid: return "Check this"
+            }
+        }
+
+        /// What the row's link reads: Edit, Add (nothing given) or Fix (given but wrong).
+        var actionTitle: String {
+            switch self {
+            case .complete: return "Edit"
+            case .missing: return "Add"
+            case .invalid: return "Fix"
+            }
+        }
+    }
+
     /// Countries Yard sells in (the server refuses others), in the contract's order.
     static let countries: [String] = ["NG", "GH", "KE", "ZA", "GB", "FR", "DE", "US", "MX", "JP", "KR"]
 
@@ -125,6 +151,53 @@ struct SellerApplicationForm: Equatable, Sendable {
     /// The first step with a problem (to jump back to before submitting).
     var firstInvalidStep: Step? {
         [Step.name, .link, .category, .location].first { problem(at: $0) != nil }
+    }
+
+    /// Every question answered well enough to send (the same rules as Continue): the slider unlocks.
+    var isComplete: Bool { firstInvalidStep == nil }
+
+    /// True when nothing was given for `step` yet (it was skipped). The country alone doesn't
+    /// count: it starts on the phone's region.
+    func isBlank(_ step: Step) -> Bool {
+        switch step {
+        case .name:
+            return trimmedName.isEmpty
+        case .link:
+            let ig = instagram.trimmingCharacters(in: .whitespacesAndNewlines)
+            let web = website.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ig.isEmpty && web.isEmpty
+        case .category:
+            return category == nil
+        case .location:
+            return trimmedCity.isEmpty
+        case .submit:
+            return false
+        }
+    }
+
+    /// Where `step` stands, from the same rules Continue checks (`problem(at:)`): complete when it
+    /// would move on, else missing (nothing given) or invalid (given but not accepted).
+    func status(of step: Step) -> StepStatus {
+        if problem(at: step) == nil { return .complete }
+        return isBlank(step) ? .missing : .invalid
+    }
+
+    /// The Instagram row on the last step (see `linkRowStatus`).
+    var instagramRowStatus: StepStatus { linkRowStatus(isInstagram: true) }
+
+    /// The Website row on the last step (see `linkRowStatus`).
+    var websiteRowStatus: StepStatus { linkRowStatus(isInstagram: false) }
+
+    /// Both rows belong to the link step, which needs one of the two: when neither is given both
+    /// say Missing; when the step is wrong, only a row whose own answer is wrong says Check this.
+    private func linkRowStatus(isInstagram: Bool) -> StepStatus {
+        let linkStatus: StepStatus = status(of: .link)
+        if linkStatus != .invalid { return linkStatus }
+        let raw: String = isInstagram ? instagram : website
+        let value: String = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return .complete }
+        let valid: Bool = isInstagram ? (Self.instagramHandle(value) != nil) : Self.isWebsite(value)
+        return valid ? .complete : .invalid
     }
 
     /// The request body; nil fields are left out (the server is strict).

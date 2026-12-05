@@ -112,6 +112,40 @@ object SellRules {
         "city", "country" -> SellStep.Location
         else -> SellStep.Review
     }
+
+    /** The four questions, in order (the review only sends them). */
+    val questions: List<SellStep> = listOf(SellStep.Name, SellStep.Presence, SellStep.Category, SellStep.Location)
+
+    /** [step]'s problem for [answers]: the check Continue runs. Null when it can move on. */
+    fun problem(step: SellStep, answers: SellAnswers): String? = when (step) {
+        SellStep.Name -> brandNameProblem(answers.brandName)
+        SellStep.Presence -> presenceProblem(answers.instagram, answers.website)?.second
+        SellStep.Category -> categoryProblem(answers.selected)
+        SellStep.Location -> cityProblem(answers.city) ?: countryProblem(answers.country)
+        SellStep.Review -> null
+    }
+
+    /**
+     * Nothing given for [step] yet (it was skipped). The country alone doesn't count: it defaults
+     * to the phone's region.
+     */
+    fun isBlank(step: SellStep, answers: SellAnswers): Boolean = when (step) {
+        SellStep.Name -> answers.brandName.isBlank()
+        SellStep.Presence -> answers.instagram.isBlank() && answers.website.isBlank()
+        SellStep.Category -> answers.selected.isEmpty()
+        SellStep.Location -> answers.city.isBlank()
+        SellStep.Review -> false
+    }
+
+    /** How [step] stands on the review, from [problem]: Complete, else Missing (nothing given) or Invalid. */
+    fun status(step: SellStep, answers: SellAnswers): SellStepStatus = when {
+        problem(step, answers) == null -> SellStepStatus.Complete
+        isBlank(step, answers) -> SellStepStatus.Missing
+        else -> SellStepStatus.Invalid
+    }
+
+    /** Every question answered well enough to apply: the review's slider unlocks. */
+    fun isComplete(answers: SellAnswers): Boolean = questions.all { problem(it, answers) == null }
 }
 
 /** One question per screen. */
@@ -119,6 +153,33 @@ enum class SellStep(val index: Int) {
     Name(0), Presence(1), Category(2), Location(3), Review(4);
 
     companion object { const val COUNT = 5 }
+}
+
+/** The answers so far, for [SellRules]' pure checks (a snapshot of [SellApplicationModel]). */
+data class SellAnswers(
+    val brandName: String,
+    val instagram: String,
+    val website: String,
+    val selected: List<String>,
+    val city: String,
+    val country: String?,
+)
+
+/** How a question stands on the review ("Skip now, finish later"). */
+enum class SellStepStatus(
+    /** What the row's link reads. */
+    val action: String,
+    /** The row's flag; null when the answer is fine. */
+    val flag: String?,
+) {
+    /** Answered: the row reads as before, with "Edit". */
+    Complete("Edit", null),
+
+    /** Nothing given (skipped): "Missing", with "Add". */
+    Missing("Add", "Missing"),
+
+    /** Given but not accepted: "Check this", with "Fix". */
+    Invalid("Fix", "Check this"),
 }
 
 /**
@@ -169,6 +230,15 @@ class SellApplicationModel(
     val progress: Float get() = (step.index + 1).toFloat() / SellStep.COUNT
     val primaryCategory: StudioCategory? get() = SellRules.primaryCategory(selected)?.let { slug -> categories.firstOrNull { it.slug == slug } }
 
+    /** The answers as typed, for [SellRules]. */
+    val answers: SellAnswers get() = SellAnswers(brandName, instagram, website, selected.toList(), city, country)
+
+    /** Every question answered well enough to apply (the review's slider unlocks). */
+    val isComplete: Boolean get() = SellRules.isComplete(answers)
+
+    /** How [target] stands on the review (Missing / Check this). */
+    fun status(target: SellStep): SellStepStatus = SellRules.status(target, answers)
+
     fun load() {
         val store = store ?: return
         viewModelScope.launch {
@@ -211,16 +281,13 @@ class SellApplicationModel(
         problem = null
     }
 
-    /** The current step's problem, or null when it can move on. */
-    fun currentProblem(): String? = when (step) {
-        SellStep.Name -> SellRules.brandNameProblem(brandName)
-        SellStep.Presence -> SellRules.presenceProblem(instagram, website)?.let { (field, message) ->
-            showsWebsite = field == "website"
-            message
+    /** The current step's problem, or null when it can move on ([SellRules.problem]). */
+    fun currentProblem(): String? {
+        // Show the field an Instagram / website problem is in.
+        if (step == SellStep.Presence) {
+            SellRules.presenceProblem(instagram, website)?.let { (field, _) -> showsWebsite = field == "website" }
         }
-        SellStep.Category -> SellRules.categoryProblem(selected)
-        SellStep.Location -> SellRules.cityProblem(city) ?: SellRules.countryProblem(country)
-        SellStep.Review -> null
+        return SellRules.problem(step, answers)
     }
 
     /** Validates and moves on; false (with [problem] set) when the answer isn't right yet. */
@@ -232,6 +299,17 @@ class SellApplicationModel(
         movingBack = false
         step = nextStep
         return true
+    }
+
+    /**
+     * Skip: moves on without checking this step. Nothing typed is cleared and no problem shows;
+     * the review marks what's still missing.
+     */
+    fun skip() {
+        val nextStep = SellStep.entries.getOrNull(step.index + 1) ?: return
+        problem = null
+        movingBack = false
+        step = nextStep
     }
 
     /** One step back; false on the first step (the caller closes the flow). */

@@ -346,6 +346,102 @@ final class SellerApplicationFormTests: XCTestCase {
         let none = try decode(StudioApplicationEnvelope.self, #"{ "application": null }"#)
         XCTAssertNil(none.application)
     }
+
+    // Skip now, finish later: the last step's rows and slider.
+
+    func testStatusOfSkippedAndWrongAnswers() {
+        var form = SellerApplicationForm(regionCode: "NG")
+        XCTAssertEqual(form.status(of: .name), .missing)
+        XCTAssertEqual(form.status(of: .link), .missing)
+        XCTAssertEqual(form.status(of: .category), .missing)
+        XCTAssertEqual(form.status(of: .location), .missing, "the country starts on the phone's region; the city is what's missing")
+        XCTAssertFalse(form.isComplete)
+
+        form.brandName = "K"
+        XCTAssertEqual(form.status(of: .name), .invalid)
+        form.brandName = "   "
+        XCTAssertEqual(form.status(of: .name), .missing, "only spaces counts as nothing")
+        form.instagram = "kachi studio"
+        XCTAssertEqual(form.status(of: .link), .invalid)
+        form.city = "A"
+        XCTAssertEqual(form.status(of: .location), .invalid)
+        XCTAssertFalse(form.isComplete)
+    }
+
+    func testStatusFollowsTheContinueRules() {
+        var form = SellerApplicationForm(regionCode: "GH")
+        form.brandName = "Kachi Studio"
+        form.instagram = "@kachi"
+        form.category = "home"
+        form.city = "Accra"
+        let questions: [SellerApplicationForm.Step] = [.name, .link, .category, .location]
+        for step in questions {
+            XCTAssertNil(form.problem(at: step))
+            XCTAssertEqual(form.status(of: step), .complete)
+        }
+        XCTAssertTrue(form.isComplete)
+        XCTAssertNotNil(form.body())
+
+        form.website = "kachi"
+        XCTAssertNotNil(form.problem(at: .link))
+        XCTAssertEqual(form.status(of: .link), .invalid)
+        XCTAssertFalse(form.isComplete)
+        XCTAssertNil(form.body())
+    }
+
+    func testLinkRowsFlagOnlyTheWrongAnswer() {
+        var form = SellerApplicationForm(regionCode: "NG")
+        XCTAssertEqual(form.instagramRowStatus, .missing)
+        XCTAssertEqual(form.websiteRowStatus, .missing)
+
+        form.instagram = "kachi studio"
+        XCTAssertEqual(form.instagramRowStatus, .invalid)
+        XCTAssertEqual(form.websiteRowStatus, .complete, "an empty website is fine when Instagram is given")
+
+        form.instagram = "@kachi"
+        form.website = "kachi"
+        XCTAssertEqual(form.instagramRowStatus, .complete)
+        XCTAssertEqual(form.websiteRowStatus, .invalid)
+
+        form.website = "kachi.com"
+        XCTAssertEqual(form.instagramRowStatus, .complete)
+        XCTAssertEqual(form.websiteRowStatus, .complete)
+    }
+
+    func testRowFlagsAndLinks() {
+        XCTAssertNil(SellerApplicationForm.StepStatus.complete.flag)
+        XCTAssertEqual(SellerApplicationForm.StepStatus.complete.actionTitle, "Edit")
+        XCTAssertEqual(SellerApplicationForm.StepStatus.missing.flag, "Missing")
+        XCTAssertEqual(SellerApplicationForm.StepStatus.missing.actionTitle, "Add")
+        XCTAssertEqual(SellerApplicationForm.StepStatus.invalid.flag, "Check this")
+        XCTAssertEqual(SellerApplicationForm.StepStatus.invalid.actionTitle, "Fix")
+    }
+}
+
+@MainActor
+final class SellerApplicationSkipTests: XCTestCase {
+    func testSkipMovesOnWithoutCheckingOrClearing() {
+        let model = SellerApplicationModel()
+        model.form.brandName = "K"
+        XCTAssertFalse(model.next(), "Continue still checks the step")
+        XCTAssertNotNil(model.problem)
+
+        model.skip()
+        XCTAssertEqual(model.step, .link)
+        XCTAssertNil(model.problem, "no error for a skipped step")
+        XCTAssertEqual(model.form.brandName, "K", "nothing typed is cleared")
+
+        model.skip()
+        model.skip()
+        model.skip()
+        XCTAssertEqual(model.step, .submit)
+        model.skip()
+        XCTAssertEqual(model.step, .submit, "nothing after the last step")
+
+        XCTAssertEqual(model.form.status(of: .name), .invalid)
+        XCTAssertEqual(model.form.status(of: .link), .missing)
+        XCTAssertFalse(model.form.isComplete)
+    }
 }
 
 // MARK: - Dashboard
