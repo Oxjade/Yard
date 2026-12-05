@@ -26,6 +26,8 @@ export type NotificationCategory =
   | "wishlist_update"
   | "followed_activity"
   | "refund"
+  /** Offers & picks: promotional items the shopper opted into (src/server/promos). */
+  | "offers"
   // merchant
   | "new_order"
   | "payment_received"
@@ -327,6 +329,7 @@ export const categoryLabel: Record<NotificationCategory, string> = {
   wishlist_update: "Wishlist",
   followed_activity: "Following",
   refund: "Refund",
+  offers: "Offers & picks",
   new_order: "Order",
   payment_received: "Payment",
   low_inventory: "Inventory",

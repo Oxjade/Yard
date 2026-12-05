@@ -1,4 +1,5 @@
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core"
+import { OFFERS_CONSENT_SOURCES, PROMO_KINDS, PROMO_SKIP_REASONS } from "../../../lib/api/contracts/enums"
 import { brands } from "./brands"
 import { orderRefs } from "./orders"
 import { oneOf, raw, tsvector, tz } from "./columns"
@@ -80,23 +81,83 @@ export const emailSuppressions = pgTable(
  * Per-user notification preferences. No row = defaults: every topic email on, except
  * `email_marketing` (news and offers from Yard, the Newsletter), which is consent-based per the
  * privacy policy ("With your consent, to send you marketing emails") and starts off.
+ * `inapp_offers` (Offers & picks: promotional pushes, src/server/promos) is opt-in too, off for
+ * everyone until switched on; `offers_consent_at` / `offers_consent_source` record when and where
+ * it was switched on (settings, prompt or web) and are cleared when it is switched off.
  */
-export const notificationPreferences = pgTable("notification_preferences", {
-  userId: text("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  emailDrops: boolean("email_drops").notNull().default(true),
-  emailPriceDrops: boolean("email_price_drops").notNull().default(true),
-  emailBackInStock: boolean("email_back_in_stock").notNull().default(true),
-  emailBrandNews: boolean("email_brand_news").notNull().default(true),
-  /** News and offers from Yard (Admin › Newsletter, marketing campaigns). Opt-in: off until the person switches it on. */
-  emailMarketing: boolean("email_marketing").notNull().default(false),
-  inappDrops: boolean("inapp_drops").notNull().default(true),
-  inappPriceDrops: boolean("inapp_price_drops").notNull().default(true),
-  inappBackInStock: boolean("inapp_back_in_stock").notNull().default(true),
-  inappBrandNews: boolean("inapp_brand_news").notNull().default(true),
-  updatedAt: tz("updated_at").notNull().defaultNow(),
-})
+export const notificationPreferences = pgTable(
+  "notification_preferences",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    emailDrops: boolean("email_drops").notNull().default(true),
+    emailPriceDrops: boolean("email_price_drops").notNull().default(true),
+    emailBackInStock: boolean("email_back_in_stock").notNull().default(true),
+    emailBrandNews: boolean("email_brand_news").notNull().default(true),
+    /** News and offers from Yard (Admin › Newsletter, marketing campaigns). Opt-in: off until the person switches it on. */
+    emailMarketing: boolean("email_marketing").notNull().default(false),
+    inappDrops: boolean("inapp_drops").notNull().default(true),
+    inappPriceDrops: boolean("inapp_price_drops").notNull().default(true),
+    inappBackInStock: boolean("inapp_back_in_stock").notNull().default(true),
+    inappBrandNews: boolean("inapp_brand_news").notNull().default(true),
+    /** Offers & picks: promotional pushes (and their in-app copies). Opt-in: off until the person switches it on. */
+    inappOffers: boolean("inapp_offers").notNull().default(false),
+    offersConsentAt: tz("offers_consent_at"),
+    offersConsentSource: text("offers_consent_source"),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  () => [
+    oneOf("notification_preferences_offers_source_ck", "offers_consent_source", OFFERS_CONSENT_SOURCES),
+    // Consent is recorded exactly while offers are on.
+    check("notification_preferences_offers_consent_ck", raw("inapp_offers = (offers_consent_at is not null and offers_consent_source is not null)")),
+  ],
+)
+
+/**
+ * Offers & picks outbox (src/server/promos): one promotional push for one shopper. Rows are
+ * created only for users with `inapp_offers` on, and the 5-minute tick sends the due ones, after
+ * checking again: offers still on, quiet hours (22:00–08:00 Africa/Lagos), at most 1 sent per
+ * rolling 24 h and 3 per 7 days (campaigns included), and the claim still true (`subject` holds
+ * what the re-check reads: ids and windows, never copy). Exactly one of `sent_at` and
+ * `skipped_reason` ends a row; `expires_at` (24 h after it was first due) makes an unsent row stale.
+ * `(user_id, dedupe_key)` is unique, so a job or campaign that runs twice queues nothing new.
+ */
+export const promoPushes = pgTable(
+  "promo_pushes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    /** A same-origin path the push and its in-app copy open. */
+    url: text("url").notNull(),
+    subject: jsonb("subject").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    /** Not before this (already moved out of quiet hours when queued). */
+    sendAfter: tz("send_after").notNull(),
+    expiresAt: tz("expires_at").notNull(),
+    sentAt: tz("sent_at"),
+    skippedAt: tz("skipped_at"),
+    skippedReason: text("skipped_reason"),
+  },
+  (t) => [
+    uniqueIndex("promo_pushes_user_dedupe_ux").on(t.userId, t.dedupeKey),
+    index("promo_pushes_due_ix").on(t.sendAfter).where(raw("sent_at is null and skipped_reason is null")),
+    index("promo_pushes_user_sent_ix").on(t.userId, t.sentAt).where(raw("sent_at is not null")),
+    index("promo_pushes_user_kind_ix").on(t.userId, t.kind, t.createdAt.desc()),
+    oneOf("promo_pushes_kind_ck", "kind", PROMO_KINDS),
+    oneOf("promo_pushes_skipped_reason_ck", "skipped_reason", PROMO_SKIP_REASONS),
+    check("promo_pushes_skipped_ck", raw("(skipped_reason is null) = (skipped_at is null)")),
+    check("promo_pushes_done_ck", raw("sent_at is null or skipped_reason is null")),
+    check("promo_pushes_url_ck", raw("url like '/%' and url not like '//%' and length(url) <= 500")),
+    check("promo_pushes_text_len_ck", raw("length(title) between 1 and 160 and length(body) <= 300 and length(dedupe_key) between 1 and 200")),
+  ],
+)
 
 /* ---------- Push devices ---------- */
 

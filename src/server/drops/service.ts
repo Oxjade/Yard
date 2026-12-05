@@ -16,6 +16,7 @@ import { indexedProducts } from "../search"
 import { sellableVariants } from "../search/catalog-port"
 import { ingestSignal } from "../signals"
 import { refreshVisibility } from "../media/visibility"
+import { promoDropScheduled } from "../promos/hooks"
 import type { DropCreateBody, DropUpdateBody } from "./contracts"
 import { DRAW_ALGORITHM, newDrawSeed, runDraw, winnersFor } from "./draw"
 import { accessFor, claimedUnits } from "./limits"
@@ -638,6 +639,8 @@ export async function scheduleDrop(actor: BrandActor, row: DropRow, expectedVers
       .returning()
     if (!next) throw conflict("Someone else changed this drop. Reload it and try again.")
     await writeAudit({ actor: auditActor(actor), action: "drop.schedule", target: next.name, subjectType: "drop", subjectId: row.id, brandId: actor.brandId, ipHash, meta: { startsAt: next.startsAt.toISOString(), access: next.access, seedHash: next.drawSeedHash } })
+    // Offers & picks: followers who opted in hear about it (after commit, detached).
+    promoDropScheduled(row.id)
     return (await dtos([next]))[0]
   })
   await refreshVisibility([dropImageMediaId(row.image)].filter((id): id is string => !!id))

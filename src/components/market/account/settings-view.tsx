@@ -93,6 +93,8 @@ export function SettingsView() {
   const [lastChange, setLastChange] = useState<string | null>(null)
   // News and offers from Yard (the Newsletter): consent-based, off until switched on; email only. Signed in only.
   const [marketing, setMarketing] = useState<boolean | null>(null)
+  // Offers & picks (promotional pushes and in-app items): consent-based, off until switched on. Signed in only.
+  const [offers, setOffers] = useState<boolean | null>(null)
 
   useEffect(() => {
     if (!shopperId) return
@@ -101,6 +103,7 @@ export function SettingsView() {
       .then(({ preferences }) => {
         if (!active) return
         setMarketing(preferences.email.marketing === true)
+        setOffers(preferences.inApp.offers === true)
         setNotifications({
           newProducts: preferences.inApp.brand_news,
           drops: preferences.inApp.drops,
@@ -200,6 +203,22 @@ export function SettingsView() {
                   })
                 }}
               />
+              {offers !== null ? (
+                <Row
+                  id="n-offers"
+                  label="Offers & picks"
+                  body="Picks, reminders and offers from Yard and the brands you follow. Up to one a day, never at night. Turn off any time."
+                  checked={offers}
+                  onChange={(v) => {
+                    setOffers(v)
+                    setLastChange(`Offers & picks ${v ? "on" : "off"}. Saved.`)
+                    void api("/api/notifications/preferences?as=shopper", { method: "PATCH", body: { inApp: { offers: v }, offersSource: "web" } }).catch(() => {
+                      setOffers(!v)
+                      toast.error("That setting wasn’t saved. Try again.")
+                    })
+                  }}
+                />
+              ) : null}
             </div>
           </>
         ) : null}

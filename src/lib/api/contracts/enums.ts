@@ -140,3 +140,18 @@ export const IMPORT_ITEM_STATUSES = ["queued", "created", "skipped", "failed"] a
 export const WATCH_STATUSES = ["active", "paused"] as const
 export const SITE_PIECE_STATUSES = ["imported", "ignored", "waiting", "approving", "approved", "skipped"] as const
 export const SITE_PIECE_SIDES = ["admin", "brand"] as const
+
+/**
+ * Offers & picks (promotional pushes, src/server/promos, docs/APP.md › Offers & picks). Where the
+ * shopper switched the `offers` preference on: the app's Settings switch, the app's opt-in prompt,
+ * or the website's Settings.
+ */
+export const OFFERS_CONSENT_SOURCES = ["settings", "prompt", "web"] as const
+/** What a promo push is about. `campaign` is an admin campaign (queuePromo), counted against the same caps. */
+export const PROMO_KINDS = ["new_from_follows", "drop_announced", "saved_low_stock", "cart_reminder", "weekly_picks", "come_back", "charts", "campaign"] as const
+/**
+ * Why a queued promo was not sent: stale (unsent 24 h after it was due), opted_out (offers off by
+ * send time), account (suspended, erased or being erased), cap_24h / cap_7d (the user already had
+ * 1 promo in 24 h or 3 in 7 days), no_longer_true (the claim it makes was re-checked and isn't true).
+ */
+export const PROMO_SKIP_REASONS = ["stale", "opted_out", "account", "cap_24h", "cap_7d", "no_longer_true"] as const

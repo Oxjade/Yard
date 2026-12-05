@@ -1,6 +1,7 @@
 import "server-only"
 import { hkdfSync } from "node:crypto"
 import { and, eq, inArray, sql } from "drizzle-orm"
+import type { OFFERS_CONSENT_SOURCES } from "@/lib/api/contracts/enums"
 import { db, type Executor } from "../db"
 import { users } from "../db/schema"
 import { emailSuppressions, notificationPreferences } from "../db/schema/engagement"
@@ -18,8 +19,13 @@ import { TRANSACTIONAL, type EmailCategory } from "./templates"
  */
 export type OptionalCategory = "drops" | "price_drops" | "back_in_stock" | "brand_news" | "marketing"
 export const OPTIONAL_CATEGORIES: readonly OptionalCategory[] = ["drops", "price_drops", "back_in_stock", "brand_news", "marketing"]
-/** Topics that also notify in the app and by push. Marketing (news and offers from Yard, the Newsletter) is email only. */
-export type InAppCategory = Exclude<OptionalCategory, "marketing">
+/**
+ * Topics that notify in the app and by push. Marketing (news and offers from Yard, the Newsletter)
+ * is email only; `offers` (Offers & picks: promotional pushes, src/server/promos) is in-app and push
+ * only, and opt-in.
+ */
+export type InAppCategory = Exclude<OptionalCategory, "marketing"> | "offers"
+export type OffersConsentSource = (typeof OFFERS_CONSENT_SOURCES)[number]
 
 export type Preferences = {
   email: Record<OptionalCategory, boolean>
@@ -30,18 +36,19 @@ type PrefRow = typeof notificationPreferences.$inferSelect
 
 /**
  * No row = these. Marketing starts OFF for everyone, existing accounts included: the privacy policy
- * sends marketing emails "with your consent", so only someone who switched it on gets them.
+ * sends marketing emails "with your consent", so only someone who switched it on gets them. Offers
+ * (promotional pushes) start OFF for the same reason, and for Apple's rule 4.5.4 (explicit opt-in).
  */
 const DEFAULTS: Preferences = {
   email: { drops: true, price_drops: true, back_in_stock: true, brand_news: true, marketing: false },
-  inApp: { drops: true, price_drops: true, back_in_stock: true, brand_news: true },
+  inApp: { drops: true, price_drops: true, back_in_stock: true, brand_news: true, offers: false },
 }
 
 function toPrefs(row: PrefRow | undefined): Preferences {
   if (!row) return structuredClone(DEFAULTS)
   return {
     email: { drops: row.emailDrops, price_drops: row.emailPriceDrops, back_in_stock: row.emailBackInStock, brand_news: row.emailBrandNews, marketing: row.emailMarketing },
-    inApp: { drops: row.inappDrops, price_drops: row.inappPriceDrops, back_in_stock: row.inappBackInStock, brand_news: row.inappBrandNews },
+    inApp: { drops: row.inappDrops, price_drops: row.inappPriceDrops, back_in_stock: row.inappBackInStock, brand_news: row.inappBrandNews, offers: row.inappOffers },
   }
 }
 
@@ -64,11 +71,27 @@ export async function getPreferencesMany(userIds: string[]): Promise<Map<string,
 
 export type PreferencesPatch = { email?: Partial<Record<OptionalCategory, boolean>>; inApp?: Partial<Record<InAppCategory, boolean>> }
 
-/** Merges a patch into the user's preferences (call inside withTx). Turning a category back on lifts an unsubscribe suppression for it. */
-export async function updatePreferences(userId: string, patch: PreferencesPatch): Promise<Preferences> {
+/** Drops keys sent as undefined, so a patch only ever changes the flags it names. */
+const given = <T extends object>(o: T | undefined): Partial<T> => Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => typeof v === "boolean")) as Partial<T>
+
+/**
+ * Merges a patch into the user's preferences (call inside withTx). A flag the patch doesn't name
+ * keeps its stored value: the shipped apps send only the switch that changed and know nothing of
+ * `offers`, so their saves never touch it. Turning a category back on lifts an unsubscribe
+ * suppression for it. Switching offers on records when and from where (`offersSource`, default
+ * "settings"); switching it off clears both; a save that leaves it on keeps the first record.
+ */
+export async function updatePreferences(userId: string, patch: PreferencesPatch, opts: { offersSource?: OffersConsentSource; now?: Date } = {}): Promise<Preferences> {
   const d = await db()
-  const cur = await getPreferences(userId, d)
-  const next: Preferences = { email: { ...cur.email, ...patch.email }, inApp: { ...cur.inApp, ...patch.inApp } }
+  const [row] = await d.select().from(notificationPreferences).where(eq(notificationPreferences.userId, userId)).limit(1)
+  const cur = toPrefs(row)
+  const next: Preferences = { email: { ...cur.email, ...given(patch.email) }, inApp: { ...cur.inApp, ...given(patch.inApp) } }
+  const now = opts.now ?? new Date()
+  const consent = !next.inApp.offers
+    ? { offersConsentAt: null, offersConsentSource: null }
+    : cur.inApp.offers && row?.offersConsentAt && row.offersConsentSource
+      ? { offersConsentAt: row.offersConsentAt, offersConsentSource: row.offersConsentSource }
+      : { offersConsentAt: now, offersConsentSource: opts.offersSource ?? "settings" }
   const values = {
     emailDrops: next.email.drops,
     emailPriceDrops: next.email.price_drops,
@@ -79,7 +102,9 @@ export async function updatePreferences(userId: string, patch: PreferencesPatch)
     inappPriceDrops: next.inApp.price_drops,
     inappBackInStock: next.inApp.back_in_stock,
     inappBrandNews: next.inApp.brand_news,
-    updatedAt: new Date(),
+    inappOffers: next.inApp.offers,
+    ...consent,
+    updatedAt: now,
   }
   await d
     .insert(notificationPreferences)

@@ -23,6 +23,7 @@ const icons: Partial<Record<NotificationCategory, React.ComponentType<{ classNam
   wishlist_update: Heart,
   followed_activity: Sparkles,
   refund: RotateCcw,
+  offers: Sparkles,
   new_order: ShoppingBag,
   payment_received: CreditCard,
   low_inventory: Box,

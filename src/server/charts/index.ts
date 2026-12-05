@@ -12,6 +12,7 @@ import { activeKeys, boardKeyString, computeFinals, datesNeeded, loadPrior, PERI
 import { loadUniverse, type Period } from "./metrics"
 import { chartsState, dropCaches } from "./public"
 import { cityName } from "./scope"
+import { promoChartsClosed } from "../promos/hooks"
 
 /**
  * Charts contract (cluster C, §1.8, §6.3). Everything uses db(), so a caller's transaction carries
@@ -155,6 +156,8 @@ export async function closeEditions(now = Date.now(), opts: { reclose?: boolean;
   // movement notices again only when asked (`notify`), since a notice upsert marks it unread.
   const { result, writes } = opts.reclose ? await backfillFinals({ now, missingOnly: false, onlyDates: [addDays(todayUtc(now), -1)] }) : await backfillFinals({ now, missingOnly: true })
   const notified = !opts.reclose || opts.notify ? await notifyMovement(writes, addDays(todayUtc(now), -1), { reconcile: opts.reclose }) : 0
+  // Offers & picks: followers of a city's top 3 hear about it once the week's edition closes (after commit, detached).
+  if (!opts.reclose || opts.notify) promoChartsClosed(writes)
   if (result.snapshots || opts.reclose) log.info(`[yard] charts: closed ${result.snapshots} editions over ${result.dates} ${result.dates === 1 ? "day" : "days"} in ${result.ms} ms; ${notified} movement ${notified === 1 ? "notice" : "notices"}`)
   return { ...result, notified }
 }

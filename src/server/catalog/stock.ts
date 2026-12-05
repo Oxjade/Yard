@@ -9,6 +9,7 @@ import { newId } from "../ids"
 import { log } from "../log"
 import { availableOf } from "./availability"
 import { catalogChanged } from "./hooks"
+import { promoStockFell } from "../promos/hooks"
 import { isSellable } from "./sellable"
 
 /**
@@ -171,6 +172,8 @@ export async function commitHold(tx: Tx, holdKey: string): Promise<void> {
     v.onHand -= take
   }
   catalogChanged({ variants: open.map((h) => h.variantId), reindexVariants: true })
+  // A sale: saved pieces now down to their last few (Offers & picks, after commit).
+  promoStockFell(open.map((h) => h.variantId))
 }
 
 /** Gives a key's active holds back to available stock. Idempotent. */
@@ -275,6 +278,8 @@ export async function adjustStock(actor: BrandActor, variantId: string, body: { 
     })
     const wasOut = availableOf(v) <= 0
     catalogChanged({ products: [v.productId], variants: [variantId], restocked: wasOut && onHand - v.held > 0 ? [variantId] : [], reindexVariants: startsTracking })
+    // Lowered (or counted for the first time): saved pieces now down to their last few (Offers & picks, after commit).
+    if (onHand < v.onHand || startsTracking) promoStockFell([variantId])
     return { variantId, onHand, held: v.held, available: onHand - v.held, tracked: true }
   })
 }
@@ -345,6 +350,7 @@ export async function bulkSetStock(actor: BrandActor, productIds: string[], qty:
     const rows = await lockVariants(tx, variants.map((v) => v.id))
     const changed: string[] = []
     const restocked: string[] = []
+    const fell: string[] = []
     const products = new Set<string>()
     let held = 0
     for (const v of rows) {
@@ -357,6 +363,7 @@ export async function bulkSetStock(actor: BrandActor, productIds: string[], qty:
       if (delta !== 0) await moveStock(tx, { variantId: v.id, brandId: v.brandId, delta, reason: "set", note: "Set for several products", actor: { kind: "brand", id: actor.userId } })
       if (!v.trackStock) await tx.update(catalogVariants).set({ trackStock: true, updatedAt: new Date() }).where(eq(catalogVariants.id, v.id))
       if (availableOf(v) <= 0 && qty - v.held > 0) restocked.push(v.id)
+      if (delta < 0 || !v.trackStock) fell.push(v.id)
       changed.push(v.id)
       products.add(v.productId)
     }
@@ -372,6 +379,8 @@ export async function bulkSetStock(actor: BrandActor, productIds: string[], qty:
         meta: { qty, products: [...products], variants: changed.length, keptForHolds: held },
       })
       catalogChanged({ products: [...products], variants: changed, restocked, reindexVariants: true })
+      // Saved pieces now down to their last few (Offers & picks, after commit).
+      promoStockFell(fell)
     }
     return { products: products.size, variants: changed.length, keptForHolds: held }
   })

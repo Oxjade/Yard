@@ -493,11 +493,132 @@ notifies twice (and a repeat would only replace the earlier notification: same `
 | Refund sent (the provider settled it; one per refund, so a cancelled paid order also gets this) | `order-refund:<refundId>` | "Refund sent: ₦25,000" | "It's on its way back to your card." (`bank account`, `mobile money account` from how they paid, else `payment method`); a lost payment dispute: "Your bank returned it to you through your payment dispute." | `/you/orders/{orderId}` |
 
 Both apps already open `/you/orders/{orderId}` on the order screen and `/you/orders` on the orders
-list. Neither lists `order_update` among its notification kinds yet, so until they do it shows as a
-general "Yard" item with the bell icon: add it to the order family beside `delivery_update`
-(`ShopperNotificationKind` in `NotificationsModels.swift` and `NotificationsModels.kt`). Code:
+list, and both group `order_update` with the order kinds (`ShopperNotificationKind` in
+`NotificationsModels.swift` / `NotificationsModels.kt`; builds before mobileYard 36cb6c8 show it as a
+general "Yard" item with the bell icon). Code:
 `src/server/orders/checkout.ts` › `markCheckoutPaid`, `cancel.ts` › `cancelOrder`, `refunds.ts` ›
 `settleRefund`; templates `order.*` in `src/server/notify-templates.ts`.
+
+## Offers & picks (promotional pushes)
+
+Promotional pushes and in-app items ("Offers & picks") go only to shoppers who switched them on.
+The switch is off for everyone, existing accounts included, until the shopper turns it on.
+Code: `src/server/promos/` (rules.ts, outbox.ts, kinds.ts, hooks.ts, picks.ts, index.ts).
+Data: the `promo_pushes` outbox and three new `notification_preferences` columns (migration
+`0047_offers_promo_pushes`). Everything reads Yard's own database: no paid service, and no new
+setting or environment variable.
+
+### Preferences API: `offers`
+
+`GET /api/notifications/preferences?as=shopper` now has `inApp.offers`:
+
+```json
+{ "preferences": {
+    "email": { "drops": true, "price_drops": true, "back_in_stock": true, "brand_news": true, "marketing": false },
+    "inApp": { "drops": true, "price_drops": true, "back_in_stock": true, "brand_news": true, "offers": false } } }
+```
+
+`PATCH /api/notifications/preferences?as=shopper` (the route is PATCH, not PUT) takes it, with an
+optional `offersSource`, and answers with the same `{ "preferences": … }`:
+
+```json
+{ "inApp": { "offers": true }, "offersSource": "prompt" }
+```
+
+- Every key is optional, and a key that isn't sent keeps its stored value. A body without `offers`
+  (every app version shipped so far) never switches it off and never gets a 400. The apps already
+  ignore keys they don't know in the GET answer.
+- `offersSource`: `"settings"` (the switch in the app's settings), `"prompt"` (an in-app ask, e.g.
+  after a first order), or `"web"`. Without it, the server uses `"web"` for a request from a browser
+  page and `"settings"` otherwise. Any other value is a 400 `validation`.
+- Switching `offers` on stores when and from where (`offers_consent_at`, `offers_consent_source`).
+  Sending it on again while it is on keeps the first record. Switching it off clears both. A check
+  constraint keeps the three columns consistent.
+- `offers` is in-app and push only: there's no `email.offers`. News by email stays `email.marketing`.
+- The website's notification settings (Your World › Settings › Notifications › From Yard) has the
+  switch "Offers & picks": "Picks, reminders and offers from Yard and the brands you follow. Up to
+  one a day, never at night. Turn off any time."
+- **The apps** should add the same switch (off by default) and may ask once (`offersSource:
+  "prompt"`). Apple's guideline 4.5.4 requires an explicit opt-in with a way to opt out in the app.
+  Android: a separate notification channel ("Offers & picks") would let shoppers silence promos
+  apart from order updates. Today every push uses `yard_updates`, and the app can tell promos apart
+  by `kind: "offers"`.
+
+### What a shopper receives
+
+Each promo is an ordinary shopper notification in category **`offers`**, sent through the usual push
+path on both platforms (FCM `data.kind` / APNs `kind` and `thread-id` = `"offers"`) and listed in the
+in-app Notifications. It uses its own category, not `brand_news` or `drops`, because the shopper's
+`offers` switch governs it. `queuePush(…, "offers")` checks that switch again right before delivery,
+and the apps and the website can group and label it ("Offers & picks"). The shipped apps show an
+unknown category under their general label, so nothing breaks before they add it. The notification's
+`href`, which is also the push `url`, is the path in the table below.
+
+### The rules (rules.ts)
+
+- **Opt-in:** only shoppers with `offers` on and an account in order (not suspended, erased or being
+  erased). Checked when a promo is queued and again when it is sent. Turned off in between means
+  skipped (`opted_out`).
+- **Caps:** at most 1 promo per rolling 24 hours and 3 per rolling 7 days, whatever the kind, admin
+  campaigns included. A promo over a cap is skipped with the cap as its reason (`cap_24h`, `cap_7d`).
+  It is not kept for later.
+- **Quiet hours:** never between 22:00 and 08:00 Africa/Lagos. A promo that falls due at night waits
+  until 08:00 that morning, or the next morning when queued before midnight.
+- **Stale:** a promo still unsent 24 hours after it was due is skipped (`stale`).
+- **No stacking:** a promo waits while the shopper got any other notification in the last minute,
+  and goes out with the next tick.
+- **Priority:** when several are due for one shopper, the first in this order goes and the cap skips
+  the rest: saved low stock, drop announced, cart reminder, weekly picks, new from follows, charts,
+  come back, campaign.
+- **Honest copy:** right before sending, each kind re-checks its claim against fresh data (stock,
+  drop state, the cart, counts, chart rank) and rebuilds the title and body from it. When the claim
+  no longer holds, the promo is skipped (`no_longer_true`).
+- **Once only:** `(user, dedupe_key)` is unique, so a promo is never queued twice. Each kind adds
+  its own "once per" rule (below).
+- **The tick:** every 5 minutes (`promos.tick`) it sends what is due. It writes the in-app
+  notification (event key `promo:<promo id>`, category `offers`) and pushes it after commit.
+
+### The seven kinds
+
+| Kind | Trigger (file:function) | When | Who | Once per | `url` |
+|---|---|---|---|---|---|
+| `new_from_follows` | `kinds.ts:queueNewFromFollows` via `index.ts:runDailyPromos` | Daily 18:00 Lagos (job `promos.daily`, every 10 min, runs once in 18:00–21:00) | Followers of brands that published pieces in the last 24 h, with "New products and collections" on | Lagos day | `/brands/<handle>` for one brand, else `/` |
+| `drop_announced` | `hooks.ts:promoDropScheduled` ← `drops/service.ts:scheduleDrop` → `kinds.ts:queueDropAnnounced` | When a brand schedules a drop with a future start (after commit) | Followers with "Drops" on who haven't set a reminder for it | Drop | `/drops/<slug>` |
+| `saved_low_stock` | `hooks.ts:promoStockFell` ← `catalog/stock.ts:commitHold` (a sale), `adjustStock` and `bulkSetStock` (a lowering edit) → `kinds.ts:queueSavedLowStock` | After the sale or edit commits | Shoppers who saved the piece, when its sizes have 1–3 left in all | Product per 7 days | `/products/<slug>` |
+| `cart_reminder` | `kinds.ts:queueCartReminders` (job `promos.cartReminders`) | Hourly | Signed-in carts last changed 24–48 h ago, with no order placed since | Cart, as it was left | `/bag` |
+| `weekly_picks` | `kinds.ts:queueWeeklyPicks` via `index.ts:runDailyPromos` | Fridays 18:00 Lagos | Shoppers with at least 5 matching pieces from the last 7 days; their city in the copy when known | ISO week | `/` |
+| `come_back` | `kinds.ts:queueComeBack` via `index.ts:runDailyPromos` | Daily 12:00 Lagos | Away 14+ days (no session, app launch or view) with 5+ new pieces since | 30 days | `/` |
+| `charts` | `hooks.ts:promoChartsClosed` ← `charts/index.ts:closeEditions` → `kinds.ts:queueChartPromos` | When the weekly City chart edition that closes the week (Sunday's) closes, at 00:00 UTC Monday, so the push goes out at 08:00 Monday Lagos | Followers of brands ranked #1–#3 on their city's board, told about their best-ranked one | ISO week | `/charts?chart=city&period=weekly&city=<slug>` |
+| `campaign` | `outbox.ts:queuePromo` | Admin, now or at `sendAfter` | The ids given, who have offers on | Its `dedupeKey` | Given (a Yard path) |
+
+Copy examples: "Lagos Loom added 3 new pieces" · "Lagos Loom announced a drop: Fri 7pm" · "Only 2
+left: Agbada Tee" · "Still thinking? Your cart is waiting" · "Fresh this week in Lagos: 7 new pieces
+for you" · "12 new pieces since your last visit" · "Lagos Loom is #2 on Lagos Charts this week". All
+are built in `copy.ts` from names, counts and times; none is free text.
+
+**Weekly picks** count new pieces from a brand the shopper follows, in the category of a piece they
+saved or viewed in the last 30 days, or from a brand in their city. The city comes from their last
+order's or checkout's ship-to city, else the city on their account. `picks.ts:picksFor` is the
+seam: the For You ranking can replace its body later and nothing else changes.
+
+### Admin campaigns
+
+```ts
+queuePromo(input: { userIds: string[]; kind?: PromoKind /* default "campaign" */; dedupeKey: string; title: string; body: string; url: string; sendAfter?: Date; now?: Date }): Promise<{ queued: number }>
+```
+
+It queues one row per shopper who has offers on and an account in order, under the same rules as
+every kind: the caps (a campaign counts toward the 1 a day and 3 a week), quiet hours (`sendAfter`
+is moved out of them) and the stale rule. `url` must be a Yard path (`/…`), or the call throws.
+Re-running it with the same `dedupeKey` (e.g. `campaign:<id>`) queues nobody twice.
+
+### Data
+
+`promo_pushes (id, user_id, kind, dedupe_key, title, body, url, subject jsonb, created_at,
+send_after, expires_at, sent_at, skipped_at, skipped_reason)`, unique `(user_id, dedupe_key)`.
+`subject` holds what the send-time re-check reads (ids, windows), never copy. Skip reasons:
+`stale`, `opted_out`, `account`, `cap_24h`, `cap_7d`, `no_longer_true`. Account erasure deletes
+a shopper's rows (`promos` erasure hook), and their preferences go with the email module's hook.
 
 ## Live Activity push (iOS)
 

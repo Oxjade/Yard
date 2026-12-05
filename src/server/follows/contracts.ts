@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { countryCodes, currencyCodes } from "@/config/markets"
 import { safeId } from "@/lib/api/contracts/common"
+import { OFFERS_CONSENT_SOURCES } from "@/lib/api/contracts/enums"
 
 /** ENGAGEMENT request contracts for follows, wishlist, search and notification preferences (zod 4, strict bodies). */
 
@@ -61,6 +62,14 @@ export const suggestQuery = z.object({ q: z.string().max(100).default(""), scope
 const prefFlags = z.strictObject({ drops: z.boolean().optional(), price_drops: z.boolean().optional(), back_in_stock: z.boolean().optional(), brand_news: z.boolean().optional() })
 /** Email also has `marketing` (news and offers from Yard, opt-in); it has no in-app twin. */
 const emailFlags = prefFlags.extend({ marketing: z.boolean().optional() })
-export const preferencesPatchBody = z.strictObject({ email: emailFlags.optional(), inApp: prefFlags.optional() })
+/** In-app (and push) also has `offers` (Offers & picks, opt-in); it has no email twin. */
+const inAppFlags = prefFlags.extend({ offers: z.boolean().optional() })
+/**
+ * Every key is optional and a missing one keeps its stored value, so the shipped apps (which send
+ * only the switch that changed and know nothing of `offers`) keep working unchanged. `offersSource`
+ * says where offers were switched on: "settings" (the app's Settings), "prompt" (the app's opt-in
+ * prompt) or "web"; without it the server records "web" for a browser and "settings" otherwise.
+ */
+export const preferencesPatchBody = z.strictObject({ email: emailFlags.optional(), inApp: inAppFlags.optional(), offersSource: z.enum(OFFERS_CONSENT_SOURCES).optional() })
 export const prefsQuery = z.object({ as: z.enum(["shopper", "brand", "admin"]) })
 export const unsubscribeQuery = z.object({ token: z.string().min(10).max(600) })

@@ -34,6 +34,7 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   follows: () => import("./follows"),
   search: () => import("./search"),
   newsletter: () => import("./newsletter"),
+  promos: () => import("./promos"),
 }
 
 /** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets. */
@@ -157,6 +158,13 @@ export function startSchedulers() {
   every(1 * MIN, MIN, () => runFeatureJob("email", "deliver"))
   every(1 * MIN, MIN, () => runFeatureJob("drops", "tick"))
   every(19 * MIN, HOUR, () => runFeatureJob("follows", "watchPrices"))
+  // Offers & picks (src/server/promos): the tick sends what is due under the rules (opt-in, caps,
+  // quiet hours 22:00–08:00 Lagos); the daily kinds run once inside their Lagos windows (18:00
+  // new from follows and Friday weekly picks, 12:00 come back); cart reminders hourly. All of it
+  // reads Yard's own database.
+  every(3 * MIN, 5 * MIN, () => runFeatureJob("promos", "tick"))
+  every(7 * MIN, 10 * MIN, () => runFeatureJob("promos", "daily"))
+  every(31 * MIN, HOUR, () => runFeatureJob("promos", "cartReminders"))
   every(2 * MIN, 10 * MIN, () => runFeatureJob("search", "ensureIndex"))
   every(untilUtcMidnight() + 20 * MIN, untilUtcMidnight, () => runFeatureJob("search", "reindex"))
   // IndexNow (docs/SEO-AI.md): sends the public URLs that changed, deduplicated, at most 3 requests of

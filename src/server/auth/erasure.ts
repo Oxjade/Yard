@@ -46,6 +46,7 @@ const hookModules: Record<string, () => Promise<Record<string, unknown>>> = {
   cart: () => import("../cart"),
   follows: () => import("../follows"),
   drops: () => import("../drops"),
+  promos: () => import("../promos"),
 }
 
 export async function requestAccountDeletion(actor: ShopperActor, meta: RequestMeta) {
