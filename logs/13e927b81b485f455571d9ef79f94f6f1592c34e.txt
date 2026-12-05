@@ -1,0 +1,68 @@
+commit: 13e927b81b485f455571d9ef79f94f6f1592c34e
+result: failure
+errors: 0
+build: cancelled tests: skipped
+tests: 
+----- errors (deduplicated) -----
+----- last 60 lines -----
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Bag/CheckoutView.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/Chip.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Shop/CollectionView.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/Confetti.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Core/Config.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Inbox/ConversationView.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Core/Models/Decoding.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Bag/DeliveryArea.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Core/Models/Drop.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Drops/DropCards.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Drops/DropDetailView.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Drops/DropDetailViewModel.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftCompile normal x86_64 /Users/runner/work/Yard/Yard/ios/Yard/Features/Drops/DropsSupport.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+
+SwiftDriverJobDiscovery normal x86_64 Compiling TopChrome.swift, TrackingCard.swift, Typography.swift, UseMyLocation.swift, WelcomeModel.swift, WelcomeView.swift, YardApp.swift, YardButton.swift, YardCookies.swift, YardFloatingTabBar.swift, YardIllustration.swift, YardLogo.swift, YardOrderActivityAttributes.swift, YardSheet.swift, YouAccountSheets.swift, YouAccountView.swift, YouProfilePhoto.swift, YouProfilePhotoViews.swift, YouQuickLinks.swift, YouSupport.swift, YouView.swift, GeneratedAssetSymbols.swift (in target 'Yard' from project 'Yard')
+
+SwiftCompile normal arm64 Compiling\ PersonAvatar.swift,\ PlaceDetailView.swift,\ PreviewSupport.swift,\ PriceFilter.swift,\ PriceSheet.swift,\ PriceText.swift,\ Product.swift,\ ProductDetailModel.swift,\ ProductDetailModels.swift,\ ProductDetailView.swift,\ ProductGallery.swift,\ ProductOptionPickers.swift,\ ProductTile.swift,\ QuantityStepper.swift,\ RemoteImage.swift,\ RoleChoiceView.swift,\ RootView.swift,\ Router.swift,\ SVGPathParser.swift,\ Saved.swift,\ SavedComponents.swift,\ SavedStore.swift,\ SavedView.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/PersonAvatar.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Around/PlaceDetailView.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/PreviewSupport.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Shop/PriceFilter.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Shop/PriceSheet.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/PriceText.swift /Users/runner/work/Yard/Yard/ios/Yard/Core/Models/Product.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Product/ProductDetailModel.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Product/ProductDetailModels.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Product/ProductDetailView.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Product/ProductGallery.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Product/ProductOptionPickers.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/ProductTile.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/QuantityStepper.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/RemoteImage.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Studio/RoleChoiceView.swift /Users/runner/work/Yard/Yard/ios/Yard/App/RootView.swift /Users/runner/work/Yard/Yard/ios/Yard/App/Router.swift /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/SVGPathParser.swift /Users/runner/work/Yard/Yard/ios/Yard/Core/Models/Saved.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Saved/SavedComponents.swift /Users/runner/work/Yard/Yard/ios/Yard/Core/Stores/SavedStore.swift /Users/runner/work/Yard/Yard/ios/Yard/Features/Saved/SavedView.swift (in target 'Yard' from project 'Yard')
+SwiftCompile normal arm64 /Users/runner/work/Yard/Yard/ios/Yard/DesignSystem/Components/PersonAvatar.swift (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    
+----- last 40 test lines -----
