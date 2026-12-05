@@ -99,7 +99,7 @@ enum class ShopperNotificationKind {
     companion object {
         fun from(category: String): ShopperNotificationKind = when (category) {
             "drop_update", "drops", "drop_live", "drop_performance" -> Drop
-            "delivery_update", "delivery_complaint", "orders", "order_confirmed", "order_shipped",
+            "delivery_update", "delivery_complaint", "orders", "order_update", "order_confirmed", "order_shipped",
             "order_delivered", "refund", "shipping_issue" -> Order
             "new_message" -> Message
             "followed_activity", "new_follower", "brand_announcement", "chart_movement" -> Follow

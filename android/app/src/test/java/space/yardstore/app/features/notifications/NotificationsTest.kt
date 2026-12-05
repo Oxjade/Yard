@@ -97,6 +97,7 @@ class NotificationsTest {
     @Test fun kindsAndLabels() {
         assertEquals(ShopperNotificationKind.Drop, ShopperNotificationKind.from("drops"))
         assertEquals(ShopperNotificationKind.Order, ShopperNotificationKind.from("shipping_issue"))
+        assertEquals(ShopperNotificationKind.Order, ShopperNotificationKind.from("order_update"))
         assertEquals(ShopperNotificationKind.Follow, ShopperNotificationKind.from("chart_movement"))
         assertEquals(ShopperNotificationKind.Wishlist, ShopperNotificationKind.from("back_in_stock"))
         assertEquals(ShopperNotificationKind.Account, ShopperNotificationKind.from("content_moderation"))

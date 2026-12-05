@@ -100,7 +100,7 @@ enum ShopperNotificationKind: Sendable {
         switch category {
         case "drop_update", "drops", "drop_live", "drop_performance":
             self = .drop
-        case "delivery_update", "delivery_complaint", "orders", "order_confirmed", "order_shipped",
+        case "delivery_update", "delivery_complaint", "orders", "order_update", "order_confirmed", "order_shipped",
              "order_delivered", "refund", "shipping_issue":
             self = .order
         case "new_message":

@@ -66,3 +66,10 @@ final class NotificationsPrimingTests: XCTestCase {
         XCTAssertNotEqual(order, .dropReminder(nil))
     }
 }
+
+final class ShopperNotificationKindTests: XCTestCase {
+    func testOrderUpdateIsAnOrder() {
+        XCTAssertEqual(ShopperNotificationKind(category: "order_update"), ShopperNotificationKind.order)
+        XCTAssertEqual(ShopperNotificationKind(category: "refund"), ShopperNotificationKind.order)
+    }
+}
