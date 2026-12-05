@@ -57,6 +57,13 @@ struct YardPalette: Sendable {
     /// Scrim for gradients over photos (black, fixed). Use with `.opacity(…)`.
     let scrim = Color(light: UIColor(yardHex: 0x000000), dark: UIColor(yardHex: 0x000000))
 
+    // MARK: Slide to confirm
+    /// The slide-to-confirm track: always dark, #0B0B0B in light mode / #161616 in dark mode, so the
+    /// acid knob and the light label read the same on either background. Put `onPhoto` text on it.
+    let slideTrack = Color(light: UIColor(yardHex: 0x0B0B0B), dark: UIColor(yardHex: 0x161616))
+    /// The track's hairline edge: white 8% (light mode) / 10% (dark mode).
+    let slideTrackEdge = Color(light: UIColor(white: 1, alpha: 0.08), dark: UIColor(white: 1, alpha: 0.10))
+
     // MARK: Studio Home ("wallet" look)
     // Derived from the brand tokens above, never new hues; same mapping as Android's
     // `Color.yard.studio*`. Acid appears only as small traces (active tab, unread dot, the Accept all

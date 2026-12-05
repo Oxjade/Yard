@@ -493,10 +493,12 @@ struct StudioOrderDetailView: View {
 }
 
 /// Inline re-confirmation for money actions (403 `fields.reauth = "required"`): the password, or
-/// the sign-in provider in a secure web sheet. `onConfirmed` retries the action.
+/// the sign-in provider in a secure web sheet. `onConfirmed` retries the action. Also used by the
+/// payout account flow (StudioPayoutAccountView), with its own `message`.
 @MainActor
 struct StudioReauthPanel: View {
     let request: StudioReauthRequest
+    let message: String
     let onConfirmed: () -> Void
     let onCancel: () -> Void
 
@@ -506,8 +508,9 @@ struct StudioReauthPanel: View {
     @State private var error: String?
     @State private var provider = StudioProviderReauth()
 
-    init(request: StudioReauthRequest, onConfirmed: @escaping () -> Void, onCancel: @escaping () -> Void) {
+    init(request: StudioReauthRequest, message: String = "Money actions need a fresh confirmation.", onConfirmed: @escaping () -> Void, onCancel: @escaping () -> Void) {
         self.request = request
+        self.message = message
         self.onConfirmed = onConfirmed
         self.onCancel = onCancel
     }
@@ -523,9 +526,10 @@ struct StudioReauthPanel: View {
                     .font(.yardCallout)
                     .foregroundStyle(Color.yard.ink2)
             }
-            Text("Money actions need a fresh confirmation.")
+            Text(message)
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
+                .fixedSize(horizontal: false, vertical: true)
             if request.usesPassword {
                 SecureField("Your password", text: $password)
                     .textContentType(.password)

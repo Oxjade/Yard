@@ -28,7 +28,9 @@ enum SlideToConfirmMath {
     }
 }
 
-/// Slide to complete a key action (submit, mark shipped, publish): a black pill with an acid knob.
+/// Slide to complete a key action (submit, mark shipped, publish): a dark pill (dark in both modes,
+/// `slideTrack`) with a hairline edge, a light shimmering label, an acid fill that grows behind the
+/// glowing acid knob and a faint chevron hint at the end that fades as you slide.
 /// Rising haptic ticks while sliding, success when it completes. VoiceOver and Switch Control get
 /// a plain button action ("Double-tap to …") instead of the drag.
 ///
@@ -66,21 +68,42 @@ struct SlideToConfirm: View {
             let shown: CGFloat = (completed || isLoading) ? travel : offset
             let progress = SlideToConfirmMath.progress(offset: shown, travel: travel)
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.yard.ink)
+                // The track: dark in both modes, with a hairline edge.
                 Capsule()
-                    .fill(Color.yard.acid.opacity(0.22))
+                    .fill(Color.yard.slideTrack)
+                    .overlay(Capsule().strokeBorder(Color.yard.slideTrackEdge, lineWidth: 1))
+                // The acid fill that grows behind the knob (a faint seat around it at rest).
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.yard.acid.opacity(0.10), Color.yard.acid.opacity(0.28)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .frame(width: shown + knob + padding * 2)
+                // A faint "this way" hint at the far end; fades as the knob travels.
+                Image(systemName: "chevron.right.2")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Color.yard.onPhoto.opacity(0.32))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, Spacing.l + Spacing.xs)
+                    .opacity(Double(max(0, 1 - progress * 2.4)))
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.yardBodyEmphasis)
-                    .foregroundStyle(Color.yard.bg)
+                    .foregroundStyle(Color.yard.onPhoto.opacity(0.9))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .padding(.leading, knob + padding * 2)
-                    .padding(.trailing, Spacing.l)
+                    // Clear of the chevron hint at the end.
+                    .padding(.trailing, Spacing.xxl + Spacing.xs)
                     .frame(maxWidth: .infinity)
                     .opacity(Double(max(0, 1 - progress * 1.6)))
-                    .shimmering(isEnabled && !isLoading && progress == 0 && !reduceMotion)
-                knobView
+                    .shimmering(isEnabled && !isLoading && progress == 0 && !reduceMotion, highlight: 0.9)
+                    // The track is dark in both modes: resolve the shimmer's `ink` as the light one.
+                    .environment(\.colorScheme, .dark)
+                knobView(progress: progress)
                     .offset(x: padding + shown)
                     .gesture(drag(travel: travel))
             }
@@ -102,8 +125,10 @@ struct SlideToConfirm: View {
         }
     }
 
-    private var knobView: some View {
-        ZStack {
+    /// The acid knob with a soft acid glow that warms as it travels.
+    private func knobView(progress: CGFloat) -> some View {
+        let p = Double(min(1, max(0, progress)))
+        return ZStack {
             Circle().fill(Color.yard.acid)
             if isLoading {
                 ProgressView().tint(Color.yard.onAcid)
@@ -115,7 +140,8 @@ struct SlideToConfirm: View {
             }
         }
         .frame(width: knob, height: knob)
-        .shadow(color: Color.yard.scrim.opacity(0.25), radius: 6, y: 2)
+        .shadow(color: Color.yard.acid.opacity(isEnabled ? 0.30 : 0), radius: 4)
+        .shadow(color: Color.yard.acid.opacity(isEnabled ? 0.18 + 0.22 * p : 0), radius: 12 + 6 * CGFloat(p))
     }
 
     private func drag(travel: CGFloat) -> some Gesture {

@@ -799,26 +799,154 @@ struct StudioBalance: Decodable, Hashable, Sendable {
     }
 }
 
+/// `PayoutAccountDto`: the masked payout account (last 4 digits only). Lenient: an unknown
+/// `recipientProvider` ("stub" | "paystack" | "bachs" | …) or a missing field never fails it.
 struct StudioPayoutAccount: Decodable, Hashable, Sendable {
     let country: String?
     let currency: String?
+    let bankCode: String?
     let bankName: String?
     let accountName: String?
     let accountLast4: String?
+    /// "stub" | "paystack" | "bachs" (kept as a string: new providers must not fail decoding).
+    let recipientProvider: String?
     let verified: Bool
+    let changedAt: String?
+    /// Payout requests are refused until this time after a change (ISO), or nil.
     let cooldownUntil: String?
 
-    enum CodingKeys: String, CodingKey { case country, currency, bankName, accountName, accountLast4, verified, cooldownUntil }
+    init(country: String? = "NG", currency: String? = "NGN", bankCode: String? = nil, bankName: String?, accountName: String?, accountLast4: String?, recipientProvider: String? = nil, verified: Bool, changedAt: String? = nil, cooldownUntil: String? = nil) {
+        self.country = country
+        self.currency = currency
+        self.bankCode = bankCode
+        self.bankName = bankName
+        self.accountName = accountName
+        self.accountLast4 = accountLast4
+        self.recipientProvider = recipientProvider
+        self.verified = verified
+        self.changedAt = changedAt
+        self.cooldownUntil = cooldownUntil
+    }
+
+    enum CodingKeys: String, CodingKey { case country, currency, bankCode, bankName, accountName, accountLast4, recipientProvider, verified, changedAt, cooldownUntil }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         country = c.lenientOptional(.country)
         currency = c.lenientOptional(.currency)
+        bankCode = c.lenientOptional(.bankCode)
         bankName = c.lenientOptional(.bankName)
         accountName = c.lenientOptional(.accountName)
         accountLast4 = c.lenientOptional(.accountLast4)
+        recipientProvider = c.lenientOptional(.recipientProvider)
         verified = c.lenient(.verified, false)
+        changedAt = c.lenientOptional(.changedAt)
         cooldownUntil = c.lenientOptional(.cooldownUntil)
     }
+
+    /// When payout requests open again after a change (nil when not set or unreadable).
+    var cooldownDate: Date? { YardDate.parse(cooldownUntil) }
+}
+
+/// PUT /api/studio/payouts/account answer: `{ account }`. Optional so a saved account never
+/// reads as a failure when the answer is odd (the screen reloads the payouts anyway).
+struct StudioPayoutAccountEnvelope: Decodable, Sendable {
+    let account: StudioPayoutAccount?
+
+    enum CodingKeys: String, CodingKey { case account }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        account = c.lenientOptional(.account)
+    }
+}
+
+/// A bank payouts can go to (GET /api/studio/payouts/banks `banks[]`).
+struct StudioBank: Decodable, Hashable, Sendable, Identifiable {
+    let code: String
+    let name: String
+
+    var id: String { code }
+
+    init(code: String, name: String) {
+        self.code = code
+        self.name = name
+    }
+
+    enum CodingKeys: String, CodingKey { case code, name }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = try c.decode(String.self, forKey: .code)
+        let n: String = c.lenient(.name, "")
+        name = n.isEmpty ? code : n
+    }
+}
+
+/// GET /api/studio/payouts/banks: `{ country, currency, lookup, banks }`. `lookup` false means the
+/// deployment can't ask banks for the account name (the person types it).
+struct StudioPayoutBanks: Decodable, Sendable {
+    let country: String
+    let currency: String
+    let lookup: Bool
+    let banks: [StudioBank]
+
+    init(country: String, currency: String, lookup: Bool, banks: [StudioBank]) {
+        self.country = country
+        self.currency = currency
+        self.lookup = lookup
+        self.banks = banks
+    }
+
+    enum CodingKeys: String, CodingKey { case country, currency, lookup, banks }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        country = c.lenient(.country, "NG")
+        currency = c.lenient(.currency, "NGN")
+        lookup = c.lenient(.lookup, false)
+        banks = c.lenient(.banks, LenientArray<StudioBank>()).items
+    }
+}
+
+/// POST /api/studio/payouts/account/lookup body.
+struct StudioPayoutLookupBody: Encodable, Equatable, Sendable {
+    let bankCode: String
+    let accountNumber: String
+}
+
+/// The bank's answer for an account number: the name on the account.
+struct StudioPayoutLookup: Decodable, Hashable, Sendable {
+    let destinationId: String?
+    let accountName: String
+    let bankCode: String
+    let bankName: String
+    let accountLast4: String
+
+    init(destinationId: String? = nil, accountName: String, bankCode: String, bankName: String, accountLast4: String) {
+        self.destinationId = destinationId
+        self.accountName = accountName
+        self.bankCode = bankCode
+        self.bankName = bankName
+        self.accountLast4 = accountLast4
+    }
+
+    enum CodingKeys: String, CodingKey { case destinationId, accountName, bankCode, bankName, accountLast4 }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        destinationId = c.lenientOptional(.destinationId)
+        accountName = c.lenient(.accountName, "")
+        bankCode = c.lenient(.bankCode, "")
+        bankName = c.lenient(.bankName, "")
+        accountLast4 = c.lenient(.accountLast4, "")
+    }
+}
+
+/// PUT /api/studio/payouts/account body (the server's schema is strict: no other keys).
+/// `accountName` is left out when nil.
+struct StudioPayoutAccountBody: Encodable, Equatable, Sendable {
+    let country: String
+    let currency: String
+    let bankCode: String
+    let bankName: String
+    let accountNumber: String
+    let accountName: String?
 }
 
 struct StudioPayout: Decodable, Hashable, Sendable, Identifiable {

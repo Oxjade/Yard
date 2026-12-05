@@ -15,6 +15,8 @@ struct StudioMeView: View {
     @State private var showsBrandPicker = false
     @State private var signingOut = false
     @State private var webPage: YouWebPage?
+    /// The add / change payout account flow (owner only).
+    @State private var editsPayoutAccount = false
 
     var body: some View {
         ScrollView {
@@ -89,7 +91,23 @@ struct StudioMeView: View {
             StudioBrandPicker()
                 .yardSheet(detents: [.medium, .large])
         }
+        .fullScreenCover(isPresented: $editsPayoutAccount) {
+            // Saving bumps `studio.dataVersion`, which reloads the payouts above.
+            StudioPayoutAccountView(existing: payouts?.account) { _ in
+                toast.show("Payout account saved", style: .success)
+            }
+        }
         .youWebPage($webPage)
+    }
+
+    /// Only the owner adds or changes where payouts go (the server enforces it too).
+    private var canChangePayoutAccount: Bool {
+        StudioPayoutAccountLogic.canChangeAccount(role: studio.activeBrand?.role)
+    }
+
+    private func openPayoutAccount() {
+        Haptics.selection()
+        editsPayoutAccount = true
     }
 
     private var divider: some View {
@@ -183,34 +201,127 @@ struct StudioMeView: View {
                             miniStat("Reserve", Formatters.price(minor: balance.reserveMinor, currency: balance.currency))
                         }
                     }
-                    accountLine
+                } else if let data = payouts, !data.currency.isEmpty {
+                    // No balance yet: nothing has been earned.
+                    Text(Formatters.price(minor: 0, currency: data.currency))
+                        .font(.system(size: 40, weight: .black).width(.compressed))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.yard.onPhoto)
                 } else if let error = payoutsError {
                     Text(error)
                         .font(.yardCallout)
                         .foregroundStyle(Color.yard.onPhoto.opacity(0.75))
-                } else {
+                } else if payouts == nil {
                     Skeleton(cornerRadius: 6).frame(width: 160, height: 36).opacity(0.3)
+                }
+                if let data = payouts {
+                    payoutAccountSection(data)
                 }
             }
         }
     }
 
+    /// Where payouts go: bank •••• last4, the name on the account, Verified, Change (owner); Add
+    /// for an owner without one; a read-only line for everyone else.
     @ViewBuilder
-    private var accountLine: some View {
-        if let account = payouts?.account {
-            Label("\(account.bankName ?? "Bank") ••\(account.accountLast4 ?? "")\(account.verified ? "" : " · checking")", systemImage: account.verified ? "checkmark.seal.fill" : "clock")
-                .font(.yardCaptionEmphasis)
-                .foregroundStyle(Color.yard.acid)
-        } else if payouts != nil {
-            Button {
-                webPage = YouWebPage(url: Config.webURL("/studio/payouts"))
-            } label: {
-                Label("Add a payout account on the website", systemImage: "plus.circle.fill")
-                    .font(.yardCaptionEmphasis)
+    private func payoutAccountSection(_ data: StudioPayouts) -> some View {
+        Rectangle()
+            .fill(Color.yard.onPhoto.opacity(0.12))
+            .frame(height: 0.5)
+            .accessibilityHidden(true)
+        if let account = data.account {
+            HStack(alignment: .center, spacing: Spacing.m) {
+                Image(systemName: "building.columns.fill")
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.yard.acid)
+                    .frame(width: 40, height: 40)
+                    .background(Color.yard.onPhoto.opacity(0.08), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(StudioPayoutAccountLogic.masked(bankName: account.bankName, last4: account.accountLast4))
+                        .font(.yardCallout.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.yard.onPhoto)
+                        .lineLimit(1)
+                    if let name = account.accountName, !name.isEmpty {
+                        Text(name)
+                            .font(.yardCaption)
+                            .foregroundStyle(Color.yard.onPhoto.opacity(0.7))
+                            .lineLimit(1)
+                    }
+                    if account.verified {
+                        Label("Verified", systemImage: "checkmark.seal.fill")
+                            .font(.yardMicro)
+                            .foregroundStyle(Color.yard.acid)
+                    } else {
+                        Label("Being checked", systemImage: "clock")
+                            .font(.yardMicro)
+                            .foregroundStyle(Color.yard.onPhoto.opacity(0.6))
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: Spacing.s)
+                if canChangePayoutAccount {
+                    Button {
+                        openPayoutAccount()
+                    } label: {
+                        Text("Change")
+                            .font(.yardCaptionEmphasis)
+                            .foregroundStyle(Color.yard.onPhoto)
+                            .padding(.horizontal, Spacing.m)
+                            .frame(minHeight: 32)
+                            .background(Color.yard.onPhoto.opacity(0.12), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
+                    .accessibilityLabel(Text("Change payout account"))
+                }
             }
-            .buttonStyle(.plain)
+            if let note = StudioPayoutAccountLogic.cooldownNote(until: account.cooldownDate ?? YardDate.parse(data.rules?.cooldownUntil)) {
+                Label(note, systemImage: "clock.arrow.circlepath")
+                    .font(.yardCaption)
+                    .foregroundStyle(Color.yard.onPhoto.opacity(0.65))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !canChangePayoutAccount {
+                payoutOwnerOnlyLine
+            }
+        } else if canChangePayoutAccount {
+            Button {
+                openPayoutAccount()
+            } label: {
+                HStack(spacing: Spacing.m) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Color.yard.onAcid)
+                        .frame(width: 40, height: 40)
+                        .background(Color.yard.acid, in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Add a payout account")
+                            .font(.yardCallout.weight(.semibold))
+                            .foregroundStyle(Color.yard.onPhoto)
+                        Text("The bank account Yard pays your sales into")
+                            .font(.yardCaption)
+                            .foregroundStyle(Color.yard.onPhoto.opacity(0.6))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: Spacing.s)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.yard.onPhoto.opacity(0.5))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle())
+        } else {
+            payoutOwnerOnlyLine
         }
+    }
+
+    private var payoutOwnerOnlyLine: some View {
+        Label("Only the owner can change where payouts go", systemImage: "lock.fill")
+            .font(.yardCaption)
+            .foregroundStyle(Color.yard.onPhoto.opacity(0.6))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func miniStat(_ title: String, _ value: String) -> some View {
@@ -293,9 +404,15 @@ struct StudioBrandPicker: View {
 @MainActor
 struct StudioPayoutsView: View {
     @Environment(StudioStore.self) private var studio
+    @Environment(ToastCenter.self) private var toast
     @State private var data: StudioPayouts?
     @State private var error: String?
-    @State private var webPage: YouWebPage?
+    /// The add / change payout account flow (owner only).
+    @State private var editsAccount = false
+
+    private var canChangeAccount: Bool {
+        StudioPayoutAccountLogic.canChangeAccount(role: studio.activeBrand?.role)
+    }
 
     var body: some View {
         ScrollView {
@@ -324,17 +441,42 @@ struct StudioPayoutsView: View {
                     }
                     StudioGroup("Payout account") {
                         if let account = data.account {
-                            SettingsRow(account.bankName ?? "Bank account", systemImage: "building.columns", value: "••\(account.accountLast4 ?? "")", showsChevron: false)
+                            SettingsRow(account.bankName ?? "Bank account", systemImage: "building.columns", value: "•••• \(account.accountLast4 ?? "")", showsChevron: false)
                             Divider().overlay(Color.yard.line).padding(.leading, 60)
+                            if let name = account.accountName, !name.isEmpty {
+                                SettingsRow(name, systemImage: "person.text.rectangle", showsChevron: false)
+                                Divider().overlay(Color.yard.line).padding(.leading, 60)
+                            }
                             SettingsRow(account.verified ? "Verified" : "Being checked", systemImage: account.verified ? "checkmark.seal" : "clock", showsChevron: false)
-                        } else {
+                            Divider().overlay(Color.yard.line).padding(.leading, 60)
+                            if canChangeAccount {
+                                Button {
+                                    Haptics.selection()
+                                    editsAccount = true
+                                } label: {
+                                    SettingsRow("Change payout account", systemImage: "arrow.left.arrow.right")
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                SettingsRow("Only the owner can change where payouts go", systemImage: "lock", tint: Color.yard.ink2, showsChevron: false)
+                            }
+                        } else if canChangeAccount {
                             Button {
-                                webPage = YouWebPage(url: Config.webURL("/studio/payouts"))
+                                Haptics.selection()
+                                editsAccount = true
                             } label: {
-                                SettingsRow("Add a payout account", systemImage: "plus.circle", value: "On the website")
+                                SettingsRow("Add a payout account", systemImage: "plus.circle")
                             }
                             .buttonStyle(.plain)
+                        } else {
+                            SettingsRow("Only the owner can add a payout account", systemImage: "lock", tint: Color.yard.ink2, showsChevron: false)
                         }
+                    }
+                    if let account = data.account, let note = StudioPayoutAccountLogic.cooldownNote(until: account.cooldownDate ?? YardDate.parse(data.rules?.cooldownUntil)) {
+                        Label(note, systemImage: "clock.arrow.circlepath")
+                            .font(.yardCaption)
+                            .foregroundStyle(Color.yard.ink2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     StudioGroup("Recent payouts") {
                         if data.payouts.isEmpty {
@@ -381,7 +523,12 @@ struct StudioPayoutsView: View {
         .yardTopChrome()
         .refreshable { await load() }
         .task { await load() }
-        .youWebPage($webPage)
+        .fullScreenCover(isPresented: $editsAccount) {
+            StudioPayoutAccountView(existing: data?.account) { _ in
+                toast.show("Payout account saved", style: .success)
+                Task { @MainActor in await load() }
+            }
+        }
     }
 
     private func load() async {

@@ -280,7 +280,8 @@ struct SellerApplicationView: View {
         .padding(.horizontal, Spacing.gutter)
         .padding(.top, Spacing.s)
         .padding(.bottom, Spacing.s)
-        .yardGlassBar()
+        // On the black screen itself (a soft fade above), not a grey glass band.
+        .studioFlowFooter()
     }
 
     private func advance() {

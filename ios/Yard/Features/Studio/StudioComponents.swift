@@ -23,6 +23,29 @@ struct StudioInkCard<Content: View>: View {
     }
 }
 
+extension View {
+    /// The footer of a full-screen Studio flow (the short application, the payout account): the
+    /// screen's own background with a soft fade above it, so the slider or button sits on the screen
+    /// instead of on a grey glass band. Extends under the home indicator.
+    func studioFlowFooter() -> some View {
+        background {
+            Color.yard.bg
+                .overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.yard.bg.opacity(0), Color.yard.bg],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: Spacing.xl)
+                    .offset(y: -Spacing.xl)
+                }
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// A round quick action with a label under it (inspo: Send / Receive circles). Wrap it in a
 /// `Button` or a `ShareLink`.
 struct StudioQuickActionLabel: View {

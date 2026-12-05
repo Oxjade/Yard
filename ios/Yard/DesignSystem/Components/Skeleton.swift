@@ -40,6 +40,8 @@ struct Skeleton: View {
 /// Sweeps a soft highlight across the view, masked to its shape.
 private struct ShimmerModifier: ViewModifier {
     var active: Bool
+    /// Peak opacity of the `ink` highlight (0.07 for placeholders).
+    var highlight: Double = 0.07
     @State private var phase: CGFloat = -1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -52,7 +54,7 @@ private struct ShimmerModifier: ViewModifier {
                 .overlay(
                     GeometryReader { geo in
                         LinearGradient(
-                            colors: [Color.yard.ink.opacity(0), Color.yard.ink.opacity(0.07), Color.yard.ink.opacity(0)],
+                            colors: [Color.yard.ink.opacity(0), Color.yard.ink.opacity(highlight), Color.yard.ink.opacity(0)],
                             startPoint: .leading,
                             endPoint: .trailing
                         )
@@ -73,9 +75,10 @@ private struct ShimmerModifier: ViewModifier {
 }
 
 extension View {
-    /// A repeating shimmer (off when Reduce Motion is on).
-    func shimmering(_ active: Bool = true) -> some View {
-        modifier(ShimmerModifier(active: active))
+    /// A repeating shimmer (off when Reduce Motion is on). `highlight` is the peak opacity of the
+    /// sweep (`ink`); light text on a dark surface needs a stronger one to show.
+    func shimmering(_ active: Bool = true, highlight: Double = 0.07) -> some View {
+        modifier(ShimmerModifier(active: active, highlight: highlight))
     }
 }
 

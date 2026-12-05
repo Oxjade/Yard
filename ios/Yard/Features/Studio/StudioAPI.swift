@@ -174,6 +174,25 @@ enum StudioAPI {
         try await api.get("/api/studio/payouts", as: StudioPayouts.self)
     }
 
+    /// GET /api/studio/payouts/banks: the banks payouts can go to, and whether the bank can be
+    /// asked for the name on an account (`lookup`). Finance view only (owner/admin/finance).
+    static func payoutBanks() async throws -> StudioPayoutBanks {
+        try await api.get("/api/studio/payouts/banks", as: StudioPayoutBanks.self)
+    }
+
+    /// POST /api/studio/payouts/account/lookup { bankCode, accountNumber } (10 digits): the bank's
+    /// name on the account. Rate limited (10 per 10 minutes, 30 a day): call only at 10 digits,
+    /// once per bank + number.
+    static func lookupPayoutAccount(bankCode: String, accountNumber: String) async throws -> StudioPayoutLookup {
+        try await api.post("/api/studio/payouts/account/lookup", body: StudioPayoutLookupBody(bankCode: bankCode, accountNumber: accountNumber), as: StudioPayoutLookup.self)
+    }
+
+    /// PUT /api/studio/payouts/account (owner only). A 403 with `fields.reauth = "required"` asks
+    /// for a re-confirmation first (StudioReauthRequest). Returns the saved, masked account.
+    static func savePayoutAccount(_ body: StudioPayoutAccountBody) async throws -> StudioPayoutAccount? {
+        try await api.put("/api/studio/payouts/account", body: body, as: StudioPayoutAccountEnvelope.self).account
+    }
+
     // MARK: Inbox
 
     static func conversations(filter: String) async throws -> StudioConversationsPage {
