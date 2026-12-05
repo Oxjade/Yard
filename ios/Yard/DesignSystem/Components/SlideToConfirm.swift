@@ -30,7 +30,7 @@ enum SlideToConfirmMath {
 
 /// Slide to complete a key action (submit, mark shipped, publish): a dark pill (dark in both modes,
 /// `slideTrack`) with a hairline edge, a light shimmering label, a faint white fill that grows behind the
-/// solid acid knob (no glow) and a faint chevron hint at the end that fades as you slide.
+/// solid white knob with a black arrow (no yellow, no glow) and a faint chevron hint at the end.
 /// Rising haptic ticks while sliding, success when it completes. VoiceOver and Switch Control get
 /// a plain button action ("Double-tap to …") instead of the drag.
 ///
@@ -125,10 +125,10 @@ struct SlideToConfirm: View {
         }
     }
 
-    /// The solid acid knob (no glow).
+    /// The solid white knob with a black arrow (no yellow, no glow).
     private func knobView(progress: CGFloat) -> some View {
         ZStack {
-            Circle().fill(Color.yard.acid)
+            Circle().fill(Color.yard.onPhoto)
             if isLoading {
                 ProgressView().tint(Color.yard.onAcid)
             } else {

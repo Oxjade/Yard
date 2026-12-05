@@ -110,7 +110,7 @@ enum class SlideToCompleteStyle {
     /**
      * Always dark, in both themes (#0B0B0B in the light theme, #161616 in the dark one) with a
      * white hairline; a light label with a soft shimmer; a faint white fill growing behind a solid
-     * acid knob (no glow); faint trailing chevrons that fade as it slides. For black screens and
+     * white knob with a black arrow (no yellow, no glow); faint trailing chevrons that fade as it slides. For black screens and
      * footers (the seller application's last step).
      */
     Dark,
@@ -224,7 +224,6 @@ fun SlideToComplete(
     }
 
     val dark = style == SlideToCompleteStyle.Dark
-    val acid = Color.yard.acid
     val track = when {
         dark -> if (Color.yard.isDark) SlideDarkTrackDarkTheme else SlideDarkTrackLightTheme
         enabled -> trackColor
@@ -232,7 +231,7 @@ fun SlideToComplete(
     }
     // The dark track is dark in both themes: a white hairline and white text on it.
     val light = Color.yard.onPhoto
-    val knob = if (dark) acid else if (enabled) thumbColor else Color.yard.ink3
+    val knob = if (dark) light else if (enabled) thumbColor else Color.yard.ink3
     val knobIcon = if (dark) Color.yard.onAcid else thumbIconColor
 
     BoxWithConstraints(
