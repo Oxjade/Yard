@@ -133,6 +133,17 @@ class StudioStore(
     /** Bumped on every brand change, so screens reload. */
     var generation: Int by mutableStateOf(0)
         private set
+    /** Bumped when the payout account is saved in the app, so Me and Payouts reload. */
+    var payoutsRevision: Int by mutableStateOf(0)
+        private set
+    /** The account just saved in the app (shown at once while Me and Payouts reload). */
+    var savedPayoutAccount: StudioPayoutAccount? by mutableStateOf(null)
+        private set
+
+    fun payoutAccountSaved(account: StudioPayoutAccount) {
+        savedPayoutAccount = account
+        payoutsRevision += 1
+    }
 
     private var switchedBrandId: String? = null
     private val switchLock = Mutex()
@@ -145,6 +156,12 @@ class StudioStore(
     val canOpenStudio: Boolean get() = studioBrands.isNotEmpty()
     val activeBrand: ShopperBrand? get() = studioBrands.firstOrNull { it.id == activeBrandId } ?: studioBrands.firstOrNull()
     val isStudio: Boolean get() = mode == AppMode.Studio && canOpenStudio
+
+    /**
+     * The person's role in the open brand (owner | admin | designer | fulfilment | finance | viewer):
+     * the brand session's profile once switched, else the membership in `shopper.brands`.
+     */
+    val memberRole: String? get() = profile?.role?.ifBlank { null } ?: activeBrand?.role
 
     /** Has the open profile [permission]? Unknown (no switch yet) → true, the server still decides. */
     fun can(permission: String): Boolean = profile?.can(permission) ?: true
@@ -161,11 +178,13 @@ class StudioStore(
             activeBrandId = null
             profile = null
             switchedBrandId = null
+            savedPayoutAccount = null
             return
         }
         val picked = StudioModeRules.pickBrand(shopper.brands, prefs.lastBrandId ?: activeBrandId)
         if (picked?.id != activeBrandId) {
             activeBrandId = picked?.id
+            savedPayoutAccount = null
             generation += 1
         }
         if (appliedForUser != shopper.id) {
@@ -197,6 +216,7 @@ class StudioStore(
         prefs.lastBrandId = brandId
         profile = null
         brandCurrency = null
+        savedPayoutAccount = null
         generation += 1
     }
 

@@ -104,6 +104,11 @@ import space.yardstore.app.features.admin.AdminTab
 import space.yardstore.app.features.studio.LocalStudioHomePreview
 import space.yardstore.app.features.studio.StudioHomeModel
 import space.yardstore.app.features.studio.QuickAddStep
+import space.yardstore.app.features.studio.PayoutAccountStep
+import space.yardstore.app.features.studio.PayoutLookupState
+import space.yardstore.app.features.studio.StudioPayoutAccountModel
+import space.yardstore.app.features.studio.StudioPayoutAccountPreviewData
+import space.yardstore.app.features.studio.StudioPayoutAccountScreen
 import space.yardstore.app.features.studio.StudioLink
 import space.yardstore.app.features.studio.StudioNav
 import space.yardstore.app.features.studio.StudioQuickAddModel
@@ -217,6 +222,7 @@ object YardScreens {
         "studio-home", "studio-home-loading", "studio-home-new", "studio-orders", "studio-order-detail",
         "studio-add-photos", "studio-add-name", "studio-add-price", "studio-add-options", "studio-add-review", "studio-add-success",
         "studio-products", "studio-product-detail", "studio-me", "studio-payouts", "studio-inbox", "studio-thread",
+        "studio-payout-bank", "studio-payout-checking", "studio-payout-confirmed", "studio-payout-failed", "studio-payout-name",
     )
 
     /** Admin mode inside Studio (features/admin): Home, onboarding, payouts and the queues. */
@@ -384,6 +390,28 @@ object YardScreens {
                 }
                 CompositionLocalProvider(LocalStudioNav provides remember { StudioNav() }) {
                     StudioQuickAddScreen(model, onClose = {})
+                }
+            }
+            "studio-payout-bank", "studio-payout-checking", "studio-payout-confirmed", "studio-payout-failed", "studio-payout-name" -> StudioHarness(enter = true) {
+                val data = StudioPayoutAccountPreviewData
+                val model = remember {
+                    when (screen) {
+                        "studio-payout-bank" -> StudioPayoutAccountModel.preview(PayoutAccountStep.Bank, data.banks, current = StudioFixtures.payouts.account)
+                        "studio-payout-checking" -> StudioPayoutAccountModel.preview(
+                            PayoutAccountStep.Number, data.banks, bank = data.gtbank, number = "0123456789", lookup = PayoutLookupState.Checking("GTBank"),
+                        )
+                        "studio-payout-failed" -> StudioPayoutAccountModel.preview(
+                            PayoutAccountStep.Number, data.banks, bank = data.gtbank, number = "0123456780",
+                            lookup = PayoutLookupState.Failed("We couldn't find this account at GTBank. Check the number.", canRetry = false),
+                        )
+                        "studio-payout-name" -> StudioPayoutAccountModel.preview(
+                            PayoutAccountStep.Number, data.banks, bank = data.gtbank, number = "0123456789", lookupEnabled = false, typedName = "Ada Obi",
+                        )
+                        else -> data.confirmedModel()
+                    }
+                }
+                CompositionLocalProvider(LocalStudioNav provides remember { StudioNav() }) {
+                    StudioPayoutAccountScreen(model, onClose = {}, onSaved = {})
                 }
             }
             "suggestions-accept-all" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Suggestions(focusAcceptAll = true)) } }) }

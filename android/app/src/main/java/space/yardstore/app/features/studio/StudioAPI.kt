@@ -146,6 +146,17 @@ suspend fun StudioStore.declineProposals(ids: List<String>?, reason: String?, ke
 
 suspend fun StudioStore.payouts(): StudioPayouts = call { it.get(p("/api/studio/payouts")) }
 
+/** GET /api/studio/payouts/banks (owner, admin, finance; others 403). */
+suspend fun StudioStore.payoutBanks(): StudioPayoutBanks = call { it.get(p("/api/studio/payouts/banks")) }
+
+/** POST /api/studio/payouts/account/lookup: the bank's name for the account (owner only; rate limited). */
+suspend fun StudioStore.lookupPayoutAccount(bankCode: String, accountNumber: String): StudioPayoutLookup =
+    call { it.post(p("/api/studio/payouts/account/lookup"), StudioPayoutLookupBody(bankCode = bankCode, accountNumber = accountNumber)) }
+
+/** PUT /api/studio/payouts/account (owner only, recent re-confirmation: 403 `reauth` otherwise). */
+suspend fun StudioStore.savePayoutAccount(body: StudioPayoutAccountBody): StudioPayoutAccount =
+    call { it.put<StudioPayoutAccountResponse>(p("/api/studio/payouts/account"), body).account }
+
 // endregion
 
 // region Inbox

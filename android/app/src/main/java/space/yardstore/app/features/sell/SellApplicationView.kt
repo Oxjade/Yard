@@ -48,6 +48,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalFocusManager
@@ -73,6 +74,7 @@ import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.components.SlideToComplete
+import space.yardstore.app.designsystem.components.SlideToCompleteStyle
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.studio.LocalStudioStore
@@ -184,32 +186,42 @@ internal fun SellApplicationScreen(model: SellApplicationModel, onClose: () -> U
             )
         }
 
-        AnimatedContent(
-            targetState = model.step,
-            transitionSpec = {
-                if (reduce) {
-                    fadeIn(Motion.instant()) togetherWith fadeOut(Motion.instant())
-                } else {
-                    val dir = if (model.movingBack) -1 else 1
-                    (slideInHorizontally(Motion.spring()) { it * dir / 2 } + fadeIn(Motion.crossfade()))
-                        .togetherWith(slideOutHorizontally(Motion.spring()) { -it * dir / 3 } + fadeOut(Motion.crossfade()))
-                }
-            },
-            label = "sell-step",
-            modifier = Modifier.weight(1f),
-        ) { step ->
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Spacing.xxl, bottom = Spacing.l),
-                verticalArrangement = Arrangement.spacedBy(Spacing.l),
-            ) {
-                when (step) {
-                    SellStep.Name -> NameStep(model, fg) { advance() }
-                    SellStep.Presence -> PresenceStep(model, fg) { advance() }
-                    SellStep.Category -> CategoryStep(model, fg)
-                    SellStep.Location -> LocationStep(model, fg) { advance() }
-                    SellStep.Review -> ReviewStep(model, fg) { target -> model.goTo(target) }
+        Box(Modifier.weight(1f)) {
+            AnimatedContent(
+                targetState = model.step,
+                transitionSpec = {
+                    if (reduce) {
+                        fadeIn(Motion.instant()) togetherWith fadeOut(Motion.instant())
+                    } else {
+                        val dir = if (model.movingBack) -1 else 1
+                        (slideInHorizontally(Motion.spring()) { it * dir / 2 } + fadeIn(Motion.crossfade()))
+                            .togetherWith(slideOutHorizontally(Motion.spring()) { -it * dir / 3 } + fadeOut(Motion.crossfade()))
+                    }
+                },
+                label = "sell-step",
+                modifier = Modifier.fillMaxSize(),
+            ) { step ->
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = Spacing.xxl, bottom = Spacing.xl),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.l),
+                ) {
+                    when (step) {
+                        SellStep.Name -> NameStep(model, fg) { advance() }
+                        SellStep.Presence -> PresenceStep(model, fg) { advance() }
+                        SellStep.Category -> CategoryStep(model, fg)
+                        SellStep.Location -> LocationStep(model, fg) { advance() }
+                        SellStep.Review -> ReviewStep(model, fg) { target -> model.goTo(target) }
+                    }
                 }
             }
+            // The footer sits on the screen's own colour (no band): what scrolls under it fades out.
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(Spacing.xl)
+                    .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0f), bg))),
+            )
         }
 
         if (model.step == SellStep.Review) {
@@ -226,10 +238,12 @@ internal fun SellApplicationScreen(model: SellApplicationModel, onClose: () -> U
                         .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            // Dark track, light shimmering label, acid knob and fill: reads on the black last screen in both themes.
             SlideToComplete(
                 "Slide to apply",
                 isLoading = model.isSubmitting,
-                modifier = Modifier.padding(bottom = Spacing.l),
+                style = SlideToCompleteStyle.Dark,
+                modifier = Modifier.padding(top = Spacing.s, bottom = Spacing.l),
             ) {
                 scope.launch {
                     if (model.submit()) haptics.success() else haptics.reject()

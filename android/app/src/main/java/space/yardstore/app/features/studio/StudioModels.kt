@@ -547,6 +547,11 @@ data class StudioBalance(
     val inPayoutMinor: Long = 0,
 )
 
+/**
+ * PayoutAccountDto: the masked payout account (last 4 digits only). `recipientProvider`: stub |
+ * paystack | bachs (kept as a string so a new provider never breaks decoding). `cooldownUntil`:
+ * payout requests pause until then after a change (null once it has passed).
+ */
 @Serializable
 data class StudioPayoutAccount(
     val country: String = "",
@@ -560,6 +565,54 @@ data class StudioPayoutAccount(
     val changedAt: String? = null,
     val cooldownUntil: String? = null,
 )
+
+/** A bank a payout account can be at. */
+@Serializable
+data class StudioPayoutBank(val code: String = "", val name: String = "")
+
+/**
+ * GET /api/studio/payouts/banks (owner, admin, finance): the banks, sorted by name, and whether
+ * Yard checks the account with the bank ([lookup]; false → the owner types the name on the account).
+ */
+@Serializable
+data class StudioPayoutBanks(
+    val country: String = "NG",
+    val currency: String = "NGN",
+    val lookup: Boolean = false,
+    val banks: List<StudioPayoutBank> = emptyList(),
+)
+
+/** POST /api/studio/payouts/account/lookup body (exactly 10 digits). */
+@Serializable
+data class StudioPayoutLookupBody(val bankCode: String, val accountNumber: String)
+
+/** The account as the bank has it. Nothing is saved by the check. */
+@Serializable
+data class StudioPayoutLookup(
+    val destinationId: String = "",
+    val accountName: String = "",
+    val bankCode: String = "",
+    val bankName: String = "",
+    val accountLast4: String = "",
+)
+
+/**
+ * PUT /api/studio/payouts/account body (strict: no other keys). [accountName] is what the owner
+ * typed when Yard can't check accounts; with checks on, the server saves the bank's name instead.
+ */
+@Serializable
+data class StudioPayoutAccountBody(
+    val country: String,
+    val currency: String,
+    val bankCode: String,
+    val bankName: String,
+    val accountNumber: String,
+    val accountName: String? = null,
+)
+
+/** PUT /api/studio/payouts/account → `{ account }`. */
+@Serializable
+data class StudioPayoutAccountResponse(val account: StudioPayoutAccount)
 
 @Serializable
 data class StudioPayout(

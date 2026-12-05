@@ -50,7 +50,11 @@ sentence under the input otherwise.
 4. "Where are you based?" city + country chips (the 11 countries the API accepts, flags, names in
    the phone's language); the country defaults to the phone's region when Yard sells there.
 5. Review (tap a row to edit) → **Slide to apply** → `POST /api/studio/apply` (blank optional
-   fields omitted: the body is strict).
+   fields omitted: the body is strict). The slider uses `SlideToCompleteStyle.Dark`: an always-dark
+   track (#0B0B0B light theme, #161616 dark) with a white 10% hairline, a light label with a slow
+   shimmer (idle only, off under reduced motion), an acid fill behind the knob, three faint chevrons
+   that fade as it moves and an acid knob with a soft glow. The footer sits on the screen colour
+   with a soft top fade over the scrolling content. Every other slider keeps the acid style.
 
 Then "You're on the list. We'll review {Brand} and let you know." on acid with an animated
 "ON THE LIST" tag stamp (slams down with a squash and shake, bursts confetti, then sways; static
@@ -176,13 +180,40 @@ open the list with Accept all in focus; the dashboard has no count, so both call
 
 ### Me (`StudioMeView`) — grouped rows
 
-Balance card (available, pending, on its way, hold reason) → Payouts (history, payout account status;
-"Add a payout account" opens the website's /studio/payouts: the app has no bank flow in v1). Inbox
+Balance card (available, pending, on its way, hold reason), then the **Payout account** group (also on
+Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
 (`/api/studio/support/…`). View shop (Custom Tab) and Share shop. Notification switches
 (`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.
+
+### Payout account (`StudioPayoutAccountView`, `StudioPayoutAccountModel`)
+
+The group shows bank •••• last4 (tabular digits), the account name, a Verified tag (or "Being
+checked") and, while `cooldownUntil` is in the future, "Payout requests pause for 24 hours after a
+change, until {date}." Only `role == "owner"` gets "Add a payout account" / **Change**; everyone else
+reads "Only the owner can change where payouts go". Both open a full-screen two-step overlay (like
+Quick add; no dialogs for input; no FLAG_SECURE, as no Studio money screen uses it, only Admin):
+
+1. **Pick your bank**: `GET /api/studio/payouts/banks` (owner, admin, finance; 403 → the owner
+   sentence). A pill search (words, any order, case and accents ignored, or the exact code), monogram
+   rows, the current account above the title.
+2. **Account number**: 10 digits only (number keyboard, tabular digits, n/10 counter). At 10 digits
+   with a bank and `lookup: true`, one `POST /api/studio/payouts/account/lookup` after 300 ms; a
+   change cancels the check in flight, and a pair already answered (name or not-found) is never sent
+   again. "Checking with {bank}…" inline; the confirmed card (acid seal, "ADA OBI",
+   "GTBank •••• 6789") or the server's `fields.accountNumber` sentence under the field. 409 or
+   `lookup: false` → a "Name on the account" field (Save at 2+ characters); 429 pauses automatic
+   checks until "Try again"; offline/5xx → "Try again".
+
+**Save account** (enabled once the name is confirmed): `PUT /api/studio/payouts/account`
+`{ country, currency, bankCode, bankName, accountNumber, accountName? }` (`accountName` only when
+there was no lookup; the server uses the bank's name otherwise). 403 `fields.reauth = "required"` →
+the same "Confirm it's you" sheet as refunds (`POST /api/auth/reauth?as=brand` or a provider), then
+the same body is sent again on its own. 400 `fields.accountNumber` → back under the field, and that
+pair is not checked again. Success: success haptic, toast, close; `StudioStore.payoutAccountSaved`
+shows the new account at once on Me and Payouts and both reload `GET /api/studio/payouts`.
 
 ## 4. Push and deep links
 
@@ -213,7 +244,10 @@ Springs everywhere (`Motion.*`), all instant under reduced motion (`rememberRedu
 choice, switch-before-call / re-switch-and-retry-once on 401 / give up / brand change / switch 401,
 link waiting for the session, dashboard + order detail parsing, orders page merge, application step
 validation and body, You card state, deep links, push taps, nav routing, slide threshold and ticks,
-Quick add variants / SKUs / body / prices, re-confirm parsing. Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`
+Quick add variants / SKUs / body / prices, re-confirm parsing. `StudioPayoutAccountTest.kt`: digits,
+when to check, error mapping, Save rules, body, search, cooldown; the model against MockWebServer on
+virtual time (one check after the debounce, cancel on change, no repeat for an answered pair, 409 →
+typed name, 429 pause, reauth then the same PUT, non-owner 403). Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`
 `YardScreens.studio` (FakeYardBackend serves the Studio endpoints from `StudioFixtures`).
 
 ## Contract gaps / notes
@@ -225,6 +259,6 @@ Quick add variants / SKUs / body / prices, re-confirm parsing. Motion frames: `M
   `studio-app.ts` but not in APP.md's list.
 - No endpoint lists orders by "New" vs "To ship" beyond `fulfilment=unfulfilled|processing`;
   "Done" needs two queries (delivered, cancelled) because `fulfilment` takes one value.
-- Payout account setup and payout requests stay on the website for v1 (as the contract says).
+- Payout account setup is native (above); payout requests stay on the website for v1.
 - Inbox photos and product cards from the brand side aren't sent from the app yet (text replies);
   `POST /api/uploads?purpose=inbox_attachment&as=brand` exists for a later version.

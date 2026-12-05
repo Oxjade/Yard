@@ -117,6 +117,25 @@ class StudioNav {
     var tab: StudioTab by mutableStateOf(StudioTab.Home)
         private set
     var showsAdd: Boolean by mutableStateOf(false)
+    /** The payout account flow (Me › Payout account), over everything like Quick add. Owners only. */
+    var showsPayoutAccount: Boolean by mutableStateOf(false)
+        private set
+    /** The account the flow replaces (Change), or null (Add). */
+    var payoutAccountCurrent: StudioPayoutAccount? by mutableStateOf(null)
+        private set
+    /** A fresh key per opening, so each one starts clean. */
+    var payoutAccountKey: Int by mutableStateOf(0)
+        private set
+
+    fun openPayoutAccount(current: StudioPayoutAccount?) {
+        payoutAccountCurrent = current
+        payoutAccountKey += 1
+        showsPayoutAccount = true
+    }
+
+    fun closePayoutAccount() {
+        showsPayoutAccount = false
+    }
     /** Opening the Orders tab with a filter (Home's "To do"). */
     var ordersTab: StudioOrdersTab? by mutableStateOf(null)
     /** Opening the Products tab with a filter (Home's "Low stock"). */
@@ -155,6 +174,7 @@ class StudioNav {
     /** A deep link → tab + stack. */
     fun show(link: StudioLink) {
         showsAdd = false
+        showsPayoutAccount = false
         popping = false
         fun open(t: StudioTab, vararg routes: StudioRoute) {
             tab = t
@@ -180,6 +200,7 @@ class StudioNav {
         stacks.clear()
         tab = StudioTab.Home
         showsAdd = false
+        showsPayoutAccount = false
     }
 }
 
@@ -210,6 +231,7 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
     BackHandler {
         when {
             nav.showsAdd -> nav.showsAdd = false
+            nav.showsPayoutAccount -> nav.closePayoutAccount()
             nav.pop() -> Unit
             nav.tab != StudioTab.Home -> nav.select(StudioTab.Home)
             else -> (context as? Activity)?.moveTaskToBack(true)
@@ -239,7 +261,7 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
                 }
             }
             AnimatedVisibility(
-                visible = nav.depth == 0 && !nav.showsAdd,
+                visible = nav.depth == 0 && !nav.showsAdd && !nav.showsPayoutAccount,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(Motion.or(reduce) { Motion.emphasized() }) { it } + fadeIn(),
                 exit = slideOutVertically(Motion.or(reduce) { Motion.standard() }) { it } + fadeOut(),
@@ -254,6 +276,17 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
                 Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
                     Box(Modifier.fillMaxSize().adaptiveContentWidth()) {
                         key(studio.generation) { StudioQuickAddView(onClose = { nav.showsAdd = false }) }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = nav.showsPayoutAccount,
+                enter = slideInVertically(Motion.or(reduce) { Motion.emphasized() }) { it } + fadeIn(),
+                exit = slideOutVertically(Motion.or(reduce) { Motion.standard() }) { it } + fadeOut(),
+            ) {
+                Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
+                    Box(Modifier.fillMaxSize().adaptiveContentWidth()) {
+                        key(studio.generation, nav.payoutAccountKey) { StudioPayoutAccountView(onClose = { nav.closePayoutAccount() }) }
                     }
                 }
             }

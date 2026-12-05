@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -122,6 +121,33 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
         runCatching { push = store.notificationSettings().push }
     }
 
+    /** Only the payouts (after the payout account changed in the app). */
+    suspend fun reloadPayouts() {
+        val store = store ?: return
+        if (payoutsHidden) return
+        try {
+            payouts = store.payouts()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    private var seenRevision = -1
+
+    /**
+     * The payout account was saved ([StudioStore.payoutsRevision] moved): show [saved] at once, then
+     * reload. The first call only records the revision.
+     */
+    suspend fun payoutsChanged(revision: Int, saved: StudioPayoutAccount?) {
+        val first = seenRevision == -1
+        if (revision == seenRevision) return
+        seenRevision = revision
+        if (first) return
+        if (saved != null) payouts = payouts?.copy(account = saved)
+        reloadPayouts()
+    }
+
     suspend fun set(choices: StudioPushChoices): String? {
         val store = store ?: return null
         val before = push
@@ -164,6 +190,8 @@ fun StudioMeView() {
     val model: StudioMeModel = viewModel(key = "studio-me-${studio.generation}") { StudioMeModel(studio) }
     val depth = nav.stack(StudioTab.Me).size
     LaunchedEffect(model, depth) { if (depth == 0) model.load() }
+    val revision = studio.payoutsRevision
+    LaunchedEffect(model, revision) { model.payoutsChanged(revision, studio.savedPayoutAccount) }
     StudioMeScreen(model)
 }
 
@@ -212,7 +240,10 @@ internal fun StudioMeScreen(model: StudioMeModel) {
             }
         }
 
-        if (!model.payoutsHidden) BalanceCard(model.payouts) { nav.push(StudioRoute.Payouts) }
+        if (!model.payoutsHidden) {
+            BalanceCard(model.payouts) { nav.push(StudioRoute.Payouts) }
+            StudioPayoutAccountGroup(model.payouts, canEdit = StudioPayoutAccountRules.canEdit(studio.memberRole)) { nav.openPayoutAccount(it) }
+        }
 
         StudioGroup("Messages") {
             if (studio.can("inbox.read")) StudioRow("Inbox", if (model.unread > 0) "${model.unread} unread" else "Customer messages", Icons.Outlined.ChatBubbleOutline, count = model.unread) { nav.push(StudioRoute.Inbox) }
@@ -326,8 +357,6 @@ private fun BalanceCard(payouts: StudioPayouts?, onOpen: () -> Unit) {
 fun StudioPayoutsView() {
     val studio = LocalStudioStore.current
     val nav = LocalStudioNav.current
-    val context = LocalContext.current
-    val dark = Color.yard.isDark
     var data by remember { mutableStateOf<StudioPayouts?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
@@ -342,7 +371,12 @@ fun StudioPayoutsView() {
             error = APIError.network(e).message
         }
     }
-    LaunchedEffect(Unit) { load() }
+    // First load, and again after the payout account is saved in the app (shown at once, then reloaded).
+    val revision = studio.payoutsRevision
+    LaunchedEffect(revision) {
+        if (revision > 0) studio.savedPayoutAccount?.let { saved -> data = data?.copy(account = saved) }
+        load()
+    }
     val back = remember(nav) { BackAction(isClose = false) { nav.pop() } }
     Column(Modifier.fillMaxSize().background(Color.yard.bg)) {
         YardTopBar("Payouts", back = back)
@@ -357,20 +391,7 @@ fun StudioPayoutsView() {
             ) {
                 item { BalanceCard(d) {} }
                 item {
-                    StudioGroup("Payout account") {
-                        val a = d.account
-                        if (a == null) {
-                            StudioRow("Add a payout account", "On the Yard website, where your bank details stay safe", Icons.Outlined.AccountBalance) {
-                                WebPages.open(context, Config.webUrl("/studio/payouts"), darkTheme = dark)
-                            }
-                        } else {
-                            StudioRow(
-                                a.bankName ?: "Bank account",
-                                listOfNotNull(a.accountName, a.accountLast4?.let { "•••• $it" }, if (a.verified) "Verified" else "Not verified yet").joinToString(" · "),
-                                Icons.Outlined.AccountBalance,
-                            ) { WebPages.open(context, Config.webUrl("/studio/payouts"), darkTheme = dark) }
-                        }
-                    }
+                    StudioPayoutAccountGroup(d, canEdit = StudioPayoutAccountRules.canEdit(studio.memberRole)) { nav.openPayoutAccount(it) }
                 }
                 item { Text("History", style = YardFonts.title, color = Color.yard.ink) }
                 if (d.payouts.isEmpty()) {
