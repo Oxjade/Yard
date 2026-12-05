@@ -122,6 +122,18 @@ final class ChargesTests: XCTestCase {
         XCTAssertNil(Charges.vatNote(applies: false, configuredBps: 0))
     }
 
+    func testProviderNameReadsWellInThePossessive() {
+        XCTAssertEqual(BagMarkets.possessive("Paystack"), "Paystack's")
+        XCTAssertEqual(BagMarkets.possessive(BagMarkets.providerName("bachs")), "Bachs'", "never \"Bachs's\"")
+        XCTAssertEqual(BagMarkets.possessive(" Bachs "), "Bachs'")
+    }
+
+    @MainActor
+    func testPaymentNoteDefaultsToPaystack() {
+        let m = CheckoutModel(quotes: BagQuoteLoader.preview(cart: nil, quotes: []))
+        XCTAssertEqual(m.paymentPageNote, "You pay on Paystack's secure page. Card details are typed there, never in Yard.")
+    }
+
     func testDecodesTheServerConfigAndFallsBack() throws {
         let opts = try decode(BagCheckoutOptions.self, #"{"mode":"live","provider":"bachs","currencies":["NGN"],"charges":{"vatRateBps":0,"buyerFeeBps":150,"buyerFeeMinMinor":5000,"buyerFeeMaxMinor":250000}}"#)
         XCTAssertEqual(opts.charges, ChargesConfig(vatRateBps: 0, buyerFeeBps: 150, buyerFeeMinMinor: 5000, buyerFeeMaxMinor: 250_000))

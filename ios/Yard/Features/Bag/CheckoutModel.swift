@@ -113,6 +113,8 @@ final class CheckoutModel {
     var countryField: (options: [String], fixed: String?, note: String) { DeliveryArea.countryField(deliveryCountries) }
     var provider: String { options?.provider ?? "paystack" }
     var providerName: String { BagMarkets.providerName(provider) }
+    /// The Payment section's note: "You pay on Bachs' secure page. …" (Paystack's for Paystack).
+    var paymentPageNote: String { "You pay on \(BagMarkets.possessive(providerName)) secure page. Card details are typed there, never in Yard." }
     var optionsReady: Bool { options != nil || optionsFailed }
     var paymentsClosed: Bool { options?.mode == "off" }
     var isStub: Bool { options?.mode == "stub" }

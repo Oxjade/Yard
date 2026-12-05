@@ -424,6 +424,17 @@ class CheckoutModelTest {
         assertEquals(BagCourierState.Ready, m.courierState("brd_acme"))
     }
 
+    @Test fun paymentNoteNamesTheProviderInTheRightPossessive() = runTest(dispatcher) {
+        val paystack = newModel()
+        paystack.loadOptions()
+        assertEquals("You pay on Paystack's secure page. Card details are typed there, never in Yard.", paystack.paymentPageNote)
+        BagCheckoutOptions.cached = null
+        options = MockResponse().setBody("""{"mode":"live","provider":"bachs","currencies":["NGN"]}""")
+        val bachs = newModel()
+        bachs.loadOptions()
+        assertEquals("You pay on Bachs' secure page. Card details are typed there, never in Yard.", bachs.paymentPageNote)
+    }
+
     @Test fun noCourierBrandNeverAsks() = runTest(dispatcher) {
         val m = ready()
         m.loadCourierQuotes()

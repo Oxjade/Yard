@@ -68,6 +68,12 @@ class BagMarketsTest {
         assertEquals("Paystack", BagMarkets.providerName("stub"))
     }
 
+    @Test fun possessiveNeverWritesBachsS() {
+        assertEquals("Paystack's", BagMarkets.possessive("Paystack"))
+        assertEquals("Bachs'", BagMarkets.possessive(BagMarkets.providerName("bachs")))
+        assertEquals("Bachs'", BagMarkets.possessive(" Bachs "))
+    }
+
     @Test fun paymentMethodCopy() {
         assertEquals("Instant EFT", BagPaymentMethod.BankTransfer.title("ZA"))
         assertEquals("M-Pesa or Airtel Money", BagPaymentMethod.MobileMoney.title("KE"))

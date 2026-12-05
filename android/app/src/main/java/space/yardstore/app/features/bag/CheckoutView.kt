@@ -507,7 +507,7 @@ private fun CheckoutPaymentSection(model: CheckoutModel) {
     val selected = model.effectiveMethod
     CheckoutSection(
         title = "Payment",
-        subtitle = "You pay on ${model.providerName}'s secure page. Card details are typed there, never in Yard.",
+        subtitle = model.paymentPageNote,
         step = 4,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {

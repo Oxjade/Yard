@@ -185,6 +185,8 @@ class CheckoutModel(
     fun brandGapMessage(brand: String): String = DeliveryArea.brandGapMessage(brand, countryInfo.name, deliveryCountries)
     val provider: String get() = options?.provider ?: "paystack"
     val providerName: String get() = BagMarkets.providerName(provider)
+    /** The Payment section's note: "You pay on Bachs' secure page. …" (Paystack's for Paystack). */
+    val paymentPageNote: String get() = "You pay on ${BagMarkets.possessive(providerName)} secure page. Card details are typed there, never in Yard."
     val optionsReady: Boolean get() = options != null || optionsFailed
     val paymentsClosed: Boolean get() = options?.mode == "off"
     val isStub: Boolean get() = options?.mode == "stub"

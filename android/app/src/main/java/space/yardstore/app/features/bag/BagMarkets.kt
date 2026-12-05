@@ -164,6 +164,15 @@ object BagMarkets {
     /** "Paystack" / "Bachs". */
     fun providerName(provider: String): String = if (provider == "bachs") "Bachs" else "Paystack"
 
+    /**
+     * A name in the possessive, as Yard writes it: "Paystack's", and an apostrophe alone after a
+     * final s ("Bachs' secure page", never "Bachs's").
+     */
+    fun possessive(name: String): String {
+        val n = name.trim()
+        return if (n.endsWith("s", ignoreCase = true)) "$n'" else "$n's"
+    }
+
     // Delivery estimates
 
     private val dayFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.UK).withZone(ZoneOffset.UTC)

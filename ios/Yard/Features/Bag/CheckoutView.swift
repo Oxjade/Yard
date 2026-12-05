@@ -303,7 +303,7 @@ struct CheckoutView: View {
     private var paymentSection: some View {
         let methods = model.methods
         let selected = model.effectiveMethod
-        return CheckoutSection(title: "Payment", subtitle: "You pay on \(model.providerName)'s secure page. Card details are typed there, never in Yard.") {
+        return CheckoutSection(title: "Payment", subtitle: model.paymentPageNote) {
             VStack(spacing: Spacing.s) {
                 ForEach(methods) { m in
                     CheckoutOptionRow(

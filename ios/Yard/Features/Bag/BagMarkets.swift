@@ -149,6 +149,13 @@ enum BagMarkets {
         provider == "bachs" ? "Bachs" : "Paystack"
     }
 
+    /// A name in the possessive, as Yard writes it: "Paystack's", and an apostrophe alone after a
+    /// final s ("Bachs' secure page", never "Bachs's").
+    static func possessive(_ name: String) -> String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.lowercased().hasSuffix("s") ? "\(n)'" : "\(n)'s"
+    }
+
     // MARK: Delivery estimates
 
     private static let dayFormatter: DateFormatter = {
