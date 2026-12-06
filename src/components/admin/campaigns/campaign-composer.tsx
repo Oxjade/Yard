@@ -408,7 +408,7 @@ function SendSection({ id, form, problems, flush, onProblems, onSent, onDeleted 
       if (!(await flush())) return
       const r = await testCampaign(id, testKey.current)
       testKey.current = actionKey()
-      if (!r.devices) setTested("No phone is registered to your admin account, so the test had nowhere to go. Nothing was sent to shoppers.")
+      if (!r.devices) setTested("No phone is signed in to the Yard app with your account. Sign in to the app with the same login, allow notifications, then send the test again. Nothing was sent to shoppers.")
       else if (!r.delivered) setTested(`Your ${r.devices === 1 ? "phone is" : `${r.devices} phones are`} registered, but this server has no push sender set up, so nothing left.`)
       else toast.success(r.created ? `Test pushed to your ${r.devices === 1 ? "phone" : `${r.devices} phones`}` : "That test already went out", { description: r.created ? "Marked [Test]. It skips the daily cap and quiet hours, and no shopper gets it." : "Change something to send another." })
     } catch (e) {
