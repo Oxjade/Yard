@@ -5,6 +5,7 @@ import { toMinor } from "@/lib/money"
 import { PRICE_FILTER_DEFAULT_CURRENCY, PRICE_FILTER_MAX_MAJOR } from "@/lib/price-filter"
 import { safeId, safeLine, safeText } from "@/lib/api/contracts/common"
 import { PROPOSAL_STATUSES } from "@/lib/api/contracts/proposals"
+import type { Aesthetic, CategorySlug } from "@/lib/data/types"
 
 /**
  * CATALOG request contracts (zod 4). Bodies are strict: unknown fields are a 400, so a client can
@@ -146,6 +147,31 @@ const priceBound = z
 /** The largest `seed` for sort=fresh (Postgres int4 max). */
 export const FRESH_SEED_MAX = 2_147_483_647
 
+/*
+ * The apps' "What do you shop for?" picks, which personalise sort=fresh (catalog/fresh-sql.ts):
+ * `interests` are marketplace category slugs (catalog_categories is seeded from the same list),
+ * `looks` the seven looks. Records, so a new category or look doesn't compile until it is added here.
+ */
+const INTEREST_SLUGS: Record<CategorySlug, true> = { fashion: true, streetwear: true, sneakers: true, accessories: true, beauty: true, technology: true, "art-design": true, jewelry: true, "home-lifestyle": true, creative: true }
+const LOOK_SLUGS: Record<Aesthetic, true> = { minimalist: true, vintage: true, "avant-garde": true, streetwear: true, contemporary: true, luxury: true, experimental: true }
+export const FOR_YOU_INTERESTS = Object.keys(INTEREST_SLUGS) as CategorySlug[]
+export const FOR_YOU_LOOKS = Object.keys(LOOK_SLUGS) as Aesthetic[]
+export const FOR_YOU_MAX_INTERESTS = 12
+export const FOR_YOU_MAX_LOOKS = 7
+
+/**
+ * A comma list of picks, e.g. `interests=fashion,art-design` (a repeated key is merged in): trimmed,
+ * lower-cased, de-duplicated in the order sent, at most `max`. A slug that isn't one of `known`
+ * (unknown, misspelt, empty) is dropped, never a 400, so no older or newer app can break on it.
+ */
+function pickList<T extends string>(known: readonly T[], max: number) {
+  const ok = new Set<string>(known)
+  return z
+    .array(z.string())
+    .transform((values) => [...new Set(values.flatMap((v) => v.split(",")).map((s) => s.trim().toLowerCase()))].filter((s): s is T => ok.has(s)).slice(0, max))
+    .optional()
+}
+
 export const publicProductsQuery = z.object({
   brand: safeId().optional(),
   category: safeId().optional(),
@@ -164,6 +190,10 @@ export const publicProductsQuery = z.object({
     .transform(Number)
     .pipe(z.number().max(FRESH_SEED_MAX, { error: `Use a whole number from 0 to ${FRESH_SEED_MAX}.` }))
     .optional(),
+  /** sort=fresh only: the shopper's category picks (comma list, at most 12); unknown slugs are dropped. */
+  interests: pickList(FOR_YOU_INTERESTS, FOR_YOU_MAX_INTERESTS),
+  /** sort=fresh only: the shopper's looks (comma list of the 7, at most 7); unknown slugs are dropped. Accepted but not used yet: nothing on a product or brand records a look. */
+  looks: pickList(FOR_YOU_LOOKS, FOR_YOU_MAX_LOOKS),
   limit: z.coerce.number().int().min(1).max(60).default(24),
   offset: z.coerce.number().int().min(0).max(5000).default(0),
   /** Price range in major units of `cur` (both ends included), e.g. minPrice=10000&maxPrice=25000. */

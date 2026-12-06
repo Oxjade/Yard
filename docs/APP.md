@@ -735,7 +735,7 @@ strategies, so `etaDate` is a **Date's default encoding: seconds since 2001-01-0
 
 ## Shop: price filter
 
-`GET /api/catalog/products` (public, no session; 120 a minute per IP; cached 30 s) filters by price
+`GET /api/catalog/products` (public, no session needed; 120 a minute per IP; cached 30 s) filters by price
 alongside its other filters (`brand`, `category`, `subcategory`, `collection`, `tag`, `drop`, `ids`,
 `inStock=1`, `sort=new|fresh|price_asc|price_desc|title` (`fresh`: see "For You feed" below),
 `limit` 1–60, `offset` 0–5000):
@@ -783,19 +783,34 @@ Response (the existing shape plus `priceRange`):
 
 ## For You feed: `sort=fresh`
 
-The same `GET /api/catalog/products` (filters, `limit`/`offset`, response and caching as above) with
+The same `GET /api/catalog/products` (filters, `limit`/`offset` and response as above) with
 `sort=fresh` lists the newest pieces near the top, reshuffled by `seed`, so the feed changes on every
-refresh instead of showing everyone the same newest-first list (`sort=new`).
+refresh instead of showing everyone the same newest-first list (`sort=new`). Send the shopper's
+"What do you shop for?" picks with it and the feed leads with them (see **Picks** below).
 
 | Param | Value | Notes |
 |---|---|---|
 | `sort` | `fresh` | |
 | `seed` | whole number `0`–`2147483647`, optional | Pick a new random one each time the feed loads or is pulled to refresh, and keep it for that feed's next pages. Without it: today's seed (UTC day), the same order for everyone all day. Only `sort=fresh` reads it; other sorts ignore it. |
+| `interests` | comma list of category slugs, optional, at most 12 | The shopper's category picks, e.g. `fashion,art-design`: `fashion`, `streetwear`, `sneakers`, `accessories`, `beauty`, `technology`, `art-design`, `jewelry`, `home-lifestyle`, `creative`. |
+| `looks` | comma list, optional, at most 7 | The shopper's looks: `minimalist`, `vintage`, `avant-garde`, `streetwear`, `contemporary`, `luxury`, `experimental`. **Accepted but not used yet**: no product or brand records a look on the server, so it doesn't change the order. Send it anyway; the feed will use it once looks are recorded, with no app change. |
 
 ```
 GET /api/catalog/products?sort=fresh&seed=1739120&limit=24
 GET /api/catalog/products?sort=fresh&seed=1739120&limit=24&offset=24    (nextOffset of page 1)
+GET /api/catalog/products?sort=fresh&seed=1739120&limit=24&interests=fashion,art-design&looks=streetwear,vintage
 ```
+
+**Picks.** `interests` and `looks` are never a reason for a 400: slugs are trimmed and lower-cased,
+unknown, misspelt or empty ones are dropped, duplicates count once, past the limit they're ignored
+(a repeated `interests=` is merged in). So an older app that sends nothing, or a newer one that
+sends a slug this server doesn't know, gets 200. Only `sort=fresh` reads them; other sorts ignore
+them. Send the same picks on every page of a feed (they're part of the order, like the seed).
+
+**Follows.** When the request carries the shopper's session cookie (`yard_s`, as every signed-in
+call does), the brands they follow count as picks too (their 500 newest follows). Signed out, the
+params alone personalise the feed; the route stays public either way, and a missing, expired or
+invalid cookie is simply signed out (never a 401).
 
 - **Order.** Pieces a shopper can buy first (as with every sort), then by
   `0.55 · exp(−ageDays / 4) + 0.45 · h(id, seed)`, highest first, ties by id. `ageDays` runs from
@@ -803,16 +818,33 @@ GET /api/catalog/products?sort=fresh&seed=1739120&limit=24&offset=24    (nextOff
   `h` is a hash of the product id and the seed, spread evenly over 0–1. So pieces from the last few
   days usually lead (one listed today always ranks above everything over about a week old), and
   older pieces still reach the first page, a different few each refresh.
-- **Paging.** One seed is one fixed order for the whole UTC day: page with `offset` / `nextOffset`
-  as usual, with no duplicates or gaps. A different seed gives a different order. As with every
-  sort, a piece listed, sold out or removed between two pages can shift it; at 00:00 UTC ages move
-  on a day, so a feed kept open overnight should start again (new seed, `offset=0`) on refresh.
+- **Order with picks.** A piece *matches* when its category is one of `interests` or its brand is
+  one the shopper follows. Matching pieces and the rest each keep the order above (a piece matching
+  both ways gets `+0.2` on its side, so a followed brand's piece in a picked category comes first),
+  and are then interleaved **3 to 1**: in every block of four places three go to the picks and one
+  to the freshest piece outside them, at a seeded spot (2nd, 3rd or 4th of the block; the 1st is
+  always a pick). So while enough pieces match, exactly 18 of a 24-piece page are picks and 6 are
+  discovery, mostly pieces from the last few days; a piece listed today in a picked category comes
+  within the first few places; if fewer match, all of them are on page 1 (3 of every 4 of its first
+  places until they run out). Pieces a shopper can buy
+  still come before sold-out ones, each group interleaved on its own. No picks and no follows (or
+  only unknown slugs, or only `looks`): exactly the order above. The formula and its tuning are in
+  `src/server/catalog/fresh-sql.ts`.
+- **Paging.** One seed (with the same picks) is one fixed order for the whole UTC day: page with
+  `offset` / `nextOffset` as usual, with no duplicates or gaps. A different seed gives a different
+  order. As with every sort, a piece listed, sold out or removed between two pages can shift it (so
+  can following or unfollowing a brand mid-feed); at 00:00 UTC ages move on a day, so a feed kept
+  open overnight should start again (new seed, `offset=0`) on refresh.
+- **Caching.** Every `sort=fresh` answer says `Vary: Cookie`, and one to a request with a session
+  cookie is `Cache-Control: private, max-age=30, stale-while-revalidate=60`, so no shared cache ever
+  serves one shopper's feed to another. Personalised pages are never kept in the server's memo.
 - Any random seed will do (for example `Random.nextInt(Int.MAX_VALUE)`); it needn't be unique per
   shopper. Combine it with any filter (`category`, `brand`, `collection`, `inStock=1`,
   `minPrice`/`maxPrice`, …); within a filter the order is the same seed's order. `total`,
   `nextOffset` and `priceRange` are as for any sort.
 - Errors: 400 `validation` with `fields.seed` for a seed that isn't a plain whole number in range
-  (negative, decimal, `1e3`, over 2147483647), and `fields.sort` for an unknown sort.
+  (negative, decimal, `1e3`, over 2147483647), and `fields.sort` for an unknown sort. Never for
+  `interests` or `looks`.
 
 ## Environment
 

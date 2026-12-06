@@ -32,11 +32,16 @@ export function productInStockSql(): SQL<boolean> {
   return sql<boolean>`exists (select 1 from catalog_variants iv where iv.product_id = ${catalogProducts.id} and iv.status = 'active' and (not iv.track_stock or iv.on_hand > iv.held))`
 }
 
+/** SQL: the piece can be bought now (its brand sells, `forSale`, and it is in stock). */
+export function buyableNowSql(forSale: SQL): SQL<boolean> {
+  return sql<boolean>`(${forSale} and ${productInStockSql()})`
+}
+
 /**
  * The first ORDER BY key of every public listing: pieces a shopper can buy now first, sold-out
  * (or not yet selling) last. `forSale` is the brand's selling predicate (brandForSaleSql), so an
  * unclaimed founding brand's pieces, which can't be bought yet, sort with the sold out.
  */
 export function inStockFirstOrder(forSale: SQL): SQL {
-  return sql`(${forSale} and ${productInStockSql()}) desc`
+  return sql`${buyableNowSql(forSale)} desc`
 }

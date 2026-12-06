@@ -3,7 +3,7 @@ import { and, asc, desc, eq, exists, inArray, lte, or, sql, type SQL } from "dri
 import { requestScope } from "../auth/dal"
 import { memo } from "../cache"
 import { db } from "../db"
-import { brands } from "../db/schema"
+import { brands, shopperFollows } from "../db/schema"
 import { catalogCategories, catalogCollectionProducts, catalogCollections, catalogProducts, storefrontVersions } from "../db/schema/catalog"
 import { notFound } from "../http/errors"
 import { loadChildren, toPublicProduct } from "./dto"
@@ -12,11 +12,11 @@ import { brandLogoSrc, publicLogoIdSql, publicLogoSrcSql } from "../media/brand-
 import type { PublicBrandsQuery, PublicProductsQuery } from "./contracts"
 import type { PublicBrandCard, PublicBrandsPage } from "@/lib/api/public-brands"
 import { brandForSaleSql, brandListedSql, getSellableVariants, productPublicWhere } from "./sellable"
-import { inStockFirstOrder, productInStockSql } from "./availability"
+import { buyableNowSql, inStockFirstOrder, productInStockSql } from "./availability"
 import { brandPageVisibility, productPageVisibility } from "@/lib/page-visibility"
 import { demoSampleBrand, refusedSampleBrand } from "./sample-guard"
 import { priceRangeFacet, priceRangeSql } from "./price-sql"
-import { freshOrder, freshSort } from "./fresh-sql"
+import { forYouOrder, freshOrder, freshSort, hasForYouPicks, type ForYouPicks } from "./fresh-sql"
 import { PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
 
 /**
@@ -48,21 +48,49 @@ const brandSummary = {
   logoSrc: publicLogoSrcSql(brands.logoMediaId),
 }
 
+/** The most followed brands For You weighs (the shopper's newest follows). */
+const FOR_YOU_MAX_FOLLOWS = 500
+
+/**
+ * A For You request's picks: its `interests` and, for a signed-in shopper, the brands they follow
+ * (one query), or null when there are none (the plain fresh order).
+ */
+async function forYouPicks(interests: readonly string[] | undefined, shopperId: string | null | undefined): Promise<ForYouPicks | null> {
+  let brandIds: string[] = []
+  if (shopperId) {
+    const d = await db()
+    const rows = await d
+      .select({ brandId: shopperFollows.brandId })
+      .from(shopperFollows)
+      .where(eq(shopperFollows.userId, shopperId))
+      .orderBy(desc(shopperFollows.createdAt), asc(shopperFollows.brandId))
+      .limit(FOR_YOU_MAX_FOLLOWS)
+    brandIds = rows.map((r) => r.brandId)
+  }
+  const picks = { interests: interests ?? [], brandIds }
+  return hasForYouPicks(picks) ? picks : null
+}
+
 /**
  * A page of public products. `opts.priceRange` (the public API) adds the `priceRange` facet: the
  * lowest and highest price, in `cur`, of everything the other filters match (the price filter left
  * out, so a slider keeps its full bounds). It is null for an `ids` lookup or when nothing matches.
  *
- * `sort=fresh` is the For You order (fresh-sql.ts), shuffled by `seed`. A page for a client's own
- * seed is not memoised: apps send a new seed on every refresh, so those keys never repeat and would
- * only pile up in the memo (it has no size cap). Plain `sort=fresh` (today's seed) is memoised like
- * the other sorts, keyed by the day.
+ * `sort=fresh` is the For You order (fresh-sql.ts), shuffled by `seed` and personalised by the
+ * `interests` picks and the follows of `opts.shopperId` (the signed-in shopper; the route reads the
+ * session). A page for a client's own seed is not memoised: apps send a new seed on every refresh,
+ * so those keys never repeat and would only pile up in the memo (it has no size cap). Nor is a
+ * personalised page, so it never shares an entry with anyone else's. Plain `sort=fresh` (today's
+ * seed, no picks) is memoised like the other sorts, keyed by the day.
  */
-export async function listPublicProducts(query: PublicProductsQuery, opts: { priceRange?: boolean } = {}) {
+export async function listPublicProducts(query: PublicProductsQuery, opts: { priceRange?: boolean; shopperId?: string | null } = {}) {
   await requestScope()
-  // Only sort=fresh reads the seed; the other sorts drop it, so it can't split their memo keys.
-  const { seed, ...q } = query
+  // Only sort=fresh reads the seed and the picks; the other sorts drop them, so they can't split
+  // their memo keys. `looks` is accepted but unused: nothing on a product or brand records a look.
+  const { seed, interests, looks: _looks, ...q } = query
+  void _looks
   const fresh = q.sort === "fresh" ? freshSort(seed) : null
+  const picks = fresh ? await forYouPicks(interests, opts.shopperId) : null
   const load = async () => {
     const d = await db()
     const cur = q.cur ?? PRICE_FILTER_DEFAULT_CURRENCY
@@ -97,7 +125,9 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
           : q.sort === "title"
             ? [asc(catalogProducts.title), asc(catalogProducts.id)]
             : fresh
-              ? freshOrder(fresh)
+              ? picks
+                ? forYouOrder(fresh, picks, buyableNowSql(brandForSaleSql()))
+                : freshOrder(fresh)
               : [desc(sql`coalesce(${catalogProducts.publishedAt}, ${catalogProducts.createdAt})`), asc(catalogProducts.id)]),
     ]
     const [rows, range] = await Promise.all([
@@ -131,7 +161,7 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
       ...(opts.priceRange ? { priceRange: range ? priceRangeFacet(range, cur) : null } : {}),
     }
   }
-  if (fresh && seed !== undefined) return load()
+  if (fresh && (seed !== undefined || picks)) return load()
   return memo(`catalog:list:${opts.priceRange ? "r:" : ""}${fresh ? `fresh:${fresh.day}:` : ""}${JSON.stringify(q)}`, TTL, load)
 }
 

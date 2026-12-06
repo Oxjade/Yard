@@ -12,8 +12,22 @@ import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { brands } from "../db/schema/brands"
 import { catalogCategories, catalogProducts } from "../db/schema/catalog"
-import { FRESH_SEED_MAX, publicProductsQuery } from "./contracts"
-import { FRESH_DECAY_DAYS, FRESH_HASH_WEIGHT, FRESH_RECENCY_WEIGHT, freshHashSql, freshOrder, freshScoreSql, freshSort } from "./fresh-sql"
+import { categories } from "../../lib/data/catalog"
+import { FOR_YOU_INTERESTS, FOR_YOU_LOOKS, FOR_YOU_MAX_INTERESTS, FOR_YOU_MAX_LOOKS, FRESH_SEED_MAX, publicProductsQuery } from "./contracts"
+import {
+  FOR_YOU_EXTRA_MATCH_WEIGHT,
+  FOR_YOU_MATCH_SHARE,
+  FRESH_DECAY_DAYS,
+  FRESH_HASH_WEIGHT,
+  FRESH_RECENCY_WEIGHT,
+  forYouOrder,
+  forYouSlotHashSql,
+  freshHashSql,
+  freshOrder,
+  freshScoreSql,
+  freshSort,
+  type ForYouPicks,
+} from "./fresh-sql"
 
 /*
  * sort=fresh on GET /api/catalog/products (catalog/fresh-sql.ts): the apps' For You feed, newest
@@ -23,6 +37,12 @@ import { FRESH_DECAY_DAYS, FRESH_HASH_WEIGHT, FRESH_RECENCY_WEIGHT, freshHashSql
  * still reach page 1), and listPublicProducts and the route itself through the real "server-only"
  * modules, in a child under the react-server condition on a throwaway database (filters, in stock
  * first, and that seeded pages never pile up in the in-process memo).
+ *
+ * For You: the `interests` / `looks` contract (unknown slugs dropped, never a 400), the personalised
+ * order on a live-shaped catalogue (exactly the plain order without picks, the placement formula,
+ * 3 of every 4 places to the picks with fresh discovery in the 4th, today's picked piece near the
+ * top, follows, double matches, paging), and on the real modules: in stock first, the memo, and the
+ * route with a real shopper session cookie (follows added, private caching, Vary: Cookie).
  */
 
 const SELF = fileURLToPath(import.meta.url)
@@ -47,6 +67,27 @@ type ChildResult = {
   ignoredSeed: { newPlain: string[]; newSeeded: string[][] }
   memo: { before: number; afterSeeded: number; afterPlainFresh: number; afterNewWithSeeds: number }
   http: { ok: number; okIds: string[]; badSeed: number; badSeedField: string | null; newWithSeed: number; cacheControl: string | null }
+  forYou: ForYouChild
+}
+
+/** The For You half of the child's run (catalogue tagged foryou-test, seed 7 unless stated). */
+type ForYouChild = {
+  pieces: Record<string, { category: string; brandId: string; inStock: boolean; ageDays: number }>
+  plain: string[]
+  jewelry: { whole: string[]; paged: string[]; total: number; nextOffsets: (number | null)[]; pages: string[][] }
+  emptyPicks: string[]
+  looksOnly: string[]
+  memo: { before: number; afterPersonal: number; afterPlain: number; afterPersonalAgain: number; afterLooksOnly: number }
+  noSeed: { personal: string[]; plain: string[]; personalAgain: string[]; personalToday: string[]; plainToday: string[] }
+  follows: { pages: string[][]; withJewelry: string[]; noFollows: string[] }
+  http: {
+    picks: { status: number; ids: string[]; cacheControl: string | null; vary: string | null }
+    junk: { status: number; ids: string[] }
+    newSort: { status: number; ids: string[]; vary: string | null; plainNew: string[] }
+    signedIn: { status: number; ids: string[]; cacheControl: string | null; vary: string | null; expected: string[]; cookieName: string }
+    signedInNew: { status: number; ids: string[]; cacheControl: string | null }
+    forged: { status: number; ids: string[]; cacheControl: string | null }
+  }
 }
 
 if (!CHILD) {
@@ -245,6 +286,194 @@ if (!CHILD) {
     })
   })
 
+  describe("For You: interests and looks in the query contract", () => {
+    // The route hands an array field every value sent (readQuery), so a single `interests=a,b` arrives as ["a,b"].
+    const parse = (q: Record<string, string | string[]>) => publicProductsQuery.safeParse(q)
+
+    it("takes a comma list of category slugs and of looks", () => {
+      const r = parse({ sort: "fresh", seed: "4", interests: ["fashion,art-design"], looks: ["streetwear,vintage"] })
+      assert.ok(r.success)
+      assert.deepEqual(r.data.interests, ["fashion", "art-design"])
+      assert.deepEqual(r.data.looks, ["streetwear", "vintage"])
+      const none = parse({ sort: "fresh" })
+      assert.ok(none.success)
+      assert.equal(none.data.interests, undefined)
+      assert.equal(none.data.looks, undefined)
+    })
+
+    it("drops unknown and malformed slugs (never a 400), trims, lower-cases, de-duplicates and merges a repeated key", () => {
+      const r = parse({ sort: "fresh", interests: [" Fashion , fashion,ART-DESIGN,shoes,,%%,drop table;,art_design,jewelry", "beauty"], looks: ["goth,LUXURY, minimalist ,minimalist,", "x".repeat(5000)] })
+      assert.ok(r.success)
+      assert.deepEqual(r.data.interests, ["fashion", "art-design", "jewelry", "beauty"])
+      assert.deepEqual(r.data.looks, ["luxury", "minimalist"])
+      for (const junk of [[""], [","], ["unknown"], [Array.from({ length: 2000 }, (_, i) => `c${i}`).join(",")]]) {
+        const j = parse({ sort: "fresh", interests: junk, looks: junk })
+        assert.ok(j.success, String(junk).slice(0, 40))
+        assert.deepEqual(j.data.interests, [])
+        assert.deepEqual(j.data.looks, [])
+      }
+    })
+
+    it("knows every marketplace category and the seven looks, at most 12 and 7", () => {
+      assert.deepEqual([...FOR_YOU_INTERESTS].sort(), categories.map((c) => c.slug).sort())
+      assert.deepEqual([...FOR_YOU_LOOKS].sort(), ["avant-garde", "contemporary", "experimental", "luxury", "minimalist", "streetwear", "vintage"])
+      assert.equal(FOR_YOU_MAX_INTERESTS, 12)
+      assert.equal(FOR_YOU_MAX_LOOKS, 7)
+      const all = parse({ sort: "fresh", interests: [[...FOR_YOU_INTERESTS, ...FOR_YOU_INTERESTS].join(",")], looks: [[...FOR_YOU_LOOKS].reverse().join(",")] })
+      assert.ok(all.success)
+      assert.deepEqual(all.data.interests, FOR_YOU_INTERESTS)
+      assert.deepEqual(all.data.looks, [...FOR_YOU_LOOKS].reverse())
+    })
+
+    it("accepts (and the listing ignores) them with the other sorts", () => {
+      for (const sort of ["new", "price_asc", "price_desc", "title"]) assert.ok(parse({ sort, interests: ["fashion"], looks: ["vintage"] }).success, sort)
+    })
+  })
+
+  describe("For You: the personalised order on a real database", () => {
+    let pg: PGlite
+    let d: ReturnType<typeof drizzle>
+    type Piece = { id: string; category: string; brandId: string; age: number }
+    const pieces = new Map<string, Piece>()
+    const none = { interests: [], brandIds: [] }
+
+    before(async () => {
+      pg = new PGlite()
+      d = drizzle(pg)
+      await migrate(d, { migrationsFolder: "drizzle" })
+      for (const slug of ["fashion", "streetwear", "jewelry", "accessories", "art-design"]) await d.insert(catalogCategories).values({ slug, name: slug })
+      for (const id of ["b_big", "b_jw", "b_art", "b_new"]) await d.insert(brands).values({ id, handle: id.slice(2), name: id, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["fashion"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+      const product = async (id: string, category: string, brandId: string, age: number) => {
+        const at = new Date(NOW.getTime() - age * DAY)
+        await d.insert(catalogProducts).values({ id, brandId, slug: id, title: id, categorySlug: category, priceMinor: 100_000, currency: "NGN", status: "published", publishedAt: at, createdAt: at })
+        pieces.set(id, { id, category, brandId, age })
+      }
+      // Shaped like the live catalogue: a big brand's bulk import 10–40 days old, a jewelry brand,
+      // two art prints, and a few pieces from the last days, two of them today.
+      const old = (i: number) => 10 + ((i * 7) % 31)
+      for (let i = 0; i < 60; i++) await product(`q_fa_${String(i).padStart(2, "0")}`, "fashion", "b_big", old(i))
+      for (let i = 0; i < 50; i++) await product(`q_st_${String(i).padStart(2, "0")}`, "streetwear", "b_big", old(i + 3))
+      for (let i = 0; i < 24; i++) await product(`q_jw_${String(i).padStart(2, "0")}`, "jewelry", "b_jw", old(i + 5))
+      for (let i = 0; i < 8; i++) await product(`q_ac_${i}`, "accessories", "b_jw", old(i + 11))
+      await product("q_jw_recent_a", "jewelry", "b_jw", 2)
+      await product("q_jw_recent_b", "jewelry", "b_jw", 3)
+      await product("q_jw_today", "jewelry", "b_jw", 2 / 24)
+      for (const [i, age] of [20, 26].entries()) await product(`q_art_${i}`, "art-design", "b_art", age)
+      for (const [i, age] of [0.5, 1, 2, 3.5, 5].entries()) await product(`q_new_${i}`, i % 2 ? "streetwear" : "fashion", "b_new", age)
+      await product("q_fa_today", "fashion", "b_new", 3 / 24)
+    })
+    after(async () => pg.close())
+
+    const order = async (seed: number, picks: ForYouPicks, page?: { limit: number; offset: number }) => {
+      const q = d.select({ id: catalogProducts.id }).from(catalogProducts).orderBy(...forYouOrder(freshSort(seed, NOW), picks, sql`true`))
+      return (await (page ? q.limit(page.limit).offset(page.offset) : q)).map((r) => r.id)
+    }
+    const plain = async (seed: number) => (await d.select({ id: catalogProducts.id }).from(catalogProducts).orderBy(...freshOrder(freshSort(seed, NOW)))).map((r) => r.id)
+    const seeds = Array.from({ length: 200 }, (_, i) => i * 7919 + 1)
+    const jewelry = { interests: ["jewelry"], brandIds: [] }
+    const isJewelry = (id: string) => pieces.get(id)!.category === "jewelry"
+
+    it("without picks, or with picks nothing here matches, is exactly the plain fresh order", async () => {
+      assert.equal(FOR_YOU_MATCH_SHARE, 0.75)
+      assert.equal(FOR_YOU_EXTRA_MATCH_WEIGHT, 0.2)
+      for (const seed of seeds.slice(0, 20)) {
+        const base = await plain(seed)
+        assert.deepEqual(await order(seed, none), base)
+        assert.deepEqual(await order(seed, { interests: ["beauty", "technology"], brandIds: ["b_nobody"] }), base)
+      }
+    })
+
+    it("places each piece by the formula: rank on its side, r / 0.75 if it matches, else (j + u) / 0.25", async () => {
+      const picks = { interests: ["jewelry", "art-design"], brandIds: ["b_jw", "b_new"] }
+      for (const seed of seeds.slice(0, 25)) {
+        const f = freshSort(seed, NOW)
+        const rows = await d.select({ id: catalogProducts.id, score: freshScoreSql(f), u: forYouSlotHashSql(f.seed) }).from(catalogProducts)
+        const m = (id: string) => Number(picks.interests.includes(pieces.get(id)!.category)) + Number(picks.brandIds.includes(pieces.get(id)!.brandId))
+        const side = (matched: boolean) =>
+          rows
+            .filter((r) => m(r.id) > 0 === matched)
+            .map((r) => ({ id: r.id, matched, key: Number(r.score) + 0.2 * Math.max(m(r.id) - 1, 0), u: Number(r.u) }))
+            .sort((a, b) => b.key - a.key || (a.id < b.id ? -1 : 1))
+            .map((r, rank) => ({ ...r, place: matched ? rank / 0.75 : (rank + r.u) / 0.25 }))
+        const expected = [...side(true), ...side(false)].sort((a, b) => a.place - b.place || Number(b.matched) - Number(a.matched) || (a.id < b.id ? -1 : 1)).map((r) => r.id)
+        assert.deepEqual(await order(seed, picks), expected, `seed ${seed}`)
+        assert.ok(rows.every((r) => Number(r.u) >= 0 && Number(r.u) < 1))
+      }
+    })
+
+    it("gives the picks 3 of every 4 places while they last, the 4th to a piece outside them at a seeded spot (never a block's 1st)", async () => {
+      const spots = new Set<number>()
+      for (const seed of seeds) {
+        const list = await order(seed, jewelry)
+        // 27 jewelry pieces: blocks 1–9 (places 1–36) hold 3 each, everything after is the rest.
+        for (let b = 0; b < 9; b++) {
+          const block = list.slice(b * 4, b * 4 + 4)
+          assert.equal(block.filter(isJewelry).length, 3, `seed ${seed}, block ${b + 1}: ${block.join(" ")}`)
+          spots.add(block.findIndex((id) => !isJewelry(id)))
+        }
+        assert.equal(list.slice(36).filter(isJewelry).length, 0)
+        assert.equal(list.slice(0, 24).filter(isJewelry).length, 18)
+      }
+      assert.deepEqual([...spots].sort(), [1, 2, 3], "the piece outside the picks moves around its block, after a pick")
+    })
+
+    it("puts a piece listed today in a picked category within the first 4 places on every refresh, usually first", async () => {
+      const places: number[] = []
+      for (const seed of seeds) places.push((await order(seed, jewelry)).indexOf("q_jw_today"))
+      assert.ok(Math.max(...places) <= 3, `worst place ${Math.max(...places) + 1}`)
+      assert.ok(places.filter((p) => p <= 1).length / seeds.length >= 0.8, `in the first two places for ${places.filter((p) => p <= 1).length} of ${seeds.length} seeds`)
+    })
+
+    it("keeps fresh pieces outside the picks on page 1 (discovery), today's always", async () => {
+      let recent = 0
+      for (const seed of seeds) {
+        const page = await order(seed, jewelry, { limit: 24, offset: 0 })
+        const others = page.filter((id) => !isJewelry(id))
+        assert.equal(others.length, 6)
+        assert.ok(others.includes("q_fa_today"), `seed ${seed}`)
+        recent += others.filter((id) => pieces.get(id)!.age < 7).length
+      }
+      assert.ok(recent / seeds.length >= 4, `${(recent / seeds.length).toFixed(1)} of the 6 under a week old on average`)
+    })
+
+    it("does the same for a followed brand's pieces, and ranks a piece matching twice ahead", async () => {
+      for (const seed of seeds.slice(0, 50)) {
+        const page = await order(seed, { interests: [], brandIds: ["b_jw"] }, { limit: 24, offset: 0 })
+        assert.equal(page.filter((id) => pieces.get(id)!.brandId === "b_jw").length, 18, `seed ${seed}`)
+      }
+      // Following b_jw and picking accessories: its 8 accessories match twice, its old jewelry once (same ages).
+      const both = { interests: ["accessories"], brandIds: ["b_jw"] }
+      const twice: number[] = []
+      const once: number[] = []
+      for (const seed of seeds) {
+        const list = await order(seed, both)
+        list.forEach((id, i) => {
+          const p = pieces.get(id)!
+          if (p.brandId === "b_jw" && p.age >= 10) (p.category === "accessories" ? twice : once).push(i)
+        })
+      }
+      const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+      assert.ok(mean(twice) < 0.6 * mean(once), `matching twice: mean place ${mean(twice).toFixed(1)}; once: ${mean(once).toFixed(1)}`)
+    })
+
+    it("pages a personalised order with no duplicates or gaps", async () => {
+      const picks = { interests: ["jewelry"], brandIds: ["b_new"] }
+      for (const seed of [42, 0, FRESH_SEED_MAX]) {
+        const whole = await order(seed, picks)
+        assert.deepEqual(whole, await order(seed, picks))
+        for (const limit of [7, 24]) {
+          const paged: string[] = []
+          for (let offset = 0; offset < whole.length + limit; offset += limit) paged.push(...(await order(seed, picks, { limit, offset })))
+          assert.deepEqual(paged, whole, `seed ${seed}, limit ${limit}`)
+          assert.equal(new Set(paged).size, pieces.size)
+        }
+      }
+      // Another seed, another order.
+      const [a, b] = [await order(41, picks), await order(42, picks)]
+      assert.ok(a.slice(0, 24).filter((id, k) => b[k] !== id).length >= 16)
+    })
+  })
+
   describe("sort=fresh: listPublicProducts and GET /api/catalog/products on the real server modules", () => {
     let r: ChildResult
     before(() => {
@@ -304,6 +533,95 @@ if (!CHILD) {
       assert.equal(r.memo.afterSeeded, r.memo.before, "seeded pages added memo entries")
       assert.equal(r.memo.afterPlainFresh, r.memo.afterSeeded + 1, "plain sort=fresh is memoised once")
       assert.equal(r.memo.afterNewWithSeeds, r.memo.afterPlainFresh + 1, "sort=new with different seeds shares one entry")
+    })
+
+    describe("For You", () => {
+      const f = () => r.forYou
+      const meta = (id: string) => f().pieces[id]
+      const isJewelry = (id: string) => meta(id).category === "jewelry"
+      const followed = (id: string) => meta(id).brandId === "b_fy_f"
+
+      it("gives the picked category 18 of the first 24 places (in stock first), with fresh pieces outside it", () => {
+        for (const page of f().jewelry.pages) {
+          assert.equal(page.length, 24)
+          assert.ok(page.every((id) => meta(id).inStock), "a sold-out piece on page 1")
+          assert.equal(page.filter(isJewelry).length, 18, page.join(" "))
+          assert.ok(page.includes("fy_fa_today"), "today's piece outside the picks is on page 1")
+          assert.ok(page.indexOf("fy_jw_today") >= 0 && page.indexOf("fy_jw_today") < 4, `today's jewelry at ${page.indexOf("fy_jw_today") + 1}`)
+        }
+      })
+
+      it("keeps sold-out pieces last, each group interleaved on its own", () => {
+        const flags = f().jewelry.whole.map((id) => meta(id).inStock)
+        const firstOut = flags.indexOf(false)
+        assert.ok(firstOut > 0 && flags.slice(firstOut).every((x) => !x))
+        const soldOut = f().jewelry.whole.slice(firstOut)
+        assert.ok(isJewelry(soldOut[0]), "the sold-out group starts with a pick too")
+      })
+
+      it("pages one seed and picks with no duplicates or gaps", () => {
+        const n = Object.keys(f().pieces).length
+        assert.equal(f().jewelry.total, n)
+        assert.equal(f().jewelry.whole.length, n)
+        assert.deepEqual(f().jewelry.paged, f().jewelry.whole)
+        assert.equal(new Set(f().jewelry.paged).size, n)
+        assert.deepEqual(f().jewelry.nextOffsets.at(-1), null)
+        assert.notDeepEqual(f().jewelry.whole, f().plain)
+      })
+
+      it("without effective picks (none, unknown slugs dropped, or only looks) is exactly the plain order", () => {
+        assert.deepEqual(f().emptyPicks, f().plain)
+        assert.deepEqual(f().looksOnly, f().plain)
+      })
+
+      it("never memoises a personalised page, nor lets it share an entry with the plain one", () => {
+        const m = f().memo
+        assert.equal(m.afterPersonal, m.before, "a personalised page without a seed was memoised")
+        assert.equal(m.afterPlain, m.before + 1, "plain sort=fresh is memoised once")
+        assert.equal(m.afterPersonalAgain, m.afterPlain)
+        assert.equal(m.afterLooksOnly, m.afterPlain, "looks alone change nothing, so they share the plain entry")
+        assert.deepEqual(f().noSeed.plain, f().noSeed.plainToday)
+        assert.deepEqual(f().noSeed.personal, f().noSeed.personalToday)
+        assert.deepEqual(f().noSeed.personalAgain, f().noSeed.personalToday)
+        assert.notDeepEqual(f().noSeed.personal, f().noSeed.plain)
+      })
+
+      it("boosts the brands a signed-in shopper follows the same way, alone or with picks", () => {
+        for (const page of f().follows.pages) assert.equal(page.filter(followed).length, 18, page.join(" "))
+        assert.equal(f().follows.withJewelry.slice(0, 24).filter((id) => followed(id) || isJewelry(id)).length, 18)
+        assert.deepEqual(f().follows.noFollows, f().plain)
+      })
+
+      it("on the route: picks from the query, unknown slugs ignored (200), other sorts untouched", () => {
+        const h = f().http
+        assert.equal(h.picks.status, 200)
+        assert.deepEqual(h.picks.ids, f().jewelry.whole.slice(0, 24))
+        assert.match(h.picks.cacheControl ?? "", /^public, max-age=30, stale-while-revalidate=60$/)
+        assert.equal(h.picks.vary, "Cookie")
+        assert.equal(h.junk.status, 200)
+        assert.deepEqual(h.junk.ids, f().plain.slice(0, 24))
+        assert.equal(h.newSort.status, 200)
+        assert.deepEqual(h.newSort.ids, h.newSort.plainNew)
+        assert.equal(h.newSort.vary, null)
+      })
+
+      it("on the route: a shopper session adds their follows and makes the answer private", () => {
+        const h = f().http
+        assert.equal(h.signedIn.status, 200)
+        assert.ok(h.signedIn.cookieName.endsWith("yard_s"))
+        assert.deepEqual(h.signedIn.ids, h.signedIn.expected)
+        assert.equal(h.signedIn.ids.filter(followed).length, 18)
+        assert.match(h.signedIn.cacheControl ?? "", /^private, max-age=30/)
+        assert.equal(h.signedIn.vary, "Cookie")
+        // Other sorts never read the session.
+        assert.equal(h.signedInNew.status, 200)
+        assert.deepEqual(h.signedInNew.ids, f().http.newSort.plainNew)
+        assert.match(h.signedInNew.cacheControl ?? "", /^public/)
+        // A cookie that fails its signature is no session: the plain order, shared caching.
+        assert.equal(h.forged.status, 200)
+        assert.deepEqual(h.forged.ids, f().plain.slice(0, 24))
+        assert.match(h.forged.cacheControl ?? "", /^public/)
+      })
     })
 
     it("answers sort=fresh&seed=N on the route (cacheable as before), and 400 for a bad seed", () => {
@@ -379,7 +697,10 @@ if (!CHILD) {
     const badBody = (await bad.json()) as { error?: { fields?: Record<string, string> } }
     const newWithSeed = await get("sort=new&seed=3&category=fresh-test")
 
+    const forYou = await forYouRun({ d, list: listPublicProducts, GET, memoCount, today })
+
     return {
+      forYou,
       today,
       pages,
       whole,
@@ -404,6 +725,115 @@ if (!CHILD) {
       },
     }
   }
+  /** For You on the real modules: a catalogue tagged foryou-test across three brands, a shopper who follows one. */
+  async function forYouRun(ctx: { d: Awaited<ReturnType<typeof import("../db").db>>; list: typeof import("./public").listPublicProducts; GET: typeof import("../../app/api/catalog/products/route").GET; memoCount: () => number; today: number }): Promise<ForYouChild> {
+    const { d, list, GET, memoCount, today } = ctx
+    const { brands: B } = await import("../db/schema/brands")
+    const { catalogCategories: C, catalogProducts: P, catalogVariants: V } = await import("../db/schema/catalog")
+    const { users, shopperFollows } = await import("../db/schema")
+    const { createSession } = await import("../auth/session")
+    const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external")
+    const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external")
+    const { createRequestStoreForAPI } = await import("next/dist/server/async-storage/request-store")
+
+    for (const slug of ["jewelry", "fashion", "streetwear"]) await d.insert(C).values({ slug, name: slug }).onConflictDoNothing()
+    for (const id of ["b_fy_a", "b_fy_b", "b_fy_f"]) await d.insert(B).values({ id, handle: id.replaceAll("_", ""), name: id, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["fashion"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+    const pieces: ForYouChild["pieces"] = {}
+    const now = Date.now()
+    const piece = async (id: string, category: string, brandId: string, ageDays: number, inStock: boolean) => {
+      await d.insert(P).values({ id, brandId, slug: id, title: id, categorySlug: category, tags: ["foryou-test"], priceMinor: 1_500_000, currency: "NGN", status: "published", publishedAt: new Date(now - ageDays * DAY) })
+      await d.insert(V).values({ id: `${id}_v`, productId: id, brandId, sku: `${id}-v`, options: { Size: "M" }, onHand: inStock ? 3 : 0 })
+      pieces[id] = { category, brandId, inStock, ageDays }
+    }
+    // 24 jewelry pieces (b_fy_a), 29 fashion (b_fy_b), 24 streetwear from the followed brand (b_fy_f),
+    // 8–50 days old, every 7th sold out; and one jewelry and one fashion piece listed today.
+    for (let i = 0; i < 24; i++) await piece(`fy_jw_${String(i).padStart(2, "0")}`, "jewelry", "b_fy_a", 8 + ((i * 7) % 43), i % 7 !== 6)
+    for (let i = 0; i < 29; i++) await piece(`fy_fa_${String(i).padStart(2, "0")}`, "fashion", "b_fy_b", 8 + ((i * 5) % 43), i % 7 !== 6)
+    for (let i = 0; i < 24; i++) await piece(`fy_st_${String(i).padStart(2, "0")}`, "streetwear", "b_fy_f", 2 + ((i * 3) % 49), i % 7 !== 6)
+    await piece("fy_jw_today", "jewelry", "b_fy_a", 0.02, true)
+    await piece("fy_fa_today", "fashion", "b_fy_b", 0.03, true)
+    await d.insert(users).values({ id: "u_fy", kind: "shopper", name: "For You", email: "foryou-test@example.com", status: "active" })
+    await d.insert(users).values({ id: "u_fy_none", kind: "shopper", name: "No follows", email: "foryou-none@example.com", status: "active" })
+    await d.insert(shopperFollows).values({ userId: "u_fy", brandId: "b_fy_f" })
+
+    type Q = Parameters<typeof list>[0]
+    const ids = async (q: Partial<Q>, shopperId?: string) => (await list({ sort: "fresh", limit: 100, offset: 0, tag: "foryou-test", ...q } as Q, { shopperId })).products.map((p) => p.id)
+    const jewelry: Partial<Q> = { interests: ["jewelry"] }
+    const seeds = Array.from({ length: 12 }, (_, i) => 1000 + i * 7919)
+
+    const plain = await ids({ seed: 7 })
+    const whole = await ids({ seed: 7, ...jewelry })
+    const paged: string[] = []
+    const nextOffsets: (number | null)[] = []
+    let total = 0
+    for (let offset = 0; offset < 90; offset += 9) {
+      const page = await list({ sort: "fresh", seed: 7, limit: 9, offset, tag: "foryou-test", ...jewelry } as Q)
+      paged.push(...page.products.map((p) => p.id))
+      nextOffsets.push(page.nextOffset)
+      total = page.total
+    }
+    const pages: string[][] = []
+    for (const seed of seeds) pages.push(await ids({ seed, limit: 24, ...jewelry }))
+    const emptyPicks = await ids({ seed: 7, interests: [] })
+    const looksOnly = await ids({ seed: 7, looks: ["vintage", "luxury"] })
+
+    // The memo: personalised pages (no seed) are never kept; the plain page is, once.
+    const before = memoCount()
+    const personal = await ids(jewelry)
+    await ids({}, "u_fy")
+    const afterPersonal = memoCount()
+    const plainNoSeed = await ids({})
+    const afterPlain = memoCount()
+    const personalAgain = await ids(jewelry)
+    const afterPersonalAgain = memoCount()
+    await ids({ looks: ["vintage"] })
+    const afterLooksOnly = memoCount()
+    const personalToday = await ids({ seed: today, ...jewelry })
+    const plainToday = await ids({ seed: today })
+
+    const followPages: string[][] = []
+    for (const seed of seeds.slice(0, 6)) followPages.push(await ids({ seed, limit: 24 }, "u_fy"))
+    const withJewelry = await ids({ seed: 7, ...jewelry }, "u_fy")
+    const noFollows = await ids({ seed: 7 }, "u_fy_none")
+
+    // The route, inside a real request scope so cookies() reads the request's own cookies.
+    const inRequest = <T,>(req: Request, fn: () => Promise<T>, onCookies?: (c: string[]) => void) =>
+      workAsyncStorage.run({ route: "/api/catalog/products" } as never, () =>
+        workUnitAsyncStorage.run(createRequestStoreForAPI(req as never, new URL(req.url) as never, undefined as never, onCookies as never, undefined as never, undefined) as never, fn),
+      )
+    const call = async (qs: string, cookie?: string) => {
+      const req = new Request(`http://localhost:3000/api/catalog/products?${qs}`, { headers: { "x-forwarded-for": "203.0.113.77", ...(cookie ? { cookie } : {}) } })
+      const res = await inRequest(req, () => GET(req as never))
+      const body = (await res.json()) as { products?: { id: string }[] }
+      return { status: res.status, ids: body.products?.map((p) => p.id) ?? [], cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }
+    }
+    // A real sign-in's session cookie (createSession sets it on the request scope).
+    let setCookies: string[] = []
+    await inRequest(new Request("http://localhost:3000/api/auth/demo", { method: "POST" }), () => createSession("shopper", "u_fy", null, {}), (c) => (setCookies = c))
+    const pair = (setCookies.find((c) => /yard_s=/.test(c)) ?? "").split(";")[0]
+    const cookieName = pair.split("=")[0]
+    const picks = await call("sort=fresh&seed=7&tag=foryou-test&limit=24&interests=jewelry,shoes&looks=goth,vintage")
+    const junk = await call("sort=fresh&seed=7&tag=foryou-test&limit=24&interests=shoes,,%25%25,DROP%20TABLE&looks=goth")
+    const newSort = await call("sort=new&tag=foryou-test&limit=24&interests=jewelry&looks=vintage")
+    const plainNew = (await list({ sort: "new", limit: 24, offset: 0, tag: "foryou-test" } as Q)).products.map((p) => p.id)
+    const signedIn = await call("sort=fresh&seed=7&tag=foryou-test&limit=24", pair)
+    const expected = await ids({ seed: 7, limit: 24 }, "u_fy")
+    const signedInNew = await call("sort=new&tag=foryou-test&limit=24", pair)
+    const forged = await call("sort=fresh&seed=7&tag=foryou-test&limit=24", `${cookieName}=${"A".repeat(43)}.${"B".repeat(43)}`)
+
+    return {
+      pieces,
+      plain,
+      jewelry: { whole, paged, total, nextOffsets, pages },
+      emptyPicks,
+      looksOnly,
+      memo: { before, afterPersonal, afterPlain, afterPersonalAgain, afterLooksOnly },
+      noSeed: { personal, plain: plainNoSeed, personalAgain, personalToday, plainToday },
+      follows: { pages: followPages, withJewelry, noFollows },
+      http: { picks, junk: { status: junk.status, ids: junk.ids }, newSort: { status: newSort.status, ids: newSort.ids, vary: newSort.vary, plainNew }, signedIn: { ...signedIn, expected, cookieName }, signedInNew, forged },
+    }
+  }
+
   // listPublicProducts and the route start with connection() (requestScope, §1.6 rule 1), which
   // needs a request scope: a static work store stands in for one, so it resolves at once. As Next's
   // server does at boot, AsyncLocalStorage goes on globalThis before any Next module loads.
