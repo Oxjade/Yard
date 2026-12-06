@@ -39,7 +39,9 @@ import space.yardstore.app.features.around.AroundPlacesList
 import space.yardstore.app.features.around.AroundScreen
 import space.yardstore.app.features.around.AroundViewModel
 import space.yardstore.app.features.around.PlaceDetailView
+import space.yardstore.app.features.auth.AuthOnboarding
 import space.yardstore.app.features.auth.AuthProviders
+import space.yardstore.app.features.auth.InterestsScreen
 import space.yardstore.app.features.auth.SignInModel
 import space.yardstore.app.features.auth.SignInScreen
 import space.yardstore.app.features.auth.WelcomeCategory
@@ -186,6 +188,9 @@ object ScreenshotHarness {
         // Home's order doesn't depend on which screen ran before.
         HomeSeenStore.shared.clear()
         val server = FakeYardBackend.start(context)
+        // The device's picks (Welcome, Your interests): Home without picks shows "Make For You yours".
+        val (interests, looks) = YardScreens.picksFor(screen)
+        AuthOnboarding.savePicks(interests, looks)
         FakeImages.install(context)
         try {
             compose.setContent { YardScreens.Render(screen, dark) }
@@ -212,7 +217,7 @@ object ScreenshotHarness {
 /** The screens, by file-name key. Each renders its real screen composable with preview fixtures. */
 object YardScreens {
     val phone: List<String> by lazy { listOf(
-        "home", "product", "brand", "brands", "shop", "categories", "drops", "drop-detail", "bag", "checkout",
+        "home", "home-picked", "interests", "product", "brand", "brands", "shop", "categories", "drops", "drop-detail", "bag", "checkout",
         "order-confirmation", "order-confirmation-prompt", "order-detail", "orders", "inbox", "conversation", "you", "you-photo", "settings", "charts",
         "notification-settings", "offers-prompt",
         "settings-details", "settings-details-nophoto", "settings-photo-uploading", "settings-photo-failed",
@@ -252,7 +257,13 @@ object YardScreens {
         screen.startsWith("studio-") || screen.startsWith("admin-") || screen.startsWith("suggestions-") || screen == "you-studio" -> listOf(StudioFixtures.liveBrand)
         else -> emptyList()
     }
-    val tablet = listOf("root", "home", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet", "admin-home", "studio-home")
+    val tablet = listOf("root", "home", "interests", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet", "admin-home", "studio-home")
+
+    /** The device's picks (categories, looks) for [screen]: none except where a screen shows them. */
+    fun picksFor(screen: String): Pair<List<String>, List<String>> = when (screen) {
+        "home-picked", "interests" -> listOf("tops", "outerwear") to listOf("vintage", "minimalist")
+        else -> emptyList<String>() to emptyList()
+    }
 
     /** Screens drawn in a dialog window (sheets). */
     val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet", "order-confirmation-prompt", "offers-prompt")
@@ -275,6 +286,11 @@ object YardScreens {
     private fun Screen(screen: String) {
         when (screen) {
             "home" -> HomeView()
+            // For you with picks saved: no "Make For You yours" card; the request carries them.
+            "home-picked" -> HomeView()
+            "interests" -> InterestsScreen(remember {
+                WelcomeModel(previewCategories = listOf(WelcomeCategory("tops", "Tops"), WelcomeCategory("outerwear", "Outerwear"), WelcomeCategory("bottoms", "Bottoms"), WelcomeCategory("accessories", "Accessories")))
+            })
             "product" -> Reflect.PrivateComposable("$F.product.ProductDetailViewKt", "ProductDetailScreen",
                 remember { ProductDetailModel(ProductDetailPreviewData.product) })
             "brand" -> Reflect.PrivateComposable("$F.brands.BrandProfileViewKt", "BrandProfileContent",

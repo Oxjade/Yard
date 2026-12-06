@@ -95,6 +95,11 @@ sealed interface Route {
     @Serializable data object Settings : Route
     @Serializable data object Appearance : Route
     @Serializable data object NotificationSettings : Route
+    /**
+     * You › Settings › Your interests: the Welcome picks (categories, looks), editable any time (also
+     * "Pick" on Home's "Make For You yours" card).
+     */
+    @Serializable data object Interests : Route
     @Serializable data object Addresses : Route
     /** You › Settings › Your details: name and email (`YouAccountView`). */
     @Serializable data object Account : Route

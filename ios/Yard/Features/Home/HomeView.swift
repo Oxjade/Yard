@@ -6,12 +6,13 @@ import SwiftUI
 ///
 /// The visible tab comes back fresh (to the top, new For you order, seen pieces lower) when Home
 /// is tapped again while its feed is showing, and when the app returns to the foreground with a
-/// feed that loaded 15 minutes ago or more.
+/// feed that loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when
+/// the device's picks change (Your interests saved, Welcome finished).
 ///
-/// Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed=,
-/// else sort=new), /api/catalog/brands (sort=new; founding=1), /api/drops?phase=live|upcoming,
-/// /api/follows (via FollowStore), /api/notifications?as=shopper and /api/inbox/unread (badges,
-/// signed in only).
+/// Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed= plus
+/// the picks as interests=&looks=, else sort=new), /api/catalog/brands (sort=new; founding=1),
+/// /api/drops?phase=live|upcoming, /api/follows (via FollowStore), /api/notifications?as=shopper
+/// and /api/inbox/unread (badges, signed in only).
 @MainActor
 struct HomeView: View {
     init() {}
@@ -27,6 +28,9 @@ struct HomeView: View {
     @State private var unreadConversations: Int = 0
     /// Bumped to send the visible feed back to the top with a fresh load.
     @State private var freshRequest: Int = 0
+    /// The device's picks (Welcome, Your interests): For you is asked for with them.
+    @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
+    @AppStorage(AuthOnboarding.aestheticsKey) private var storedLooks: String = ""
 
     private var tabs: [HomeTab] {
         var list: [HomeTab] = [.forYou]
@@ -70,6 +74,27 @@ struct HomeView: View {
                     HomeSeenStore.shared.flush()
                 }
             }
+            .onChange(of: storedInterests + "|" + storedLooks) { _, _ in
+                refreshForYouIfPicksChanged()
+            }
+            .onAppear {
+                refreshForYouIfPicksChanged()
+            }
+    }
+
+    /// The picks changed since For you was asked for (Your interests saved, Welcome finished): For
+    /// you starts over with them, new seed. Showing: back to the top first (`freshRequest`); on
+    /// another Home tab it reloads quietly and is at the top when picked (each tab's feed view
+    /// starts at the top).
+    private func refreshForYouIfPicksChanged() {
+        let picks: HomePicks = HomePicks(storedInterests: storedInterests, storedLooks: storedLooks)
+        let forYou: HomeFeedModel = cache.model(for: .forYou)
+        guard forYou.picksChanged(now: picks) else { return }
+        if selectedTab.id == HomeTab.forYou.id {
+            freshRequest += 1
+        } else {
+            Task { @MainActor in await forYou.refresh(followIds: []) }
+        }
     }
 
     // MARK: - Header
@@ -233,6 +258,14 @@ struct HomeFeedView: View {
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// For you's "Make For You yours" card: the device's picks and when it was put off.
+    @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
+    @AppStorage(AuthOnboarding.aestheticsKey) private var storedLooks: String = ""
+    @AppStorage(HomeInterestsPrompt.dismissedAtKey) private var interestsCardDismissedAt: Double = 0
+    /// Set by a fresh request: the feed that replaces this one goes to the top when it arrives
+    /// (the request may have come while Home was covered, e.g. by Your interests).
+    @State private var topOnNextFeed: Bool = false
+
     private static let topAnchor: String = "home-feed-top"
 
     private var followIds: [String] { follows.items.map(\.brandId) }
@@ -248,9 +281,25 @@ struct HomeFeedView: View {
                     withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
                         proxy.scrollTo(HomeFeedView.topAnchor, anchor: .top)
                     }
+                    topOnNextFeed = true
                     Task { @MainActor in await refreshFresh() }
                 }
+                .onChange(of: model.feedVersion) { _, _ in
+                    guard topOnNextFeed else { return }
+                    topOnNextFeed = false
+                    proxy.scrollTo(HomeFeedView.topAnchor, anchor: .top)
+                }
         }
+    }
+
+    /// For you only, signed in or out: no picks on this device and no "Not now" in 14 days.
+    private var showsInterestsCard: Bool {
+        guard case .forYou = model.tab else { return false }
+        return HomeInterestsPrompt.shouldShow(
+            picks: HomePicks(storedInterests: storedInterests, storedLooks: storedLooks),
+            dismissedAt: interestsCardDismissedAt,
+            now: Date().timeIntervalSince1970
+        )
     }
 
     private var feedScroll: some View {
@@ -307,6 +356,18 @@ struct HomeFeedView: View {
             if model.items.isEmpty && model.founding.isEmpty {
                 emptyState.padding(.top, Spacing.xxl)
             } else {
+                if showsInterestsCard {
+                    HomeInterestsCard(
+                        onPick: { router.push(.interests) },
+                        onNotNow: {
+                            withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
+                                interestsCardDismissedAt = Date().timeIntervalSince1970
+                            }
+                        }
+                    )
+                    .padding(.horizontal, Spacing.gutter)
+                    .transition(.opacity)
+                }
                 if case .forYou = model.tab, !model.founding.isEmpty {
                     HomeFoundingRow(brands: model.founding)
                         .padding(.bottom, Spacing.s)

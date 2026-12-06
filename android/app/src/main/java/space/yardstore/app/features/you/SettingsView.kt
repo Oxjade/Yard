@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Paid
 import androidx.compose.material.icons.outlined.PhoneIphone
@@ -111,10 +112,13 @@ import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
+import space.yardstore.app.features.auth.AuthOnboarding
+import space.yardstore.app.features.auth.InterestsEditing
+import space.yardstore.app.features.auth.InterestsView
 
 // You › Settings, in the style of reference 08 (grouped rounded cards, icon tile per row).
 // Mirrors SettingsView.swift.
-//   General: Appearance, Notifications, Ship to, Currency
+//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Ship to, Currency
 //   Account: Your details, Addresses, Password, Delete account; Sign-in methods
 //            (GET /api/auth/security?as=shopper, DELETE /api/auth/identities/{id}?as=shopper)
 //   Help and legal: Help, Terms, Privacy, Refunds, Data deletion; Sign out
@@ -247,6 +251,11 @@ fun SettingsView() {
                         YouSettingsGroup("General") {
                             SettingsRow("Appearance", Icons.Outlined.Contrast, Modifier.pageRow(YouSettingsPage.Appearance), value = appearance.title)
                             SettingsRow("Notifications", Icons.Outlined.Notifications, Modifier.pageRow(YouSettingsPage.Notifications))
+                            val picksVersion = AuthOnboarding.picksVersion
+                            val interestsValue = remember(picksVersion) {
+                                InterestsEditing.rowValue(AuthOnboarding.interests, AuthOnboarding.aesthetics)
+                            }
+                            SettingsRow(InterestsEditing.TITLE, Icons.Outlined.AutoAwesome, Modifier.pageRow(YouSettingsPage.Interests), value = interestsValue)
                             SettingsRow(
                                 "Ship to", Icons.Outlined.Inventory2,
                                 Modifier.youRowClick { regionSheet = YouRegionSheetMode.Country },
@@ -452,12 +461,13 @@ private fun youDeletionValue(s: YouSecurity): String {
 
 /** A Settings sub-page: pushed as [route] on phones, shown in the detail pane on Expanded windows. */
 enum class YouSettingsPage {
-    Appearance, Notifications, Account, Addresses, Terms, Privacy, Refunds, DataDeletion;
+    Appearance, Notifications, Interests, Account, Addresses, Terms, Privacy, Refunds, DataDeletion;
 
     val route: Route
         get() = when (this) {
             Appearance -> Route.Appearance
             Notifications -> Route.NotificationSettings
+            Interests -> Route.Interests
             Account -> Route.Account
             Addresses -> Route.Addresses
             Terms -> Route.Legal(LegalPage.Terms)
@@ -493,6 +503,7 @@ private fun YouSettingsDetail(page: YouSettingsPage?) {
                 }
                 YouSettingsPage.Appearance -> AppearanceView()
                 YouSettingsPage.Notifications -> NotificationSettingsView()
+                YouSettingsPage.Interests -> InterestsView()
                 YouSettingsPage.Account -> YouAccountView()
                 YouSettingsPage.Addresses -> AddressesView()
                 YouSettingsPage.Terms -> LegalView(LegalPage.Terms)

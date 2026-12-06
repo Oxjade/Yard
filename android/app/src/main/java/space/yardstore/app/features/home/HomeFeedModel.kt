@@ -39,9 +39,11 @@ sealed interface HomeFeedPhase {
  *   the device with the same seed) and drop tiles (GET /api/drops?phase=live&limit=8 and
  *   ?phase=upcoming&limit=8, as the site's Discover band), plus the founding-brands row
  *   (GET /api/catalog/brands?founding=1&limit=8). Every refresh picks a new random seed (the server
- *   gives the same full order for the same seed, so paging keeps it). An older server answers 400
- *   to `sort=fresh`: that request is retried with `sort=new`, and the rest of the session stays on
- *   `sort=new`.
+ *   gives the same full order for the same seed, so paging keeps it) and reads the device's picks
+ *   ([HomePicks]: `&interests=&looks=`, left out when empty; paging keeps them). A 400 to a page
+ *   that carried picks asks again without them (and this feed pages without them); an older server
+ *   answers 400 to `sort=fresh`: that request is retried with `sort=new`, and the rest of the
+ *   session stays on `sort=new`.
  * - Following: like the site's LiveFollowingFeed: the newest 6 pieces of each followed brand
  *   (first 24 follows), newest first.
  * - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
@@ -62,6 +64,7 @@ class HomeFeedModel(
     private val seen: HomeSeenStore = HomeSeenStore.shared,
     private val makeSeed: () -> Int = HomeFeedOrder::randomSeed,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val readPicks: () -> HomePicks = HomePicks::stored,
 ) {
     var phase: HomeFeedPhase by mutableStateOf(HomeFeedPhase.Idle)
         private set
@@ -87,6 +90,14 @@ class HomeFeedModel(
     /** For you: the seed of the current order (new on every refresh; paging keeps it). */
     var seed: Int = 0
         private set
+    /**
+     * For you: the picks saved when this feed was asked for (read on every refresh). Null before the
+     * first refresh. Home compares them with the saved picks to start over when they change.
+     */
+    var requestedPicks: HomePicks? = null
+        private set
+    /** For you: the picks sent while paging this feed (empty once the server refused them). */
+    private var pagePicks: HomePicks = HomePicks.Empty
 
     private var products: List<Product> = emptyList()
     private var brands: List<BrandCard> = emptyList()
@@ -110,6 +121,9 @@ class HomeFeedModel(
 
     /** The tiles of feed [version]: the current feed, or the one a refresh just replaced. */
     fun itemsFor(version: Int): List<HomeFeedItem> = if (version == feedVersion) items else replacedItems
+
+    /** For you: whether the saved picks differ from the ones this feed was asked for (start over). */
+    fun picksChanged(now: HomePicks): Boolean = HomeFeedOrder.picksChanged(requestedPicks, now)
 
     /** Whether the feed is 15 minutes old or more (refresh it when the app comes back). */
     fun isStale(nowMs: Long = clock()): Boolean = HomeFeedOrder.isStale(lastLoadedAt, nowMs)
@@ -141,7 +155,9 @@ class HomeFeedModel(
                 when (tab) {
                     HomeTab.ForYou -> {
                         seed = makeSeed()
-                        loadForYou(seenIds)
+                        val picks = readPicks()
+                        requestedPicks = picks
+                        loadForYou(seenIds, picks)
                     }
                     HomeTab.Following -> loadFollowing(followIds)
                     is HomeTab.Category -> {
@@ -191,11 +207,12 @@ class HomeFeedModel(
         isLoadingMore = true
         loadMoreFailed = false
         val pageSeed = seed
+        val picks = pagePicks
         val job = scope.launch {
             try {
                 val page = when (tab) {
                     is HomeTab.Category -> fetchProducts(listOf("category" to tab.category.slug), offset)
-                    else -> fetchForYouProducts(offset, pageSeed)
+                    else -> fetchForYouProducts(offset, pageSeed, picks).also { pagePicks = it.picks }.page
                 }
                 val known = products.mapTo(HashSet()) { it.id }
                 val added = page.products.filter { it.id !in known }
@@ -229,22 +246,31 @@ class HomeFeedModel(
             listOf("sort" to "new", "limit" to PAGE_SIZE.toString(), "offset" to offset.toString()) + extra,
         )
 
+    /** One For you page and the picks it was fetched with. */
+    private class ForYouPage(val page: ProductsPage, val picks: HomePicks)
+
     /**
-     * One For you page in the seed's order (`sort=fresh`). An older server answers 400 to that: the
-     * page is fetched again with `sort=new`, and the session stays on `sort=new`.
+     * One For you page in the seed's order (`sort=fresh`, with [picks] when there are any). A 400 to
+     * a page with picks asks again without them; a 400 to `sort=fresh` without picks (an older
+     * server) fetches the page with `sort=new`, and the session stays on `sort=new`
+     * ([HomeFeedOrder.retryAfterBadRequest]). The picks actually sent come back with the page.
      */
-    private suspend fun fetchForYouProducts(offset: Int, seed: Int): ProductsPage {
-        if (!freshSortUnsupported) {
+    private suspend fun fetchForYouProducts(offset: Int, seed: Int, picks: HomePicks): ForYouPage {
+        val fresh = !freshSortUnsupported
+        var request = HomeForYouRequest(fresh = fresh, picks = if (fresh) picks else HomePicks.Empty)
+        while (true) {
             try {
-                return api.get("/api/catalog/products", HomeFeedOrder.forYouQuery(seed, offset, PAGE_SIZE, fresh = true))
+                val query = HomeFeedOrder.forYouQuery(seed, offset, PAGE_SIZE, request.fresh, request.picks)
+                return ForYouPage(api.get<ProductsPage>("/api/catalog/products", query), request.picks)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!HomeFeedOrder.shouldFallBackToNew(e)) throw e
-                freshSortUnsupported = true
+                val next = HomeFeedOrder.retryAfterBadRequest(request) ?: throw e
+                if (request.fresh && !next.fresh) freshSortUnsupported = true
+                request = next
             }
         }
-        return api.get("/api/catalog/products", HomeFeedOrder.forYouQuery(seed, offset, PAGE_SIZE, fresh = false))
     }
 
     /** A side module never fails the feed: without it the feed is just products. */
@@ -256,20 +282,23 @@ class HomeFeedModel(
         null
     }
 
-    private suspend fun loadForYou(seenIds: Set<String>) = coroutineScope {
+    private suspend fun loadForYou(seenIds: Set<String>, picks: HomePicks) = coroutineScope {
         val pageSeed = seed
-        val productsTask = async { fetchForYouProducts(offset = 0, seed = pageSeed) }
+        val productsTask = async { fetchForYouProducts(offset = 0, seed = pageSeed, picks = picks) }
         val brandsTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("sort" to "new", "limit" to "24")) } }
         val foundingTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("founding" to "1", "limit" to "8")) } }
         val liveTask = async { optional { api.get<DropsPage>("/api/drops", listOf("phase" to "live", "limit" to "8")) } }
         val upcomingTask = async { optional { api.get<DropsPage>("/api/drops", listOf("phase" to "upcoming", "limit" to "8")) } }
 
-        val page = productsTask.await()
+        val result = productsTask.await()
+        val page = result.page
         val brandsPage = brandsTask.await()
         val foundingPage = foundingTask.await()
         val livePage = liveTask.await()
         val upcomingPage = upcomingTask.await()
 
+        // Paging keeps the picks this page went out with (none once the server refused them).
+        pagePicks = result.picks
         products = HomeFeedOrder.seenFirst(page.products, seenIds) { it.id }.map(HomeShape::shaped)
         nextOffset = page.nextOffset
         founding = foundingPage?.brands ?: emptyList()

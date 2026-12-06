@@ -2,7 +2,7 @@
 
 Mirrors `ios/Yard/Features/Auth` file for file: AuthModels, AuthService (`AuthAPI`, `AuthEmailLinks`),
 AuthAppHandoff (Android: Custom Tab sign-in hand-off, replaces the WebView sheet), AuthComponents (fields, links, Google mark,
-social pill, `AuthOnboarding`), SignInModel / SignInView, WelcomeModel / WelcomeView.
+social pill, `AuthOnboarding`), SignInModel / SignInView, WelcomeModel / WelcomeView, InterestsView.
 
 ## Screens
 - **SignInView()** — logo, "Sign in or join", one "Continue with …" per provider from
@@ -21,7 +21,19 @@ social pill, `AuthOnboarding`), SignInModel / SignInView, WelcomeModel / Welcome
   only when this device never did Welcome); Sell → the in-app short application (no Custom Tab).
 - **WelcomeView()** — 3 skippable steps (categories, looks, brands to follow), progress bar,
   Back / Skip / Continue bar, "Skip setup". Signed out → "Make it yours" sign-in empty state.
-  Android back steps back through the steps.
+  Android back steps back through the steps. Steps 1 and 2 are `WelcomeCategoriesStep` /
+  `WelcomeLooksStep` and the bar sits in `WelcomeBarChrome` (all `internal`, shared with Your
+  interests). Finish saves through `AuthOnboarding.savePicks`.
+- **InterestsView()** (`Route.Interests`, InterestsView.kt; `InterestsScreen(model)` for previews and
+  screenshots) — Your interests, mirrors iOS: Welcome's first two steps on one page ("What do you
+  shop for?" chips from GET /api/catalog/categories, then "Which vibes feel like you?"), no brand
+  step, pre-filled with the saved picks (`rememberSaveable`), Save bar (`WelcomeBarChrome` +
+  `YardButton("Save")`, enabled once the chips differ from what's saved). Save →
+  `AuthOnboarding.savePicks`, success toast ("Saved. For you now leads with what you picked." / "…
+  shows a bit of everything for now."), then `LocalBackAction` (pops; in the two-pane Settings
+  detail there is no back, so the page stays and Save turns off). Pushed from You › Settings › Your
+  interests and Home's "Make For You yours" card. Signed in or out. Rules and words in
+  `InterestsEditing` (pure, `InterestsEditingTest`).
 - Social sign-in opens a **Custom Tab** (no in-app WebView); see `Docs/connect.md`.
 
 ## Tablets & large screens
@@ -30,7 +42,8 @@ social pill, `AuthOnboarding`), SignInModel / SignInView, WelcomeModel / Welcome
   background and top bar stay full-bleed. As a route sheet it already sits in the ≤ 560dp dialog.
 - **WelcomeView**: steps in `AdaptiveContent` (720/960dp), the bottom bar's buttons capped the same
   way (its surface stays full width); suggested brands two per row on `isWide` (`welcomeBrandColumns`).
-- `@YardTabletPreviews` on SignIn and Welcome.
+- **InterestsView**: the chips in `AdaptiveContent`, the Save bar in `WelcomeBarChrome` (as Welcome).
+- `@YardTabletPreviews` on SignIn, Welcome and Your interests.
 
 ## State
 - Sign-in name, email, mode and the "check your email" address live in the ViewModel's
@@ -57,7 +70,12 @@ process death (SharedPreferences, 10 min). Full flow and requests: `Docs/connect
 
 ## Local state
 SharedPreferences `yard` (`Config.preferences`), same keys as iOS `@AppStorage`: `yard.onboarded`
-(Boolean), `yard.interests`, `yard.aesthetics` (comma-separated). Read/write via `AuthOnboarding`.
+(Boolean), `yard.interests`, `yard.aesthetics` (comma-separated). Read/write via `AuthOnboarding`
+(`savePicks(interests, looks)` writes both). `AuthOnboarding.picksVersion` (snapshot state) bumps
+whenever the interests or looks actually change, so Compose can follow them (the stand-in for iOS
+`@AppStorage` observation): Home's For you starts over and sends them as `interests=` / `looks=`, the
+"Make For You yours" card goes, the Settings row's count updates (home.md, you.md). Welcome's skip
+toast ("You can add interests any time in Settings") points at You › Settings › Your interests.
 
 ## Differences from iOS
 - Welcome after sign-in replaces the form in place (animated) instead of a NavigationStack push:
@@ -75,5 +93,7 @@ SharedPreferences `yard` (`Config.preferences`), same keys as iOS `@AppStorage`:
 ## Tests
 `app/src/test/java/space/yardstore/app/features/auth/`: AuthModelsTest (8), SignInModelTest (12,
 MockWebServer), AuthAppHandoffTest (13: PKCE vector, app-start URL, link parsing, exchange), WelcomeModelTest (9, MockWebServer), AuthAdaptiveTest (6:
-reading width, brand columns, picks saver, SavedStateHandle restore without password). `AuthAPI.clientOverride`
+reading width, brand columns, picks saver, SavedStateHandle restore without password), InterestsEditingTest (4:
+Save only on a change, toast and row words, `picksVersion` not bumped by an unchanged value). Screenshots: `interests`
+(phone and tablet, `ScreenScreenshotTest`). `AuthAPI.clientOverride`
 / `baseOverride` and `WelcomeModel(api, base)` are the test hooks.

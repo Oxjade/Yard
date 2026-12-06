@@ -13,6 +13,7 @@ class YouTabletTest {
     @Test fun everySettingsPageMapsToItsPhoneRoute() {
         assertEquals(Route.Appearance, YouSettingsPage.Appearance.route)
         assertEquals(Route.NotificationSettings, YouSettingsPage.Notifications.route)
+        assertEquals(Route.Interests, YouSettingsPage.Interests.route)
         assertEquals(Route.Addresses, YouSettingsPage.Addresses.route)
         assertEquals(Route.Legal(LegalPage.Terms), YouSettingsPage.Terms.route)
         assertEquals(Route.Legal(LegalPage.Privacy), YouSettingsPage.Privacy.route)

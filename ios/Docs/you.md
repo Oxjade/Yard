@@ -3,7 +3,7 @@
 ## Screens
 - `YouView()`: the You tab root. Signed out: an invite card ("Your World", using the site's wording), with Sign in and Create account. Both present `.signIn`, because `SignInView` has no mode parameter. Signed in: an initials avatar, a greeting, name and email; six quick tiles (Orders, Saved with its count, Following with its count, Inbox, Drop reminders, Updates → `.notifications`); links to Settings, Help and Sell on Yard; and the legal links (Terms, Privacy, Refunds). It is pull-to-refresh. While the session loads it shows a skeleton header.
 - `SettingsView()`: grouped cards with icon tiles, in the style of reference 08.
-  - **General**: Appearance, Notifications, Ship to, Currency. Ship to and Currency open a sheet with the site's country and currency lists.
+  - **General**: Appearance, Notifications, Your interests, Ship to, Currency. Ship to and Currency open a sheet with the site's country and currency lists. **Your interests** (`sparkles`) pushes `.interests` (Auth's `InterestsView`: Welcome's category and looks steps on one page, see auth.md); its value is the number of saved picks ("Not set", "1 pick", "N picks"; `InterestsEditing.rowValue`, read from `@AppStorage` so it updates after Save). It is the row Welcome's skip toast points to.
   - **Account**: Your details, Addresses, Change/Set password, Delete account (or "Deletion requested" while a deletion is pending).
   - **Sign-in methods**: email and password, and linked Google/Apple identities with a Disconnect button (behind a confirmation dialog).
   - **Help and legal**, then **Sign out**.
@@ -37,7 +37,7 @@
 - An OAuth-only account can't re-auth in the app for delete or set-password. The UI tells the shopper to sign out and back in, then act within the window (10 min for delete, 5 min for set-password).
 - Root suggestion: at launch, call `YouRegion.restore(into: cart)`, which sets `cart.destinationCountry` from `yard.shipTo`. Today it runs only when Settings or Addresses appear.
 - The tiles for Orders, Inbox and Drop reminders show no counts. No cheap count endpoint was wired.
-- "Interests" (from the site's settings) is not in this folder. It belongs with Auth/Welcome.
+- Your interests lives with Auth/Welcome (`Features/Auth/InterestsView.swift`); Settings only links to it.
 
 ## Profile photo (Settings › Your details)
 

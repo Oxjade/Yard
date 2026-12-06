@@ -9,7 +9,17 @@
   On success: `await session.didSignIn()`, confirm `session.isSignedIn`, then Welcome (first time on
   this device) or `router.dismissSheet()` (or `dismiss()` when pushed).
 - **WelcomeView()** — the website's /welcome: 3 skippable steps (categories, looks, brands to follow),
-  progress bar, Back / Skip / Continue bar, "Skip setup". Signed out → sign-in empty state.
+  progress bar, Back / Skip / Continue bar, "Skip setup". Signed out → sign-in empty state. Steps 1
+  and 2 are `WelcomeCategoriesStep` / `WelcomeLooksStep` and the bar sits in `WelcomeBarChrome`,
+  shared with Your interests.
+- **InterestsView()** (`Route.interests`, InterestsView.swift) — Your interests: Welcome's first two
+  steps on one page ("What do you shop for?" chips from GET /api/catalog/categories, then "Which
+  vibes feel like you?"), no brand step, pre-filled with the saved picks; a Save bar
+  (`WelcomeBarChrome` + `YardButton("Save")`, off until the chips differ from what's saved). Save
+  writes `yard.interests` / `yard.aesthetics`, toasts "Saved. For you now leads with what you
+  picked." (or "… shows a bit of everything for now." when cleared) and pops. Pushed from You ›
+  Settings › Your interests and from Home's "Make For You yours" card. Signed in or out. Rules and
+  words in `InterestsEditing` (pure, YardTests/HomeInterestsTests.swift).
 - AuthAppHandoff — social sign-in (Google, Apple, Auth0 …) through the native-app hand-off (below).
 
 ## Endpoints
@@ -48,7 +58,10 @@ account is reported and the email isn't changed), Studio money actions (`StudioP
 ## Local state
 `@AppStorage` keys in `AuthOnboarding`: `yard.onboarded` (Bool), `yard.interests`,
 `yard.aesthetics` (comma-separated slugs). The website keeps these per browser too (no server API).
-Home/You may read them (e.g. order Discover, an "Edit interests" row pushing `.welcome`).
+Written by Welcome (finish) and Your interests (Save). Home reads them: every For you request sends
+them as `interests=` / `looks=`, For you starts over when they change, and the "Make For You yours"
+card shows while both are empty (home.md). You › Settings › Your interests shows how many are saved.
+Welcome's skip toast ("You can add interests any time in Settings") points at that row.
 
 ## Unfinished / for the integrator
 - Email links (`/auth/magic?token=`, `/auth/verify?token=`) open Safari: the Router sends `/auth/*`

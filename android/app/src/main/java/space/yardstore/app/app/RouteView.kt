@@ -16,6 +16,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import space.yardstore.app.features.around.AroundView
+import space.yardstore.app.features.auth.InterestsView
 import space.yardstore.app.features.auth.SignInView
 import space.yardstore.app.features.auth.WelcomeView
 import space.yardstore.app.features.bag.BagView
@@ -80,6 +81,7 @@ fun RouteView(route: Route) = YardTopChromeScope {
         Route.Settings -> SettingsView()
         Route.Appearance -> AppearanceView()
         Route.NotificationSettings -> NotificationSettingsView()
+        Route.Interests -> InterestsView()
         Route.Addresses -> AddressesView()
         Route.Account -> YouAccountView()
         is Route.Legal -> LegalView(page = route.page)
@@ -143,6 +145,7 @@ fun NavGraphBuilder.yardRouteDestinations(content: @Composable (NavBackStackEntr
     routeDestination<Route.Settings>(content)
     routeDestination<Route.Appearance>(content)
     routeDestination<Route.NotificationSettings>(content)
+    routeDestination<Route.Interests>(content)
     routeDestination<Route.Addresses>(content)
     routeDestination<Route.Account>(content)
     composable<Route.Legal>(

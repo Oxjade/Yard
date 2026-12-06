@@ -67,13 +67,24 @@ object HomeFeedOrder {
         loadedAtMs != null && nowMs - loadedAtMs >= STALE_AFTER_MS
 
     /**
-     * Whether a failed `sort=fresh` request should be retried with `sort=new`: an older server
-     * rejects the unknown sort with a 400. The session then stays on `sort=new`.
+     * Whether a failed For you request should be retried ([retryAfterBadRequest]): a 400. With
+     * picks, the same page is asked again without them; a `sort=fresh` page without picks falls back
+     * to `sort=new` (an older server rejects the unknown sort), and the session then stays on it.
      */
     fun shouldFallBackToNew(error: Throwable): Boolean = error is APIError && error.status == 400
 
-    /** The query of one For you page: `sort=fresh&seed=` while the server takes it, else `sort=new`. */
-    fun forYouQuery(seed: Int, offset: Int, limit: Int, fresh: Boolean): List<Pair<String, String?>> = buildList {
+    /**
+     * The query of one For you page: `sort=fresh&seed=` while the server takes it, else `sort=new`.
+     * A `sort=fresh` page also carries the device's picks (HomeInterests.kt): `interests=<slugs>` and
+     * `looks=<slugs>`, comma-separated, each left out when empty.
+     */
+    fun forYouQuery(
+        seed: Int,
+        offset: Int,
+        limit: Int,
+        fresh: Boolean,
+        picks: HomePicks = HomePicks.Empty,
+    ): List<Pair<String, String?>> = buildList {
         if (fresh) {
             add("sort" to "fresh")
             add("seed" to seed.toString())
@@ -82,6 +93,10 @@ object HomeFeedOrder {
         }
         add("limit" to limit.toString())
         add("offset" to offset.toString())
+        if (fresh) {
+            if (picks.interests.isNotEmpty()) add("interests" to picks.interests.joinToString(","))
+            if (picks.looks.isNotEmpty()) add("looks" to picks.looks.joinToString(","))
+        }
     }
 
     /** The product id behind a feed grid key (`HomeFeedItem.id`, "p-<id>"); null for brand / drop tiles. */

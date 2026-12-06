@@ -30,6 +30,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -268,7 +271,8 @@ fun AuthSocialButtonView(
  * Local onboarding answers (the website keeps these per browser too: `interests`, `aesthetics`,
  * `onboarded` in its session store). Stored in the app's SharedPreferences (`Config.preferences`,
  * file "yard"), the Android stand-in for iOS `@AppStorage`. Other features may read them with the
- * same keys.
+ * same keys. [picksVersion] changes whenever the picks do, so Compose can watch them (Home's For
+ * you starts over, the "Make For You yours" card goes, Settings' Your interests row updates).
  */
 object AuthOnboarding {
     /** Boolean: the Welcome flow was finished or skipped on this device. */
@@ -284,13 +288,31 @@ object AuthOnboarding {
         get() = prefs?.getBoolean(ONBOARDED_KEY, false) ?: false
         set(value) { prefs?.edit()?.putBoolean(ONBOARDED_KEY, value)?.apply() }
 
+    /** Bumped every time the interests or looks change (snapshot state: reading it in Compose observes them). */
+    var picksVersion: Int by mutableIntStateOf(0)
+        private set
+
     var interests: String
         get() = prefs?.getString(INTERESTS_KEY, "") ?: ""
-        set(value) { prefs?.edit()?.putString(INTERESTS_KEY, value)?.apply() }
+        set(value) {
+            if (value == interests) return
+            prefs?.edit()?.putString(INTERESTS_KEY, value)?.apply()
+            picksVersion++
+        }
 
     var aesthetics: String
         get() = prefs?.getString(AESTHETICS_KEY, "") ?: ""
-        set(value) { prefs?.edit()?.putString(AESTHETICS_KEY, value)?.apply() }
+        set(value) {
+            if (value == aesthetics) return
+            prefs?.edit()?.putString(AESTHETICS_KEY, value)?.apply()
+            picksVersion++
+        }
+
+    /** Saves both picks at once (Welcome, Your interests). */
+    fun savePicks(interests: List<String>, looks: List<String>) {
+        this.interests = join(interests)
+        this.aesthetics = join(looks)
+    }
 
     fun split(raw: String): List<String> = raw.split(',').filter { it.isNotEmpty() }
 

@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +90,7 @@ import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.core.stores.LocalFollowStore
 import space.yardstore.app.core.stores.LocalSavedStore
 import space.yardstore.app.core.stores.LocalSessionStore
+import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.PreviewFixtures
 import space.yardstore.app.designsystem.Spacing
@@ -94,6 +98,7 @@ import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.BrandAvatar
+import space.yardstore.app.designsystem.components.Card
 import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.designsystem.components.ProductTile
 import space.yardstore.app.designsystem.components.RemoteImage
@@ -101,6 +106,9 @@ import space.yardstore.app.designsystem.components.SectionHeader
 import space.yardstore.app.designsystem.components.Tag
 import space.yardstore.app.designsystem.components.TagStyle
 import space.yardstore.app.designsystem.components.Toast
+import space.yardstore.app.designsystem.components.YardButton
+import space.yardstore.app.designsystem.components.YardButtonSize
+import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.designsystem.YardDisplayText
@@ -550,6 +558,43 @@ fun HomeFoundingCard(brand: BrandCard, modifier: Modifier = Modifier) {
 
 // endregion
 
+// region Make For You yours
+
+/**
+ * "Make For You yours": the card at the top of For you while this device has no picks
+ * ([HomeInterestsPrompt]). Pick opens Your interests; Not now puts it off for 14 days. iOS
+ * `HomeInterestsCard`.
+ */
+@Composable
+fun HomeInterestsCard(onPick: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+    // Tablets / large windows: the card keeps a reading width and its buttons fit their titles.
+    val isWide = LocalYardWindow.current.isWide
+    Card(modifier.wrapContentWidth(Alignment.Start).widthIn(max = LocalYardWindow.current.contentMaxWidth)) {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            YardDisplayText(HomeInterestsPrompt.TITLE, size = 28.sp, modifier = Modifier.semantics { heading() })
+            Text(HomeInterestsPrompt.MESSAGE, style = YardFonts.callout, color = Color.yard.ink2)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                YardButton(
+                    HomeInterestsPrompt.NOT_NOW,
+                    style = YardButtonStyle.Secondary,
+                    size = YardButtonSize.Medium,
+                    fullWidth = false,
+                    onClick = onNotNow,
+                )
+                YardButton(
+                    HomeInterestsPrompt.PICK,
+                    if (isWide) Modifier else Modifier.weight(1f),
+                    size = YardButtonSize.Medium,
+                    fullWidth = !isWide,
+                    onClick = onPick,
+                )
+            }
+        }
+    }
+}
+
+// endregion
+
 // region Previews (fixtures are preview-only)
 
 private val previewDrop = Drop(
@@ -576,6 +621,9 @@ private fun HomeTilesPreviewContent() {
         verticalItemSpacing = Spacing.gridGap,
         horizontalArrangement = Arrangement.spacedBy(Spacing.gridGap),
     ) {
+        item(span = StaggeredGridItemSpan.FullLine) {
+            HomeInterestsCard(onPick = {}, onNotNow = {}, modifier = Modifier.padding(horizontal = Spacing.gutter - Spacing.gridGap))
+        }
         item(span = StaggeredGridItemSpan.FullLine) { HomeFoundingRow(listOf(PreviewFixtures.brandCard)) }
         items(items, key = { it.id }) { item ->
             when (item) {

@@ -8,9 +8,11 @@ import Observation
 ///   the device with the same seed) and drop tiles (GET /api/drops?phase=live&limit=8 and
 ///   ?phase=upcoming&limit=8, as the site's Discover band), plus the founding-brands row
 ///   (GET /api/catalog/brands?founding=1&limit=8). Every refresh picks a new random seed (the
-///   server gives the same full order for the same seed, so paging keeps it). An older server
-///   answers 400 to `sort=fresh`: that request is retried with `sort=new`, and the rest of the
-///   session stays on `sort=new`.
+///   server gives the same full order for the same seed, so paging keeps it) and reads the
+///   device's picks (`HomePicks`: `&interests=&looks=`, left out when empty; paging keeps them).
+///   A 400 to a page that carried picks asks again without them (and this feed pages without
+///   them); an older server answers 400 to `sort=fresh`: that request is retried with
+///   `sort=new`, and the rest of the session stays on `sort=new`.
 /// - Following: like the site's LiveFollowingFeed: the newest 6 pieces of each followed brand
 ///   (first 24 follows), newest first.
 /// - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
@@ -53,6 +55,11 @@ final class HomeFeedModel {
     @ObservationIgnored private(set) var lastLoadedAt: Date? = nil
     /// For you: the seed of the current order (new on every refresh; paging keeps it).
     @ObservationIgnored private(set) var seed: Int = 0
+    /// For you: the picks saved when this feed was asked for (read on every refresh). nil before
+    /// the first refresh. Home compares them with the saved picks to start over when they change.
+    @ObservationIgnored private(set) var requestedPicks: HomePicks? = nil
+    /// For you: the picks sent while paging this feed (empty once the server refused them).
+    @ObservationIgnored private var pagePicks: HomePicks = HomePicks.empty
 
     /// Bumped by every refresh, so a next page fetched for the old feed is dropped (and a
     /// refresh overtaken by a newer one doesn't overwrite it).
@@ -60,6 +67,7 @@ final class HomeFeedModel {
 
     private let seenStore: HomeSeenStore
     private let makeSeed: () -> Int
+    private let readPicks: () -> HomePicks
 
     /// Set when the server answered 400 to `sort=fresh` (an older server): For you uses
     /// `sort=new` for the rest of the session.
@@ -73,13 +81,15 @@ final class HomeFeedModel {
         self.tab = tab
         self.seenStore = HomeSeenStore.shared
         self.makeSeed = HomeFeedOrder.randomSeed
+        self.readPicks = { HomePicks.stored() }
     }
 
-    /// Tests: a seen record and seeds of their own.
-    init(tab: HomeTab, seen: HomeSeenStore, makeSeed: @escaping () -> Int) {
+    /// Tests: a seen record, seeds and picks of their own.
+    init(tab: HomeTab, seen: HomeSeenStore, makeSeed: @escaping () -> Int, picks: @escaping () -> HomePicks = { HomePicks.stored() }) {
         self.tab = tab
         self.seenStore = seen
         self.makeSeed = makeSeed
+        self.readPicks = picks
     }
 
     var hasMore: Bool {
@@ -92,6 +102,11 @@ final class HomeFeedModel {
     /// Whether the feed is 15 minutes old or more (refresh it when the app comes back).
     func isStale(now: Date) -> Bool {
         HomeFeedOrder.isStale(loadedAt: lastLoadedAt, now: now)
+    }
+
+    /// For you: whether the saved picks differ from the ones this feed was asked for (start over).
+    func picksChanged(now picks: HomePicks) -> Bool {
+        HomeFeedOrder.picksChanged(loadedWith: requestedPicks, now: picks)
     }
 
     /// A tile appeared on screen: its piece counts as seen (moves down in later pages).
@@ -122,7 +137,9 @@ final class HomeFeedModel {
             switch tab {
             case .forYou:
                 seed = makeSeed()
-                try await loadForYou(generation: gen, seenIds: seenIds)
+                let picks: HomePicks = readPicks()
+                requestedPicks = picks
+                try await loadForYou(generation: gen, seenIds: seenIds, picks: picks)
             case .following:
                 try await loadFollowing(followIds: followIds, generation: gen)
             case .category(let category):
@@ -167,9 +184,12 @@ final class HomeFeedModel {
         defer { if gen == generation { isLoadingMore = false } }
         do {
             let page: ProductsPage
+            var sentPicks: HomePicks = pagePicks
             switch tab {
             case .forYou:
-                page = try await fetchForYouProducts(offset: offset, seed: seed)
+                let result: HomeForYouPage = try await fetchForYouProducts(offset: offset, seed: seed, picks: pagePicks)
+                page = result.page
+                sentPicks = result.picks
             case .category(let category):
                 page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: offset)
             case .following:
@@ -177,6 +197,7 @@ final class HomeFeedModel {
             }
             // A refresh started meanwhile rebuilt the feed: this page is stale.
             guard gen == generation else { return }
+            pagePicks = sentPicks
             let known = Set(products.map(\.id))
             let added: [Product] = page.products.filter { !known.contains($0.id) }
             products.append(contentsOf: HomeFeedOrder.seenFirst(added, seen: seenStore.seenIds(), id: { $0.id }).map(HomeShape.shaped))
@@ -214,23 +235,37 @@ final class HomeFeedModel {
         return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
     }
 
-    /// One For you page in the seed's order (`sort=fresh`). An older server answers 400 to that:
-    /// the page is fetched again with `sort=new`, and the session stays on `sort=new`.
-    private func fetchForYouProducts(offset: Int, seed: Int) async throws -> ProductsPage {
-        if !HomeFeedModel.freshSortUnsupported {
-            do {
-                let query: [URLQueryItem] = HomeFeedOrder.forYouQuery(seed: seed, offset: offset, limit: HomeFeedModel.pageSize, fresh: true)
-                return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
-            } catch {
-                guard HomeFeedOrder.shouldFallBackToNew(error) else { throw error }
-                HomeFeedModel.freshSortUnsupported = true
-            }
-        }
-        let query: [URLQueryItem] = HomeFeedOrder.forYouQuery(seed: seed, offset: offset, limit: HomeFeedModel.pageSize, fresh: false)
-        return try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
+    /// One For you page and the picks it was fetched with.
+    private struct HomeForYouPage {
+        let page: ProductsPage
+        let picks: HomePicks
     }
 
-    private func loadForYou(generation gen: Int, seenIds: Set<String>) async throws {
+    /// One For you page in the seed's order (`sort=fresh`, with `picks` when there are any). A 400
+    /// to a page with picks asks again without them; a 400 to `sort=fresh` without picks (an older
+    /// server) fetches the page with `sort=new`, and the session stays on `sort=new`
+    /// (`HomeFeedOrder.retryAfterBadRequest`). The picks actually sent come back with the page.
+    private func fetchForYouProducts(offset: Int, seed: Int, picks: HomePicks) async throws -> HomeForYouPage {
+        let fresh: Bool = !HomeFeedModel.freshSortUnsupported
+        let request: HomeForYouRequest = HomeForYouRequest(fresh: fresh, picks: fresh ? picks : HomePicks.empty)
+        return try await fetchForYouProducts(offset: offset, seed: seed, request: request)
+    }
+
+    private func fetchForYouProducts(offset: Int, seed: Int, request: HomeForYouRequest) async throws -> HomeForYouPage {
+        do {
+            let query: [URLQueryItem] = HomeFeedOrder.forYouQuery(seed: seed, offset: offset, limit: HomeFeedModel.pageSize, fresh: request.fresh, picks: request.picks)
+            let page: ProductsPage = try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
+            return HomeForYouPage(page: page, picks: request.picks)
+        } catch {
+            guard HomeFeedOrder.shouldFallBackToNew(error), let next = HomeFeedOrder.retryAfterBadRequest(request) else { throw error }
+            if request.fresh && !next.fresh {
+                HomeFeedModel.freshSortUnsupported = true
+            }
+            return try await fetchForYouProducts(offset: offset, seed: seed, request: next)
+        }
+    }
+
+    private func loadForYou(generation gen: Int, seenIds: Set<String>, picks: HomePicks) async throws {
         let seed: Int = self.seed
         // The side modules never fail the feed: without them it is just products. They load
         // while the products page (below) does.
@@ -255,13 +290,16 @@ final class HomeFeedModel {
             as: DropsPage.self
         )
 
-        let page: ProductsPage = try await fetchForYouProducts(offset: 0, seed: seed)
+        let result: HomeForYouPage = try await fetchForYouProducts(offset: 0, seed: seed, picks: picks)
+        let page: ProductsPage = result.page
         let brandsPage = await brandsTask
         let foundingPage = await foundingTask
         let livePage = await liveTask
         let upcomingPage = await upcomingTask
         try ensureCurrent(gen)
 
+        // Paging keeps the picks this page went out with (none once the server refused them).
+        pagePicks = result.picks
         products = HomeFeedOrder.seenFirst(page.products, seen: seenIds, id: { $0.id }).map(HomeShape.shaped)
         nextOffset = page.nextOffset
         founding = foundingPage?.brands ?? []

@@ -2,7 +2,7 @@ import SwiftUI
 import Observation
 
 // You › Settings, in the style of reference 08 (grouped rounded cards, icon tile per row).
-//   General: Appearance, Notifications, Ship to, Currency
+//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Ship to, Currency
 //   Account: Your details (YouAccountView: photo, name, email), Password, Sign-in methods (GET /api/auth/security?as=shopper,
 //            DELETE /api/auth/identities/{id}?as=shopper), Delete account, Sign out
 //   About:   Message Yard Support, Help, Terms, Privacy, Refunds, Data deletion
@@ -60,6 +60,8 @@ struct SettingsView: View {
     @Environment(Router.self) private var router
     @Environment(ToastCenter.self) private var toast
     @AppStorage(AppearancePreference.storageKey) private var appearance: String = AppearancePreference.system.rawValue
+    @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
+    @AppStorage(AuthOnboarding.aestheticsKey) private var storedAesthetics: String = ""
 
     @State private var security = YouSecurityModel()
     @State private var webPage: YouWebPage? = nil
@@ -154,6 +156,14 @@ struct SettingsView: View {
             .buttonStyle(.plain)
             NavigationLink(value: Route.notificationSettings) {
                 SettingsRow("Notifications", systemImage: "bell")
+            }
+            .buttonStyle(.plain)
+            NavigationLink(value: Route.interests) {
+                SettingsRow(
+                    InterestsEditing.title,
+                    systemImage: "sparkles",
+                    value: InterestsEditing.rowValue(storedInterests: storedInterests, storedLooks: storedAesthetics)
+                )
             }
             .buttonStyle(.plain)
             Button { regionSheet = .country } label: {

@@ -273,9 +273,13 @@ class HomeFeedModelTest {
         seen: HomeSeenStore = HomeSeenStore(prefsProvider = { null }),
         seeds: List<Int> = listOf(42),
         clock: () -> Long = System::currentTimeMillis,
+        picks: () -> HomePicks = { HomePicks.Empty },
     ): HomeFeedModel {
         val queue = ArrayDeque(seeds)
-        return HomeFeedModel(tab, scope, f.api, seen = seen, makeSeed = { if (queue.size > 1) queue.removeFirst() else queue.first() }, clock = clock)
+        return HomeFeedModel(
+            tab, scope, f.api, seen = seen, makeSeed = { if (queue.size > 1) queue.removeFirst() else queue.first() }, clock = clock,
+            readPicks = picks,
+        )
     }
 
     @Test fun forYouAsksForTheSeedsOrderAndPagesWithTheSameSeed() = runTest {
@@ -336,6 +340,118 @@ class HomeFeedModelTest {
         assertEquals(listOf("fresh"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("sort") })
         assertFalse(HomeFeedModel.freshSortUnsupported)
     }
+
+    // endregion
+
+    // region Picks (interests=, looks=)
+
+    private val tops = HomePicks(listOf("tops", "outerwear"), listOf("vintage"))
+
+    /** "interests|looks" of each For you products request ("-" when left out). */
+    private fun HomeFakeServer.sentPicks() = requestsTo("/api/catalog/products").map {
+        val url = it.requestUrl!!
+        "${url.queryParameter("sort")}:${url.queryParameter("interests") ?: "-"}|${url.queryParameter("looks") ?: "-"}"
+    }
+
+    @Test fun forYouSendsThePicksAndPagesWithThem() = runTest {
+        val f = forYouServer()
+        var picks = tops
+        val model = freshModel(HomeTab.ForYou, f, this, seeds = listOf(42, 7), picks = { picks })
+        assertNull(model.requestedPicks)
+        assertFalse(model.picksChanged(tops))
+
+        model.refresh(emptyList()).join()
+        assertEquals(tops, model.requestedPicks)
+        model.loadMore()!!.join()
+        assertEquals(listOf("fresh:tops,outerwear|vintage", "fresh:tops,outerwear|vintage"), f.sentPicks())
+        assertFalse(model.picksChanged(HomePicks(listOf("tops", "outerwear"), listOf("vintage"))))
+        assertTrue(model.picksChanged(HomePicks.Empty))
+
+        // Picks cleared: the next refresh leaves both out.
+        picks = HomePicks.Empty
+        model.refresh(emptyList()).join()
+        assertEquals("fresh:-|-", f.sentPicks().last())
+        assertEquals(HomePicks.Empty, model.requestedPicks)
+        // The seed still drives the order; brands and drops never carry picks.
+        assertEquals("7", f.requestsTo("/api/catalog/products").last().requestUrl!!.queryParameter("seed"))
+        assertTrue((f.requestsTo("/api/catalog/brands") + f.requestsTo("/api/drops")).all { it.requestUrl!!.queryParameter("interests") == null })
+    }
+
+    @Test fun aFourHundredToThePicksAsksAgainWithoutThemBeforeSortNew() = runTest {
+        val f = serve { path, q ->
+            when {
+                path == "/api/catalog/products" && (q("interests") != null || q("looks") != null) ->
+                    json("""{"error":{"code":"validation","message":"Invalid query.","fields":{"interests":"Invalid."}}}""", 400)
+                path == "/api/catalog/products" && q("offset") == "0" -> json(productsPage(tenProducts, nextOffset = 24))
+                path == "/api/catalog/products" -> json(productsPage(listOf(productJson("prd_11")), nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val model = freshModel(HomeTab.ForYou, f, this, seeds = listOf(42, 7), picks = { tops })
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Loaded, model.phase)
+        assertEquals(10, model.items.size)
+        // Same page, same seed, still sort=fresh: only the picks go.
+        assertEquals(listOf("fresh:tops,outerwear|vintage", "fresh:-|-"), f.sentPicks())
+        assertEquals(listOf("42", "42"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("seed") })
+        assertFalse(HomeFeedModel.freshSortUnsupported)
+
+        // This feed pages without them (one request, no second 400).
+        model.loadMore()!!.join()
+        assertEquals("fresh:-|-", f.sentPicks().last())
+        assertEquals(3, f.requestsTo("/api/catalog/products").size)
+        assertEquals("p-prd_11", model.items.last().id)
+
+        // The next refresh tries the picks again.
+        model.refresh(emptyList()).join()
+        assertEquals(listOf("fresh:tops,outerwear|vintage", "fresh:-|-"), f.sentPicks().takeLast(2))
+        // Picks were asked for even though the server refused them: no start-over loop.
+        assertFalse(model.picksChanged(tops))
+    }
+
+    @Test fun aServerRefusingBothFallsBackToNewWithoutPicks() = runTest {
+        val f = serve { path, q ->
+            when {
+                path == "/api/catalog/products" && q("sort") == "fresh" -> json("""{"error":{"code":"validation","message":"Invalid option.","fields":{"sort":"Invalid option."}}}""", 400)
+                path == "/api/catalog/products" -> json(productsPage(tenProducts, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val model = freshModel(HomeTab.ForYou, f, this, picks = { tops })
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Loaded, model.phase)
+        assertEquals(listOf("fresh:tops,outerwear|vintage", "fresh:-|-", "new:-|-"), f.sentPicks())
+        assertTrue(HomeFeedModel.freshSortUnsupported)
+
+        // The rest of the session: sort=new straight away, never with picks.
+        freshModel(HomeTab.ForYou, f, this, picks = { tops }).refresh(emptyList()).join()
+        assertEquals("new:-|-", f.sentPicks().last())
+        assertEquals(4, f.requestsTo("/api/catalog/products").size)
+    }
+
+    @Test fun otherErrorsWithPicksDoNotRetry() = runTest {
+        val f = forYouServer(productsResponse = errorJson(500, "Boom"))
+        val model = freshModel(HomeTab.ForYou, f, this, picks = { tops })
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Failed("Boom"), model.phase)
+        assertEquals(listOf("fresh:tops,outerwear|vintage"), f.sentPicks())
+    }
+
+    @Test fun otherTabsNeverReadOrSendPicks() = runTest {
+        val f = serve { path, _ ->
+            if (path == "/api/catalog/products") json(productsPage(tenProducts, nextOffset = null)) else errorJson(404, "Not found")
+        }
+        var reads = 0
+        val model = freshModel(HomeTab.Category(HomeCategory("tops", "Tops", 3)), f, this, picks = { reads++; tops })
+        model.refresh(emptyList()).join()
+        assertEquals(0, reads)
+        assertNull(model.requestedPicks)
+        assertEquals(listOf("new:-|-"), f.sentPicks())
+    }
+
+    // endregion
+
+    // region Fresh feed, continued
 
     @Test fun brandTilesAreShuffledWithTheFeedSeed() = runTest {
         val brandIds = (1..5).map { "brd_$it" }

@@ -63,15 +63,18 @@ enum HomeFeedOrder {
         return now.timeIntervalSince(loadedAt) >= staleAfter
     }
 
-    /// Whether a failed `sort=fresh` request should be retried with `sort=new`: an older server
-    /// rejects the unknown sort with a 400. The session then stays on `sort=new`.
+    /// Whether a failed For you request should be retried (`retryAfterBadRequest`): a 400. With
+    /// picks, the same page is asked again without them; a `sort=fresh` page without picks falls back
+    /// to `sort=new` (an older server rejects the unknown sort), and the session then stays on it.
     static func shouldFallBackToNew(_ error: Error) -> Bool {
         guard let apiError = error as? APIError else { return false }
         return apiError.status == 400
     }
 
     /// The query of one For you page: `sort=fresh&seed=` while the server takes it, else `sort=new`.
-    static func forYouQuery(seed: Int, offset: Int, limit: Int, fresh: Bool) -> [URLQueryItem] {
+    /// A `sort=fresh` page also carries the device's picks (HomeInterests.swift):
+    /// `interests=<slugs>` and `looks=<slugs>`, comma-separated, each left out when empty.
+    static func forYouQuery(seed: Int, offset: Int, limit: Int, fresh: Bool, picks: HomePicks = HomePicks.empty) -> [URLQueryItem] {
         var query: [URLQueryItem] = []
         if fresh {
             query.append(URLQueryItem(name: "sort", value: "fresh"))
@@ -81,6 +84,14 @@ enum HomeFeedOrder {
         }
         query.append(URLQueryItem(name: "limit", value: String(limit)))
         query.append(URLQueryItem(name: "offset", value: String(offset)))
+        if fresh {
+            if !picks.interests.isEmpty {
+                query.append(URLQueryItem(name: "interests", value: picks.interests.joined(separator: ",")))
+            }
+            if !picks.looks.isEmpty {
+                query.append(URLQueryItem(name: "looks", value: picks.looks.joined(separator: ",")))
+            }
+        }
         return query
     }
 }

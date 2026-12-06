@@ -105,6 +105,9 @@ enum Route: Hashable, Sendable {
     case account
     case appearance
     case notificationSettings
+    /// Settings › Your interests: the Welcome picks (categories, looks), editable any time (also
+    /// "Pick" on Home's "Make For You yours" card).
+    case interests
     case addresses
     case legal(LegalPage)
     // Inbox
@@ -382,6 +385,7 @@ struct RouteView: View {
         case .account: YouAccountView()
         case .appearance: AppearanceView()
         case .notificationSettings: NotificationSettingsView()
+        case .interests: InterestsView()
         case .addresses: AddressesView()
         case .legal(let page): LegalView(page: page)
         case .inbox: InboxView()

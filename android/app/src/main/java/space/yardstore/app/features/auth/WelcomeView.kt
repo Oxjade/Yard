@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -197,10 +198,8 @@ internal fun WelcomeScreen(model: WelcomeModel, initialStep: Int = 0, onFinish: 
     }
 
     fun finish(save: Boolean) {
-        if (save) {
-            AuthOnboarding.interests = AuthOnboarding.join(cats)
-            AuthOnboarding.aesthetics = AuthOnboarding.join(looks)
-        }
+        // Home's For you starts over with the new picks (AuthOnboarding.picksVersion).
+        if (save) AuthOnboarding.savePicks(cats, looks)
         AuthOnboarding.onboarded = true
         val newFollows = maxOf(0, follows.followedIds.size - followingAtStart)
         if (save) {
@@ -287,11 +286,7 @@ internal fun WelcomeScreen(model: WelcomeModel, initialStep: Int = 0, onFinish: 
                 ) { s ->
                     when (s) {
                         0 -> WelcomeCategoriesStep(model, cats) { toggle(it, cats) }
-                        1 -> WelcomeChips {
-                            for (look in WelcomeLook.all) {
-                                WelcomePickChip(look.label, imageUrl = null, showsImage = false, isSelected = look.slug in looks) { toggle(look.slug, looks) }
-                            }
-                        }
+                        1 -> WelcomeLooksStep(looks) { toggle(it, looks) }
                         else -> WelcomeBrandsStep(
                             suggestions = model.suggestions,
                             isFollowing = { follows.isFollowing(it) },
@@ -342,8 +337,14 @@ private fun WelcomeChips(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+// The steps below are shared with Your interests (InterestsView.kt).
+
+/**
+ * Step 1 — what you shop for: the marketplace categories (GET /api/catalog/categories, loaded by
+ * [WelcomeModel]) as pick chips, with skeleton, error (retry) and empty states.
+ */
 @Composable
-private fun WelcomeCategoriesStep(model: WelcomeModel, cats: List<String>, onToggle: (String) -> Unit) {
+internal fun WelcomeCategoriesStep(model: WelcomeModel, cats: List<String>, onToggle: (String) -> Unit) {
     val error = model.categoriesError
     when {
         !model.categoriesLoaded && error == null -> WelcomeChips {
@@ -361,6 +362,16 @@ private fun WelcomeCategoriesStep(model: WelcomeModel, cats: List<String>, onTog
             for (category in model.categories) {
                 WelcomePickChip(category.title, imageUrl = category.imageUrl, showsImage = true, isSelected = category.slug in cats) { onToggle(category.slug) }
             }
+        }
+    }
+}
+
+/** Step 2 — the looks ([WelcomeLook.all]) as pick chips. */
+@Composable
+internal fun WelcomeLooksStep(looks: List<String>, onToggle: (String) -> Unit) {
+    WelcomeChips {
+        for (look in WelcomeLook.all) {
+            WelcomePickChip(look.label, imageUrl = null, showsImage = false, isSelected = look.slug in looks) { onToggle(look.slug) }
         }
     }
 }
@@ -412,6 +423,42 @@ private fun WelcomeBottomBar(
     onContinue: () -> Unit,
     onFinish: () -> Unit,
 ) {
+    WelcomeBarChrome {
+        if (step < 2 && picks == 0) {
+            Text(
+                "Pick at least one to continue, or skip this step.",
+                style = YardFonts.caption,
+                color = Color.yard.ink3,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+            if (step > 0) {
+                YardPillSurface(
+                    style = YardButtonStyle.Secondary,
+                    modifier = Modifier.size(YardButtonSize.Large.height).semantics { contentDescription = "Back" },
+                    onClick = onBack,
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
+                }
+            }
+            YardButton(if (step == 2) "Skip and finish" else "Skip", style = YardButtonStyle.Secondary, fullWidth = false, onClick = onSkip)
+            if (step < 2) {
+                YardButton(WelcomeCopy.continueTitle(picks), modifier = Modifier.weight(1f), enabled = picks > 0, onClick = onContinue)
+            } else {
+                YardButton("Finish", modifier = Modifier.weight(1f), onClick = onFinish)
+            }
+        }
+    }
+}
+
+/**
+ * The bottom bar's chrome: surface with a hairline on top, above the navigation bar, content at the
+ * window's reading width with gutters. Shared with Your interests' Save bar.
+ */
+@Composable
+internal fun WelcomeBarChrome(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -422,34 +469,8 @@ private fun WelcomeBottomBar(
         Column(
             Modifier.adaptiveContentWidth().padding(start = Spacing.gutter, end = Spacing.gutter, top = Spacing.m, bottom = Spacing.s),
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
-        ) {
-            if (step < 2 && picks == 0) {
-                Text(
-                    "Pick at least one to continue, or skip this step.",
-                    style = YardFonts.caption,
-                    color = Color.yard.ink3,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-                if (step > 0) {
-                    YardPillSurface(
-                        style = YardButtonStyle.Secondary,
-                        modifier = Modifier.size(YardButtonSize.Large.height).semantics { contentDescription = "Back" },
-                        onClick = onBack,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
-                    }
-                }
-                YardButton(if (step == 2) "Skip and finish" else "Skip", style = YardButtonStyle.Secondary, fullWidth = false, onClick = onSkip)
-                if (step < 2) {
-                    YardButton(WelcomeCopy.continueTitle(picks), modifier = Modifier.weight(1f), enabled = picks > 0, onClick = onContinue)
-                } else {
-                    YardButton("Finish", modifier = Modifier.weight(1f), onClick = onFinish)
-                }
-            }
-        }
+            content = content,
+        )
     }
 }
 

@@ -306,6 +306,41 @@ struct HomeFoundingCard: View {
     }
 }
 
+// MARK: - Make For You yours
+
+/// "Make For You yours": the card at the top of For you while this device has no picks
+/// (`HomeInterestsPrompt`). Pick opens Your interests; Not now puts it off for 14 days.
+@MainActor
+struct HomeInterestsCard: View {
+    let onPick: () -> Void
+    let onNotNow: () -> Void
+
+    init(onPick: @escaping () -> Void, onNotNow: @escaping () -> Void) {
+        self.onPick = onPick
+        self.onNotNow = onNotNow
+    }
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Spacing.m) {
+                Text(HomeInterestsPrompt.title)
+                    .yardDisplay(28)
+                    .foregroundStyle(Color.yard.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(HomeInterestsPrompt.message)
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Spacing.s) {
+                    YardButton(HomeInterestsPrompt.notNowTitle, style: .secondary, size: .medium, fullWidth: false, action: onNotNow)
+                    YardButton(HomeInterestsPrompt.pickTitle, size: .medium, action: onPick)
+                }
+            }
+        }
+    }
+}
+
 #Preview("Home tiles — dark") {
     HomeTilesPreview().yardPreviewEnvironment().preferredColorScheme(.dark)
 }
@@ -318,6 +353,8 @@ private struct HomeTilesPreview: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                HomeInterestsCard(onPick: {}, onNotNow: {})
+                    .padding(.horizontal, Spacing.gutter)
                 HomeFoundingRow(brands: [PreviewFixtures.brandCard])
                 HStack(alignment: .top, spacing: Spacing.gridGap) {
                     VStack(spacing: Spacing.gridGap) {

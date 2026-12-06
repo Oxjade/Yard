@@ -105,6 +105,7 @@ import space.yardstore.app.designsystem.components.adaptiveContentWidth
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.features.auth.AuthOnboarding
 import kotlin.math.roundToInt
 
 /**
@@ -115,12 +116,13 @@ import kotlin.math.roundToInt
  * The visible tab comes back fresh (to the top, new For you order, seen pieces lower) when Home is
  * tapped again while its feed is showing ([space.yardstore.app.app.Router.reselectCount]), and when
  * Home resumes (the app back in the foreground, or back from a pushed screen) with a feed that
- * loaded 15 minutes ago or more.
+ * loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when the device's
+ * picks change (Your interests saved, Welcome finished: [AuthOnboarding.picksVersion]).
  *
- * Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed=, else
- * sort=new), /api/catalog/brands (sort=new; founding=1), /api/drops?phase=live|upcoming,
- * /api/follows (via FollowStore), /api/notifications?as=shopper and /api/inbox/unread (badges,
- * signed in only).
+ * Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed= plus the
+ * picks as interests=&looks=, else sort=new), /api/catalog/brands (sort=new; founding=1),
+ * /api/drops?phase=live|upcoming, /api/follows (via FollowStore), /api/notifications?as=shopper and
+ * /api/inbox/unread (badges, signed in only).
  */
 @Composable
 fun HomeView() {
@@ -161,6 +163,14 @@ fun HomeView() {
             scope.launch { if (animated) grid.animateScrollToItem(0) else grid.scrollToItem(0) }
         }
         feed.refresh(follows.items.map { it.brandId })
+    }
+
+    // The picks changed since For you was asked for (Your interests saved, Welcome finished): For you
+    // starts over with them, new seed, at the top. Also checked when Home comes back from the editor
+    // (this effect starts again as Home re-enters composition).
+    val picksVersion = AuthOnboarding.picksVersion
+    LaunchedEffect(picksVersion) {
+        if (model.cache.model(HomeTab.ForYou).picksChanged(HomePicks.stored())) showFreshFeed(HomeTab.ForYou, animated = false)
     }
 
     // Home tapped again while its feed was showing (not when it only popped back to it).
@@ -435,7 +445,13 @@ private fun HomeScrollColumn(bottomClearance: androidx.compose.ui.unit.Dp, conte
 
 @Composable
 private fun HomeFeedGrid(model: HomeFeedModel, version: Int, gridState: LazyStaggeredGridState, bottomClearance: androidx.compose.ui.unit.Dp) {
+    val router = LocalRouter.current
     val showFounding = model.tab == HomeTab.ForYou && model.founding.isNotEmpty()
+    // "Make For You yours": For you only, signed in or out, while there are no picks and no "Not now"
+    // in the last 14 days (follows a save and a "Not now" through their snapshot counters).
+    val picksVersion = AuthOnboarding.picksVersion
+    val dismissals = HomeInterestsPrompt.dismissals
+    val showInterests = model.tab == HomeTab.ForYou && remember(picksVersion, dismissals) { HomeInterestsPrompt.showsNow() }
     // Tiles that come on screen count as seen (they move down in later pages).
     LaunchedEffect(gridState, model) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.map { it.key } }
@@ -454,16 +470,31 @@ private fun HomeFeedGrid(model: HomeFeedModel, version: Int, gridState: LazyStag
             top = Spacing.xs,
             bottom = bottomClearance + Spacing.l,
         ),
-        header = if (!showFounding) null else {
+        header = if (!showFounding && !showInterests) null else {
             {
-                item(key = "home-founding", span = StaggeredGridItemSpan.FullLine) {
-                    // Cancel the grid's side padding so the rail runs edge to edge with gutters.
-                    HomeFoundingRow(
-                        model.founding,
-                        Modifier
-                            .padding(bottom = Spacing.l)
-                            .layoutBleed(Spacing.gridGap),
-                    )
+                if (showInterests) {
+                    item(key = "home-interests", span = StaggeredGridItemSpan.FullLine) {
+                        // On the page's gutters, like the founding row's header.
+                        HomeInterestsCard(
+                            onPick = { router.push(Route.Interests) },
+                            onNotNow = { HomeInterestsPrompt.notNow() },
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(horizontal = Spacing.gutter - Spacing.gridGap)
+                                .padding(bottom = Spacing.l),
+                        )
+                    }
+                }
+                if (showFounding) {
+                    item(key = "home-founding", span = StaggeredGridItemSpan.FullLine) {
+                        // Cancel the grid's side padding so the rail runs edge to edge with gutters.
+                        HomeFoundingRow(
+                            model.founding,
+                            Modifier
+                                .padding(bottom = Spacing.l)
+                                .layoutBleed(Spacing.gridGap),
+                        )
+                    }
                 }
             }
         },

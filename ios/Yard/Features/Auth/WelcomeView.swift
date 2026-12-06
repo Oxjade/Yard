@@ -145,45 +145,11 @@ struct WelcomeView: View {
     private var stepContent: some View {
         switch step {
         case 0:
-            categoriesStep
+            WelcomeCategoriesStep(model: model, selection: cats, onToggle: { slug in toggle(slug, in: &cats) })
         case 1:
-            WelcomeFlowLayout(spacing: Spacing.s) {
-                ForEach(WelcomeLook.all) { look in
-                    WelcomePickChip(title: look.label, imageURL: nil, showsImage: false, isSelected: looks.contains(look.slug)) {
-                        toggle(look.slug, in: &looks)
-                    }
-                }
-            }
+            WelcomeLooksStep(selection: looks, onToggle: { slug in toggle(slug, in: &looks) })
         default:
             brandsStep
-        }
-    }
-
-    @ViewBuilder
-    private var categoriesStep: some View {
-        if !model.categoriesLoaded && model.categoriesError == nil {
-            WelcomeFlowLayout(spacing: Spacing.s) {
-                ForEach(0..<8, id: \.self) { index in
-                    Skeleton(shape: .capsule)
-                        .frame(width: CGFloat([120, 96, 140, 110, 88, 130, 104, 118][index]), height: 48)
-                }
-            }
-        } else if let error = model.categoriesError, model.categories.isEmpty {
-            EmptyState.error(error) { await model.loadCategories() }
-        } else if model.categories.isEmpty {
-            EmptyState(
-                title: "No categories yet",
-                message: "Categories appear as brands list their pieces. Skip this step for now.",
-                systemImage: "square.grid.2x2"
-            )
-        } else {
-            WelcomeFlowLayout(spacing: Spacing.s) {
-                ForEach(model.categories) { category in
-                    WelcomePickChip(title: category.name, imageURL: category.imageURL, showsImage: true, isSelected: cats.contains(category.slug)) {
-                        toggle(category.slug, in: &cats)
-                    }
-                }
-            }
         }
     }
 
@@ -237,51 +203,42 @@ struct WelcomeView: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: Spacing.s) {
-            if step < 2 && picks == 0 {
-                Text("Pick at least one to continue, or skip this step.")
-                    .font(.yardCaption)
-                    .foregroundStyle(Color.yard.ink3)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-            HStack(spacing: Spacing.s) {
-                if step > 0 {
-                    Button {
-                        go(to: step - 1)
-                    } label: {
-                        Image(systemName: "arrow.left")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: YardButton.Size.large.height, height: YardButton.Size.large.height)
-                    }
-                    .buttonStyle(AuthPillButtonStyle(style: .secondary))
-                    .accessibilityLabel(Text("Back"))
+        WelcomeBarChrome {
+            VStack(spacing: Spacing.s) {
+                if step < 2 && picks == 0 {
+                    Text("Pick at least one to continue, or skip this step.")
+                        .font(.yardCaption)
+                        .foregroundStyle(Color.yard.ink3)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
-                YardButton(step == 2 ? "Skip and finish" : "Skip", style: .secondary, fullWidth: false) {
-                    skip()
-                }
-                if step < 2 {
-                    YardButton(picks > 0 ? "Continue with \(picks) \(picks == 1 ? "pick" : "picks")" : "Continue") {
-                        go(to: step + 1)
+                HStack(spacing: Spacing.s) {
+                    if step > 0 {
+                        Button {
+                            go(to: step - 1)
+                        } label: {
+                            Image(systemName: "arrow.left")
+                                .font(.system(size: 17, weight: .semibold))
+                                .frame(width: YardButton.Size.large.height, height: YardButton.Size.large.height)
+                        }
+                        .buttonStyle(AuthPillButtonStyle(style: .secondary))
+                        .accessibilityLabel(Text("Back"))
                     }
-                    .disabled(picks == 0)
-                } else {
-                    YardButton("Finish") {
-                        finish(save: true)
+                    YardButton(step == 2 ? "Skip and finish" : "Skip", style: .secondary, fullWidth: false) {
+                        skip()
+                    }
+                    if step < 2 {
+                        YardButton(picks > 0 ? "Continue with \(picks) \(picks == 1 ? "pick" : "picks")" : "Continue") {
+                            go(to: step + 1)
+                        }
+                        .disabled(picks == 0)
+                    } else {
+                        YardButton("Finish") {
+                            finish(save: true)
+                        }
                     }
                 }
             }
         }
-        .padding(.horizontal, Spacing.gutter)
-        .padding(.top, Spacing.m)
-        .padding(.bottom, Spacing.s)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Color.yard.line).frame(height: 1)
-                }
-                .ignoresSafeArea(edges: .bottom)
-        )
     }
 
     // MARK: Actions
@@ -362,7 +319,95 @@ struct WelcomeView: View {
     }
 }
 
-// MARK: - Pieces
+// MARK: - Pieces (shared with Your interests, InterestsView.swift)
+
+/// Step 1 — what you shop for: the marketplace categories (GET /api/catalog/categories, loaded by
+/// `WelcomeModel`) as pick chips, with skeleton, error (retry) and empty states.
+@MainActor
+struct WelcomeCategoriesStep: View {
+    let model: WelcomeModel
+    let selection: [String]
+    let onToggle: (String) -> Void
+
+    init(model: WelcomeModel, selection: [String], onToggle: @escaping (String) -> Void) {
+        self.model = model
+        self.selection = selection
+        self.onToggle = onToggle
+    }
+
+    var body: some View {
+        if !model.categoriesLoaded && model.categoriesError == nil {
+            WelcomeFlowLayout(spacing: Spacing.s) {
+                ForEach(0..<8, id: \.self) { index in
+                    Skeleton(shape: .capsule)
+                        .frame(width: CGFloat([120, 96, 140, 110, 88, 130, 104, 118][index]), height: 48)
+                }
+            }
+        } else if let error = model.categoriesError, model.categories.isEmpty {
+            EmptyState.error(error) { await model.loadCategories() }
+        } else if model.categories.isEmpty {
+            EmptyState(
+                title: "No categories yet",
+                message: "Categories appear as brands list their pieces. Skip this step for now.",
+                systemImage: "square.grid.2x2"
+            )
+        } else {
+            WelcomeFlowLayout(spacing: Spacing.s) {
+                ForEach(model.categories) { category in
+                    WelcomePickChip(title: category.name, imageURL: category.imageURL, showsImage: true, isSelected: selection.contains(category.slug)) {
+                        onToggle(category.slug)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Step 2 — the looks (`WelcomeLook.all`) as pick chips.
+@MainActor
+struct WelcomeLooksStep: View {
+    let selection: [String]
+    let onToggle: (String) -> Void
+
+    init(selection: [String], onToggle: @escaping (String) -> Void) {
+        self.selection = selection
+        self.onToggle = onToggle
+    }
+
+    var body: some View {
+        WelcomeFlowLayout(spacing: Spacing.s) {
+            ForEach(WelcomeLook.all) { look in
+                WelcomePickChip(title: look.label, imageURL: nil, showsImage: false, isSelected: selection.contains(look.slug)) {
+                    onToggle(look.slug)
+                }
+            }
+        }
+    }
+}
+
+/// The bottom bar's chrome: gutters, a hairline on top, material behind (into the home indicator).
+struct WelcomeBarChrome<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    init(@ViewBuilder content: @escaping () -> Content) {
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .padding(.horizontal, Spacing.gutter)
+            .padding(.top, Spacing.m)
+            .padding(.bottom, Spacing.s)
+            .background(
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(alignment: .top) {
+                        Rectangle().fill(Color.yard.line).frame(height: 1)
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+            )
+    }
+}
 
 /// A large pick chip with an optional round photo at its start.
 private struct WelcomePickChip: View {
