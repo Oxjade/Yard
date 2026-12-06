@@ -454,6 +454,10 @@ Optional categories follow the in-app preference.
   "android": { "priority": "high", "notification": { "channel_id": "yard_updates", "color": "#F5FF00", "tag": "<notification id>" } } }
 ```
 
+Offers & picks pushes (`kind: "offers"`) use `"priority": "normal"` and `"channel_id": "offers"`
+instead. Apps older than mobileYard f0524435 don't create that channel, so Android shows them on the
+manifest's default channel.
+
 A token FCM reports as gone (404, UNREGISTERED, INVALID_ARGUMENT) is deleted.
 
 **iOS** gets an APNs alert push sent straight to Apple (no Firebase), to the APNs device token (hex)
@@ -538,11 +542,11 @@ optional `offersSource`, and answers with the same `{ "preferences": … }`:
 - The website's notification settings (Your World › Settings › Notifications › From Yard) has the
   switch "Offers & picks": "Picks, reminders and offers from Yard and the brands you follow. Up to
   one a day, never at night. Turn off any time."
-- **The apps** should add the same switch (off by default) and may ask once (`offersSource:
-  "prompt"`). Apple's guideline 4.5.4 requires an explicit opt-in with a way to opt out in the app.
-  Android: a separate notification channel ("Offers & picks") would let shoppers silence promos
-  apart from order updates. Today every push uses `yard_updates`, and the app can tell promos apart
-  by `kind: "offers"`.
+- **The apps** (mobileYard f0524435) have the same switch (off by default, `offersSource:
+  "settings"`) and ask once after a shopper's second follow (`offersSource: "prompt"`), as Apple's
+  guideline 4.5.4 requires: an explicit opt-in with a way to opt out in the app. On Android, promos
+  arrive on their own "Offers & picks" channel (`channel_id: "offers"`, low importance), so a shopper
+  can silence them without losing order updates.
 
 ### What a shopper receives
 

@@ -54,6 +54,12 @@ test("the FCM message carries the notification, its link and the Android channel
   assert.equal(long.message.notification.body.length, 240)
 })
 
+test("Offers & picks pushes go on their own Android channel at normal priority", () => {
+  const m = buildFcmMessage("tok", { id: "nt_2", kind: "offers", title: "Weekly picks", body: "Five new pieces.", url: "/" })
+  assert.deepEqual(m.message.android, { priority: "normal", notification: { channel_id: "offers", color: "#F5FF00", tag: "nt_2" } })
+  assert.equal(buildFcmMessage("tok", { id: "x", kind: "order_update", title: "t", body: "b", url: "/" }).message.android.notification.channel_id, "yard_updates")
+})
+
 test("push links are Yard paths only", () => {
   assert.equal(pushPath("/orders/abc"), "/orders/abc")
   assert.equal(pushPath(null), "/")

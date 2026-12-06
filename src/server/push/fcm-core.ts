@@ -10,6 +10,12 @@ export const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 /** The Android notification channel the app creates (and the brand yellow for the small icon). */
 export const ANDROID_CHANNEL_ID = "yard_updates"
+/**
+ * Offers & picks (kind "offers") go on their own lower-importance channel, so a shopper can mute
+ * promos in Android settings without losing order updates. Apps from mobileYard f0524435 create it;
+ * older builds don't, and Android then shows the push on the manifest's default channel instead.
+ */
+export const ANDROID_OFFERS_CHANNEL_ID = "offers"
 export const ANDROID_COLOR = "#F5FF00"
 
 export type ServiceAccount = { projectId: string; clientEmail: string; privateKey: string; tokenUri: string }
@@ -72,7 +78,9 @@ export function buildFcmMessage(token: string, n: PushNotice) {
       token,
       notification: { title: cut(n.title, 120), body: cut(n.body, 240) },
       data: { ...(n.data ?? {}), url: n.url, kind: n.kind, id: n.id },
-      android: { priority: "high", notification: { channel_id: ANDROID_CHANNEL_ID, color: ANDROID_COLOR, tag: n.id } },
+      android: n.kind === ANDROID_OFFERS_CHANNEL_ID
+        ? { priority: "normal", notification: { channel_id: ANDROID_OFFERS_CHANNEL_ID, color: ANDROID_COLOR, tag: n.id } }
+        : { priority: "high", notification: { channel_id: ANDROID_CHANNEL_ID, color: ANDROID_COLOR, tag: n.id } },
     },
   }
 }
