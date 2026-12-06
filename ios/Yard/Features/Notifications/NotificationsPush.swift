@@ -26,6 +26,8 @@ import Observation
 /// after the shopper's first follow (automatic, via `.yardPushNotifications()`), after they
 /// set a drop reminder (`NotificationsPermission.didSetDropReminder()`, for the Drops screen), and
 /// after a successful order (`OrderConfirmationView`, `YardPushCenter.PrimingReason.order`).
+/// Once notifications are allowed, the same sheet asks once ever about Offers & picks
+/// (`YardPushCenter.PrimingReason.offers`, after a follow that makes two or more).
 @MainActor
 enum NotificationsPermission {
     /// The current system authorization status.
@@ -98,12 +100,23 @@ final class YardPushCenter {
     nonisolated static let declinedAtDefaultsKey = "yard.push.softPromptDeclinedAt"
     /// How long "Not now" keeps the soft prompt away (7 days).
     nonisolated static let notNowCooldown: TimeInterval = 7 * 86_400
+    /// UserDefaults key: when the one-time Offers & picks prompt was shown. It is never shown again.
+    nonisolated static let offersAskedDefaultsKey = "yard.push.offersPromptAskedAt"
+    /// UserDefaults key: when the Offers & picks prompt was answered "Not now" (offers stay off,
+    /// and it is never asked again).
+    nonisolated static let offersDeclinedDefaultsKey = "yard.push.offersPromptDeclinedAt"
+    /// The Offers & picks prompt waits for a follow that leaves the shopper following this many
+    /// brands (their second follow), so it never comes with the first session's first tap.
+    nonisolated static let offersMinimumFollows: Int = 2
 
     enum PrimingReason: Equatable {
         case follow
         case dropReminder(String?)
         /// After a successful order (the order confirmation screen).
         case order
+        /// The one-time Offers & picks opt-in. Notifications are already allowed: "Yes" switches
+        /// `inApp.offers` on (`offersSource: "prompt"`), it never shows the system prompt.
+        case offers
     }
 
     /// The APNs device token (hex) once registered.
@@ -118,8 +131,10 @@ final class YardPushCenter {
     private(set) var studioCapable: Bool = false
     /// What was last registered, so it isn't re-sent on every foreground.
     @ObservationIgnored private var registered: (token: String, studio: Bool)?
-    /// The soft prompt ("Get drop alerts?") shown before the system prompt.
+    /// The soft prompt ("Get drop alerts?") shown before the system prompt, or the Offers & picks ask.
     var primingReason: PrimingReason?
+    /// The last reason shown: the sheet keeps its copy and height while it slides away.
+    private(set) var presentedReason: PrimingReason = .follow
 
     private init() {
         deviceToken = UserDefaults.standard.string(forKey: Self.tokenDefaultsKey)
@@ -182,8 +197,13 @@ final class YardPushCenter {
             let declinedAt: TimeInterval = UserDefaults.standard.double(forKey: Self.declinedAtDefaultsKey)
             let now: TimeInterval = Date().timeIntervalSince1970
             guard Self.shouldOffer(status: status, declinedAt: declinedAt, now: now) else { return }
-            self.primingReason = reason
+            self.present(reason)
         }
+    }
+
+    private func present(_ reason: PrimingReason) {
+        presentedReason = reason
+        primingReason = reason
     }
 
     /// The soft prompt's rule, for every reason: only while the system prompt has never been shown
@@ -195,16 +215,97 @@ final class YardPushCenter {
         return true
     }
 
-    func acceptPriming() {
+    /// "Turn on notifications" (the system prompt), or "Yes" on Offers & picks (switches offers on;
+    /// `toast` says how that went).
+    func acceptPriming(toast: ToastCenter? = nil) {
+        let reason = primingReason
         primingReason = nil
+        if reason == .offers {
+            Task { @MainActor in await self.switchOffersOn(toast: toast) }
+            return
+        }
         Task { @MainActor in
             _ = await NotificationsPermission.request()
         }
     }
 
+    /// "Not now" (or the sheet swiped away). Notifications: asked again after 7 days at the next
+    /// moment. Offers & picks: the decline is recorded and it is never asked again.
     func declinePriming() {
+        let reason = primingReason
         primingReason = nil
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.declinedAtDefaultsKey)
+        let now: TimeInterval = Date().timeIntervalSince1970
+        if reason == .offers {
+            UserDefaults.standard.set(now, forKey: Self.offersDeclinedDefaultsKey)
+            return
+        }
+        UserDefaults.standard.set(now, forKey: Self.declinedAtDefaultsKey)
+    }
+
+    // Offers & picks prompt
+
+    /// After a follow tap: asks once ever whether to switch on Offers & picks, when notifications
+    /// are already allowed (the system prompt was answered yes, by the first follow's soft prompt or
+    /// any other moment), the shopper now follows at least two brands, and offers are still off on
+    /// the server (on from this app's Settings, the website or another phone → nothing to ask, and
+    /// it is never asked). Offline or signed out: nothing happens and a later follow tries again.
+    func offerOffers(followedCount: Int, isSignedIn: Bool) {
+        guard isSignedIn else { return }
+        Task { @MainActor in
+            let status: UNAuthorizationStatus = await NotificationsPermission.status()
+            guard Self.shouldOfferOffers(status: status, followedCount: followedCount, alreadyAsked: self.offersAsked, offersOn: false) else { return }
+            let prefs: YouPreferences
+            do {
+                prefs = try await YouOffersAPI.preferences()
+            } catch {
+                return
+            }
+            let offersOn: Bool = prefs.inApp.offers ?? false
+            if offersOn {
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
+                return
+            }
+            // Re-checked after the request: another follow may have asked in the meantime.
+            guard self.primingReason == nil,
+                  Self.shouldOfferOffers(status: status, followedCount: followedCount, alreadyAsked: self.offersAsked, offersOn: offersOn)
+            else { return }
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
+            self.present(.offers)
+        }
+    }
+
+    /// The Offers & picks prompt's rule (pure): once ever, never while offers are already on, only
+    /// after a follow that leaves two or more followed brands, and only when notifications are
+    /// allowed (authorized, provisional or ephemeral). Never asked, or denied → nothing: that's the
+    /// notifications prompt's job (`shouldOffer`), and a "no" there is final.
+    nonisolated static func shouldOfferOffers(status: UNAuthorizationStatus, followedCount: Int, alreadyAsked: Bool, offersOn: Bool) -> Bool {
+        if alreadyAsked || offersOn { return false }
+        if followedCount < Self.offersMinimumFollows { return false }
+        switch status {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .notDetermined, .denied:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    /// True once this phone has shown the Offers & picks prompt (or recorded a "Not now").
+    private var offersAsked: Bool {
+        let defaults = UserDefaults.standard
+        return defaults.double(forKey: Self.offersAskedDefaultsKey) > 0 || defaults.double(forKey: Self.offersDeclinedDefaultsKey) > 0
+    }
+
+    /// "Yes" on Offers & picks: `PATCH { inApp: { offers: true }, offersSource: "prompt" }`.
+    private func switchOffersOn(toast: ToastCenter?) async {
+        do {
+            _ = try await YouOffersAPI.set(true, source: .prompt)
+            toast?.show("Offers & picks on. Switch them off any time in Settings.", style: .success)
+        } catch {
+            if let api = error as? APIError, api.isCancelled { return }
+            toast?.show("Offers & picks weren't switched on. Try again in Settings › Notifications.", style: .error)
+        }
     }
 
     // Taps
@@ -308,6 +409,7 @@ private struct YardPushNotificationsModifier: ViewModifier {
     @Environment(FollowStore.self) private var follows
     @Environment(SessionStore.self) private var session
     @Environment(StudioStore.self) private var studio
+    @Environment(ToastCenter.self) private var toast
 
     private let center = YardPushCenter.shared
 
@@ -331,6 +433,9 @@ private struct YardPushNotificationsModifier: ViewModifier {
                 guard follows.hasLoaded, !follows.isLoading else { return }
                 guard newValue.count == oldValue.count + 1, oldValue.isSubset(of: newValue) else { return }
                 center.offerPermission(reason: .follow)
+                // Notifications already allowed: the one-time Offers & picks ask (two or more
+                // follows). The two never both show: one needs "never asked", the other "allowed".
+                center.offerOffers(followedCount: newValue.count, isSignedIn: session.isSignedIn)
             }
             .onChange(of: center.pendingStudio) { _, tap in
                 guard let tap else { return }
@@ -352,12 +457,13 @@ private struct YardPushNotificationsModifier: ViewModifier {
                 route(href)
             }
             .sheet(isPresented: primingBinding) {
+                let reason: YardPushCenter.PrimingReason = center.primingReason ?? center.presentedReason
                 NotificationsPrimingSheet(
-                    reason: center.primingReason ?? .follow,
-                    onAccept: { center.acceptPriming() },
+                    reason: reason,
+                    onAccept: { center.acceptPriming(toast: toast) },
                     onDecline: { center.declinePriming() }
                 )
-                .yardSheet(detents: [.medium], showsGrabber: true)
+                .yardSheet(detents: reason.sheetDetents, showsGrabber: true)
             }
     }
 
@@ -399,6 +505,7 @@ extension YardPushCenter.PrimingReason {
         case .follow: return "Never miss a drop"
         case .dropReminder: return "Get your reminder"
         case .order: return "Get delivery updates?"
+        case .offers: return "Want offers & picks?"
         }
     }
 
@@ -414,13 +521,50 @@ extension YardPushCenter.PrimingReason {
             return "Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands."
         case .order:
             return "We'll tell you when your order ships, when it's close, and when it arrives."
+        case .offers:
+            // The server's rules (src/server/promos/rules.ts), stated plainly: opt-in, 1 a day and
+            // 3 a week at most, quiet 22:00–08:00 Africa/Lagos, off again any time.
+            return "New from brands you follow, drops, price and stock alerts, weekly picks. At most 1 a day and 3 a week, never 10pm–8am Lagos time. Off unless you say yes; switch off any time in Settings."
+        }
+    }
+
+    /// The icon in the acid circle.
+    var systemImage: String {
+        switch self {
+        case .follow, .dropReminder, .order: return "bell.badge"
+        case .offers: return "sparkles"
+        }
+    }
+
+    /// The primary button.
+    var acceptTitle: String {
+        switch self {
+        case .follow, .dropReminder, .order: return "Turn on notifications"
+        case .offers: return "Yes, send them"
+        }
+    }
+
+    /// The primary button's icon.
+    var acceptSystemImage: String {
+        switch self {
+        case .follow, .dropReminder, .order: return "bell"
+        case .offers: return "checkmark"
+        }
+    }
+
+    /// The sheet's height: half the screen for the notifications moments; Offers & picks states
+    /// its rules, so it is taller.
+    var sheetDetents: Set<PresentationDetent> {
+        switch self {
+        case .follow, .dropReminder, .order: return [.medium]
+        case .offers: return [.fraction(0.75)]
         }
     }
 }
 
 /// "Never miss a drop" / "Get delivery updates?" — shown right after the first follow, a drop
 /// reminder or a successful order, before the system prompt, so the one-time system dialog
-/// appears when it makes sense.
+/// appears when it makes sense. Also the one-time "Want offers & picks?" ask (`.offers`).
 private struct NotificationsPrimingSheet: View {
     let reason: YardPushCenter.PrimingReason
     let onAccept: () -> Void
@@ -428,7 +572,7 @@ private struct NotificationsPrimingSheet: View {
 
     var body: some View {
         VStack(spacing: Spacing.l) {
-            Image(systemName: "bell.badge")
+            Image(systemName: reason.systemImage)
                 .font(.system(size: 30, weight: .semibold))
                 .foregroundStyle(Color.yard.onAcid)
                 .frame(width: 72, height: 72)
@@ -450,7 +594,7 @@ private struct NotificationsPrimingSheet: View {
             Spacer(minLength: 0)
 
             VStack(spacing: Spacing.s) {
-                YardButton("Turn on notifications", systemImage: "bell", style: .primary, action: onAccept)
+                YardButton(reason.acceptTitle, systemImage: reason.acceptSystemImage, style: .primary, action: onAccept)
                 YardButton("Not now", style: .ghost, action: onDecline)
             }
         }
@@ -474,4 +618,14 @@ private struct NotificationsPrimingSheet: View {
 #Preview("Push soft prompt, order — dark") {
     NotificationsPrimingSheet(reason: .order, onAccept: {}, onDecline: {})
         .preferredColorScheme(.dark)
+}
+
+#Preview("Offers & picks prompt — dark") {
+    NotificationsPrimingSheet(reason: .offers, onAccept: {}, onDecline: {})
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Offers & picks prompt — light") {
+    NotificationsPrimingSheet(reason: .offers, onAccept: {}, onDecline: {})
+        .preferredColorScheme(.light)
 }

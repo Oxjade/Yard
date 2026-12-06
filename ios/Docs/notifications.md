@@ -7,7 +7,7 @@ Folder: `ios/Yard/Features/Notifications/`
 | `NotificationsView.swift` | `NotificationsView()` (route `.notifications`): the in-app list. Title + subtitle, All / Unread pill, groups **Today / Earlier**, icon tile per kind, unread dot (violet), relative time, tap → route + mark read, long-press → mark read/unread, toolbar **Mark all read**, pull to refresh. Skeleton, empty, unread-empty, error and signed-out states. `NotificationsListRow` is the row. |
 | `NotificationsViewModel.swift` | `@Observable @MainActor` loader/marker, optimistic with rollback. |
 | `NotificationsModels.swift` | `ShopperNotification` (the `notificationDto`), `ShopperNotificationKind` (category → icon/label), `NotificationsRouting.route(for: href)`. |
-| `NotificationsPush.swift` | `NotificationsPermission`, `YardPushCenter`, `YardPushAppDelegate`, `.yardPushNotifications()`, the soft prompt sheet ("Never miss a drop" / "Get your reminder" / "Get delivery updates?"). |
+| `NotificationsPush.swift` | `NotificationsPermission`, `YardPushCenter`, `YardPushAppDelegate`, `.yardPushNotifications()`, the soft prompt sheet ("Never miss a drop" / "Get your reminder" / "Get delivery updates?" / the one-time "Want offers & picks?"). |
 
 ## Endpoints
 
@@ -16,7 +16,7 @@ Folder: `ios/Yard/Features/Notifications/`
 
 Routing of `href` (always a same-origin path): `/inbox?thread=cv_…` → `.conversation(id:)` (handled here because `Route(url:)` doesn't read `thread`), everything else through `Route(url:)` (`/you/orders/{id}`, `/drops/{slug}`, `/products/{slug}`, `/brands/{handle}`, `/wishlist`, `/charts`). Unknown Yard paths open on the website.
 
-Kinds: drop (`drop_update`), order (`delivery_update`, …), message (`new_message`), follow (`followed_activity`, `chart_movement`, …), wishlist (`price_drop`, `back_in_stock`), account, other.
+Kinds: drop (`drop_update`), order (`delivery_update`, …), message (`new_message`), follow (`followed_activity`, `chart_movement`, …), wishlist (`price_drop`, `back_in_stock`), account, offers (`offers`: Offers & picks, label "Offers & picks", `sparkles`), other.
 
 ## Foundation: lines to add to `App/YardApp.swift`
 
@@ -41,6 +41,30 @@ Never on launch. Yard asks at three moments, each with the same soft sheet (`Yar
 Same rule for all three (`YardPushCenter.shouldOffer`): only while the system prompt has never been shown (`.notDetermined`; allowed or denied → nothing, no nagging) and not within 7 days of "Not now". "Turn on" shows the system prompt and, when allowed, registers for remote notifications, which uploads the token (`POST /api/devices`) as on every sign-in. You agent: `NotificationsPermission.status()` / `request()` / `openSystemSettings()` are available for the notification-settings screen.
 
 Tests: `YardTests/NotificationsPrimingTests.swift` (the offer rule, each moment's copy).
+
+## Offers & picks prompt (one time)
+
+Promotional notifications are opt-in and off by default (docs/APP.md › Offers & picks; the switch is
+in You › Settings › Notifications › From Yard, Docs/you.md). The app asks **once ever** with the same
+soft sheet (`PrimingReason.offers`: sparkles icon, "Want offers & picks?", "New from brands you
+follow, drops, price and stock alerts, weekly picks. At most 1 a day and 3 a week, never 10pm–8am
+Lagos time. Off unless you say yes; switch off any time in Settings.", **Yes, send them** /
+**Not now**; a taller sheet, `.fraction(0.75)`, so the rules fit).
+
+- **When**: `.yardPushNotifications()`'s follow hook, on a Follow tap that leaves the shopper following
+  **two or more** brands (`offersMinimumFollows`), never on launch and never with a first follow.
+- **Rule** (`YardPushCenter.shouldOfferOffers`, pure): notifications already allowed (authorized,
+  provisional, ephemeral; never asked → the notifications prompt's moment instead; denied → nothing),
+  not asked before on this phone, signed in, and offers still off on the server
+  (`GET /api/notifications/preferences?as=shopper` right before showing; already on from Settings, the
+  website or another phone → recorded as asked, never shown). Offline → nothing, a later follow tries again.
+- **Yes**: `PATCH /api/notifications/preferences?as=shopper { "inApp": { "offers": true }, "offersSource": "prompt" }`
+  (`YouOffersAPI.set`), then a toast ("Offers & picks on. Switch them off any time in Settings." or the error).
+- **Not now** (or swiped away): recorded in `UserDefaults` (`yard.push.offersPromptDeclinedAt`), never asked
+  again; nothing is sent (offers stay off). The notifications prompt's 7-day "Not now" is separate.
+- Shown once: `yard.push.offersPromptAskedAt` is set when it appears.
+
+Tests: `YardTests/OffersPicksTests.swift` (the rule, copy, "Not now" is final, the `offers` kind, the PATCH body).
 
 ## Device token — server gap
 

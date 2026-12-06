@@ -171,6 +171,99 @@ class YouViewModelsTest {
         assertEquals(Toast.Style.Error, toast.current?.style)
     }
 
+    // MARK: Offers & picks
+
+    private val prefsOffersOff = """{"preferences":{"email":{"drops":true,"price_drops":true,"back_in_stock":true,"brand_news":true,"marketing":false},
+        "inApp":{"drops":true,"price_drops":true,"back_in_stock":true,"brand_news":true,"offers":false}}}"""
+
+    @Test fun offersOffByDefaultAndWhenTheServerOmitsIt() = runTest {
+        server.enqueue(json(prefsOffersOff)); server.enqueue(json("""{"readReceipts":true}"""))
+        val m = YouNotificationsModel(api, root)
+        m.fetch()
+        assertEquals(false, m.prefs.inApp.offers)
+        assertEquals(null, m.prefs.email.offers)
+
+        // An older server without the key: null, which the switch reads as off.
+        val old = YouNotificationsModel(api, root)
+        server.enqueue(json(prefsAllOn)); server.enqueue(json("""{"readReceipts":true}"""))
+        old.fetch()
+        assertNull(old.prefs.inApp.offers)
+    }
+
+    @Test fun offersSwitchSendsOnlyOffersFromSettings() = runTest {
+        server.enqueue(json(prefsOffersOff)); server.enqueue(json("""{"readReceipts":true}"""))
+        val m = YouNotificationsModel(api, root)
+        m.fetch(); server.takeRequest(); server.takeRequest()
+
+        server.enqueue(json(prefsOffersOff.replace("\"offers\":false", "\"offers\":true")))
+        m.setOffersNow(true, toast)
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("/api/notifications/preferences?as=shopper", req.path)
+        // Never an email flag (the server has no email.offers) and never the other switches.
+        assertEquals("""{"inApp":{"offers":true},"offersSource":"settings"}""", req.body.readUtf8())
+        assertEquals(true, m.prefs.inApp.offers)
+        assertEquals("Offers & picks on. Saved.", m.lastChange)
+        assertTrue(m.emailOn)
+
+        server.enqueue(json(prefsOffersOff))
+        m.setOffersNow(false, toast)
+        assertEquals("""{"inApp":{"offers":false},"offersSource":"settings"}""", server.takeRequest().body.readUtf8())
+        assertEquals(false, m.prefs.inApp.offers)
+        assertEquals("Offers & picks off. Saved.", m.lastChange)
+    }
+
+    @Test fun offersFailedSaveRollsBackAndToasts() = runTest {
+        server.enqueue(json(prefsOffersOff)); server.enqueue(json("""{"readReceipts":true}"""))
+        val m = YouNotificationsModel(api, root)
+        m.fetch(); server.takeRequest(); server.takeRequest()
+        server.enqueue(json(serverError, 500))
+        m.setOffersNow(true, toast)
+        assertEquals(false, m.prefs.inApp.offers)
+        assertEquals(Toast.Style.Error, toast.current?.style)
+        assertEquals("Notification settings weren't saved. Try again.", toast.current?.message)
+        assertNull(m.lastChange)
+    }
+
+    @Test fun topicAndEmailSavesNeverCarryOffers() = runTest {
+        server.enqueue(json(prefsOffersOff.replace("\"offers\":false", "\"offers\":true"))); server.enqueue(json("""{"readReceipts":true}"""))
+        val m = YouNotificationsModel(api, root)
+        m.fetch(); server.takeRequest(); server.takeRequest()
+        server.enqueue(json(prefsAllOn))
+        m.setTopicNow(YouNotifyTopic.Drops, false, toast)
+        assertEquals("""{"email":{"drops":false},"inApp":{"drops":false}}""", server.takeRequest().body.readUtf8())
+        server.enqueue(json(prefsEmailOff))
+        m.setEmailNow(false, toast)
+        assertEquals(
+            """{"email":{"drops":false,"price_drops":false,"back_in_stock":false,"brand_news":false}}""",
+            server.takeRequest().body.readUtf8(),
+        )
+    }
+
+    @Test fun offersApiFromThePrompt() = runTest {
+        server.enqueue(json(prefsOffersOff))
+        assertEquals(false, YouOffersAPI.preferences(api, root).inApp.offers)
+        assertEquals("/api/notifications/preferences?as=shopper", server.takeRequest().path)
+
+        server.enqueue(json(prefsOffersOff.replace("\"offers\":false", "\"offers\":true")))
+        assertEquals(true, YouOffersAPI.set(true, YouOffersSource.Prompt, api, root).inApp.offers)
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method)
+        assertEquals("""{"inApp":{"offers":true},"offersSource":"prompt"}""", req.body.readUtf8())
+    }
+
+    @Test fun offersCopyStatesTheRules() {
+        assertEquals("Offers & picks", YouOffersCopy.TITLE)
+        assertEquals("New from brands you follow, drops, price and stock alerts, weekly picks. Max 1 a day.", YouOffersCopy.DETAIL)
+        val footer = YouOffersCopy.FOOTER
+        assertTrue(footer.contains("Off unless you switch it on"))
+        assertTrue(footer.contains("At most 1 a day and 3 a week"))
+        assertTrue(footer.contains("nothing between 10pm and 8am"))
+        assertTrue(footer.contains("Switch it off here any time"))
+        // Offers never count as an email topic.
+        assertTrue(!YouPrefFlags(offers = true).anyOn)
+    }
+
     // MARK: Security
 
     private val securityJson = """{"method":"password","demo":false,"emailVerified":true,"hasPassword":true,

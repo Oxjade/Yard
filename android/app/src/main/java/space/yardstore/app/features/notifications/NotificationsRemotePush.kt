@@ -51,7 +51,10 @@ data class YardPushMessage(
     val body: String,
     /** Same-origin path to open on tap (`data.url`, checked); "/notifications" when missing or unsafe. */
     val href: String,
-    /** The notification kind (`data.kind`), informational (`studio.order`, `new_message`…). */
+    /**
+     * The notification kind (`data.kind`): informational (`studio.order`, `new_message`…), except
+     * `offers` (Offers & picks), which goes to its own quieter channel.
+     */
     val kind: String?,
     /** `data.scope`: "studio" for a brand push (docs/APP.md › Push for brands), null for a shopper push. */
     val scope: String? = null,
@@ -63,11 +66,19 @@ data class YardPushMessage(
     /** A brand push: its tap opens Studio (switching the brand session when needed). */
     val isStudio: Boolean get() = scope == "studio"
 
-    val channelId: String get() = YardNotificationChannels.UPDATES
+    /** Offers & picks (`data.kind == "offers"`): a promo the shopper opted into. */
+    val isOffers: Boolean get() = kind == OFFERS_KIND
+
+    /** Promos on "Offers & picks" (low importance), everything else on "Updates". */
+    val channelId: String get() = if (isOffers) YardNotificationChannels.OFFERS else YardNotificationChannels.UPDATES
+    /** The builder priority, in step with the channel (Android 8+ goes by the channel's importance). */
+    val priority: Int get() = if (isOffers) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH
     val tag: String? get() = id
 
     companion object {
         const val FALLBACK_HREF = "/notifications"
+        /** `data.kind` of an Offers & picks push (docs/APP.md › Offers & picks). */
+        const val OFFERS_KIND = "offers"
 
         /** Null when there is nothing to show (no title and no body). */
         fun from(title: String?, body: String?, data: Map<String, String>): YardPushMessage? {
@@ -181,7 +192,7 @@ object YardFirebase {
 // region Showing a push
 
 object YardPushNotifier {
-    /** Shows [message] on the "Updates" channel. Does nothing without notification permission. */
+    /** Shows [message] on its channel ("Updates", or "Offers & picks" for promos). Does nothing without notification permission. */
     fun show(context: Context, message: YardPushMessage) {
         val app = context.applicationContext
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -198,7 +209,7 @@ object YardPushNotifier {
             .setContentTitle(message.title)
             .setContentText(message.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message.body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(message.priority)
             .setAutoCancel(true)
             .setContentIntent(tapIntent(app, message))
             .build()

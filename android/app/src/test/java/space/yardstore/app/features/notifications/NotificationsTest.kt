@@ -101,7 +101,9 @@ class NotificationsTest {
         assertEquals(ShopperNotificationKind.Follow, ShopperNotificationKind.from("chart_movement"))
         assertEquals(ShopperNotificationKind.Wishlist, ShopperNotificationKind.from("back_in_stock"))
         assertEquals(ShopperNotificationKind.Account, ShopperNotificationKind.from("content_moderation"))
+        assertEquals(ShopperNotificationKind.Offers, ShopperNotificationKind.from("offers"))
         assertEquals(ShopperNotificationKind.Other, ShopperNotificationKind.from("something_new"))
+        assertEquals("Offers & picks", ShopperNotificationKind.Offers.label)
         assertEquals("Delivery", ShopperNotificationKind.Order.label)
         assertEquals("Yard", ShopperNotificationKind.Other.label)
     }
@@ -110,6 +112,8 @@ class NotificationsTest {
         assertEquals(YardNotificationChannels.DROPS, YardNotificationChannels.idFor("drop_update"))
         assertEquals(YardNotificationChannels.MESSAGES, YardNotificationChannels.idFor("new_message"))
         assertEquals(YardNotificationChannels.ORDERS, YardNotificationChannels.idFor("delivery_update"))
+        assertEquals(YardNotificationChannels.OFFERS, YardNotificationChannels.idFor("offers"))
+        assertEquals("offers", YardNotificationChannels.OFFERS)
         assertEquals(YardNotificationChannels.GENERAL, YardNotificationChannels.idFor("unknown"))
     }
 
@@ -286,6 +290,47 @@ class NotificationsTest {
         val unnamed = YardPushCenter.PrimingReason.DropReminder(null).message
         assertEquals("Turn on notifications so we can tell you the moment it drops, plus order updates and replies from brands.", unnamed)
         assertEquals(unnamed, YardPushCenter.PrimingReason.DropReminder("").message)
+        listOf(YardPushCenter.PrimingReason.Follow, YardPushCenter.PrimingReason.DropReminder(null), YardPushCenter.PrimingReason.Order).forEach {
+            assertEquals("Turn on notifications", it.acceptTitle)
+        }
+    }
+
+    // endregion
+
+    // region Offers & picks (mirrors iOS OffersPicksTests)
+
+    private val authorized = NotificationsAuthorization.Authorized
+
+    @Test fun offersPromptAfterTheSecondFollowWhenNotificationsAreAllowed() {
+        assertTrue(YardPushCenter.shouldOfferOffers(authorized, followedCount = 2, alreadyAsked = false, offersOn = false))
+        assertTrue(YardPushCenter.shouldOfferOffers(authorized, followedCount = 9, alreadyAsked = false, offersOn = false))
+        assertEquals(2, YardPushCenter.OFFERS_MIN_FOLLOWS)
+    }
+
+    @Test fun offersPromptNeverWithTheFirstFollow() {
+        assertFalse(YardPushCenter.shouldOfferOffers(authorized, followedCount = 1, alreadyAsked = false, offersOn = false))
+        assertFalse(YardPushCenter.shouldOfferOffers(authorized, followedCount = 0, alreadyAsked = false, offersOn = false))
+    }
+
+    @Test fun offersPromptOnlyWhenNotificationsAreAllowed() {
+        // Never asked: the notifications soft prompt goes first. Denied: no nagging.
+        assertFalse(YardPushCenter.shouldOfferOffers(NotificationsAuthorization.NotDetermined, 3, alreadyAsked = false, offersOn = false))
+        assertFalse(YardPushCenter.shouldOfferOffers(NotificationsAuthorization.Denied, 3, alreadyAsked = false, offersOn = false))
+    }
+
+    @Test fun offersPromptOnceEverAndNeverWhileOffersAreOn() {
+        assertFalse(YardPushCenter.shouldOfferOffers(authorized, 3, alreadyAsked = true, offersOn = false))
+        assertFalse(YardPushCenter.shouldOfferOffers(authorized, 3, alreadyAsked = false, offersOn = true))
+    }
+
+    @Test fun offersPromptCopyStatesTheRules() {
+        val offers = YardPushCenter.PrimingReason.Offers
+        assertEquals("Want offers & picks?", offers.title)
+        assertEquals(
+            "New from brands you follow, drops, price and stock alerts, weekly picks. At most 1 a day and 3 a week, never 10pm–8am Lagos time. Off unless you say yes; switch off any time in Settings.",
+            offers.message,
+        )
+        assertEquals("Yes, send them", offers.acceptTitle)
     }
 
     // endregion

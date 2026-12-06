@@ -2,6 +2,7 @@ package space.yardstore.app.features.notifications
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.LocalFireDepartment
@@ -69,9 +70,12 @@ data class NotificationsReadResult(
     val read: Boolean? = null,
 )
 
-/** Visual family of a notification, from its server `category`. */
+/**
+ * Visual family of a notification, from its server `category`. [Offers] is Offers & picks: the
+ * promotional items a shopper opted into (category "offers", docs/APP.md › Offers & picks).
+ */
 enum class ShopperNotificationKind {
-    Drop, Order, Message, Follow, Wishlist, Account, Other;
+    Drop, Order, Message, Follow, Wishlist, Account, Offers, Other;
 
     val icon: ImageVector
         get() = when (this) {
@@ -81,6 +85,7 @@ enum class ShopperNotificationKind {
             Follow -> Icons.Outlined.PersonAddAlt
             Wishlist -> Icons.Outlined.LocalOffer
             Account -> Icons.Outlined.AccountCircle
+            Offers -> Icons.Outlined.AutoAwesome
             Other -> Icons.Outlined.Notifications
         }
 
@@ -93,6 +98,7 @@ enum class ShopperNotificationKind {
             Follow -> "Following"
             Wishlist -> "Wishlist"
             Account -> "Account"
+            Offers -> "Offers & picks"
             Other -> "Yard"
         }
 
@@ -105,6 +111,7 @@ enum class ShopperNotificationKind {
             "followed_activity", "new_follower", "brand_announcement", "chart_movement" -> Follow
             "price_drop", "price_drops", "back_in_stock", "wishlist_update" -> Wishlist
             "account_status", "account", "report_update", "content_moderation" -> Account
+            "offers" -> Offers
             else -> Other
         }
     }

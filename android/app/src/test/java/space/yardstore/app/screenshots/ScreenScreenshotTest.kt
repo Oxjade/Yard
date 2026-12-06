@@ -18,11 +18,14 @@ import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.components.BackAction
 import space.yardstore.app.designsystem.components.LocalBackAction
 import space.yardstore.app.features.you.LegalView
+import space.yardstore.app.features.you.NotificationSettingsView
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import android.Manifest
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import space.yardstore.app.app.AppContainer
@@ -211,6 +214,7 @@ object YardScreens {
     val phone: List<String> by lazy { listOf(
         "home", "product", "brand", "brands", "shop", "categories", "drops", "drop-detail", "bag", "checkout",
         "order-confirmation", "order-confirmation-prompt", "order-detail", "orders", "inbox", "conversation", "you", "you-photo", "settings", "charts",
+        "notification-settings", "offers-prompt",
         "settings-details", "settings-details-nophoto", "settings-photo-uploading", "settings-photo-failed",
         "settings-photo-failed-first", "photo-crop",
         "search", "search-typing", "saved", "sign-in", "welcome", "notifications", "around", "around-list",
@@ -251,7 +255,7 @@ object YardScreens {
     val tablet = listOf("root", "home", "product", "brand", "shop", "drops", "inbox", "orders", "order-detail", "checkout", "sign-in", "charts", "terms", "sign-in-sheet", "admin-home", "studio-home")
 
     /** Screens drawn in a dialog window (sheets). */
-    val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet", "order-confirmation-prompt")
+    val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet", "order-confirmation-prompt", "offers-prompt")
 
     private const val F = "space.yardstore.app.features"
 
@@ -299,6 +303,20 @@ object YardScreens {
                 OrderConfirmationScreen("co_1", remember { OrderConfirmationModel(OrderPreviewData.checkout, OrderPreviewData.summaries) }, isPreview = true)
                 val context = LocalContext.current
                 LaunchedEffect(Unit) { YardPushCenter.offerPermission(context, YardPushCenter.PrimingReason.Order) }
+                YardPushNotifications()
+            }
+            // You › Settings › Notifications against the fake backend: the "From Yard" group with the
+            // Offers & picks switch, off by default.
+            "notification-settings" -> NotificationSettingsView()
+            // The one-time "Want offers & picks?" ask, as the root's soft-prompt host shows it after a
+            // second follow once notifications are allowed (the server says offers are still off).
+            "offers-prompt" -> {
+                NotificationSettingsView()
+                val context = LocalContext.current
+                LaunchedEffect(Unit) {
+                    shadowOf(context.applicationContext as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+                    YardPushCenter.offerOffers(context, followedCount = 2, isSignedIn = true) { false }
+                }
                 YardPushNotifications()
             }
             "order-detail" -> OrderDetailScreen("or_1", remember { OrderDetailModel(OrderPreviewData.detail, brandCity = "Lagos") }, isPreview = true)

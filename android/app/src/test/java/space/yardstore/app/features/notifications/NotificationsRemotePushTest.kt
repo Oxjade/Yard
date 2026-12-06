@@ -57,6 +57,24 @@ class NotificationsRemotePushTest {
         assertEquals("ntf_9", m.tag)
     }
 
+    @Test fun offersPushesUseTheirOwnQuieterChannel() {
+        val m = YardPushMessage.from(
+            title = "Only 2 left: Agbada Tee",
+            body = "A piece you saved is almost gone.",
+            data = mapOf("url" to "/products/agbada-tee", "kind" to "offers", "id" to "ntf_7"),
+        )!!
+        assertTrue(m.isOffers)
+        assertEquals("offers", m.channelId)
+        assertEquals(androidx.core.app.NotificationCompat.PRIORITY_LOW, m.priority)
+        assertEquals("/products/agbada-tee", m.href)
+
+        // Everything else stays on "Updates", high priority.
+        val order = YardPushMessage.from("Shipped", "On its way.", mapOf("kind" to "order_update"))!!
+        assertEquals("yard_updates", order.channelId)
+        assertEquals(androidx.core.app.NotificationCompat.PRIORITY_HIGH, order.priority)
+        assertEquals("yard_updates", YardPushMessage.from("Hi", null, emptyMap())!!.channelId)
+    }
+
     @Test fun fallsBackToDataTitleAndNotificationsList() {
         val m = YardPushMessage.from(null, null, mapOf("title" to "New reply", "body" to "Hi!", "url" to "https://evil.example/x"))!!
         assertEquals("New reply", m.title)

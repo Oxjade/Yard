@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.MarkChatRead
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -73,19 +74,28 @@ import space.yardstore.app.designsystem.yard
 // You › Settings › Notifications. Mirrors NotificationSettingsView.swift (and the website's
 // src/components/market/account/settings-view.tsx):
 //   GET/PATCH /api/notifications/preferences?as=shopper  { preferences: { email: {…}, inApp: {…} } }
-//   categories: drops, price_drops, back_in_stock, brand_news
+//   categories: drops, price_drops, back_in_stock, brand_news; inApp also has offers (Offers & picks)
 //   GET/PATCH /api/inbox/settings { readReceipts }
 // Each switch saves at once; a topic writes its email flag only while Email is on, so switching a
 // topic on never restarts email the shopper turned off. Email off stops every topic's email.
+// Offers & picks (`inApp.offers`, docs/APP.md › Offers & picks) is its own opt-in: off by default,
+// in-app and push only (no email twin), saved with `offersSource` ("settings" here, "prompt" from the
+// one-time ask in features/notifications/NotificationsPush.kt).
 
-/** One set of optional-category flags. All optional so a PATCH only sends what changed. */
+/** One set of optional-category flags. All optional so a PATCH only sends what changed (nulls are never sent). */
 @Serializable
 data class YouPrefFlags(
     val drops: Boolean? = null,
     @SerialName("price_drops") val priceDrops: Boolean? = null,
     @SerialName("back_in_stock") val backInStock: Boolean? = null,
     @SerialName("brand_news") val brandNews: Boolean? = null,
+    /** Offers & picks: in-app (and push) only, so only `inApp` has it; null (older server) reads off. */
+    val offers: Boolean? = null,
 ) {
+    /**
+     * Any of the four topics on (Email reads on while any topic still sends email). Offers & picks
+     * is not a topic and never goes by email, so it doesn't count.
+     */
     val anyOn: Boolean get() = drops == true || priceDrops == true || backInStock == true || brandNews == true
 
     /** `other`'s set flags win (iOS `merged`). */
@@ -94,6 +104,7 @@ data class YouPrefFlags(
         priceDrops = other.priceDrops ?: priceDrops,
         backInStock = other.backInStock ?: backInStock,
         brandNews = other.brandNews ?: brandNews,
+        offers = other.offers ?: offers,
     )
 }
 
@@ -108,6 +119,50 @@ internal data class YouPreferencesPatch(val email: YouPrefFlags? = null, val inA
 
 @Serializable
 internal data class YouInboxSettings(val readReceipts: Boolean = true)
+
+/**
+ * Where Offers & picks was switched on or off (`offersSource`): this screen's switch, or the
+ * one-time prompt after a follow. The server records it with the consent.
+ */
+@Serializable
+enum class YouOffersSource {
+    @SerialName("settings") Settings,
+    @SerialName("prompt") Prompt,
+}
+
+/**
+ * PATCH body for Offers & picks: `{"inApp":{"offers":true},"offersSource":"settings"}`. Only `offers`
+ * is sent, so the other switches keep their stored values.
+ */
+@Serializable
+internal data class YouOffersPatch(val inApp: YouPrefFlags, val offersSource: YouOffersSource) {
+    constructor(on: Boolean, source: YouOffersSource) : this(YouPrefFlags(offers = on), source)
+}
+
+/**
+ * The Offers & picks copy, one place for the switch and the tests. It states the server's rules
+ * (src/server/promos/rules.ts): off by default, 1 a day and 3 a week at most, quiet 22:00–08:00
+ * Africa/Lagos, and off again any time.
+ */
+object YouOffersCopy {
+    const val TITLE = "Offers & picks"
+    const val DETAIL = "New from brands you follow, drops, price and stock alerts, weekly picks. Max 1 a day."
+    const val FOOTER = "Off unless you switch it on. In Notifications and as a push, never by email. At most 1 a day and 3 a week, and nothing between 10pm and 8am (Lagos time). Switch it off here any time."
+}
+
+/**
+ * `GET`/`PATCH /api/notifications/preferences?as=shopper` for Offers & picks, shared by this screen and
+ * the one-time prompt (`YardPushCenter.offerOffers`). [root] is a URL prefix for tests ("" = the configured base URL).
+ */
+object YouOffersAPI {
+    /** The shopper's preferences (`inApp.offers` among them). */
+    suspend fun preferences(api: APIClient = APIClient.shared, root: String = ""): YouPreferences =
+        api.get<YouPreferencesResponse>("$root/api/notifications/preferences", youAsShopper).preferences
+
+    /** Switches Offers & picks on or off and returns the saved preferences. */
+    suspend fun set(on: Boolean, source: YouOffersSource, api: APIClient = APIClient.shared, root: String = ""): YouPreferences =
+        api.patch<YouPreferencesResponse>("$root/api/notifications/preferences", body = YouOffersPatch(on, source), query = youAsShopper).preferences
+}
 
 /** The topics a shopper can switch, each one server category. */
 enum class YouNotifyTopic(val title: String, val detail: String, val icon: ImageVector) {
@@ -200,6 +255,31 @@ class YouNotificationsModel(
         save(patch, before, "Email notifications ${if (value) "on" else "off"}. Saved.", toast)
     }
 
+    fun setOffers(value: Boolean, toast: ToastCenter) = viewModelScope.launch { setOffersNow(value, toast) }
+
+    /**
+     * Offers & picks: its own PATCH (`inApp.offers` + `offersSource: "settings"`), optimistic with
+     * rollback like the topics. Never touches email.
+     */
+    suspend fun setOffersNow(value: Boolean, toast: ToastCenter) {
+        val before = prefs
+        prefs = prefs.copy(inApp = prefs.inApp.merged(YouPrefFlags(offers = value)))
+        isSaving = true
+        try {
+            prefs = YouOffersAPI.set(value, YouOffersSource.Settings, api, root)
+            lastChange = "${YouOffersCopy.TITLE} ${if (value) "on" else "off"}. Saved."
+        } catch (e: CancellationException) {
+            prefs = before
+            throw e
+        } catch (e: Exception) {
+            prefs = before
+            if (e is APIError && e.isCancelled) return
+            toast.show("Notification settings weren't saved. Try again.", Toast.Style.Error)
+        } finally {
+            isSaving = false
+        }
+    }
+
     fun setReadReceipts(value: Boolean, toast: ToastCenter) = viewModelScope.launch { setReadReceiptsNow(value, toast) }
 
     suspend fun setReadReceiptsNow(value: Boolean, toast: ToastCenter) {
@@ -269,6 +349,7 @@ fun NotificationSettingsView() {
                 ) {
                     YouSettingsGroup("Tell me about") { repeat(4) { YouSkeletonRow() } }
                     YouSettingsGroup("Send them by") { YouSkeletonRow() }
+                    YouSettingsGroup("From Yard") { YouSkeletonRow() }
                 }
                 is YouNotificationsModel.Phase.Failed -> EmptyState.Error(message = phase.message) { model.fetch() }
                 YouNotificationsModel.Phase.Loaded -> NotificationSettingsLoaded(model)
@@ -350,6 +431,17 @@ private fun NotificationSettingsLoaded(model: YouNotificationsModel) {
                     runCatching { context.startActivity(intent) }
                 },
                 value = "System settings",
+            )
+        }
+
+        // Offers & picks: opt-in, off by default (the website's "From Yard" group).
+        YouSettingsGroup("From Yard", footer = YouOffersCopy.FOOTER) {
+            YouToggleRow(
+                title = YouOffersCopy.TITLE,
+                detail = YouOffersCopy.DETAIL,
+                icon = Icons.Outlined.Redeem,
+                isOn = model.prefs.inApp.offers ?: false,
+                onChange = { model.setOffers(it, toast) },
             )
         }
 

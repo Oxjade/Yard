@@ -70,6 +70,9 @@ Code: `features/notifications/NotificationsRemotePush.kt` (+ `YardPushCenter` in
   `yard_acid`, title/body from the message, tag = `data.id` (a repeat replaces it). In the foreground
   `onMessageReceived` builds it (`YardPushMessage.from` → `YardPushNotifier`); in the background the
   system shows it using the manifest defaults (same channel, icon, colour).
+  Offers & picks (`data.kind == "offers"`) go to their own channel `offers` ("Offers & picks", low
+  importance) in the foreground. In the background the payload's `channel_id` decides: the server
+  should send `"channel_id": "offers"` for promos (today it sends `yard_updates` for every push).
 - **Tap**: opens `MainActivity` with `https://<site><data.url>` and `YardPushCenter.EXTRA_HREF`; a
   background tap arrives as the launcher intent with FCM extras (`google.message_id`, `url`). Either
   way `AppLinkRouting` → `YardPushCenter.handleTap(href)` → the existing routing (orders / inbox in

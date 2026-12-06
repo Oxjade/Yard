@@ -81,6 +81,13 @@ object FakeYardBackend {
         get() = MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json")
             .setBody("""{"error":{"code":"not_found","message":"Not found."}}""")
 
+    private fun rawJson(body: String): MockResponse =
+        MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(body)
+
+    /** GET /api/notifications/preferences?as=shopper as the server sends it: Offers & picks off by default. */
+    const val PREFERENCES_JSON = """{"preferences":{"email":{"drops":true,"price_drops":true,"back_in_stock":true,"brand_news":true,"marketing":false},""" +
+        """"inApp":{"drops":true,"price_drops":true,"back_in_stock":true,"brand_news":true,"offers":false}}}"""
+
     /** Fixture products with a distinct (fake) image path each, so tiles get different "photos". */
     val products: List<Product> = PreviewFixtures.products.mapIndexed { i, p ->
         p.copy(images = p.images.map { img: ProductImage -> img.copy(src = "/media/fake-product-$i.jpg") })
@@ -162,6 +169,8 @@ object FakeYardBackend {
             path == "/api/charts" -> json(ChartsPreviewData.board)
             path == "/api/account" -> json(YouAccountResponse(account))
             path == "/api/auth/security" -> json(YouSecurity(method = "password", emailVerified = true, hasPassword = true))
+            path == "/api/notifications/preferences" -> rawJson(PREFERENCES_JSON)
+            path == "/api/inbox/settings" -> rawJson("""{"readReceipts":true}""")
             else -> notFound
         }
     }
