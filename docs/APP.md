@@ -616,6 +616,57 @@ every kind: the caps (a campaign counts toward the 1 a day and 3 a week), quiet 
 is moved out of them) and the stale rule. `url` must be a Yard path (`/…`), or the call throws.
 Re-running it with the same `dedupeKey` (e.g. `campaign:<id>`) queues nobody twice.
 
+**Admin › Push campaigns** (`/admin/campaigns`, composer `/admin/campaigns/compose?id=`) is the
+screen on top of it, built like Admin › Newsletter (docs/NEWSLETTER.md): same permission
+(`comms.newsletter`: Owner and Ads operations), list/composer/panel components, autosave with a
+`revision`, idempotency keys, confirmed counts and audit. Code: `src/lib/campaigns.ts` (limits, words,
+checks; pure), `src/server/promos/campaigns.ts` (service), `src/components/admin/campaigns/`,
+`src/app/api/admin/campaigns/`. Test: `src/server/promos/campaigns.test.ts`.
+
+- **Compose:** a title (3–50 characters), a message (3–140) and the path it opens (a Yard path, the
+  same `isSameOriginPath` check as the outbox: `https://…`, `//…` and anything without a leading `/`
+  are refused). A live lock-screen preview shows the push as it will read. The words are free text and
+  are **not** re-checked at send time like the other kinds, so the composer and the server refuse
+  prices, discounts and stock claims ("₦5,000", "20% off", "free delivery", "only 3 left", "back in
+  stock", …): a campaign can only say what stays true.
+- **Audience:** everyone with Offers & picks on, or those in one city, with the live count. The city
+  is the one weekly picks use (`picks.ts:userCities`): the ship-to city of the shopper's newest order,
+  else of their newest checkout, else the city on their account, matched against the gazetteer
+  (`src/lib/around/gazetteer.ts`) by exact name, alias or neighbourhood ("Ikeja" and "Lekki Phase 1"
+  are Lagos). A shopper whose city Yard doesn't know is in no city audience. The picker lists the
+  cities opted-in shoppers are in, with counts.
+- **Send me a test:** the push, marked `[Test]`, straight to the admin's own devices (`push_devices`
+  of their account): no outbox row, no cap, quiet hours or in-app item. A retry with the same key
+  sends nothing. Admin sessions can't register a device today (`/api/devices` takes shopper and
+  brand sessions), so it usually reports "no devices": the screen says so instead of pretending.
+- **Send now / Schedule:** both re-count the audience and refuse (409) when it no longer matches the
+  count the admin confirmed. Now queues it through `queuePromo` (`dedupeKey: campaign:<id>`,
+  `sendAfter`: now) and the 5-minute tick sends it, at most 2,000 shoppers a tick, from 08:00 Lagos
+  when it is night. Schedule (5 minutes to 60 days ahead) stores `send_at`. At night the screen warns
+  that quiet hours hold it until 08:00.
+- **Pickup:** the promo tick (`promos.tick`, `index.ts:runTick`) first queues every scheduled
+  campaign whose `send_at` has come (`sendAfter = send_at`, the audience frozen then), sends, then
+  marks campaigns `sent` once none of their rows is waiting and copies the sent, skipped and
+  skipped-by-reason numbers onto the campaign. No new job or service. A scheduled campaign more than
+  24 hours overdue (nothing ran) is cancelled (`campaign.missed`), not sent a day late.
+- **Cancel:** only a scheduled campaign, before it is queued; final. "Copy to a new draft" starts a
+  new one with the same words. Once queued, a campaign can't be stopped: the caps still apply.
+- **Statuses:** `draft` → `scheduled` → `sending` → `sent`, or `scheduled` → `cancelled`.
+- **Audit:** `campaign.created`, `campaign.deleted`, `campaign.test_sent`, `campaign.sent_now`,
+  `campaign.scheduled`, `campaign.cancelled` (admin); `campaign.queued`, `campaign.finished`,
+  `campaign.missed` (system "Push campaigns"). Meta holds the title, path, audience and counts.
+  Autosaves aren't audited (the draft records who edited it last).
+
+| Route (`comms.newsletter`) | |
+|---|---|
+| `GET/POST /api/admin/campaigns` | list (newest 200, counts by status) / new draft (empty, or with `{ title, body, url, audience, city }`) |
+| `GET/PATCH/DELETE /api/admin/campaigns/{id}` | read / autosave a draft (with `revision`) / delete a draft |
+| `POST …/{id}/test` `{ idempotencyKey }` | test to me (10/h) → `{ devices, delivered, created }` |
+| `POST …/{id}/send` `{ when: "now"\|"later", at?, expectedCount, confirmed: { audience, city }, idempotencyKey }` | send now or schedule (20/h) |
+| `POST …/{id}/cancel` | cancel a scheduled campaign |
+| `GET /api/admin/campaigns/audience?audience=opted_in\|city&city=<slug>` | `{ count }` now |
+| `GET /api/admin/campaigns/cities` | `{ cities: [{ slug, name, count }], total }` |
+
 ### Data
 
 `promo_pushes (id, user_id, kind, dedupe_key, title, body, url, subject jsonb, created_at,
@@ -623,6 +674,16 @@ send_after, expires_at, sent_at, skipped_at, skipped_reason)`, unique `(user_id,
 `subject` holds what the send-time re-check reads (ids, windows), never copy. Skip reasons:
 `stale`, `opted_out`, `account`, `cap_24h`, `cap_7d`, `no_longer_true`. Account erasure deletes
 a shopper's rows (`promos` erasure hook), and their preferences go with the email module's hook.
+
+`promo_campaigns` (migration `0048_promo_campaigns`): `id, status, title, body, url, audience
+(opted_in | city), city (gazetteer slug), revision, send_at, send_key, confirmed_count, test_key,
+queued_count, queued_at, finished_at, cancelled_at, sent_count, skipped_count, skipped_reasons,
+created_by, updated_by (+ names), sent_by_name, created_at, updated_at`. Checks keep `send_at` set
+exactly when not a draft and `queued_count` set exactly when sending or sent.
+
+**Retention:** the daily job (`promos.daily`, once between 03:00 and 06:00 Lagos) deletes
+`promo_pushes` rows more than 90 days old that were sent or skipped (`outbox.ts:purgeOldPromos`, 5,000
+a statement), never one still waiting. A finished campaign keeps its numbers on `promo_campaigns`.
 
 ## Live Activity push (iOS)
 

@@ -1,5 +1,5 @@
 import "server-only"
-import { and, asc, eq, gt, inArray, isNull, lte, ne, notInArray, sql, type AnyColumn, type SQL } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, notInArray, or, sql, type AnyColumn, type SQL } from "drizzle-orm"
 import { isSameOriginPath, type NotificationDto } from "@/lib/api/contracts/notifications"
 import { afterCommit, db, withTx } from "../db"
 import { notifications, users } from "../db/schema"
@@ -281,4 +281,34 @@ export async function runPromoTick(opts: { now?: Date; push?: PromoPushSender; r
   }
   if (out.sent || Object.keys(out.skipped).length) log.info(`[yard] promos: sent ${out.sent}, skipped ${JSON.stringify(out.skipped)}, waiting ${out.waiting}`)
   return out
+}
+
+/* ---------- Retention ---------- */
+
+/** How long sent and skipped promo rows are kept: well past every window the rules and kinds read (7 days for the caps, 30 for come back). */
+export const PROMO_RETENTION_DAYS = 90
+const PURGE_BATCH = 5000
+const PURGE_ROUNDS = 20
+
+/**
+ * Deletes promo_pushes rows created more than PROMO_RETENTION_DAYS ago that were sent or skipped
+ * (a row still waiting is never touched). Daily, from runDailyPromos; batches of 5,000 on the
+ * created_at index, at most 100,000 a run (the rest go the next night). The in-app notifications a
+ * sent promo wrote are not touched, and a campaign's numbers were copied onto it when it finished.
+ */
+export async function purgeOldPromos(now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - PROMO_RETENTION_DAYS * 86_400_000)
+  const d = await db()
+  let purged = 0
+  for (let round = 0; round < PURGE_ROUNDS; round++) {
+    const old = d
+      .select({ id: promoPushes.id })
+      .from(promoPushes)
+      .where(and(lt(promoPushes.createdAt, cutoff), or(isNotNull(promoPushes.sentAt), isNotNull(promoPushes.skippedReason))))
+      .limit(PURGE_BATCH)
+    const gone = await d.delete(promoPushes).where(inArray(promoPushes.id, old)).returning({ id: promoPushes.id })
+    purged += gone.length
+    if (gone.length < PURGE_BATCH) break
+  }
+  return purged
 }

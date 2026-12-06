@@ -13,6 +13,8 @@ describe("Control Center sections by role", () => {
     assert.equal(adminSectionAllowed("/admin/support", "ads_ops"), false)
     assert.equal(adminSectionAllowed("/admin/newsletter/compose", "ads_ops"), true)
     assert.equal(adminSectionAllowed("/admin/newsletter", "finance"), false)
+    assert.equal(adminSectionAllowed("/admin/campaigns/compose", "ads_ops"), true)
+    assert.equal(adminSectionAllowed("/admin/campaigns", "support"), false)
     assert.equal(adminSectionAllowed("/admin/health", "support"), false)
   })
   it("unlisted sections are open to every admin role (their APIs check each permission)", () => {

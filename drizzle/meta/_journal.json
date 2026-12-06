@@ -337,6 +337,13 @@
       "when": 1796512140253,
       "tag": "0047_offers_promo_pushes",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796515065395,
+      "tag": "0048_promo_campaigns",
+      "breakpoints": true
     }
   ]
 }

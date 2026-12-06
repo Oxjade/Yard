@@ -4,8 +4,9 @@ import type { Executor } from "../db"
 import { promoPushes } from "../db/schema/engagement"
 import { log } from "../log"
 import { yard } from "../state"
+import { finishCampaigns, startDueCampaigns } from "./campaigns"
 import { queueCartReminders, queueComeBack, queueNewFromFollows, queueWeeklyPicks, recheck } from "./kinds"
-import { runPromoTick } from "./outbox"
+import { purgeOldPromos, runPromoTick, type PromoPushSender } from "./outbox"
 import { inLocalWindow, localDate } from "./rules"
 
 /**
@@ -13,14 +14,17 @@ import { inLocalWindow, localDate } from "./rules"
  * `offers` preference, off by default). docs/APP.md "Offers & picks" has the rules and the kinds.
  *
  * - rules.ts: the delivery rules (opt-in, caps, quiet hours, stale), pure.
- * - outbox.ts: the promo_pushes outbox, queuePromo() for admin campaigns, and the 5-minute tick.
+ * - outbox.ts: the promo_pushes outbox, queuePromo() for admin campaigns, the 5-minute tick and
+ *   the 90-day purge.
+ * - campaigns.ts: Admin › Push campaigns (drafts, test, send now or later, cancel) on top of queuePromo.
  * - kinds.ts: who gets each of the seven kinds, and the re-check right before sending.
  * - hooks.ts: the event-driven kinds (drop scheduled, stock fell, charts closed).
  * - picks.ts: the weekly picks count (the seam the For You ranking replaces).
  */
 export const IMPL: string = "PROMOS-v1-2026-12-05"
 
-export { PROMO_CATEGORY, queuePromo, runPromoTick } from "./outbox"
+export { PROMO_CATEGORY, PROMO_RETENTION_DAYS, purgeOldPromos, queuePromo, runPromoTick } from "./outbox"
+export { cancelCampaign, campaignAudienceCount, campaignCities, createCampaign, deleteCampaign, finishCampaigns, getCampaign, listCampaigns, sendCampaign, startDueCampaigns, testCampaign, updateCampaign } from "./campaigns"
 export { queueCartReminders, queueChartPromos, queueComeBack, queueDropAnnounced, queueNewFromFollows, queueSavedLowStock, queueWeeklyPicks, recheck } from "./kinds"
 
 /** Africa/Lagos weekday numbers (rules.localParts: 0 = Sunday). */
@@ -41,6 +45,8 @@ const DAILY: DailyJob[] = [
   { name: "weekly_picks", due: (now) => inLocalWindow(now, 18, 21, FRIDAY), run: queueWeeklyPicks },
   { name: "new_from_follows", due: (now) => inLocalWindow(now, 18, 21), run: queueNewFromFollows },
   { name: "come_back", due: (now) => inLocalWindow(now, 12, 15), run: queueComeBack },
+  // Retention: sent and skipped promo rows older than 90 days, at night.
+  { name: "purge", due: (now) => inLocalWindow(now, 3, 6), run: purgeOldPromos },
 ]
 
 export async function runDailyPromos(now = new Date()): Promise<Record<string, number>> {
@@ -57,15 +63,36 @@ export async function runDailyPromos(now = new Date()): Promise<Record<string, n
       log.error(`[yard] promos: ${job.name} failed`, e)
     }
   }
-  if (Object.keys(ran).length) log.info(`[yard] promos: queued ${JSON.stringify(ran)}`)
+  if (Object.keys(ran).length) log.info(`[yard] promos: daily ${JSON.stringify(ran)}`)
   return ran
+}
+
+/** One campaign step of the tick; a failure is logged and never stops the sends. */
+async function campaignStep(name: string, run: () => Promise<unknown>) {
+  try {
+    await run()
+  } catch (e) {
+    log.error(`[yard] promos: campaigns ${name} failed`, e)
+  }
+}
+
+/**
+ * The 5-minute tick: queues admin campaigns whose scheduled time has come (so they go out in this
+ * same tick), sends what is due under the rules, then marks campaigns with nothing left waiting as
+ * sent. With nothing scheduled or sending, the campaign steps are one indexed query each.
+ */
+export async function runTick(opts: { now?: Date; push?: PromoPushSender } = {}) {
+  await campaignStep("start", () => startDueCampaigns(opts.now))
+  const out = await runPromoTick({ now: opts.now, push: opts.push, recheck })
+  await campaignStep("finish", () => finishCampaigns(opts.now))
+  return out
 }
 
 /** Scheduler jobs, resolved afresh on every tick (schedulers.ts). */
 export const jobs = {
-  /** Every 5 minutes: sends what is due under the rules. */
-  tick: () => runPromoTick({ recheck }),
-  /** Every 10 minutes: the daily kinds inside their Lagos windows. */
+  /** Every 5 minutes: due campaigns into the outbox, then sends what is due under the rules. */
+  tick: () => runTick(),
+  /** Every 10 minutes: the daily kinds inside their Lagos windows, and the nightly purge. */
   daily: () => runDailyPromos(),
   /** Hourly: carts left 24–48 hours ago. */
   cartReminders: () => queueCartReminders(),

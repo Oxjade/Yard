@@ -158,10 +158,11 @@ export function startSchedulers() {
   every(1 * MIN, MIN, () => runFeatureJob("email", "deliver"))
   every(1 * MIN, MIN, () => runFeatureJob("drops", "tick"))
   every(19 * MIN, HOUR, () => runFeatureJob("follows", "watchPrices"))
-  // Offers & picks (src/server/promos): the tick sends what is due under the rules (opt-in, caps,
-  // quiet hours 22:00–08:00 Lagos); the daily kinds run once inside their Lagos windows (18:00
-  // new from follows and Friday weekly picks, 12:00 come back); cart reminders hourly. All of it
-  // reads Yard's own database.
+  // Offers & picks (src/server/promos): the tick queues admin push campaigns whose scheduled time
+  // has come (Admin › Push campaigns), then sends what is due under the rules (opt-in, caps, quiet
+  // hours 22:00–08:00 Lagos); the daily kinds run once inside their Lagos windows (18:00 new from
+  // follows and Friday weekly picks, 12:00 come back, 03:00 the 90-day purge); cart reminders
+  // hourly. All of it reads Yard's own database.
   every(3 * MIN, 5 * MIN, () => runFeatureJob("promos", "tick"))
   every(7 * MIN, 10 * MIN, () => runFeatureJob("promos", "daily"))
   every(31 * MIN, HOUR, () => runFeatureJob("promos", "cartReminders"))

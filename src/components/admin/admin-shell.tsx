@@ -15,6 +15,7 @@ import {
   ShoppingCartIcon,
   UsersIcon,
   BellIcon,
+  BellRingingIcon,
   ListChecksIcon,
   ReceiptIcon,
   UserIcon,
@@ -275,6 +276,7 @@ const search: ShellSearch = {
     { label: "Abuse", href: "/admin/users?tab=abuse", icon: ProhibitIcon, hint: "Marketplace" },
     { label: "Support queue", href: "/admin/support", icon: LifebuoyIcon, hint: "Marketplace" },
     { label: "Newsletter", href: "/admin/newsletter", icon: EnvelopeSimpleIcon, hint: "Marketplace" },
+    { label: "Push campaigns", href: "/admin/campaigns", icon: BellRingingIcon, hint: "Marketplace" },
     { label: "Product suggestions", href: "/admin/products/suggestions", icon: SparkleIcon, hint: "Marketplace" },
     { label: "Add product for brand", href: "/admin/products/suggestions/new", icon: SparkleIcon, hint: "Marketplace" },
     { label: "Notifications", href: "/admin/notifications", icon: BellIcon },
@@ -411,6 +413,7 @@ function AdminWorkspace({ children }: { children: React.ReactNode }) {
         ...when(sees("shipping.view"), { href: "/admin/delivery", label: "Delivery", icon: TruckIcon, badge: q(c?.delivery), badgeLabel: "open issues", tone: "attention" }),
         ...when(sees("support.manage"), { href: "/admin/support", label: "Support", icon: LifebuoyIcon, badge: q(c?.support), badgeLabel: "unread", tone: "attention" }),
         ...when(sees("comms.newsletter"), { href: "/admin/newsletter", label: "Newsletter", icon: EnvelopeSimpleIcon }),
+        ...when(sees("comms.newsletter"), { href: "/admin/campaigns", label: "Push campaigns", icon: BellRingingIcon }),
       ],
     },
     {

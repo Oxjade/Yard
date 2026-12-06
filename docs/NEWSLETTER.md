@@ -169,3 +169,12 @@ heading, "Hey {first name},", the message, the image, the button, and the footer
 because you said yes to news and offers from Yard." + Unsubscribe / manage notifications (marketing),
 or "You're getting this service notice because you have a Yard account. We only send these for
 important changes to Yard, even when marketing emails are off." (service).
+
+## Push campaigns
+
+Admin › Push campaigns (`/admin/campaigns`, next to Newsletter in the sidebar) is the push
+counterpart: one title, message and Yard path, sent to shoppers with Offers & picks on (everyone, or
+one city) through the promo outbox and its rules (1 a day, 3 a week, no pushes 22:00–08:00 Lagos).
+It uses the same permission (`comms.newsletter`), the same screen pattern (list, composer with
+autosave and revision, panel), the same idempotency keys and confirmed counts, and its own audit
+actions (`campaign.*`). Details: docs/APP.md › Offers & picks › Admin campaigns.

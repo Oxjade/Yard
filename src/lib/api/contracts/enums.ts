@@ -155,3 +155,11 @@ export const PROMO_KINDS = ["new_from_follows", "drop_announced", "saved_low_sto
  * 1 promo in 24 h or 3 in 7 days), no_longer_true (the claim it makes was re-checked and isn't true).
  */
 export const PROMO_SKIP_REASONS = ["stale", "opted_out", "account", "cap_24h", "cap_7d", "no_longer_true"] as const
+/**
+ * Admin › Push campaigns (src/server/promos/campaigns.ts): draft → scheduled → sending (queued into
+ * promo_pushes, the tick working through it) → sent (every row sent or skipped). Only a scheduled
+ * campaign can be cancelled: once it is queued it is in the outbox.
+ */
+export const PROMO_CAMPAIGN_STATUSES = ["draft", "scheduled", "sending", "sent", "cancelled"] as const
+/** Who a push campaign goes to: every shopper with Offers & picks on, or those of them in one city. */
+export const PROMO_CAMPAIGN_AUDIENCES = ["opted_in", "city"] as const

@@ -1,5 +1,5 @@
 import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core"
-import { OFFERS_CONSENT_SOURCES, PROMO_KINDS, PROMO_SKIP_REASONS } from "../../../lib/api/contracts/enums"
+import { OFFERS_CONSENT_SOURCES, PROMO_CAMPAIGN_AUDIENCES, PROMO_CAMPAIGN_STATUSES, PROMO_KINDS, PROMO_SKIP_REASONS } from "../../../lib/api/contracts/enums"
 import { brands } from "./brands"
 import { orderRefs } from "./orders"
 import { oneOf, raw, tsvector, tz } from "./columns"
@@ -150,12 +150,77 @@ export const promoPushes = pgTable(
     index("promo_pushes_due_ix").on(t.sendAfter).where(raw("sent_at is null and skipped_reason is null")),
     index("promo_pushes_user_sent_ix").on(t.userId, t.sentAt).where(raw("sent_at is not null")),
     index("promo_pushes_user_kind_ix").on(t.userId, t.kind, t.createdAt.desc()),
+    // A campaign's rows (dedupe key `campaign:<id>`): its counts and the finish check.
+    index("promo_pushes_campaign_ix").on(t.dedupeKey).where(raw("kind = 'campaign'")),
+    // The daily 90-day purge (runDailyPromos › purge).
+    index("promo_pushes_created_ix").on(t.createdAt),
     oneOf("promo_pushes_kind_ck", "kind", PROMO_KINDS),
     oneOf("promo_pushes_skipped_reason_ck", "skipped_reason", PROMO_SKIP_REASONS),
     check("promo_pushes_skipped_ck", raw("(skipped_reason is null) = (skipped_at is null)")),
     check("promo_pushes_done_ck", raw("sent_at is null or skipped_reason is null")),
     check("promo_pushes_url_ck", raw("url like '/%' and url not like '//%' and length(url) <= 500")),
     check("promo_pushes_text_len_ck", raw("length(title) between 1 and 160 and length(body) <= 300 and length(dedupe_key) between 1 and 200")),
+  ],
+)
+
+/**
+ * Admin › Push campaigns (src/server/promos/campaigns.ts, docs/APP.md › Admin campaigns): one push
+ * an admin writes for shoppers with Offers & picks on (everyone opted in, or those in one city).
+ * A draft is autosaved (`revision`); Send now, or the 5-minute promo tick once `send_at` has come,
+ * freezes the audience and queues it into promo_pushes through queuePromo (dedupe key
+ * `campaign:<id>`: at most once per shopper, however often it runs). From then on the outbox's
+ * rules decide who gets it and when. Only a scheduled campaign can be cancelled. `sent_count`,
+ * `skipped_count` and `skipped_reasons` are copied from the outbox when it finishes, so its numbers
+ * outlive the outbox's 90-day purge.
+ */
+export const promoCampaigns = pgTable(
+  "promo_campaigns",
+  {
+    id: text("id").primaryKey(),
+    status: text("status").notNull().default("draft"),
+    title: text("title").notNull().default(""),
+    body: text("body").notNull().default(""),
+    /** A same-origin path the push opens (the outbox refuses anything else). */
+    url: text("url").notNull().default("/"),
+    audience: text("audience").notNull().default("opted_in"),
+    /** A gazetteer city slug (src/lib/around/gazetteer.ts), for audience 'city'. */
+    city: text("city"),
+    /** Bumped by every save; a stale autosave (another tab) is refused. */
+    revision: integer("revision").notNull().default(1),
+    /** When it goes out: the time it was scheduled for, or when Send now queued it. */
+    sendAt: tz("send_at"),
+    /** The key of the Send request, so a retried Send changes nothing. */
+    sendKey: text("send_key"),
+    /** The count the admin confirmed. */
+    confirmedCount: integer("confirmed_count"),
+    /** The key of the last test push, so a retried "Send me a test" doesn't push twice. */
+    testKey: text("test_key"),
+    /** Rows queuePromo created when it was queued (shoppers still opted in at that moment). */
+    queuedCount: integer("queued_count"),
+    queuedAt: tz("queued_at"),
+    finishedAt: tz("finished_at"),
+    cancelledAt: tz("cancelled_at"),
+    sentCount: integer("sent_count"),
+    skippedCount: integer("skipped_count"),
+    skippedReasons: jsonb("skipped_reasons").$type<Partial<Record<string, number>>>(),
+    createdBy: text("created_by").references(() => users.id),
+    createdByName: text("created_by_name"),
+    updatedBy: text("updated_by").references(() => users.id),
+    updatedByName: text("updated_by_name"),
+    sentByName: text("sent_by_name"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    updatedAt: tz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    // The tick's two reads: scheduled ones that are due, and sending ones to finish.
+    index("promo_campaigns_status_ix").on(t.status, t.sendAt),
+    index("promo_campaigns_updated_ix").on(t.updatedAt.desc()),
+    oneOf("promo_campaigns_status_ck", "status", PROMO_CAMPAIGN_STATUSES),
+    oneOf("promo_campaigns_audience_ck", "audience", PROMO_CAMPAIGN_AUDIENCES),
+    check("promo_campaigns_text_len_ck", raw("length(title) <= 50 and length(body) <= 140 and length(url) <= 500")),
+    // Queued exactly when it is (or was) in the outbox; a time once it left draft.
+    check("promo_campaigns_queued_ck", raw("(status in ('sending', 'sent')) = (queued_count is not null)")),
+    check("promo_campaigns_send_at_ck", raw("(status = 'draft') = (send_at is null)")),
   ],
 )
 
