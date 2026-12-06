@@ -263,6 +263,17 @@ export type ListOffer = { priceMinor: number; currency: string; availability?: A
 
 export type ListEntry = { name: string; path: string; image?: string | null; offer?: ListOffer | null }
 
+/** A FAQPage of questions the page itself shows, word for word (Google: the answers must be visible on the page). */
+export function faqPageJsonLd(base: string, path: string, items: readonly { question: string; answer: string }[]): JsonLdNode | null {
+  if (!items.length) return null
+  return {
+    "@type": "FAQPage",
+    "@id": `${absoluteUrl(base, path)}#faq`,
+    url: absoluteUrl(base, path),
+    mainEntity: items.map((f) => ({ "@type": "Question", name: f.question, acceptedAnswer: { "@type": "Answer", text: f.answer } })),
+  }
+}
+
 /**
  * An ItemList of links (the summary-page pattern: each entry is a URL on Yard). An entry with an
  * offer (a brand's products) nests the Product itself, with the same @id as its own page's Product,

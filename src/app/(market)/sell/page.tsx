@@ -1,15 +1,19 @@
 import type { Metadata } from "next"
 import Image from "next/image"
 import Link from "next/link"
+import { JsonLd } from "@/components/seo/json-ld"
 import { Button } from "@/components/ui/button"
 import { site } from "@/config/site"
 import { commissionTerms } from "@/lib/commission"
+import { faqPageJsonLd } from "@/lib/seo/json-ld"
 import { metaDescription } from "@/lib/seo/meta"
+import { sellFaq } from "@/lib/seo/sell-faq"
+import { publicOrigin } from "@/lib/seo/url"
 import { sitePhotos } from "@/lib/site-images"
 
 export const metadata: Metadata = {
-  title: `Sell on ${site.name}`,
-  description: metaDescription(`Sell anything on ${site.name}, Nigeria's marketplace: open your brand's or store's storefront. Commission: ${commissionTerms} on completed sales.`),
+  title: `Sell your brand online in Nigeria`,
+  description: metaDescription(`Open your brand's or store's online storefront on ${site.name}, Nigeria's marketplace for independent brands and trusted stores. Free to open; commission ${commissionTerms} on completed sales.`),
   alternates: { canonical: "/sell" },
 }
 
@@ -28,6 +32,8 @@ const steps = [
   { title: "List your pieces", body: "Add products with photos, options and stock, or plan your first drop." },
   { title: "Sell and get paid", body: "Fulfil orders from Brand Studio and receive your payouts." },
 ]
+
+const faq = sellFaq(site.name)
 
 const photos = [sitePhotos.adeewaGreen, sitePhotos.greatnessWheelie, sitePhotos.saveYourSolBlack]
 
@@ -86,6 +92,18 @@ export default function SellPage() {
         </ol>
       </section>
 
+      <section className="mt-20" aria-labelledby="sell-faq">
+        <h2 id="sell-faq" className="font-display text-display-sm text-ink">Questions brands ask</h2>
+        <ul className="mt-8 grid min-w-0 gap-3 md:grid-cols-2">
+          {faq.map((f) => (
+            <li key={f.question} className="min-w-0 rounded-lg border border-line-soft bg-card p-5">
+              <h3 className="text-base text-ink">{f.question}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-pretty text-ink-2">{f.answer}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section className="mt-20 flex min-w-0 flex-col items-start gap-5 rounded-lg border border-line-soft bg-card p-6 md:flex-row md:items-center md:justify-between md:p-8">
         <div className="min-w-0">
           <p className="text-lg text-ink">Ready to open your storefront?</p>
@@ -97,6 +115,7 @@ export default function SellPage() {
           <Link href="/studio/onboarding">Apply to sell</Link>
         </Button>
       </section>
+      <JsonLd nodes={[faqPageJsonLd(publicOrigin(), "/sell", faq)]} />
     </div>
   )
 }

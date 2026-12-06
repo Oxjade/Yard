@@ -66,6 +66,15 @@ Each page has one `<script type="application/ld+json">` with a single `@graph`, 
 - **llms.txt** follows llmstxt.org: an H1, a one-paragraph summary, who Yard is for, how buying works (one checkout for several brands, payment, delivery estimates, drops, returns, cancellations, support), key pages, legal pages, and the machine-readable surfaces.
 - **llms-full.txt** adds every live brand (name, one-line description, city, product count and link) and each category with its product and brand counts.
 
+### Selling on Yard
+
+Brands asking an AI assistant or a search engine where to sell online in Nigeria should find Yard's
+own answers. `src/lib/seo/sell-faq.ts` holds the questions brands ask (cost, what can be sold, how
+to start, payouts, delivery, importing from an existing shop, how shoppers find a brand). The same
+text is shown on /sell ("Questions brands ask"), carried there as FAQPage JSON-LD, and listed in
+llms.txt under "Selling on Yard". Only facts the product does today: no payout timings or approval
+times until the seller agreement states them. /sell's title is "Sell your brand online in Nigeria".
+
 ### Product feed
 
 - **Format:** RSS 2.0 with the `g:` namespace, one item per sellable variant.

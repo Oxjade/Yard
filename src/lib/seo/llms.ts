@@ -8,6 +8,7 @@
  */
 import { countries } from "../../config/markets"
 import { yardPolicies } from "./policies"
+import { sellFaq } from "./sell-faq"
 import { absoluteUrl, plainText } from "./url"
 
 export type LlmsCategory = { slug: string; name: string; description: string; productCount: number; brandCount: number }
@@ -112,6 +113,12 @@ export function llmsTxt(input: LlmsInput, full = false): string {
     `- Returns: eligible items can be returned within ${r.days} days of delivery for orders delivered in ${r.countryName} (some brands allow longer). Refunds go back to the original payment method within ${r.refundDays[0]} to ${r.refundDays[1]} business days of approval. Orders delivered outside ${r.countryName} are final sale. Damaged, faulty or wrong items: report within ${yardPolicies.damagedReportHours} hours of delivery for a replacement or full refund.`,
     `- Cancellations: free until the brand dispatches the order.`,
     `- Help: message ${name} Support from the site, or email ${yardPolicies.supportEmail}. Replies within ${yardPolicies.supportReplyBusinessDays} business days.`,
+    "",
+    `## Selling on ${name} (for brands and stores)`,
+    "",
+    `${name} is a marketplace where new and independent brands and stores, Nigeria first, open a storefront and sell online without building their own shop. Apply at ${absoluteUrl(base, "/sell")}.`,
+    "",
+    ...sellFaq(name).map((f) => `- ${f.question} ${f.answer}`),
     "",
     `## Key pages`,
     "",
