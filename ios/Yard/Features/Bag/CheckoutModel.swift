@@ -159,19 +159,34 @@ final class CheckoutModel {
     }
 
     func option(for brandId: String) -> BagQuoteOption? {
-        quote(for: brandId)?.option(for: choices[brandId])
+        quote(for: brandId)?.option(for: choiceKey(for: brandId))
     }
 
-    /// A shopper's own pick for one brand: "Set all" lets go of Cheapest / Fastest.
+    /// The option key a brand is priced with: the shopper's own pick for it, else (2+ brands) the
+    /// order-level Standard / Express pick, else nil (the quote's default).
+    func choiceKey(for brandId: String) -> String? {
+        if let picked = choices[brandId] { return picked }
+        guard let cart, cart.groups.count >= 2, let q = quote(for: brandId), !q.unavailable else { return nil }
+        return DeliveryPlan.pick(orderDelivery, from: q.options)?.optionKey
+    }
+
+    /// A shopper's own pick for one brand ("Choose per brand").
     func choose(_ key: String, for brandId: String) {
         choices[brandId] = key
-        deliveryPreference = nil
     }
 
-    // MARK: Delivery plan (DeliveryPlan.swift)
+    // MARK: Delivery for the whole order (2+ brands, DeliveryPlan.swift)
 
-    /// The last "Set all" the shopper tapped (nil after a per-brand change).
-    private(set) var deliveryPreference: DeliveryPlan.Preference?
+    /// The order-level choice the brands follow unless picked per brand: Standard by default.
+    private(set) var orderDelivery: DeliveryPlan.Preference = .cheapest
+    /// "Choose per brand" is open (collapsed by default).
+    var perBrandOpen: Bool = false
+
+    /// Standard / Express for every brand: per-brand picks are let go.
+    func chooseOrderDelivery(_ preference: DeliveryPlan.Preference) {
+        orderDelivery = preference
+        choices = [:]
+    }
 
     /// Every brand's parcel with what the checkout prices for it now.
     var deliveryBrands: [DeliveryPlan.Brand] {
@@ -185,24 +200,25 @@ final class CheckoutModel {
                 brandId: g.brandId,
                 name: brandName(for: g),
                 options: blocked ? [] : (q?.options ?? []),
-                chosen: blocked ? nil : q?.option(for: choices[g.brandId]),
+                chosen: blocked ? nil : q?.option(for: choiceKey(for: g.brandId)),
                 fromCity: from
             )
         }
     }
 
-    /// The "Set all" segment that is on: the one tapped last, while the choices still match it.
-    var deliverySetAll: DeliveryPlan.Preference? {
-        guard let p = deliveryPreference, DeliveryPlan.matches(p, brands: deliveryBrands) else { return nil }
-        return p
-    }
-
-    /// Cheapest / Fastest for every brand that has a parcel option (pickup and unavailable never).
-    func setAllDelivery(_ preference: DeliveryPlan.Preference) {
-        var next = choices
-        for (brandId, key) in DeliveryPlan.choices(preference, for: deliveryBrands) { next[brandId] = key }
-        choices = next
-        deliveryPreference = preference
+    /// A brand whose own block shows even while "Choose per brand" is closed: the courier is
+    /// waiting / asking / failed, it doesn't ship here, or the courier left only store pickup.
+    func deliveryNeedsAttention(_ brandId: String) -> Bool {
+        switch courierState(for: brandId) {
+        case .waitingForAddress, .loading, .failed:
+            return true
+        case .notCourier, .ready:
+            break
+        }
+        guard let q = quote(for: brandId) else { return true }
+        if q.unavailable || option(for: brandId) == nil { return true }
+        if q.courierAtCheckout, let reason = q.reason, !reason.isEmpty { return true }
+        return false
     }
 
     /// Where a courier brand's prices are (the same for every courier brand in the bag).
@@ -220,7 +236,7 @@ final class CheckoutModel {
         guard let cart, !cart.groups.isEmpty else { return nil }
         var sum = 0
         for g in cart.groups {
-            guard let q = quote(for: g.brandId), !q.unavailable, let o = q.option(for: choices[g.brandId]) else { return nil }
+            guard let q = quote(for: g.brandId), !q.unavailable, let o = q.option(for: choiceKey(for: g.brandId)) else { return nil }
             sum += o.chargedMinor
         }
         return sum
@@ -270,7 +286,7 @@ final class CheckoutModel {
                 break
             }
             guard let q = quote(for: g.brandId) else { return "Shipping isn't ready for every brand yet." }
-            if q.unavailable || q.option(for: choices[g.brandId]) == nil {
+            if q.unavailable || q.option(for: choiceKey(for: g.brandId)) == nil {
                 if q.courierAtCheckout {
                     return "\(brand) ships by courier. \(q.reason ?? "Its courier price isn't ready yet.")"
                 }

@@ -1,23 +1,27 @@
 package space.yardstore.app.features.bag
 
 import space.yardstore.app.core.models.YardDate
-import java.time.format.DateTimeFormatter
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
  * The checkout's multi-brand delivery logic, kept pure (no state, no network) so it is tested on its
  * own (`DeliveryPlanTest`, mirroring iOS `DeliveryPlanTests`). Mirrors `DeliveryPlan.swift`:
  *
- * - "Set all": the Cheapest / Fastest option per brand (never store pickup, never an unavailable
- *   option), shown only when 2+ brands have 2+ delivery options to choose from.
- * - "Your parcels": the chosen options in arrival order, "arrives first" / "arrives last", and the
- *   "Everything arrives between …" line over the priced, dated parcel options.
+ * - One delivery choice for the whole order: **Standard** (each brand's cheapest parcel option, a tie
+ *   going to the faster) or **Express** (each brand's fastest, a tie going to the cheaper; only when it
+ *   differs), or **Custom** once the shopper chose per brand. Never store pickup, never an unavailable option.
+ * - "Your parcels": each brand's chosen option in arrival order, "arrives first" / "arrives last".
  *
  * Arrival dates are the quote's calendar days ("2026-12-09"), which compare as strings.
  */
 object DeliveryPlan {
-    enum class Preference(val title: String) { Cheapest("Cheapest"), Fastest("Fastest") }
+    /** An order-level delivery choice: each brand's cheapest (Standard) or fastest (Express) option. */
+    enum class Preference(val title: String) { Cheapest("Standard"), Fastest("Express") }
+
+    /** What the order's delivery is now ([Custom]: chosen per brand, neither Standard nor Express). */
+    enum class Selection { Standard, Express, Custom }
 
     /** One brand's parcel: what the quote offers and what the checkout prices for it now. */
     data class Brand(
@@ -29,16 +33,9 @@ object DeliveryPlan {
         val chosen: BagQuoteOption?,
         /** The city the parcel ships from, when the server says. */
         val fromCity: String? = null,
-    ) {
-        /** Available parcel options (store pickup is never auto-selected). */
-        val deliveryOptions: List<BagQuoteOption> get() = options.filter { it.available && it.service != "pickup" }
-    }
+    )
 
-    // region Set all
-
-    /** "Set all" shows when 2+ brands each have 2+ delivery options. */
-    fun showsSetAll(brands: List<Brand>): Boolean =
-        brands.size >= 2 && brands.count { it.deliveryOptions.size >= 2 } >= 2
+    // region Picking
 
     /** The option [preference] picks among one brand's options (null: no parcel option to pick). */
     fun pick(preference: Preference, options: List<BagQuoteOption>): BagQuoteOption? {
@@ -48,7 +45,7 @@ object DeliveryPlan {
         return best
     }
 
-    /** brandId → option key for every brand [preference] can set (other brands keep their choice). */
+    /** brandId → option key for every brand [preference] can set. */
     fun choices(preference: Preference, brands: List<Brand>): Map<String, String> {
         val out = linkedMapOf<String, String>()
         for (b in brands) pick(preference, b.options)?.let { out[b.brandId] = it.optionKey }
@@ -66,16 +63,62 @@ object DeliveryPlan {
         return any
     }
 
-    /** What delivery would cost with [preference] minus what it costs now (null until every brand is priced). */
-    fun difference(preference: Preference, brands: List<Brand>): Int? {
-        var now = 0
-        var then = 0
-        for (b in brands) {
-            val chosen = b.chosen ?: return null
-            now += chosen.chargedMinor
-            then += (pick(preference, b.options) ?: chosen).chargedMinor
+    /** Express is offered when it changes at least one brand's option. */
+    fun offersExpress(brands: List<Brand>): Boolean = choices(Preference.Fastest, brands) != choices(Preference.Cheapest, brands)
+
+    /** Standard / Express / Custom for the current choices (Standard while nothing can be picked yet). */
+    fun selection(brands: List<Brand>): Selection {
+        val pickable = brands.any { pick(Preference.Cheapest, it.options) != null }
+        if (!pickable || matches(Preference.Cheapest, brands)) return Selection.Standard
+        if (offersExpress(brands) && matches(Preference.Fastest, brands)) return Selection.Express
+        return Selection.Custom
+    }
+
+    /**
+     * "Kente House ships Standard only" / "2 brands ship Standard only" under Express: the brands Express
+     * can't make faster. Null when every brand gets faster (or Express isn't offered).
+     */
+    fun standardOnlyNote(brands: List<Brand>): String? {
+        if (!offersExpress(brands)) return null
+        val names = brands.filter { b ->
+            val slow = pick(Preference.Cheapest, b.options)
+            val fast = pick(Preference.Fastest, b.options)
+            slow != null && fast != null && slow.optionKey == fast.optionKey
+        }.map { it.name }
+        return when (names.size) {
+            0 -> null
+            1 -> "${names[0]} ships Standard only"
+            else -> "${names.size} brands ship Standard only"
         }
-        return then - now
+    }
+
+    /** Any brand offers store pickup ("Choose per brand (store pickup available)"). */
+    fun offersPickup(brands: List<Brand>): Boolean = brands.any { b -> b.options.any { it.available && it.service == "pickup" } }
+
+    // endregion
+
+    // region Order-level totals
+
+    /** An order-level option: its delivery total (null until every brand is priced) and arrival ("Everything arrives by Fri 18 Dec"). */
+    data class Quote(val totalMinor: Int?, val arrival: String?)
+
+    /** The whole order with [preference] (a brand it can't pick for keeps its current option). */
+    fun quote(preference: Preference, brands: List<Brand>): Quote = total(brands.map { pick(preference, it.options) ?: it.chosen })
+
+    /** The whole order as chosen now. */
+    fun current(brands: List<Brand>): Quote = total(brands.map { it.chosen })
+
+    private fun total(options: List<BagQuoteOption?>): Quote {
+        var sum: Int? = 0
+        var latest: String? = null
+        for (o in options) {
+            sum = if (o != null && sum != null) sum + o.chargedMinor else null
+            if (o != null && o.service != "pickup") {
+                val k = arrivalKey(o)
+                if (k != null && (latest == null || k.first > latest)) latest = k.first
+            }
+        }
+        return Quote(sum, latest?.let { arrivesBy(it) })
     }
 
     /** Cheapest: lower price, a tie goes to the faster. Fastest: earlier arrival, a tie goes to the cheaper. */
@@ -118,24 +161,18 @@ object DeliveryPlan {
         val from: String?,
         /** "9–12 Dec", "ready for pickup" or "arrival shown once priced". */
         val words: String,
+        /** The chosen option (its price, "Free", "via GIG Logistics"); null until priced. */
+        val option: BagQuoteOption?,
         val mark: Mark?,
     ) {
-        /** Not priced or dated yet. */
         val isPending: Boolean get() = words == NOT_PRICED
     }
-
-    data class Summary(
-        /** "Everything arrives between Tue 9 and Fri 12 Dec"; null when no parcel has an estimate. */
-        val rangeLine: String?,
-        val rows: List<Row>,
-    )
 
     const val NOT_PRICED = "arrival shown once priced"
     const val PICKUP = "ready for pickup"
 
-    /** The summary under the per-brand choices (null for a single brand). */
-    fun summary(brands: List<Brand>): Summary? {
-        if (brands.size < 2) return null
+    /** The brands' parcels in arrival order (dated, then pickup, then not yet priced). */
+    fun parcels(brands: List<Brand>): List<Row> {
         data class Dated(val brand: Brand, val to: String, val from: String)
         val dated = mutableListOf<Dated>()
         val pickup = mutableListOf<Brand>()
@@ -158,29 +195,21 @@ object DeliveryPlan {
                 marks && i == order.lastIndex -> Mark.Last
                 else -> null
             }
-            rows += Row(d.brand.brandId, d.brand.name, fromText(d.brand.fromCity), BagMarkets.arrivalRange(d.from, d.to) ?: NOT_PRICED, mark)
+            rows += Row(d.brand.brandId, d.brand.name, fromText(d.brand.fromCity), BagMarkets.arrivalRange(d.from, d.to) ?: NOT_PRICED, d.brand.chosen, mark)
         }
-        pickup.forEach { rows += Row(it.brandId, it.name, fromText(it.fromCity), PICKUP, null) }
-        unknown.forEach { rows += Row(it.brandId, it.name, fromText(it.fromCity), NOT_PRICED, null) }
-
-        val start = order.minOfOrNull { it.from }
-        val end = order.maxOfOrNull { it.to }
-        val line = if (start != null && end != null) rangeLine(start, end) else null
-        return Summary(line, rows)
+        pickup.forEach { rows += Row(it.brandId, it.name, fromText(it.fromCity), PICKUP, it.chosen, null) }
+        unknown.forEach { rows += Row(it.brandId, it.name, fromText(it.fromCity), NOT_PRICED, it.chosen, null) }
+        return rows
     }
 
     private fun fromText(city: String?): String? = city?.trim()?.takeIf { it.isNotEmpty() }?.let { "from $it" }
 
     private val dayMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM", Locale.UK).withZone(ZoneOffset.UTC)
-    private val day: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d", Locale.UK).withZone(ZoneOffset.UTC)
 
-    /** "Everything arrives between Tue 9 and Fri 12 Dec" / "… between Tue 30 Dec and Fri 2 Jan" / "Everything arrives on Fri 12 Dec". */
-    fun rangeLine(from: String, to: String): String? {
-        val a = YardDate.parse(from) ?: return null
-        val b = YardDate.parse(to) ?: return null
-        if (from == to) return "Everything arrives on ${dayMonth.format(b)}"
-        val start = if (from.take(7) == to.take(7)) day.format(a) else dayMonth.format(a)
-        return "Everything arrives between $start and ${dayMonth.format(b)}"
+    /** "Everything arrives by Fri 18 Dec". */
+    fun arrivesBy(day: String): String? {
+        val d = YardDate.parse(day) ?: return null
+        return "Everything arrives by ${dayMonth.format(d)}"
     }
 
     // endregion

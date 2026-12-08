@@ -37,23 +37,15 @@ final class DeliveryPlanTests: XCTestCase {
         ]
     }
 
-    // MARK: Set all
+    // MARK: Order-level choice
 
-    func testSetAllShowsOnlyWhenTwoBrandsHaveTwoDeliveryOptions() {
-        let all = brands()
-        XCTAssertTrue(DeliveryPlan.showsSetAll(all))
-        XCTAssertFalse(DeliveryPlan.showsSetAll([all[0], all[2]]), "pickup doesn't count as a delivery option")
-        XCTAssertFalse(DeliveryPlan.showsSetAll([all[0]]))
-        let gone = opt("express", 550_000, "2026-12-10", "2026-12-11", available: false)
-        let unavailable = [all[0], DeliveryPlan.Brand(brandId: "b2", name: "Lagos Static", options: [bStd, gone], chosen: bStd)]
-        XCTAssertFalse(DeliveryPlan.showsSetAll(unavailable), "an unavailable option doesn't count")
-    }
-
-    func testCheapestTakesTheLowestPriceNeverPickup() {
+    func testStandardIsEachBrandsCheapestNeverPickup() {
         XCTAssertEqual(DeliveryPlan.choices(.cheapest, for: brands()), ["b1": "standard", "b2": "standard", "b3": "standard"])
+        XCTAssertEqual(DeliveryPlan.Preference.cheapest.title, "Standard")
+        XCTAssertEqual(DeliveryPlan.Preference.fastest.title, "Express")
     }
 
-    func testFastestTakesTheEarliestArrival() {
+    func testExpressIsEachBrandsFastest() {
         XCTAssertEqual(DeliveryPlan.choices(.fastest, for: brands()), ["b1": "express", "b2": "express", "b3": "standard"])
     }
 
@@ -80,65 +72,88 @@ final class DeliveryPlanTests: XCTestCase {
         XCTAssertEqual(DeliveryPlan.pick(.fastest, from: [unknown, aStd])?.optionKey, "standard")
     }
 
-    func testMatchesAndDifference() {
-        XCTAssertTrue(DeliveryPlan.matches(.cheapest, brands: brands()))
-        XCTAssertFalse(DeliveryPlan.matches(.fastest, brands: brands()))
-        XCTAssertTrue(DeliveryPlan.matches(.fastest, brands: brands(aExp, bExp, cStd)))
-        XCTAssertEqual(DeliveryPlan.difference(.fastest, brands: brands()), 680_000)
-        XCTAssertEqual(DeliveryPlan.difference(.cheapest, brands: brands()), 0)
-        XCTAssertEqual(DeliveryPlan.difference(.cheapest, brands: brands(aStd, bExp, cStd)), -230_000)
-        XCTAssertNil(DeliveryPlan.difference(.fastest, brands: brands(aStd, bStd, nil)), "not priced yet")
+    func testOrderTotalsAndArrival() {
+        let standard = DeliveryPlan.quote(.cheapest, brands: brands())
+        XCTAssertEqual(standard.totalMinor, 450_000 + 320_000 + 280_000)
+        XCTAssertEqual(standard.arrival, "Everything arrives by Fri 18 Dec")
+        let express = DeliveryPlan.quote(.fastest, brands: brands())
+        XCTAssertEqual(express.totalMinor, 900_000 + 550_000 + 280_000)
+        XCTAssertEqual(DeliveryPlan.quote(.fastest, brands: Array(brands().prefix(2))).arrival, "Everything arrives by Fri 11 Dec")
+        var unpriced = brands(aStd, bStd, nil)
+        unpriced[2] = DeliveryPlan.Brand(brandId: "b3", name: "Kente House", options: [], chosen: nil)
+        XCTAssertNil(DeliveryPlan.quote(.cheapest, brands: unpriced).totalMinor, "a brand not priced yet: no total")
+        XCTAssertEqual(DeliveryPlan.current(brands(aStd, bExp, cStd)), DeliveryPlan.Quote(totalMinor: 450_000 + 550_000 + 280_000, arrival: "Everything arrives by Fri 18 Dec"))
+        XCTAssertEqual(DeliveryPlan.current(brands(aPick, bStd, cStd)).arrival, "Everything arrives by Fri 18 Dec", "pickup is left out of the arrival")
+        XCTAssertNil(DeliveryPlan.current(brands(nil, nil, nil)).arrival)
+    }
+
+    func testExpressOnlyWhenItDiffersWithAStandardOnlyNote() {
+        XCTAssertTrue(DeliveryPlan.offersExpress(brands()))
+        XCTAssertEqual(DeliveryPlan.standardOnlyNote(brands()), "Kente House ships Standard only")
+        let twoSlow = brands() + [DeliveryPlan.Brand(brandId: "b4", name: "Ember Goods", options: [cStd], chosen: cStd)]
+        XCTAssertEqual(DeliveryPlan.standardOnlyNote(twoSlow), "2 brands ship Standard only")
+        XCTAssertNil(DeliveryPlan.standardOnlyNote(Array(brands().prefix(2))))
+        let onlyStandard = [
+            DeliveryPlan.Brand(brandId: "b1", name: "A", options: [aStd, aPick], chosen: aStd),
+            DeliveryPlan.Brand(brandId: "b3", name: "K", options: [cStd], chosen: cStd),
+        ]
+        XCTAssertFalse(DeliveryPlan.offersExpress(onlyStandard))
+        XCTAssertNil(DeliveryPlan.standardOnlyNote(onlyStandard))
+    }
+
+    func testSelectionIsStandardExpressOrCustom() {
+        XCTAssertEqual(DeliveryPlan.selection(brands()), .standard)
+        XCTAssertEqual(DeliveryPlan.selection(brands(aExp, bExp, cStd)), .express)
+        XCTAssertEqual(DeliveryPlan.selection(brands(aExp, bStd, cStd)), .custom)
+        XCTAssertEqual(DeliveryPlan.selection(brands(aPick, bStd, cStd)), .custom, "pickup chosen for a brand: custom")
+        let unpriced = brands().map { DeliveryPlan.Brand(brandId: $0.brandId, name: $0.name, options: [], chosen: nil) }
+        XCTAssertEqual(DeliveryPlan.selection(unpriced), .standard, "nothing to pick yet: Standard")
+    }
+
+    func testPickupOffered() {
+        XCTAssertTrue(DeliveryPlan.offersPickup(brands()))
+        XCTAssertFalse(DeliveryPlan.offersPickup([DeliveryPlan.Brand(brandId: "b2", name: "L", options: [bStd, bExp], chosen: bStd)]))
     }
 
     // MARK: Your parcels
 
-    func testSummaryOrdersByArrivalAndMarksFirstAndLast() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands()))
-        XCTAssertEqual(s.rangeLine, "Everything arrives between Thu 10 and Fri 18 Dec")
-        XCTAssertEqual(s.rows.map { $0.brandId }, ["b1", "b2", "b3"])
-        XCTAssertEqual(s.rows.map { $0.words }, ["10–12 Dec", "11–14 Dec", "15–18 Dec"])
-        XCTAssertEqual(s.rows.map { $0.mark }, [.first, nil, .last])
-        XCTAssertEqual(s.rows.map { $0.from }, ["from Lagos", "from Abuja", nil])
+    func testParcelsInArrivalOrderWithFirstAndLast() {
+        let rows = DeliveryPlan.parcels(brands())
+        XCTAssertEqual(rows.map { $0.brandId }, ["b1", "b2", "b3"])
+        XCTAssertEqual(rows.map { $0.words }, ["10–12 Dec", "11–14 Dec", "15–18 Dec"])
+        XCTAssertEqual(rows.map { $0.mark }, [.first, nil, .last])
+        XCTAssertEqual(rows.map { $0.from }, ["from Lagos", "from Abuja", nil])
+        XCTAssertEqual(rows.map { $0.option?.priceMinor }, [450_000, 320_000, 280_000])
         XCTAssertEqual(DeliveryPlan.Mark.first.rawValue, "arrives first")
         XCTAssertEqual(DeliveryPlan.Mark.last.rawValue, "arrives last")
     }
 
-    func testSummaryFollowsTheChoices() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands(aStd, bExp, cStd)))
-        XCTAssertEqual(s.rows.map { $0.brandId }, ["b2", "b1", "b3"])
-        XCTAssertEqual(s.rangeLine, "Everything arrives between Thu 10 and Fri 18 Dec")
+    func testParcelsFollowTheChoices() {
+        XCTAssertEqual(DeliveryPlan.parcels(brands(aStd, bExp, cStd)).map { $0.brandId }, ["b2", "b1", "b3"])
     }
 
-    func testPickupIsReadyForPickupAndLeftOutOfTheRange() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands(aPick, bStd, cStd)))
-        XCTAssertEqual(s.rangeLine, "Everything arrives between Fri 11 and Fri 18 Dec")
-        XCTAssertEqual(s.rows.map { $0.brandId }, ["b2", "b3", "b1"])
-        XCTAssertEqual(s.rows.last?.words, "ready for pickup")
-        XCTAssertNil(s.rows.last?.mark)
+    func testPickupIsReadyForPickupAfterTheDatedOnes() {
+        let rows = DeliveryPlan.parcels(brands(aPick, bStd, cStd))
+        XCTAssertEqual(rows.map { $0.brandId }, ["b2", "b3", "b1"])
+        XCTAssertEqual(rows.last?.words, "ready for pickup")
+        XCTAssertNil(rows.last?.mark)
     }
 
-    func testNotPricedYetCoversOnlyTheKnownOnes() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands(aStd, nil, opt("standard", 280_000, nil, nil))))
-        XCTAssertEqual(s.rangeLine, "Everything arrives between Thu 10 and Sat 12 Dec")
-        XCTAssertEqual(s.rows.map { $0.words }, ["10–12 Dec", "arrival shown once priced", "arrival shown once priced"])
-        XCTAssertEqual(s.rows.map { $0.mark }, [nil, nil, nil], "one dated parcel: nothing to mark")
+    func testNotPricedYet() {
+        let rows = DeliveryPlan.parcels(brands(aStd, nil, opt("standard", 280_000, nil, nil)))
+        XCTAssertEqual(rows.map { $0.words }, ["10–12 Dec", "arrival shown once priced", "arrival shown once priced"])
+        XCTAssertTrue(rows[1].isPending)
+        XCTAssertNil(rows[1].option)
+        XCTAssertEqual(rows.map { $0.mark }, [nil, nil, nil], "one dated parcel: nothing to mark")
     }
 
-    func testNoneKnownOmitsTheLine() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands(nil, nil, nil)))
-        XCTAssertNil(s.rangeLine)
-        XCTAssertEqual(s.rows.filter { $0.words == "arrival shown once priced" }.count, 3)
+    func testEqualArrivalsAreNotMarked() {
+        XCTAssertEqual(DeliveryPlan.parcels(brands(aStd, aStd, nil)).map { $0.mark }, [nil, nil, nil])
     }
 
-    func testEqualArrivalsAreNotMarkedAndSingleBrandHasNoSummary() throws {
-        let s = try XCTUnwrap(DeliveryPlan.summary(brands(aStd, aStd, nil)))
-        XCTAssertEqual(s.rows.map { $0.mark }, [nil, nil, nil])
-        XCTAssertNil(DeliveryPlan.summary(Array(brands().prefix(1))))
-    }
-
-    func testRangeLineAcrossMonthsAndOneDay() {
-        XCTAssertEqual(DeliveryPlan.rangeLine(from: "2026-12-30", to: "2027-01-02"), "Everything arrives between Wed 30 Dec and Sat 2 Jan")
-        XCTAssertEqual(DeliveryPlan.rangeLine(from: "2026-12-11", to: "2026-12-11"), "Everything arrives on Fri 11 Dec")
+    func testArrivesBy() {
+        XCTAssertEqual(DeliveryPlan.arrivesBy("2027-01-02"), "Everything arrives by Sat 2 Jan")
+        XCTAssertNil(DeliveryPlan.arrivesBy("soon"))
     }
 
     // MARK: Ship-from (the quote's brand.originCity)

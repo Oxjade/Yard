@@ -28,16 +28,18 @@
   reason + Retry, or the brand is blocked with the reason + Retry; a failed request → Retry. Signed out → sign-in
   gate + Sign in sheet. Payments off → the server's "Payments open soon…" notice, Pay disabled.
   Stub mode → notice; the checkout goes straight to the confirmation (nothing charged).
-- **Multi-brand delivery** (`DeliveryPlan.swift`, pure; tests `YardTests/DeliveryPlanTests.swift`): with 2+ brands
-  that each have 2+ parcel options, a **Set all** `SegmentedPill` (Cheapest / Fastest) sits above the per-brand
-  choices. Cheapest = lowest charged price per brand (tie → sooner), Fastest = earliest arrival (tie → cheaper);
-  never store pickup or an unavailable option. The other segment shows the delivery difference ("Fastest +₦6,800").
-  Neither segment is on until tapped, nor after a per-brand change (`CheckoutModel.choose`); the default
-  preselection is unchanged. Below the choices, **Your parcels** (2+ brands): "Everything arrives between Thu 10 and
-  Fri 18 Dec" (earliest start → latest end of the chosen dated options; omitted when none), then brands in arrival
-  order with the range, "arrives first" / "arrives last"; pickup → "ready for pickup" (outside the range), no
-  price/estimate → "arrival shown once priced". "from Lagos" from the quote's `brand.originCity` (GET /api/cart's
-  group quote and the courier quote both carry it; decoded leniently, empty → left out). Pay is unchanged: it sends the choices as before.
+- **Multi-brand delivery** (2+ brands; `DeliveryPlan.swift`, pure; tests `YardTests/DeliveryPlanTests.swift`): ONE
+  delivery choice for the order instead of per-brand selection. **Standard** = each brand's cheapest parcel option
+  (tie → sooner), **Express** = each brand's fastest (tie → cheaper), shown only when it differs, with "Kente House
+  ships Standard only" / "2 brands ship Standard only"; each row has the order's delivery total and "Everything
+  arrives by Fri 18 Dec" (pickup left out; no total → "After your address" / "—" like the summary). Never store
+  pickup or an unavailable option. Default = Standard (`CheckoutModel.orderDelivery`; `choiceKey(for:)` = the
+  shopper's per-brand pick, else the order-level pick). A per-brand change that matches neither shows a selected
+  **Custom** row. Below: **Your parcels** (read-only: brand, "from {city}" from the quote's `brand.originCity`, the
+  chosen option's arrival, price, "via {courier}", "arrives first" / "arrives last"; pickup → "ready for pickup";
+  unpriced → "arrival shown once priced"). Then **Choose per brand** ("(store pickup available)" when any brand
+  offers it), collapsed by default, opens the per-brand blocks inline; a brand needing attention (courier waiting /
+  failed, doesn't ship here, pickup-only fallback) shows its block anyway. Pay is unchanged (same `shipping[]`).
 - Payment: the provider's hosted page (`payment.authorizationUrl`, Paystack or Bachs) opens in
   `SFSafariViewController` (full-screen cover). While it is open the app polls the checkout; on
   Done it verifies and polls ~30 s. Paid/review → `router.pop()` + `.orderConfirmation(checkoutId:)`
@@ -71,7 +73,7 @@ Order detail and the confirmation ticket show "Service fee" and "VAT (7.5%)" whe
 ## Files
 
 `BagView.swift`, `CheckoutView.swift`, `CheckoutModel.swift` (form, validation, pay + polling),
-`BagAPI.swift` (quote/checkout models, `BagQuoteLoader`), `DeliveryPlan.swift` (Set all + Your parcels), `BagMarkets.swift` (countries, phone /
+`BagAPI.swift` (quote/checkout models, `BagQuoteLoader`), `DeliveryPlan.swift` (order-level delivery + Your parcels), `BagMarkets.swift` (countries, phone /
 postcode rules, charge currency, payment methods, arrival formatting, persisted ship-to),
 `BagPaymentSafariView.swift`. Private helpers are prefixed `Bag…` / `Checkout…`.
 

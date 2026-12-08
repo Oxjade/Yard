@@ -24,14 +24,15 @@ import space.yardstore.app.features.bag.DeliveryPlan
 import space.yardstore.app.features.bag.checkoutThreeBrandsPreviewModel
 
 /**
- * The checkout's Shipping step with three brands (phone width, tall enough for the whole step):
- * "Set all" (Cheapest / Fastest), each brand's options and "Your parcels".
- * `build/outputs/roborazzi/checkout-3-brands-<dark|light>.png` (today's default preselection) and
- * `checkout-3-brands-fastest-<dark|light>.png` (after "Set all › Fastest").
+ * The checkout's Shipping step with three brands (phone width, tall enough for the whole step): one
+ * delivery choice for the order (Standard / Express), "Your parcels" and "Choose per brand".
+ * `build/outputs/roborazzi/checkout-3-brands-<dark|light>.png` (default Standard),
+ * `checkout-3-brands-express-<dark|light>.png` (Express chosen) and
+ * `checkout-3-brands-per-brand-<dark|light>.png` ("Choose per brand" open, one brand changed: Custom).
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h1500dp-port-xhdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h2400dp-port-xhdpi")
 class CheckoutDeliveryScreenshotTest(private val dark: Boolean) {
     companion object {
         @JvmStatic
@@ -42,9 +43,9 @@ class CheckoutDeliveryScreenshotTest(private val dark: Boolean) {
     @get:Rule val compose = createComposeRule()
     private val mode get() = if (dark) "dark" else "light"
 
-    private fun capture(name: String, fastest: Boolean) {
+    private fun capture(name: String, setUp: (space.yardstore.app.features.bag.CheckoutModel) -> Unit = {}) {
         val model = checkoutThreeBrandsPreviewModel()
-        if (fastest) model.setAllDelivery(DeliveryPlan.Preference.Fastest)
+        setUp(model)
         val cart = model.cart!!
         compose.setContent {
             YardPreview(darkTheme = dark) {
@@ -58,7 +59,12 @@ class CheckoutDeliveryScreenshotTest(private val dark: Boolean) {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-$mode.png")
     }
 
-    @Test fun threeBrands() = capture("checkout-3-brands", fastest = false)
+    @Test fun threeBrands() = capture("checkout-3-brands")
 
-    @Test fun threeBrandsFastest() = capture("checkout-3-brands-fastest", fastest = true)
+    @Test fun threeBrandsExpress() = capture("checkout-3-brands-express") { it.chooseOrderDelivery(DeliveryPlan.Preference.Fastest) }
+
+    @Test fun threeBrandsPerBrand() = capture("checkout-3-brands-per-brand") {
+        it.perBrandOpen = true
+        it.choose("b1", "express")
+    }
 }

@@ -41,8 +41,6 @@ import space.yardstore.app.designsystem.yard
  * Mirrors `SegmentedPill.swift` (a binding becomes `selection` + `onSelect`).
  *
  *   SegmentedPill(selection = tab, options = listOf(Tab.Status, Tab.Details), onSelect = { tab = it }) { it.title }
- *
- * A [selection] that isn't one of [options] (e.g. null) shows no segment selected (iOS: an optional binding).
  */
 @Composable
 fun <T> SegmentedPill(
@@ -53,8 +51,7 @@ fun <T> SegmentedPill(
     title: (T) -> String,
 ) {
     val haptics = LocalHapticFeedback.current
-    val found = options.indexOf(selection)
-    val index = found.coerceAtLeast(0)
+    val index = options.indexOf(selection).coerceAtLeast(0)
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -63,7 +60,7 @@ fun <T> SegmentedPill(
     ) {
         val segment = if (options.isEmpty()) maxWidth else maxWidth / options.size
         val offset by animateDpAsState(segment * index, Motion.spring(), label = "segment")
-        if (found >= 0) Box(
+        Box(
             Modifier
                 .offset(x = offset)
                 .width(segment)

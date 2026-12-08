@@ -16,6 +16,7 @@ import space.yardstore.app.core.models.YardJson
 import space.yardstore.app.features.bag.DeliveryPlan.Brand
 import space.yardstore.app.features.bag.DeliveryPlan.Mark
 import space.yardstore.app.features.bag.DeliveryPlan.Preference
+import space.yardstore.app.features.bag.DeliveryPlan.Selection
 
 /** Multi-brand delivery: "Set all" (Cheapest / Fastest) and "Your parcels". Mirrors iOS DeliveryPlanTests. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -42,22 +43,15 @@ class DeliveryPlanTest {
         Brand("b3", "Kente House", listOf(cStd, aPick.copy(label = "Kente House, Ikeja")), c),
     )
 
-    // region Set all
+    // region Order-level choice
 
-    @Test fun setAllShowsOnlyWhenTwoBrandsHaveTwoDeliveryOptions() {
-        assertTrue(DeliveryPlan.showsSetAll(brands()))
-        val oneChoice = listOf(brands()[0], brands()[2])
-        assertFalse("pickup doesn't count as a delivery option", DeliveryPlan.showsSetAll(oneChoice))
-        assertFalse(DeliveryPlan.showsSetAll(listOf(brands()[0])))
-        val unavailable = listOf(brands()[0], Brand("b2", "Lagos Static", listOf(bStd, bExp.copy(available = false)), bStd))
-        assertFalse("an unavailable option doesn't count", DeliveryPlan.showsSetAll(unavailable))
-    }
-
-    @Test fun cheapestTakesTheLowestPriceNeverPickup() {
+    @Test fun standardIsEachBrandsCheapestNeverPickup() {
         assertEquals(mapOf("b1" to "standard", "b2" to "standard", "b3" to "standard"), DeliveryPlan.choices(Preference.Cheapest, brands()))
+        assertEquals("Standard", Preference.Cheapest.title)
+        assertEquals("Express", Preference.Fastest.title)
     }
 
-    @Test fun fastestTakesTheEarliestArrival() {
+    @Test fun expressIsEachBrandsFastest() {
         assertEquals(mapOf("b1" to "express", "b2" to "express", "b3" to "standard"), DeliveryPlan.choices(Preference.Fastest, brands()))
     }
 
@@ -84,68 +78,88 @@ class DeliveryPlanTest {
         assertEquals("standard", DeliveryPlan.pick(Preference.Fastest, listOf(unknown, aStd))?.optionKey)
     }
 
-    @Test fun matchesAndDifference() {
-        assertTrue(DeliveryPlan.matches(Preference.Cheapest, brands()))
-        assertFalse(DeliveryPlan.matches(Preference.Fastest, brands()))
-        assertTrue(DeliveryPlan.matches(Preference.Fastest, brands(a = aExp, b = bExp)))
-        assertEquals("+₦4,500 + ₦2,300", 680_000, DeliveryPlan.difference(Preference.Fastest, brands()))
-        assertEquals(0, DeliveryPlan.difference(Preference.Cheapest, brands()))
-        assertEquals(-230_000, DeliveryPlan.difference(Preference.Cheapest, brands(a = aStd, b = bExp)))
-        assertNull("not priced yet", DeliveryPlan.difference(Preference.Fastest, brands(c = null)))
+    @Test fun orderTotalsAndArrival() {
+        val standard = DeliveryPlan.quote(Preference.Cheapest, brands())
+        assertEquals(450_000 + 320_000 + 280_000, standard.totalMinor)
+        assertEquals("Everything arrives by Fri 18 Dec", standard.arrival)
+        val express = DeliveryPlan.quote(Preference.Fastest, brands())
+        assertEquals(900_000 + 550_000 + 280_000, express.totalMinor)
+        assertEquals("Everything arrives by Fri 18 Dec", express.arrival)
+        val twoFast = DeliveryPlan.quote(Preference.Fastest, brands().take(2))
+        assertEquals("Everything arrives by Fri 11 Dec", twoFast.arrival)
+        assertNull("a brand not priced yet: no total", DeliveryPlan.quote(Preference.Cheapest, brands(c = null).map { if (it.brandId == "b3") it.copy(options = emptyList()) else it }).totalMinor)
+        assertEquals(DeliveryPlan.Quote(450_000 + 550_000 + 280_000, "Everything arrives by Fri 18 Dec"), DeliveryPlan.current(brands(b = bExp)))
+        assertEquals("pickup is left out of the arrival", "Everything arrives by Fri 18 Dec", DeliveryPlan.current(brands(a = aPick)).arrival)
+        assertNull(DeliveryPlan.current(brands(a = null, b = null, c = null)).arrival)
+    }
+
+    @Test fun expressOnlyWhenItDiffersWithAStandardOnlyNote() {
+        assertTrue(DeliveryPlan.offersExpress(brands()))
+        assertEquals("Kente House ships Standard only", DeliveryPlan.standardOnlyNote(brands()))
+        val twoSlow = brands() + Brand("b4", "Ember Goods", listOf(cStd.copy()), cStd)
+        assertEquals("2 brands ship Standard only", DeliveryPlan.standardOnlyNote(twoSlow))
+        val allFaster = brands().take(2)
+        assertNull(DeliveryPlan.standardOnlyNote(allFaster))
+        val onlyStandard = listOf(Brand("b1", "A", listOf(aStd, aPick), aStd), Brand("b3", "K", listOf(cStd), cStd))
+        assertFalse(DeliveryPlan.offersExpress(onlyStandard))
+        assertNull(DeliveryPlan.standardOnlyNote(onlyStandard))
+    }
+
+    @Test fun selectionIsStandardExpressOrCustom() {
+        assertEquals(Selection.Standard, DeliveryPlan.selection(brands()))
+        assertEquals(Selection.Express, DeliveryPlan.selection(brands(a = aExp, b = bExp)))
+        assertEquals(Selection.Custom, DeliveryPlan.selection(brands(a = aExp)))
+        assertEquals("pickup chosen for a brand: custom", Selection.Custom, DeliveryPlan.selection(brands(a = aPick)))
+        val unpriced = brands(a = null, b = null, c = null).map { it.copy(options = emptyList()) }
+        assertEquals("nothing to pick yet: Standard", Selection.Standard, DeliveryPlan.selection(unpriced))
+    }
+
+    @Test fun pickupOffered() {
+        assertTrue(DeliveryPlan.offersPickup(brands()))
+        assertFalse(DeliveryPlan.offersPickup(brands().drop(1).map { it.copy(options = it.options.filter { o -> o.service != "pickup" }) }))
     }
 
     // endregion
 
     // region Your parcels
 
-    @Test fun summaryOrdersByArrivalAndMarksFirstAndLast() {
-        val s = DeliveryPlan.summary(brands())!!
-        assertEquals("Everything arrives between Thu 10 and Fri 18 Dec", s.rangeLine)
-        assertEquals(listOf("b1", "b2", "b3"), s.rows.map { it.brandId })
-        assertEquals(listOf("10–12 Dec", "11–14 Dec", "15–18 Dec"), s.rows.map { it.words })
-        assertEquals(listOf(Mark.First, null, Mark.Last), s.rows.map { it.mark })
-        assertEquals(listOf("from Lagos", "from Abuja", null), s.rows.map { it.from })
+    @Test fun parcelsInArrivalOrderWithFirstAndLast() {
+        val rows = DeliveryPlan.parcels(brands())
+        assertEquals(listOf("b1", "b2", "b3"), rows.map { it.brandId })
+        assertEquals(listOf("10–12 Dec", "11–14 Dec", "15–18 Dec"), rows.map { it.words })
+        assertEquals(listOf(Mark.First, null, Mark.Last), rows.map { it.mark })
+        assertEquals(listOf("from Lagos", "from Abuja", null), rows.map { it.from })
+        assertEquals(listOf(450_000, 320_000, 280_000), rows.map { it.option?.priceMinor })
         assertEquals("arrives first", Mark.First.text)
         assertEquals("arrives last", Mark.Last.text)
     }
 
-    @Test fun summaryFollowsTheChoices() {
-        val s = DeliveryPlan.summary(brands(a = aStd, b = bExp))!!
-        assertEquals(listOf("b2", "b1", "b3"), s.rows.map { it.brandId })
-        assertEquals("Everything arrives between Thu 10 and Fri 18 Dec", s.rangeLine)
+    @Test fun parcelsFollowTheChoices() {
+        assertEquals(listOf("b2", "b1", "b3"), DeliveryPlan.parcels(brands(b = bExp)).map { it.brandId })
     }
 
-    @Test fun pickupIsReadyForPickupAndLeftOutOfTheRange() {
-        val s = DeliveryPlan.summary(brands(a = aPick))!!
-        assertEquals("Everything arrives between Fri 11 and Fri 18 Dec", s.rangeLine)
-        assertEquals(listOf("b2", "b3", "b1"), s.rows.map { it.brandId })
-        assertEquals("ready for pickup", s.rows.last().words)
-        assertNull(s.rows.last().mark)
+    @Test fun pickupIsReadyForPickupAfterTheDatedOnes() {
+        val rows = DeliveryPlan.parcels(brands(a = aPick))
+        assertEquals(listOf("b2", "b3", "b1"), rows.map { it.brandId })
+        assertEquals("ready for pickup", rows.last().words)
+        assertNull(rows.last().mark)
     }
 
-    @Test fun notPricedYetCoversOnlyTheKnownOnes() {
-        val s = DeliveryPlan.summary(brands(b = null, c = opt("standard", 280_000, null, null)))!!
-        assertEquals("Everything arrives between Thu 10 and Sat 12 Dec", s.rangeLine)
-        assertEquals(listOf("10–12 Dec", "arrival shown once priced", "arrival shown once priced"), s.rows.map { it.words })
-        assertTrue(s.rows[1].isPending)
-        assertEquals("one dated parcel: nothing to mark", listOf<Mark?>(null, null, null), s.rows.map { it.mark })
+    @Test fun notPricedYet() {
+        val rows = DeliveryPlan.parcels(brands(b = null, c = opt("standard", 280_000, null, null)))
+        assertEquals(listOf("10–12 Dec", "arrival shown once priced", "arrival shown once priced"), rows.map { it.words })
+        assertTrue(rows[1].isPending)
+        assertNull(rows[1].option)
+        assertEquals("one dated parcel: nothing to mark", listOf<Mark?>(null, null, null), rows.map { it.mark })
     }
 
-    @Test fun noneKnownOmitsTheLine() {
-        val s = DeliveryPlan.summary(brands(a = null, b = null, c = null))!!
-        assertNull(s.rangeLine)
-        assertEquals(3, s.rows.count { it.isPending })
+    @Test fun equalArrivalsAreNotMarked() {
+        assertEquals(listOf<Mark?>(null, null, null), DeliveryPlan.parcels(brands(a = aStd, b = aStd.copy(), c = null)).map { it.mark })
     }
 
-    @Test fun equalArrivalsAreNotMarkedAndSingleBrandHasNoSummary() {
-        val s = DeliveryPlan.summary(brands(a = aStd, b = aStd.copy(), c = null))!!
-        assertEquals(listOf<Mark?>(null, null, null), s.rows.map { it.mark })
-        assertNull(DeliveryPlan.summary(brands().take(1)))
-    }
-
-    @Test fun rangeLineAcrossMonthsAndOneDay() {
-        assertEquals("Everything arrives between Wed 30 Dec and Sat 2 Jan", DeliveryPlan.rangeLine("2026-12-30", "2027-01-02"))
-        assertEquals("Everything arrives on Fri 11 Dec", DeliveryPlan.rangeLine("2026-12-11", "2026-12-11"))
+    @Test fun arrivesBy() {
+        assertEquals("Everything arrives by Sat 2 Jan", DeliveryPlan.arrivesBy("2027-01-02"))
+        assertNull(DeliveryPlan.arrivesBy("soon"))
     }
 
     // endregion
@@ -176,27 +190,32 @@ class DeliveryPlanTest {
         assertNull(envelope.groups[1].shipping?.originCity)
     }
 
-    @Test fun modelSetAllThenAManualChangeClearsTheSegment() {
+    @Test fun modelDefaultsToStandardExpressThenPerBrandIsCustom() {
         val model = checkoutThreeBrandsPreviewModel()
-        assertNull("today's default preselection: nothing set", model.deliverySetAll)
-        assertEquals(listOf("standard", "standard", "standard"), model.deliveryBrands.map { it.chosen?.optionKey })
-        val defaultShipping = model.shippingMinor
+        assertEquals(Preference.Cheapest, model.orderDelivery)
+        assertTrue(model.choices.isEmpty())
+        assertEquals(Selection.Standard, DeliveryPlan.selection(model.deliveryBrands))
+        assertEquals(listOf("standard", "c:gig:standard", "standard"), model.deliveryBrands.map { it.chosen?.optionKey })
+        val standardShipping = model.shippingMinor!!
+        assertEquals(1_050_000, standardShipping)
+        assertFalse(model.perBrandOpen)
 
-        model.setAllDelivery(Preference.Fastest)
-        assertEquals(Preference.Fastest, model.deliverySetAll)
-        assertEquals(mapOf("b1" to "express", "b2" to "express", "b3" to "standard"), model.choices)
-        assertEquals(defaultShipping!! + 680_000, model.shippingMinor)
+        model.chooseOrderDelivery(Preference.Fastest)
+        assertEquals(Selection.Express, DeliveryPlan.selection(model.deliveryBrands))
         assertEquals("express", model.option("b1")?.optionKey)
+        assertEquals("c:kwik:express", model.choiceKey("b2"))
+        assertEquals(standardShipping + 680_000, model.shippingMinor)
 
-        model.choose("b2", "standard")
-        assertNull(model.deliverySetAll)
-        assertNull(model.deliveryPreference)
+        model.choose("b2", "c:gig:standard")
+        assertEquals(Selection.Custom, DeliveryPlan.selection(model.deliveryBrands))
+        assertEquals("c:gig:standard", model.option("b2")?.optionKey)
+        assertEquals(standardShipping + 450_000, model.shippingMinor)
 
-        model.setAllDelivery(Preference.Cheapest)
-        assertEquals(Preference.Cheapest, model.deliverySetAll)
-        assertEquals(defaultShipping, model.shippingMinor)
-        val s = DeliveryPlan.summary(model.deliveryBrands)!!
-        assertEquals(listOf("from Lagos", "from Abuja", null), s.rows.map { it.from })
+        model.chooseOrderDelivery(Preference.Cheapest)
+        assertTrue("per-brand picks let go", model.choices.isEmpty())
+        assertEquals(standardShipping, model.shippingMinor)
+        assertEquals(listOf("from Lagos", "from Abuja", null), DeliveryPlan.parcels(model.deliveryBrands).map { it.from })
+        assertFalse(model.deliveryNeedsAttention("b1"))
     }
 
     // endregion

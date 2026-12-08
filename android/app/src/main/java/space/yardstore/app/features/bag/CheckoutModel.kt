@@ -238,19 +238,40 @@ class CheckoutModel(
         return quotes.quote(brandId)
     }
 
-    fun option(brandId: String): BagQuoteOption? = quote(brandId)?.option(choices[brandId])
+    fun option(brandId: String): BagQuoteOption? = quote(brandId)?.option(choiceKey(brandId))
 
-    /** [key] is the option's key ([BagQuoteOption.optionKey]), or a service. A shopper's own pick: "Set all" lets go. */
-    fun choose(brandId: String, key: String) {
-        choices = choices + (brandId to key)
-        deliveryPreference = null
+    /**
+     * The option key a brand is priced with: the shopper's own pick for it, else (2+ brands) the
+     * order-level Standard / Express pick, else null (the quote's default).
+     */
+    fun choiceKey(brandId: String): String? {
+        choices[brandId]?.let { return it }
+        val cart = cart ?: return null
+        if (cart.groups.size < 2) return null
+        val q = quote(brandId) ?: return null
+        if (q.unavailable) return null
+        return DeliveryPlan.pick(orderDelivery, q.options)?.optionKey
     }
 
-    // region Delivery plan (DeliveryPlan.kt)
+    /** [key] is the option's key ([BagQuoteOption.optionKey]), or a service: a shopper's own pick ("Choose per brand"). */
+    fun choose(brandId: String, key: String) {
+        choices = choices + (brandId to key)
+    }
 
-    /** The last "Set all" the shopper tapped (null after a per-brand change). */
-    var deliveryPreference by mutableStateOf<DeliveryPlan.Preference?>(null)
+    // region Delivery for the whole order (2+ brands, DeliveryPlan.kt)
+
+    /** The order-level choice the brands follow unless picked per brand: Standard by default. */
+    var orderDelivery by mutableStateOf(DeliveryPlan.Preference.Cheapest)
         private set
+
+    /** "Choose per brand" is open (collapsed by default). */
+    var perBrandOpen by mutableStateOf(false)
+
+    /** Standard / Express for every brand: per-brand picks are let go. */
+    fun chooseOrderDelivery(preference: DeliveryPlan.Preference) {
+        orderDelivery = preference
+        choices = emptyMap()
+    }
 
     /** Every brand's parcel with what the checkout prices for it now. */
     val deliveryBrands: List<DeliveryPlan.Brand>
@@ -263,21 +284,25 @@ class CheckoutModel(
                     brandId = g.brandId,
                     name = brandName(g),
                     options = if (blocked) emptyList() else q?.options.orEmpty(),
-                    chosen = if (blocked) null else q?.option(choices[g.brandId]),
+                    chosen = if (blocked) null else q?.option(choiceKey(g.brandId)),
                     // The courier's answer and the cart's quote both carry `brand.originCity`.
                     fromCity = q?.originCity ?: quotes.quote(g.brandId)?.originCity,
                 )
             }
         }
 
-    /** The "Set all" segment that is on: the one tapped last, while the choices still match it. */
-    val deliverySetAll: DeliveryPlan.Preference?
-        get() = deliveryPreference?.takeIf { DeliveryPlan.matches(it, deliveryBrands) }
-
-    /** Cheapest / Fastest for every brand that has a parcel option (pickup and unavailable never). */
-    fun setAllDelivery(preference: DeliveryPlan.Preference) {
-        choices = choices + DeliveryPlan.choices(preference, deliveryBrands)
-        deliveryPreference = preference
+    /**
+     * A brand whose own block shows even while "Choose per brand" is closed: the courier is waiting /
+     * asking / failed, it doesn't ship here, or the courier left only store pickup.
+     */
+    fun deliveryNeedsAttention(brandId: String): Boolean {
+        when (courierState(brandId)) {
+            BagCourierState.WaitingForAddress, BagCourierState.Loading, is BagCourierState.Failed -> return true
+            else -> Unit
+        }
+        val q = quote(brandId) ?: return true
+        if (q.unavailable || option(brandId) == null) return true
+        return q.shipsByCourier && !q.reason.isNullOrEmpty()
     }
 
     // endregion
@@ -301,7 +326,7 @@ class CheckoutModel(
             for (g in cart.groups) {
                 val q = quote(g.brandId) ?: return null
                 if (q.unavailable) return null
-                val o = q.option(choices[g.brandId]) ?: return null
+                val o = q.option(choiceKey(g.brandId)) ?: return null
                 sum += o.chargedMinor
             }
             return sum
@@ -347,7 +372,7 @@ class CheckoutModel(
                     BagCourierState.NotCourier, BagCourierState.Ready -> Unit
                 }
                 val q = quote(g.brandId) ?: return "Shipping isn't ready for every brand yet."
-                if (q.unavailable || q.option(choices[g.brandId]) == null) {
+                if (q.unavailable || q.option(choiceKey(g.brandId)) == null) {
                     if (q.shipsByCourier) return "$brand ships by courier. ${q.reason ?: "Its courier price isn't ready yet."}"
                     return brandGapMessage(brand)
                 }

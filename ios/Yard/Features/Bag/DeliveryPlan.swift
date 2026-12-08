@@ -3,23 +3,35 @@ import Foundation
 /// The checkout's multi-brand delivery logic, kept pure (no state, no network) so it is tested on
 /// its own (`YardTests/DeliveryPlanTests.swift`, mirrored by Android's `DeliveryPlanTest`):
 ///
-/// - "Set all": the Cheapest / Fastest option per brand (never store pickup, never an unavailable
-///   option), shown only when 2+ brands have 2+ delivery options to choose from.
-/// - "Your parcels": the chosen options in arrival order, "arrives first" / "arrives last", and the
-///   "Everything arrives between …" line over the priced, dated parcel options.
+/// - One delivery choice for the whole order: **Standard** (each brand's cheapest parcel option, a
+///   tie going to the faster) or **Express** (each brand's fastest, a tie going to the cheaper; only
+///   when it differs), or **Custom** once the shopper chose per brand. Never store pickup, never an
+///   unavailable option.
+/// - "Your parcels": each brand's chosen option in arrival order, "arrives first" / "arrives last".
 ///
 /// Arrival dates are the quote's calendar days ("2026-12-09"), which compare as strings.
 enum DeliveryPlan {
+    /// An order-level delivery choice.
     enum Preference: String, CaseIterable, Hashable, Sendable {
+        /// Each brand's cheapest option.
         case cheapest
+        /// Each brand's fastest option.
         case fastest
 
         var title: String {
             switch self {
-            case .cheapest: return "Cheapest"
-            case .fastest: return "Fastest"
+            case .cheapest: return "Standard"
+            case .fastest: return "Express"
             }
         }
+    }
+
+    /// What the order's delivery is now.
+    enum Selection: Hashable, Sendable {
+        case standard
+        case express
+        /// Chosen per brand: neither Standard nor Express.
+        case custom
     }
 
     /// One brand's parcel: what the quote offers and what the checkout prices for it now.
@@ -40,20 +52,9 @@ enum DeliveryPlan {
             self.chosen = chosen
             self.fromCity = fromCity
         }
-
-        /// Available parcel options (store pickup is never auto-selected).
-        var deliveryOptions: [BagQuoteOption] {
-            options.filter { $0.available && $0.service != "pickup" }
-        }
     }
 
-    // MARK: Set all
-
-    /// "Set all" shows when 2+ brands each have 2+ delivery options.
-    static func showsSetAll(_ brands: [Brand]) -> Bool {
-        guard brands.count >= 2 else { return false }
-        return brands.filter { $0.deliveryOptions.count >= 2 }.count >= 2
-    }
+    // MARK: Picking
 
     /// The option `preference` picks among one brand's options (nil: no parcel option to pick).
     static func pick(_ preference: Preference, from options: [BagQuoteOption]) -> BagQuoteOption? {
@@ -65,7 +66,7 @@ enum DeliveryPlan {
         return best
     }
 
-    /// brandId → option key for every brand `preference` can set (other brands keep their choice).
+    /// brandId → option key for every brand `preference` can set.
     static func choices(_ preference: Preference, for brands: [Brand]) -> [String: String] {
         var out: [String: String] = [:]
         for b in brands {
@@ -85,17 +86,67 @@ enum DeliveryPlan {
         return any
     }
 
-    /// What delivery would cost with `preference` minus what it costs now (nil until every brand
-    /// is priced). "+₦2,300" on the segment.
-    static func difference(_ preference: Preference, brands: [Brand]) -> Int? {
-        var now = 0
-        var then = 0
+    /// Express is offered when it changes at least one brand's option.
+    static func offersExpress(_ brands: [Brand]) -> Bool {
+        choices(.fastest, for: brands) != choices(.cheapest, for: brands)
+    }
+
+    /// Standard / Express / Custom for the current choices (Standard while nothing can be picked yet).
+    static func selection(_ brands: [Brand]) -> Selection {
+        let pickable = brands.contains { pick(.cheapest, from: $0.options) != nil }
+        if !pickable || matches(.cheapest, brands: brands) { return .standard }
+        if offersExpress(brands) && matches(.fastest, brands: brands) { return .express }
+        return .custom
+    }
+
+    /// "Kente House ships Standard only" / "2 brands ship Standard only" under Express: the brands
+    /// Express can't make faster. Nil when every brand gets faster (or Express isn't offered).
+    static func standardOnlyNote(_ brands: [Brand]) -> String? {
+        guard offersExpress(brands) else { return nil }
+        var names: [String] = []
         for b in brands {
-            guard let chosen = b.chosen else { return nil }
-            now += chosen.chargedMinor
-            then += (pick(preference, from: b.options) ?? chosen).chargedMinor
+            guard let slow = pick(.cheapest, from: b.options), let fast = pick(.fastest, from: b.options) else { continue }
+            if slow.optionKey == fast.optionKey { names.append(b.name) }
         }
-        return then - now
+        if names.isEmpty { return nil }
+        if names.count == 1 { return "\(names[0]) ships Standard only" }
+        return "\(names.count) brands ship Standard only"
+    }
+
+    /// Any brand offers store pickup ("Choose per brand (store pickup available)").
+    static func offersPickup(_ brands: [Brand]) -> Bool {
+        brands.contains { b in b.options.contains { $0.available && $0.service == "pickup" } }
+    }
+
+    // MARK: Order-level totals
+
+    /// An order-level option: its delivery total (nil until every brand is priced) and arrival.
+    struct Quote: Hashable, Sendable {
+        let totalMinor: Int?
+        /// "Everything arrives by Fri 18 Dec"; nil when no parcel has an estimate.
+        let arrival: String?
+    }
+
+    /// The whole order with `preference` (a brand it can't pick for keeps its current option).
+    static func quote(_ preference: Preference, brands: [Brand]) -> Quote {
+        total(brands.map { b in pick(preference, from: b.options) ?? b.chosen })
+    }
+
+    /// The whole order as chosen now.
+    static func current(_ brands: [Brand]) -> Quote {
+        total(brands.map { $0.chosen })
+    }
+
+    private static func total(_ options: [BagQuoteOption?]) -> Quote {
+        var sum: Int? = 0
+        var latest: String?
+        for o in options {
+            if let o, let s = sum { sum = s + o.chargedMinor } else { sum = nil }
+            if let o, o.service != "pickup", let k = arrivalKey(o) {
+                if latest == nil || k.to > latest! { latest = k.to }
+            }
+        }
+        return Quote(totalMinor: sum, arrival: latest.flatMap { arrivesBy($0) })
     }
 
     /// Cheapest: lower price, a tie goes to the faster. Fastest: earlier arrival, a tie goes to the cheaper.
@@ -141,20 +192,19 @@ enum DeliveryPlan {
         let from: String?
         /// "9–12 Dec", "ready for pickup" or "arrival shown once priced".
         let words: String
+        /// The chosen option (its price, "Free", "via GIG Logistics"); nil until priced.
+        let option: BagQuoteOption?
         let mark: Mark?
 
         var id: String { brandId }
+        var isPending: Bool { words == notPriced }
     }
 
-    struct Summary: Hashable, Sendable {
-        /// "Everything arrives between Tue 9 and Fri 12 Dec"; nil when no parcel has an estimate.
-        let rangeLine: String?
-        let rows: [Row]
-    }
+    static let notPriced = "arrival shown once priced"
+    static let pickupWords = "ready for pickup"
 
-    /// The summary under the per-brand choices (nil for a single brand).
-    static func summary(_ brands: [Brand]) -> Summary? {
-        guard brands.count >= 2 else { return nil }
+    /// The brands' parcels in arrival order (dated, then pickup, then not yet priced).
+    static func parcels(_ brands: [Brand]) -> [Row] {
         var dated: [(brand: Brand, to: String, from: String)] = []
         var pickup: [Brand] = []
         var unknown: [Brand] = []
@@ -180,21 +230,16 @@ enum DeliveryPlan {
             var mark: Mark?
             if marks && i == 0 { mark = .first }
             if marks && i == order.count - 1 { mark = .last }
-            let words = BagMarkets.arrivalRange(from: d.from, to: d.to) ?? "arrival shown once priced"
-            rows.append(Row(brandId: d.brand.brandId, name: d.brand.name, from: fromText(d.brand.fromCity), words: words, mark: mark))
+            let words = BagMarkets.arrivalRange(from: d.from, to: d.to) ?? notPriced
+            rows.append(Row(brandId: d.brand.brandId, name: d.brand.name, from: fromText(d.brand.fromCity), words: words, option: d.brand.chosen, mark: mark))
         }
         for b in pickup {
-            rows.append(Row(brandId: b.brandId, name: b.name, from: fromText(b.fromCity), words: "ready for pickup", mark: nil))
+            rows.append(Row(brandId: b.brandId, name: b.name, from: fromText(b.fromCity), words: pickupWords, option: b.chosen, mark: nil))
         }
         for b in unknown {
-            rows.append(Row(brandId: b.brandId, name: b.name, from: fromText(b.fromCity), words: "arrival shown once priced", mark: nil))
+            rows.append(Row(brandId: b.brandId, name: b.name, from: fromText(b.fromCity), words: notPriced, option: b.chosen, mark: nil))
         }
-
-        var line: String?
-        if let start = order.map({ $0.from }).min(), let end = order.map({ $0.to }).max() {
-            line = rangeLine(from: start, to: end)
-        }
-        return Summary(rangeLine: line, rows: rows)
+        return rows
     }
 
     private static func fromText(_ city: String?) -> String? {
@@ -202,23 +247,17 @@ enum DeliveryPlan {
         return "from \(c)"
     }
 
-    private static func formatter(_ format: String) -> DateFormatter {
+    private static let dayMonth: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_GB")
         f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = format
+        f.dateFormat = "EEE d MMM"
         return f
-    }
+    }()
 
-    private static let dayMonth = formatter("EEE d MMM")
-    private static let day = formatter("EEE d")
-
-    /// "Everything arrives between Tue 9 and Fri 12 Dec" / "… between Tue 30 Dec and Fri 2 Jan" /
-    /// "Everything arrives on Fri 12 Dec".
-    static func rangeLine(from: String, to: String) -> String? {
-        guard let a = YardDate.parse(from), let b = YardDate.parse(to) else { return nil }
-        if from == to { return "Everything arrives on \(dayMonth.string(from: b))" }
-        let start = from.prefix(7) == to.prefix(7) ? day.string(from: a) : dayMonth.string(from: a)
-        return "Everything arrives between \(start) and \(dayMonth.string(from: b))"
+    /// "Everything arrives by Fri 18 Dec".
+    static func arrivesBy(_ day: String) -> String? {
+        guard let d = YardDate.parse(day) else { return nil }
+        return "Everything arrives by \(dayMonth.string(from: d))"
     }
 }

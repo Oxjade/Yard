@@ -49,13 +49,13 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 
 ## Multi-brand delivery (as iOS, see `ios/Docs/bag.md`)
 
-`DeliveryPlan.kt` (pure; `DeliveryPlanTest`) mirrors `DeliveryPlan.swift`: **Set all** (`CheckoutSetAllDelivery`,
-`SegmentedPill` Cheapest / Fastest with the difference on the other segment) above the per-brand choices when 2+
-brands have 2+ parcel options, and **Your parcels** (`CheckoutParcelsSummary`) below them for 2+ brands. Model:
-`deliveryBrands`, `deliverySetAll`, `setAllDelivery()`; `choose()` clears the segment. `SegmentedPill` shows no
-segment when `selection` isn't one of its options. "from Lagos" = the quote's `brand.originCity`
-(`BagGroupQuote.originCity`; `brand` is kept as raw JSON so an odd value never fails the cart). Screenshots: `CheckoutDeliveryScreenshotTest` → `build/outputs/roborazzi/checkout-3-brands[-fastest]-<dark|light>.png`
-(fixture `checkoutThreeBrandsPreviewModel()`).
+`DeliveryPlan.kt` (pure; `DeliveryPlanTest`) mirrors `DeliveryPlan.swift`: for 2+ brands one order-level choice
+(`CheckoutOrderDelivery`: Standard / Express / Custom rows), **Your parcels** (`CheckoutParcelsSummary`) and a
+collapsed **Choose per brand** link (`CheckoutPerBrandLink`) opening the per-brand blocks inline. Model: `orderDelivery`
+(Standard by default), `chooseOrderDelivery()`, `choiceKey()`, `perBrandOpen`, `deliveryBrands`,
+`deliveryNeedsAttention()`. "from Lagos" = the quote's `brand.originCity` (`BagGroupQuote.originCity`; `brand` is kept
+as raw JSON so an odd value never fails the cart). Screenshots: `CheckoutDeliveryScreenshotTest` →
+`build/outputs/roborazzi/checkout-3-brands[-express|-per-brand]-<dark|light>.png` (fixture `checkoutThreeBrandsPreviewModel()`).
 
 ## Differences from iOS
 
