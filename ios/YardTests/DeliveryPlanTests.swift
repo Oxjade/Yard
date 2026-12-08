@@ -141,13 +141,18 @@ final class DeliveryPlanTests: XCTestCase {
         XCTAssertEqual(DeliveryPlan.rangeLine(from: "2026-12-11", to: "2026-12-11"), "Everything arrives on Fri 11 Dec")
     }
 
-    // MARK: Ship-from (optional, additive)
+    // MARK: Ship-from (the quote's brand.originCity)
 
-    func testShipFromDecodesOptionally() throws {
-        let json = #"{"groups":[{"brandId":"b1","brand":{"name":"Acme"},"from":{"city":"Lagos","state":"Lagos"},"options":[]},{"brandId":"b2","options":[]},{"brandId":"b3","from":"Lagos","options":[]}]}"#
+    func testOriginCityDecodesLenientlyFromTheQuoteBrand() throws {
+        let json = #"{"groups":[{"brandId":"b1","brand":{"id":"b1","name":"Acme","originCity":"Lagos","originCountry":"NG"},"options":[]},{"brandId":"b2","options":[]},{"brandId":"b3","brand":{"name":"Kente","originCity":"  "},"options":[]},{"brandId":"b4","brand":{"name":"Odd","originCity":7},"options":[]},{"brandId":"b5","brand":"odd","options":[]}]}"#
         let groups = try JSONDecoder().decode(BagShippingQuoteResponse.self, from: Data(json.utf8)).groups
-        XCTAssertEqual(groups[0].from?.city, "Lagos")
-        XCTAssertNil(groups[1].from)
-        XCTAssertNil(groups[2].from, "a malformed value is ignored")
+        XCTAssertEqual(groups.count, 5)
+        XCTAssertEqual(groups[0].originCity, "Lagos")
+        XCTAssertEqual(groups[0].brandName, "Acme")
+        XCTAssertNil(groups[1].originCity)
+        XCTAssertNil(groups[2].originCity, "empty → omitted")
+        XCTAssertNil(groups[3].originCity, "an odd value is ignored")
+        XCTAssertEqual(groups[3].brandName, "Odd")
+        XCTAssertNil(groups[4].originCity)
     }
 }

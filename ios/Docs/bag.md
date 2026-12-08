@@ -36,8 +36,8 @@
   preselection is unchanged. Below the choices, **Your parcels** (2+ brands): "Everything arrives between Thu 10 and
   Fri 18 Dec" (earliest start → latest end of the chosen dated options; omitted when none), then brands in arrival
   order with the range, "arrives first" / "arrives last"; pickup → "ready for pickup" (outside the range), no
-  price/estimate → "arrival shown once priced". "from Lagos" when a brand group or quote carries the optional
-  `from: { city, state }` (`BagShipFrom`, decoded leniently). Pay is unchanged: it sends the choices as before.
+  price/estimate → "arrival shown once priced". "from Lagos" from the quote's `brand.originCity` (GET /api/cart's
+  group quote and the courier quote both carry it; decoded leniently, empty → left out). Pay is unchanged: it sends the choices as before.
 - Payment: the provider's hosted page (`payment.authorizationUrl`, Paystack or Bachs) opens in
   `SFSafariViewController` (full-screen cover). While it is open the app polls the checkout; on
   Done it verifies and polls ~30 s. Paid/review → `router.pop()` + `.orderConfirmation(checkoutId:)`

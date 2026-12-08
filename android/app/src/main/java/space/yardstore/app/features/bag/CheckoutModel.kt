@@ -264,7 +264,8 @@ class CheckoutModel(
                     name = brandName(g),
                     options = if (blocked) emptyList() else q?.options.orEmpty(),
                     chosen = if (blocked) null else q?.option(choices[g.brandId]),
-                    fromCity = q?.from?.city ?: quotes.quote(g.brandId)?.from?.city,
+                    // The courier's answer and the cart's quote both carry `brand.originCity`.
+                    fromCity = q?.originCity ?: quotes.quote(g.brandId)?.originCity,
                 )
             }
         }

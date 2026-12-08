@@ -179,7 +179,8 @@ final class CheckoutModel {
         return cart.groups.map { (g: CartGroup) -> DeliveryPlan.Brand in
             let q = quote(for: g.brandId)
             let blocked = q?.unavailable ?? true
-            let from = q?.from?.city ?? quotes.quote(for: g.brandId)?.from?.city
+            // The courier's answer and the cart's quote both carry `brand.originCity`.
+            let from = q?.originCity ?? quotes.quote(for: g.brandId)?.originCity
             return DeliveryPlan.Brand(
                 brandId: g.brandId,
                 name: brandName(for: g),

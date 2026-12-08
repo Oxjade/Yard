@@ -1210,6 +1210,13 @@ private fun checkoutPreviewModel(): CheckoutModel {
     return CheckoutModel(quotes = quotes).also { it.name = "Ada Obi" }
 }
 
+/** A quote's `brand` as GET /api/cart sends it (ShippingBrandDto, origin city included). */
+private fun previewBrand(name: String, originCity: String) = kotlinx.serialization.json.buildJsonObject {
+    put("name", kotlinx.serialization.json.JsonPrimitive(name))
+    put("originCity", kotlinx.serialization.json.JsonPrimitive(originCity))
+    put("originCountry", kotlinx.serialization.json.JsonPrimitive("NG"))
+}
+
 /** Three brands, each its own parcel (DeliveryPlan: "Set all" and "Your parcels"). Also the screenshot fixture. */
 internal fun checkoutThreeBrandsPreviewModel(): CheckoutModel {
     fun line(v: String, brand: String, brandName: String, title: String, minor: Int) =
@@ -1236,12 +1243,12 @@ internal fun checkoutThreeBrandsPreviewModel(): CheckoutModel {
     fun option(service: String, label: String, minor: Int, from: String, to: String) =
         BagQuoteOption(service = service, label = label, available = true, priceMinor = minor, currency = "NGN", free = minor == 0, estimate = BagEstimate(from, to))
     val quotes = BagQuoteLoader.preview(cart, listOf(
-        BagGroupQuote(brandId = "b1", brandName = "Acme Studio", from = BagShipFrom("Lagos", "Lagos"), options = listOf(
+        BagGroupQuote(brandId = "b1", brandName = "Acme Studio", brand = previewBrand("Acme Studio", "Lagos"), options = listOf(
             option("standard", "Standard", 450_000, "2026-12-10", "2026-12-12"),
             option("express", "Express", 900_000, "2026-12-09", "2026-12-10"),
             option("pickup", "Acme Studio, Yaba", 0, "2026-12-09", "2026-12-09"),
         )),
-        BagGroupQuote(brandId = "b2", brandName = "Lagos Static", from = BagShipFrom("Abuja", "FCT"), options = listOf(
+        BagGroupQuote(brandId = "b2", brandName = "Lagos Static", brand = previewBrand("Lagos Static", "Abuja"), options = listOf(
             option("standard", "Standard", 320_000, "2026-12-11", "2026-12-14"),
             option("express", "Express", 550_000, "2026-12-10", "2026-12-11"),
         )),

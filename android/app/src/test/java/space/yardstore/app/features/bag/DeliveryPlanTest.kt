@@ -152,19 +152,28 @@ class DeliveryPlanTest {
 
     // region Ship-from (optional, additive) and the checkout model
 
-    @Test fun shipFromDecodesOptionallyOnTheQuoteOrTheCartGroup() {
-        val quote = YardJson.decodeFromString(
+    @Test fun originCityDecodesLenientlyFromTheQuoteBrand() {
+        val groups = YardJson.decodeFromString(
             BagShippingQuoteResponse.serializer(),
-            """{"groups":[{"brandId":"b1","brand":{"name":"Acme"},"from":{"city":"Lagos","state":"Lagos"},"options":[]},{"brandId":"b2","options":[]}]}""",
-        ).groups
-        assertEquals("Lagos", quote[0].from?.city)
-        assertNull(quote[1].from)
+            """{"groups":[{"brandId":"b1","brand":{"id":"b1","name":"Acme","originCity":"Lagos","originCountry":"NG"},"options":[]},""" +
+                """{"brandId":"b2","options":[]},{"brandId":"b3","brand":{"name":"Kente","originCity":"  "},"options":[]},""" +
+                """{"brandId":"b4","brand":{"name":"Odd","originCity":7},"options":[]},{"brandId":"b5","brand":"odd","options":[]}]}""",
+        ).groups.map { it.normalized() }
+        assertEquals(5, groups.size)
+        assertEquals("Lagos", groups[0].originCity)
+        assertEquals("Acme", groups[0].brandName)
+        assertNull(groups[1].originCity)
+        assertNull("empty → omitted", groups[2].originCity)
+        assertNull("an odd value is ignored", groups[3].originCity)
+        assertEquals("Odd", groups[3].brandName)
+        assertNull(groups[4].originCity)
+        // GET /api/cart: the brand group's quote carries it too.
         val envelope = YardJson.decodeFromString(
             BagQuoteEnvelope.serializer(),
-            """{"groups":[{"brandId":"b1","from":{"city":"Ibadan"},"shipping":{"brandId":"b1","options":[]}},{"brandId":"b2","from":null,"shipping":{"brandId":"b2","options":[]}}]}""",
+            """{"groups":[{"brandId":"b1","shipping":{"brandId":"b1","brand":{"originCity":"Ibadan"},"options":[]}},{"brandId":"b2","shipping":{"brandId":"b2","brand":null,"options":[]}}]}""",
         )
-        assertEquals("Ibadan", envelope.groups[0].from?.city)
-        assertNull(envelope.groups[1].from)
+        assertEquals("Ibadan", envelope.groups[0].shipping?.originCity)
+        assertNull(envelope.groups[1].shipping?.originCity)
     }
 
     @Test fun modelSetAllThenAManualChangeClearsTheSegment() {

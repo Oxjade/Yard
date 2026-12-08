@@ -151,25 +151,6 @@ struct BagCourierInfo: Decodable, Hashable, Sendable {
     }
 }
 
-/// Where a brand's parcel ships from (an optional, additive `from: { city, state }` on a brand
-/// group; older servers send none).
-struct BagShipFrom: Decodable, Hashable, Sendable {
-    let city: String?
-    let state: String?
-
-    enum CodingKeys: String, CodingKey { case city, state }
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        city = c.lenientOptional(.city)
-        state = c.lenientOptional(.state)
-    }
-
-    init(city: String?, state: String? = nil) {
-        self.city = city
-        self.state = state
-    }
-}
-
 struct BagGroupQuote: Decodable, Hashable, Sendable {
     let brandId: String
     let brandName: String
@@ -180,24 +161,36 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
     let courierAtCheckout: Bool
     /// Its parcel delivery is priced by the courier at checkout (no address yet): "At checkout", not a number.
     let courierPending: Bool
-    /// Where the parcel ships from, when the server says (the cart's brand group may carry it instead).
-    var from: BagShipFrom?
+    /// The city the parcel ships from (`brand.originCity`, ShippingBrandDto); nil when absent or empty.
+    let originCity: String?
 
-    /// The quote route sends `brand: { name }` instead of `brandName`.
+    /// The brand who ships it (`brand: { id, name, originCity, originCountry, … }`): the quote route
+    /// names the brand here instead of `brandName`; both routes carry the origin city.
     private struct BrandRef: Decodable {
         let name: String?
+        let originCity: String?
+
+        enum CodingKeys: String, CodingKey { case name, originCity }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = c.lenientOptional(.name)
+            originCity = c.lenientOptional(.originCity)
+        }
     }
 
-    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options, courierAtCheckout, courierPending, brand, from }
+    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options, courierAtCheckout, courierPending, brand }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         brandId = c.lenient(.brandId, "")
         let direct: String = c.lenient(.brandName, "")
-        if direct.isEmpty, let ref = c.lenientOptional(.brand, as: BrandRef.self), let n = ref.name {
+        let ref = c.lenientOptional(.brand, as: BrandRef.self)
+        if direct.isEmpty, let n = ref?.name {
             brandName = n
         } else {
             brandName = direct
         }
+        let origin = ref?.originCity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        originCity = origin.isEmpty ? nil : origin
         unavailable = c.lenient(.unavailable, false)
         reason = c.lenientOptional(.reason)
         options = c.lenient(.options, [])
@@ -205,10 +198,9 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
         courierPending = pending
         // GET /api/cart marks only `courierPending`; a pending group ships by courier too.
         courierAtCheckout = c.lenient(.courierAtCheckout, false) || pending
-        from = c.lenientOptional(.from)
     }
 
-    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption], courierAtCheckout: Bool = false, courierPending: Bool = false, from: BagShipFrom? = nil) {
+    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption], courierAtCheckout: Bool = false, courierPending: Bool = false, originCity: String? = nil) {
         self.brandId = brandId
         self.brandName = brandName
         self.unavailable = unavailable
@@ -216,7 +208,7 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
         self.options = options
         self.courierAtCheckout = courierAtCheckout || courierPending
         self.courierPending = courierPending
-        self.from = from
+        self.originCity = originCity
     }
 
     /// The option a bag or checkout prices for a brand (the website's optionFor + priceCart): the
@@ -302,15 +294,12 @@ private struct BagQuoteEnvelope: Decodable {
     struct Group: Decodable {
         let brandId: String
         let shipping: BagGroupQuote?
-        /// The optional ship-from city may sit on the brand group instead of its quote.
-        let from: BagShipFrom?
 
-        enum CodingKeys: String, CodingKey { case brandId, shipping, from }
+        enum CodingKeys: String, CodingKey { case brandId, shipping }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             brandId = c.lenient(.brandId, "")
             shipping = c.lenientOptional(.shipping)
-            from = c.lenientOptional(.from)
         }
     }
     let groups: [Group]
@@ -363,10 +352,7 @@ final class BagQuoteLoader {
             }
             var map: [String: BagGroupQuote] = [:]
             for g in envelope.groups {
-                if var q = g.shipping {
-                    if q.from == nil { q.from = g.from }
-                    map[g.brandId] = q
-                }
+                if let q = g.shipping { map[g.brandId] = q }
             }
             cart = decodedCart
             quotes = map

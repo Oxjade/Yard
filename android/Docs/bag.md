@@ -53,8 +53,8 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 `SegmentedPill` Cheapest / Fastest with the difference on the other segment) above the per-brand choices when 2+
 brands have 2+ parcel options, and **Your parcels** (`CheckoutParcelsSummary`) below them for 2+ brands. Model:
 `deliveryBrands`, `deliverySetAll`, `setAllDelivery()`; `choose()` clears the segment. `SegmentedPill` shows no
-segment when `selection` isn't one of its options. Optional `from: { city, state }` → `BagShipFrom` on the quote or
-the cart's brand group. Screenshots: `CheckoutDeliveryScreenshotTest` → `build/outputs/roborazzi/checkout-3-brands[-fastest]-<dark|light>.png`
+segment when `selection` isn't one of its options. "from Lagos" = the quote's `brand.originCity`
+(`BagGroupQuote.originCity`; `brand` is kept as raw JSON so an odd value never fails the cart). Screenshots: `CheckoutDeliveryScreenshotTest` → `build/outputs/roborazzi/checkout-3-brands[-fastest]-<dark|light>.png`
 (fixture `checkoutThreeBrandsPreviewModel()`).
 
 ## Differences from iOS
