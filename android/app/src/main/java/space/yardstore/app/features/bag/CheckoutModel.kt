@@ -240,10 +240,46 @@ class CheckoutModel(
 
     fun option(brandId: String): BagQuoteOption? = quote(brandId)?.option(choices[brandId])
 
-    /** [key] is the option's key ([BagQuoteOption.optionKey]), or a service. */
+    /** [key] is the option's key ([BagQuoteOption.optionKey]), or a service. A shopper's own pick: "Set all" lets go. */
     fun choose(brandId: String, key: String) {
         choices = choices + (brandId to key)
+        deliveryPreference = null
     }
+
+    // region Delivery plan (DeliveryPlan.kt)
+
+    /** The last "Set all" the shopper tapped (null after a per-brand change). */
+    var deliveryPreference by mutableStateOf<DeliveryPlan.Preference?>(null)
+        private set
+
+    /** Every brand's parcel with what the checkout prices for it now. */
+    val deliveryBrands: List<DeliveryPlan.Brand>
+        get() {
+            val cart = cart ?: return emptyList()
+            return cart.groups.map { g ->
+                val q = quote(g.brandId)
+                val blocked = q?.unavailable ?: true
+                DeliveryPlan.Brand(
+                    brandId = g.brandId,
+                    name = brandName(g),
+                    options = if (blocked) emptyList() else q?.options.orEmpty(),
+                    chosen = if (blocked) null else q?.option(choices[g.brandId]),
+                    fromCity = q?.from?.city ?: quotes.quote(g.brandId)?.from?.city,
+                )
+            }
+        }
+
+    /** The "Set all" segment that is on: the one tapped last, while the choices still match it. */
+    val deliverySetAll: DeliveryPlan.Preference?
+        get() = deliveryPreference?.takeIf { DeliveryPlan.matches(it, deliveryBrands) }
+
+    /** Cheapest / Fastest for every brand that has a parcel option (pickup and unavailable never). */
+    fun setAllDelivery(preference: DeliveryPlan.Preference) {
+        choices = choices + DeliveryPlan.choices(preference, deliveryBrands)
+        deliveryPreference = preference
+    }
+
+    // endregion
 
     /** Where a courier brand's prices are (the same for every courier brand in the bag). */
     fun courierState(brandId: String): BagCourierState {

@@ -162,6 +162,48 @@ final class CheckoutModel {
         quote(for: brandId)?.option(for: choices[brandId])
     }
 
+    /// A shopper's own pick for one brand: "Set all" lets go of Cheapest / Fastest.
+    func choose(_ key: String, for brandId: String) {
+        choices[brandId] = key
+        deliveryPreference = nil
+    }
+
+    // MARK: Delivery plan (DeliveryPlan.swift)
+
+    /// The last "Set all" the shopper tapped (nil after a per-brand change).
+    private(set) var deliveryPreference: DeliveryPlan.Preference?
+
+    /// Every brand's parcel with what the checkout prices for it now.
+    var deliveryBrands: [DeliveryPlan.Brand] {
+        guard let cart else { return [] }
+        return cart.groups.map { (g: CartGroup) -> DeliveryPlan.Brand in
+            let q = quote(for: g.brandId)
+            let blocked = q?.unavailable ?? true
+            let from = q?.from?.city ?? quotes.quote(for: g.brandId)?.from?.city
+            return DeliveryPlan.Brand(
+                brandId: g.brandId,
+                name: brandName(for: g),
+                options: blocked ? [] : (q?.options ?? []),
+                chosen: blocked ? nil : q?.option(for: choices[g.brandId]),
+                fromCity: from
+            )
+        }
+    }
+
+    /// The "Set all" segment that is on: the one tapped last, while the choices still match it.
+    var deliverySetAll: DeliveryPlan.Preference? {
+        guard let p = deliveryPreference, DeliveryPlan.matches(p, brands: deliveryBrands) else { return nil }
+        return p
+    }
+
+    /// Cheapest / Fastest for every brand that has a parcel option (pickup and unavailable never).
+    func setAllDelivery(_ preference: DeliveryPlan.Preference) {
+        var next = choices
+        for (brandId, key) in DeliveryPlan.choices(preference, for: deliveryBrands) { next[brandId] = key }
+        choices = next
+        deliveryPreference = preference
+    }
+
     /// Where a courier brand's prices are (the same for every courier brand in the bag).
     func courierState(for brandId: String) -> BagCourierState {
         guard courierBrandIds.contains(brandId) else { return .notCourier }

@@ -278,6 +278,17 @@ struct CheckoutView: View {
                     }
                 }
             }
+            let plan = model.deliveryBrands
+            if DeliveryPlan.showsSetAll(plan) {
+                CheckoutSetAllDelivery(
+                    selected: model.deliverySetAll,
+                    cheapestDifference: DeliveryPlan.difference(.cheapest, brands: plan),
+                    fastestDifference: DeliveryPlan.difference(.fastest, brands: plan),
+                    currency: cart.currency
+                ) { preference in
+                    model.setAllDelivery(preference)
+                }
+            }
             ForEach(cart.groups) { group in
                 CheckoutBrandShipping(
                     brandName: model.brandName(for: group),
@@ -289,13 +300,16 @@ struct CheckoutView: View {
                     gapMessage: model.brandGapMessage(model.brandName(for: group)),
                     courier: model.courierState(for: group.brandId),
                     onSelect: { key in
-                        withAnimation(Motion.snappy) { model.choices[group.brandId] = key }
+                        withAnimation(Motion.snappy) { model.choose(key, for: group.brandId) }
                     },
                     onRetry: {
                         Task { @MainActor in await model.loadCourierQuotes() }
                     },
                     onRemove: { removeBrand(group, in: cart) }
                 )
+            }
+            if let summary = DeliveryPlan.summary(plan) {
+                CheckoutParcelsSummary(summary: summary)
             }
         }
     }
@@ -1042,6 +1056,110 @@ struct CheckoutBrandShipping: View {
         } else {
             PriceText(minor: option.priceMinor, currency: option.currency, font: .yardBodyEmphasis)
         }
+    }
+}
+
+/// "Set all": Cheapest / Fastest for every brand's parcel at once (DeliveryPlan). Neither segment is
+/// on until one is tapped, and again after a per-brand change. The other segment shows what it
+/// would change delivery by ("Fastest +₦2,300").
+struct CheckoutSetAllDelivery: View {
+    let selected: DeliveryPlan.Preference?
+    let cheapestDifference: Int?
+    let fastestDifference: Int?
+    let currency: String
+    let onSet: (DeliveryPlan.Preference) -> Void
+
+    init(selected: DeliveryPlan.Preference?, cheapestDifference: Int?, fastestDifference: Int?, currency: String, onSet: @escaping (DeliveryPlan.Preference) -> Void) {
+        self.selected = selected
+        self.cheapestDifference = cheapestDifference
+        self.fastestDifference = fastestDifference
+        self.currency = currency
+        self.onSet = onSet
+    }
+
+    var body: some View {
+        HStack(spacing: Spacing.m) {
+            Text("Set all")
+                .font(.yardCallout)
+                .foregroundStyle(Color.yard.ink2)
+            SegmentedPill(
+                selection: Binding<DeliveryPlan.Preference?>(
+                    get: { selected },
+                    set: { value in
+                        if let value { onSet(value) }
+                    }
+                ),
+                options: [DeliveryPlan.Preference.cheapest, DeliveryPlan.Preference.fastest]
+            ) { (value: DeliveryPlan.Preference?) -> String in
+                title(value)
+            }
+        }
+    }
+
+    private func title(_ value: DeliveryPlan.Preference?) -> String {
+        guard let value else { return "" }
+        let difference = value == .cheapest ? cheapestDifference : fastestDifference
+        guard value != selected, let diff = difference, diff != 0 else { return value.title }
+        let amount = Formatters.price(minor: abs(diff), currency: currency)
+        let sign = diff > 0 ? "+" : "−"
+        return "\(value.title) \(sign)\(amount)"
+    }
+}
+
+/// "Your parcels" under the per-brand choices (2+ brands): when everything arrives, then each
+/// brand in arrival order with its chosen option's arrival, "arrives first" / "arrives last".
+struct CheckoutParcelsSummary: View {
+    let summary: DeliveryPlan.Summary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            Divider().overlay(Color.yard.line)
+            Text("Your parcels")
+                .font(.yardHeadline)
+                .foregroundStyle(Color.yard.ink)
+                .padding(.top, Spacing.xs)
+            if let line = summary.rangeLine {
+                Text(line)
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: Spacing.s) {
+                ForEach(summary.rows) { row in
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.name)
+                                .font(.yardCallout.weight(.semibold))
+                                .foregroundStyle(Color.yard.ink)
+                                .lineLimit(1)
+                            if let from = row.from {
+                                Text(from)
+                                    .font(.yardCaption)
+                                    .foregroundStyle(Color.yard.ink3)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: Spacing.s)
+                        VStack(alignment: .trailing, spacing: 4) {
+                            Text(row.words)
+                                .font(.yardCallout)
+                                .foregroundStyle(row.mark == nil && row.words.hasPrefix("arrival") ? Color.yard.ink3 : Color.yard.ink)
+                                .multilineTextAlignment(.trailing)
+                            if let mark = row.mark {
+                                Text(mark.rawValue)
+                                    .font(.yardCaptionEmphasis)
+                                    .foregroundStyle(mark == .first ? Color.yard.onAcid : Color.yard.ink2)
+                                    .padding(.horizontal, Spacing.s)
+                                    .frame(minHeight: 22)
+                                    .background(mark == .first ? Color.yard.acid : Color.yard.surface2, in: Capsule())
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .animation(Motion.snappy, value: summary)
     }
 }
 

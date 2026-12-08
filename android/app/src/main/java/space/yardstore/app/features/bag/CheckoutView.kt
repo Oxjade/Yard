@@ -115,6 +115,7 @@ import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonSize
 import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.YardDivider
+import space.yardstore.app.designsystem.components.SegmentedPill
 import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardCard
@@ -466,7 +467,7 @@ internal fun CheckoutAddressSection(model: CheckoutModel, locateState: LocateSta
 }
 
 @Composable
-private fun CheckoutShippingSection(model: CheckoutModel, cart: Cart, onRemoveBrand: (CartGroup) -> Unit) {
+internal fun CheckoutShippingSection(model: CheckoutModel, cart: Cart, onRemoveBrand: (CartGroup) -> Unit) {
     val scope = rememberCoroutineScope()
     CheckoutSection(
         title = "Shipping",
@@ -481,6 +482,16 @@ private fun CheckoutShippingSection(model: CheckoutModel, cart: Cart, onRemoveBr
                     scope.launch { model.loadQuotes() }
                 }
             }
+        }
+        val plan = model.deliveryBrands
+        if (DeliveryPlan.showsSetAll(plan)) {
+            CheckoutSetAllDelivery(
+                selected = model.deliverySetAll,
+                cheapestDifference = DeliveryPlan.difference(DeliveryPlan.Preference.Cheapest, plan),
+                fastestDifference = DeliveryPlan.difference(DeliveryPlan.Preference.Fastest, plan),
+                currency = cart.currency,
+                onSet = { model.setAllDelivery(it) },
+            )
         }
         cart.groups.forEach { group ->
             androidx.compose.runtime.key(group.brandId) {
@@ -497,6 +508,86 @@ private fun CheckoutShippingSection(model: CheckoutModel, cart: Cart, onRemoveBr
                     onRetry = { scope.launch { model.loadCourierQuotes() } },
                     onRemove = { onRemoveBrand(group) },
                 )
+            }
+        }
+        DeliveryPlan.summary(plan)?.let { CheckoutParcelsSummary(it) }
+    }
+}
+
+/**
+ * "Set all": Cheapest / Fastest for every brand's parcel at once ([DeliveryPlan]). Neither segment is on
+ * until one is tapped, and again after a per-brand change. The other segment shows what it would change
+ * delivery by ("Fastest +₦2,300").
+ */
+@Composable
+fun CheckoutSetAllDelivery(
+    selected: DeliveryPlan.Preference?,
+    cheapestDifference: Int?,
+    fastestDifference: Int?,
+    currency: String,
+    onSet: (DeliveryPlan.Preference) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text("Set all", style = YardFonts.callout, color = Color.yard.ink2)
+        SegmentedPill<DeliveryPlan.Preference?>(
+            selection = selected,
+            options = listOf(DeliveryPlan.Preference.Cheapest, DeliveryPlan.Preference.Fastest),
+            onSelect = { value -> if (value != null) onSet(value) },
+            modifier = Modifier.weight(1f),
+        ) { value ->
+            if (value == null) {
+                ""
+            } else {
+                val diff = if (value == DeliveryPlan.Preference.Cheapest) cheapestDifference else fastestDifference
+                if (value == selected || diff == null || diff == 0) {
+                    value.title
+                } else {
+                    val amount = space.yardstore.app.core.Formatters.price(kotlin.math.abs(diff), currency)
+                    "${value.title} ${if (diff > 0) "+" else "−"}$amount"
+                }
+            }
+        }
+    }
+}
+
+/**
+ * "Your parcels" under the per-brand choices (2+ brands): when everything arrives, then each brand in
+ * arrival order with its chosen option's arrival, "arrives first" / "arrives last".
+ */
+@Composable
+fun CheckoutParcelsSummary(summary: DeliveryPlan.Summary) {
+    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        YardDivider()
+        Text("Your parcels", style = YardFonts.headline, color = Color.yard.ink, modifier = Modifier.padding(top = Spacing.xs))
+        summary.rangeLine?.let { Text(it, style = YardFonts.callout, color = Color.yard.ink2) }
+        summary.rows.forEach { row ->
+            androidx.compose.runtime.key(row.brandId) {
+                Row(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(row.name, style = YardFonts.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        row.from?.let { Text(it, style = YardFonts.caption, color = Color.yard.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(row.words, style = YardFonts.callout, color = if (row.isPending) Color.yard.ink3 else Color.yard.ink)
+                        row.mark?.let { mark ->
+                            val first = mark == DeliveryPlan.Mark.First
+                            Box(
+                                Modifier
+                                    .heightIn(min = 22.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (first) Color.yard.acid else Color.yard.surface2)
+                                    .padding(horizontal = Spacing.s),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(mark.text, style = YardFonts.captionEmphasis, color = if (first) Color.yard.onAcid else Color.yard.ink2)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1118,6 +1209,56 @@ private fun checkoutPreviewModel(): CheckoutModel {
     ))
     return CheckoutModel(quotes = quotes).also { it.name = "Ada Obi" }
 }
+
+/** Three brands, each its own parcel (DeliveryPlan: "Set all" and "Your parcels"). Also the screenshot fixture. */
+internal fun checkoutThreeBrandsPreviewModel(): CheckoutModel {
+    fun line(v: String, brand: String, brandName: String, title: String, minor: Int) =
+        CartLine(variantId = v, productId = "p$v", brandId = brand, title = title, variantLabel = "Size M", qty = 1, available = 3, unitMinor = minor, lineMinor = minor, brandName = brandName)
+    val lines = listOf(
+        line("v1", "b1", "Acme Studio", "Boxy heavyweight tee", 2_280_000),
+        line("v2", "b1", "Acme Studio", "Cargo pant", 4_560_000),
+        line("v3", "b2", "Lagos Static", "Overshirt", 3_900_000),
+        line("v4", "b3", "Kente House", "Woven tote", 1_850_000),
+    )
+    val cart = Cart(
+        id = "cart_preview_3",
+        currency = "NGN",
+        itemCount = 4,
+        subtotalMinor = lines.sumOf { it.lineMinor },
+        lines = lines,
+        groups = listOf(
+            CartGroup(brandId = "b1", variantIds = listOf("v1", "v2"), subtotalMinor = 6_840_000),
+            CartGroup(brandId = "b2", variantIds = listOf("v3"), subtotalMinor = 3_900_000),
+            CartGroup(brandId = "b3", variantIds = listOf("v4"), subtotalMinor = 1_850_000),
+        ),
+        destination = Cart.Destination(country = "NG", city = "Lagos"),
+    )
+    fun option(service: String, label: String, minor: Int, from: String, to: String) =
+        BagQuoteOption(service = service, label = label, available = true, priceMinor = minor, currency = "NGN", free = minor == 0, estimate = BagEstimate(from, to))
+    val quotes = BagQuoteLoader.preview(cart, listOf(
+        BagGroupQuote(brandId = "b1", brandName = "Acme Studio", from = BagShipFrom("Lagos", "Lagos"), options = listOf(
+            option("standard", "Standard", 450_000, "2026-12-10", "2026-12-12"),
+            option("express", "Express", 900_000, "2026-12-09", "2026-12-10"),
+            option("pickup", "Acme Studio, Yaba", 0, "2026-12-09", "2026-12-09"),
+        )),
+        BagGroupQuote(brandId = "b2", brandName = "Lagos Static", from = BagShipFrom("Abuja", "FCT"), options = listOf(
+            option("standard", "Standard", 320_000, "2026-12-11", "2026-12-14"),
+            option("express", "Express", 550_000, "2026-12-10", "2026-12-11"),
+        )),
+        BagGroupQuote(brandId = "b3", brandName = "Kente House", options = listOf(
+            option("standard", "Standard", 280_000, "2026-12-15", "2026-12-18"),
+        )),
+    ))
+    return CheckoutModel(quotes = quotes).also { it.name = "Ada Obi" }
+}
+
+@Preview(name = "Checkout, 3 brands — dark", heightDp = 1800)
+@Composable
+private fun CheckoutThreeBrandsDark() = YardPreview(darkTheme = true) { CheckoutView(remember { checkoutThreeBrandsPreviewModel() }) }
+
+@Preview(name = "Checkout, 3 brands — light", heightDp = 1800)
+@Composable
+private fun CheckoutThreeBrandsLight() = YardPreview(darkTheme = false) { CheckoutView(remember { checkoutThreeBrandsPreviewModel() }) }
 
 @Preview(name = "CheckoutView — dark", heightDp = 1800)
 @Composable

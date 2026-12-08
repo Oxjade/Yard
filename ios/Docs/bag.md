@@ -28,6 +28,16 @@
   reason + Retry, or the brand is blocked with the reason + Retry; a failed request → Retry. Signed out → sign-in
   gate + Sign in sheet. Payments off → the server's "Payments open soon…" notice, Pay disabled.
   Stub mode → notice; the checkout goes straight to the confirmation (nothing charged).
+- **Multi-brand delivery** (`DeliveryPlan.swift`, pure; tests `YardTests/DeliveryPlanTests.swift`): with 2+ brands
+  that each have 2+ parcel options, a **Set all** `SegmentedPill` (Cheapest / Fastest) sits above the per-brand
+  choices. Cheapest = lowest charged price per brand (tie → sooner), Fastest = earliest arrival (tie → cheaper);
+  never store pickup or an unavailable option. The other segment shows the delivery difference ("Fastest +₦6,800").
+  Neither segment is on until tapped, nor after a per-brand change (`CheckoutModel.choose`); the default
+  preselection is unchanged. Below the choices, **Your parcels** (2+ brands): "Everything arrives between Thu 10 and
+  Fri 18 Dec" (earliest start → latest end of the chosen dated options; omitted when none), then brands in arrival
+  order with the range, "arrives first" / "arrives last"; pickup → "ready for pickup" (outside the range), no
+  price/estimate → "arrival shown once priced". "from Lagos" when a brand group or quote carries the optional
+  `from: { city, state }` (`BagShipFrom`, decoded leniently). Pay is unchanged: it sends the choices as before.
 - Payment: the provider's hosted page (`payment.authorizationUrl`, Paystack or Bachs) opens in
   `SFSafariViewController` (full-screen cover). While it is open the app polls the checkout; on
   Done it verifies and polls ~30 s. Paid/review → `router.pop()` + `.orderConfirmation(checkoutId:)`
@@ -61,7 +71,7 @@ Order detail and the confirmation ticket show "Service fee" and "VAT (7.5%)" whe
 ## Files
 
 `BagView.swift`, `CheckoutView.swift`, `CheckoutModel.swift` (form, validation, pay + polling),
-`BagAPI.swift` (quote/checkout models, `BagQuoteLoader`), `BagMarkets.swift` (countries, phone /
+`BagAPI.swift` (quote/checkout models, `BagQuoteLoader`), `DeliveryPlan.swift` (Set all + Your parcels), `BagMarkets.swift` (countries, phone /
 postcode rules, charge currency, payment methods, arrival formatting, persisted ship-to),
 `BagPaymentSafariView.swift`. Private helpers are prefixed `Bag…` / `Checkout…`.
 

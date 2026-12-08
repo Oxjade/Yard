@@ -151,6 +151,25 @@ struct BagCourierInfo: Decodable, Hashable, Sendable {
     }
 }
 
+/// Where a brand's parcel ships from (an optional, additive `from: { city, state }` on a brand
+/// group; older servers send none).
+struct BagShipFrom: Decodable, Hashable, Sendable {
+    let city: String?
+    let state: String?
+
+    enum CodingKeys: String, CodingKey { case city, state }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        city = c.lenientOptional(.city)
+        state = c.lenientOptional(.state)
+    }
+
+    init(city: String?, state: String? = nil) {
+        self.city = city
+        self.state = state
+    }
+}
+
 struct BagGroupQuote: Decodable, Hashable, Sendable {
     let brandId: String
     let brandName: String
@@ -161,13 +180,15 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
     let courierAtCheckout: Bool
     /// Its parcel delivery is priced by the courier at checkout (no address yet): "At checkout", not a number.
     let courierPending: Bool
+    /// Where the parcel ships from, when the server says (the cart's brand group may carry it instead).
+    var from: BagShipFrom?
 
     /// The quote route sends `brand: { name }` instead of `brandName`.
     private struct BrandRef: Decodable {
         let name: String?
     }
 
-    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options, courierAtCheckout, courierPending, brand }
+    enum CodingKeys: String, CodingKey { case brandId, brandName, unavailable, reason, options, courierAtCheckout, courierPending, brand, from }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         brandId = c.lenient(.brandId, "")
@@ -184,9 +205,10 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
         courierPending = pending
         // GET /api/cart marks only `courierPending`; a pending group ships by courier too.
         courierAtCheckout = c.lenient(.courierAtCheckout, false) || pending
+        from = c.lenientOptional(.from)
     }
 
-    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption], courierAtCheckout: Bool = false, courierPending: Bool = false) {
+    init(brandId: String, brandName: String, unavailable: Bool = false, reason: String? = nil, options: [BagQuoteOption], courierAtCheckout: Bool = false, courierPending: Bool = false, from: BagShipFrom? = nil) {
         self.brandId = brandId
         self.brandName = brandName
         self.unavailable = unavailable
@@ -194,6 +216,7 @@ struct BagGroupQuote: Decodable, Hashable, Sendable {
         self.options = options
         self.courierAtCheckout = courierAtCheckout || courierPending
         self.courierPending = courierPending
+        self.from = from
     }
 
     /// The option a bag or checkout prices for a brand (the website's optionFor + priceCart): the
@@ -279,12 +302,15 @@ private struct BagQuoteEnvelope: Decodable {
     struct Group: Decodable {
         let brandId: String
         let shipping: BagGroupQuote?
+        /// The optional ship-from city may sit on the brand group instead of its quote.
+        let from: BagShipFrom?
 
-        enum CodingKeys: String, CodingKey { case brandId, shipping }
+        enum CodingKeys: String, CodingKey { case brandId, shipping, from }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             brandId = c.lenient(.brandId, "")
             shipping = c.lenientOptional(.shipping)
+            from = c.lenientOptional(.from)
         }
     }
     let groups: [Group]
@@ -337,7 +363,10 @@ final class BagQuoteLoader {
             }
             var map: [String: BagGroupQuote] = [:]
             for g in envelope.groups {
-                if let q = g.shipping { map[g.brandId] = q }
+                if var q = g.shipping {
+                    if q.from == nil { q.from = g.from }
+                    map[g.brandId] = q
+                }
             }
             cart = decodedCart
             quotes = map

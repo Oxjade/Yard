@@ -134,6 +134,10 @@ data class BagQuoteOption(
     }
 }
 
+/** Where a brand's parcel ships from (an optional, additive `from: { city, state }` on a brand group; older servers send none). */
+@Serializable
+data class BagShipFrom(val city: String? = null, val state: String? = null)
+
 @Serializable
 data class BagGroupQuote(
     val brandId: String = "",
@@ -147,6 +151,8 @@ data class BagGroupQuote(
     val courierPending: Boolean = false,
     /** The quote route sends `brand: { name }` instead of `brandName` (see [normalized]). */
     val brand: BrandRef? = null,
+    /** Where the parcel ships from, when the server says (the cart's brand group may carry it instead). */
+    val from: BagShipFrom? = null,
 ) {
     @Serializable
     data class BrandRef(val name: String? = null)
@@ -239,7 +245,12 @@ sealed interface BagCourierState {
 @Serializable
 internal data class BagQuoteEnvelope(val groups: List<Group> = emptyList()) {
     @Serializable
-    data class Group(val brandId: String = "", val shipping: BagGroupQuote? = null)
+    data class Group(
+        val brandId: String = "",
+        val shipping: BagGroupQuote? = null,
+        /** The optional ship-from city may sit on the brand group instead of its quote. */
+        val from: BagShipFrom? = null,
+    )
 }
 
 /**
@@ -276,7 +287,7 @@ class BagQuoteLoader(private val api: APIClient = APIClient.shared) {
                 val envelope = api.decode(BagQuoteEnvelope.serializer(), raw)
                 val quotes = mutableMapOf<String, BagGroupQuote>()
                 for (g in envelope.groups) {
-                    g.shipping?.let { quotes[g.brandId] = it }
+                    g.shipping?.let { quotes[g.brandId] = if (it.from == null && g.from != null) it.copy(from = g.from) else it }
                 }
                 decoded to quotes
             }
