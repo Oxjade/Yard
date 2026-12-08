@@ -535,7 +535,7 @@ private fun CheckoutOrderDelivery(model: CheckoutModel, plan: List<DeliveryPlan.
             val express = DeliveryPlan.quote(DeliveryPlan.Preference.Fastest, plan)
             CheckoutOptionRow(
                 title = "Express",
-                detail = express.arrival ?: "Arrival shown once priced",
+                detail = DeliveryPlan.expressDetail(plan) ?: express.arrival ?: "Arrival shown once priced",
                 isSelected = selection == DeliveryPlan.Selection.Express,
                 trailing = { CheckoutOrderPrice(express.totalMinor, currency, afterAddress) },
             ) { model.chooseOrderDelivery(DeliveryPlan.Preference.Fastest) }

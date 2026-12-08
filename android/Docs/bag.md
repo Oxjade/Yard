@@ -50,7 +50,7 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 ## Multi-brand delivery (as iOS, see `ios/Docs/bag.md`)
 
 `DeliveryPlan.kt` (pure; `DeliveryPlanTest`) mirrors `DeliveryPlan.swift`: for 2+ brands one order-level choice
-(`CheckoutOrderDelivery`: Standard / Express / Custom rows), **Your parcels** (`CheckoutParcelsSummary`) and a
+(`CheckoutOrderDelivery`: Standard / Express / Custom rows; Express's subtitle from `expressDetail`), **Your parcels** (`CheckoutParcelsSummary`) and a
 collapsed **Choose per brand** link (`CheckoutPerBrandLink`) opening the per-brand blocks inline. Model: `orderDelivery`
 (Standard by default), `chooseOrderDelivery()`, `choiceKey()`, `perBrandOpen`, `deliveryBrands`,
 `deliveryNeedsAttention()`. "from Lagos" = the quote's `brand.originCity` (`BagGroupQuote.originCity`; `brand` is kept

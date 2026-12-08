@@ -105,6 +105,15 @@ class DeliveryPlanTest {
         assertNull(DeliveryPlan.standardOnlyNote(onlyStandard))
     }
 
+    @Test fun expressSubtitleSaysWhatItSpeedsUp() {
+        assertEquals("Kente House bounds both: say what Express speeds up", "2 parcels arrive sooner, by Fri 11 Dec", DeliveryPlan.expressDetail(brands()))
+        assertEquals("Express brings the whole order forward", "Everything arrives by Fri 11 Dec", DeliveryPlan.expressDetail(brands().take(2)))
+        val oneFaster = listOf(brands()[0], brands()[2])
+        assertEquals("1 parcel arrives sooner, by Thu 10 Dec", DeliveryPlan.expressDetail(oneFaster))
+        val undated = brands().map { b -> b.copy(options = b.options.map { it.copy(estimate = null) }) }
+        assertEquals("no estimates: nothing to say", null, DeliveryPlan.expressDetail(undated))
+    }
+
     @Test fun selectionIsStandardExpressOrCustom() {
         assertEquals(Selection.Standard, DeliveryPlan.selection(brands()))
         assertEquals(Selection.Express, DeliveryPlan.selection(brands(a = aExp, b = bExp)))

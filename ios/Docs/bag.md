@@ -31,7 +31,8 @@
 - **Multi-brand delivery** (2+ brands; `DeliveryPlan.swift`, pure; tests `YardTests/DeliveryPlanTests.swift`): ONE
   delivery choice for the order instead of per-brand selection. **Standard** = each brand's cheapest parcel option
   (tie → sooner), **Express** = each brand's fastest (tie → cheaper), shown only when it differs, with "Kente House
-  ships Standard only" / "2 brands ship Standard only"; each row has the order's delivery total and "Everything
+  ships Standard only" / "2 brands ship Standard only"; when Express doesn't bring the order's last day forward its
+  subtitle reads "2 parcels arrive sooner, by Fri 11 Dec" (`expressDetail`); each row has the order's delivery total and "Everything
   arrives by Fri 18 Dec" (pickup left out; no total → "After your address" / "—" like the summary). Never store
   pickup or an unavailable option. Default = Standard (`CheckoutModel.orderDelivery`; `choiceKey(for:)` = the
   shopper's per-brand pick, else the order-level pick). A per-brand change that matches neither shows a selected

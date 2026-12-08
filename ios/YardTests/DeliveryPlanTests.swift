@@ -101,6 +101,18 @@ final class DeliveryPlanTests: XCTestCase {
         XCTAssertNil(DeliveryPlan.standardOnlyNote(onlyStandard))
     }
 
+    func testExpressSubtitleSaysWhatItSpeedsUp() {
+        XCTAssertEqual(DeliveryPlan.expressDetail(brands()), "2 parcels arrive sooner, by Fri 11 Dec", "Kente House bounds both: say what Express speeds up")
+        XCTAssertEqual(DeliveryPlan.expressDetail(Array(brands().prefix(2))), "Everything arrives by Fri 11 Dec", "Express brings the whole order forward")
+        let all = brands()
+        XCTAssertEqual(DeliveryPlan.expressDetail([all[0], all[2]]), "1 parcel arrives sooner, by Thu 10 Dec")
+        let undated = [
+            DeliveryPlan.Brand(brandId: "b1", name: "A", options: [opt("standard", 1, nil, nil), opt("express", 2, nil, nil)], chosen: nil),
+            DeliveryPlan.Brand(brandId: "b2", name: "B", options: [opt("standard", 1, nil, nil), opt("express", 2, nil, nil)], chosen: nil),
+        ]
+        XCTAssertNil(DeliveryPlan.expressDetail(undated), "no estimates: nothing to say")
+    }
+
     func testSelectionIsStandardExpressOrCustom() {
         XCTAssertEqual(DeliveryPlan.selection(brands()), .standard)
         XCTAssertEqual(DeliveryPlan.selection(brands(aExp, bExp, cStd)), .express)

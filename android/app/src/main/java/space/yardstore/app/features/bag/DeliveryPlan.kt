@@ -121,6 +121,41 @@ object DeliveryPlan {
         return Quote(sum, latest?.let { arrivesBy(it) })
     }
 
+    /**
+     * The Express row's subtitle: "Everything arrives by …" when Express brings the whole order forward;
+     * otherwise what it does speed up ("2 parcels arrive sooner, by Fri 11 Dec"). Null without estimates.
+     */
+    fun expressDetail(brands: List<Brand>): String? {
+        val standardEnd = latestEnd(brands.map { pick(Preference.Cheapest, it.options) ?: it.chosen })
+        val expressEnd = latestEnd(brands.map { pick(Preference.Fastest, it.options) ?: it.chosen })
+        if (expressEnd != null && standardEnd != null && expressEnd < standardEnd) return arrivesBy(expressEnd)
+        var sooner = 0
+        var soonerEnd: String? = null
+        for (b in brands) {
+            val slow = pick(Preference.Cheapest, b.options) ?: continue
+            val fast = pick(Preference.Fastest, b.options) ?: continue
+            if (fast.optionKey == slow.optionKey || !arrivesSooner(fast, slow)) continue
+            sooner += 1
+            val k = arrivalKey(fast)
+            if (k != null && (soonerEnd == null || k.first > soonerEnd)) soonerEnd = k.first
+        }
+        if (sooner == 0) return expressEnd?.let { arrivesBy(it) }
+        val count = if (sooner == 1) "1 parcel arrives sooner" else "$sooner parcels arrive sooner"
+        val day = soonerEnd?.let { YardDate.parse(it) } ?: return count
+        return "$count, by ${dayMonth.format(day)}"
+    }
+
+    /** The latest last day among parcel options with an estimate (pickup left out). */
+    private fun latestEnd(options: List<BagQuoteOption?>): String? {
+        var latest: String? = null
+        for (o in options) {
+            if (o == null || o.service == "pickup") continue
+            val k = arrivalKey(o) ?: continue
+            if (latest == null || k.first > latest) latest = k.first
+        }
+        return latest
+    }
+
     /** Cheapest: lower price, a tie goes to the faster. Fastest: earlier arrival, a tie goes to the cheaper. */
     private fun isBetter(a: BagQuoteOption, b: BagQuoteOption, preference: Preference): Boolean = when (preference) {
         Preference.Cheapest ->

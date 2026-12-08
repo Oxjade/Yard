@@ -335,7 +335,7 @@ struct CheckoutView: View {
                 let express = DeliveryPlan.quote(.fastest, brands: plan)
                 CheckoutOptionRow(
                     title: "Express",
-                    detail: express.arrival ?? "Arrival shown once priced",
+                    detail: DeliveryPlan.expressDetail(plan) ?? express.arrival ?? "Arrival shown once priced",
                     isSelected: selection == .express,
                     trailing: AnyView(orderPrice(express.totalMinor, currency: currency))
                 ) {

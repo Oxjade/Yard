@@ -149,6 +149,37 @@ enum DeliveryPlan {
         return Quote(totalMinor: sum, arrival: latest.flatMap { arrivesBy($0) })
     }
 
+    /// The Express row's subtitle: "Everything arrives by …" when Express brings the whole order
+    /// forward; otherwise what it does speed up ("2 parcels arrive sooner, by Fri 11 Dec"). Nil
+    /// without estimates.
+    static func expressDetail(_ brands: [Brand]) -> String? {
+        let standardEnd = latestEnd(brands.map { b in pick(.cheapest, from: b.options) ?? b.chosen })
+        let expressEnd = latestEnd(brands.map { b in pick(.fastest, from: b.options) ?? b.chosen })
+        if let e = expressEnd, let s = standardEnd, e < s { return arrivesBy(e) }
+        var sooner = 0
+        var soonerEnd: String?
+        for b in brands {
+            guard let slow = pick(.cheapest, from: b.options), let fast = pick(.fastest, from: b.options),
+                  fast.optionKey != slow.optionKey, arrivesSooner(fast, than: slow) else { continue }
+            sooner += 1
+            if let k = arrivalKey(fast), soonerEnd == nil || k.to > soonerEnd! { soonerEnd = k.to }
+        }
+        guard sooner > 0 else { return expressEnd.flatMap { arrivesBy($0) } }
+        let count = sooner == 1 ? "1 parcel arrives sooner" : "\(sooner) parcels arrive sooner"
+        guard let end = soonerEnd, let d = YardDate.parse(end) else { return count }
+        return "\(count), by \(dayMonth.string(from: d))"
+    }
+
+    /// The latest last day among parcel options with an estimate (pickup left out).
+    private static func latestEnd(_ options: [BagQuoteOption?]) -> String? {
+        var latest: String?
+        for o in options {
+            guard let o, o.service != "pickup", let k = arrivalKey(o) else { continue }
+            if latest == nil || k.to > latest! { latest = k.to }
+        }
+        return latest
+    }
+
     /// Cheapest: lower price, a tie goes to the faster. Fastest: earlier arrival, a tie goes to the cheaper.
     private static func isBetter(_ a: BagQuoteOption, than b: BagQuoteOption, for preference: Preference) -> Bool {
         switch preference {
