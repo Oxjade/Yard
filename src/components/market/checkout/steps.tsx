@@ -36,7 +36,7 @@ import { Bone } from "@/components/feedback/skeletons"
 import { CourierVia, RetryButton } from "@/components/market/delivery/delivery-bits"
 import { businessDays, formatDay } from "@/lib/shipping/format"
 import { arrivalRange, chosenOption, optionKey, optionTitle, type ShippingChoice } from "./shipping"
-import { arrivesWords, currentTotals, expressDiffers, orderChoice, orderOption, parcelRows, standardDefaults, standardOnly, standardOnlyLine, type OrderTotals, type PlanBrand } from "./delivery-plan"
+import { arrivesWords, currentTotals, expressDiffers, expressWords, orderChoice, orderOption, parcelRows, standardDefaults, standardOnly, standardOnlyLine, type OrderTotals, type PlanBrand } from "./delivery-plan"
 
 const selectClass = "w-full data-[size=default]:h-11"
 const dialPad: Record<number, string> = { 2: "pl-9", 3: "pl-11", 4: "pl-13" }
@@ -449,7 +449,7 @@ function OrderDelivery({ plan, currency, onPick }: { plan: PlanBrand[]; currency
           title="Express"
           description={
             <>
-              {words(express)}
+              {expressWords(plan) ?? words(express)}
               {only ? <span className="block text-ink-3">{only}</span> : null}
             </>
           }

@@ -101,6 +101,9 @@ webhook) before the live key goes on production.
   earlier arrival), **Express** to its fastest (tie → cheaper); each shows the delivery total and
   "Everything arrives by {latest day}". Express appears only when some brand really has a faster
   option, with "Kente House ships Standard only" / "2 brands ship Standard only" for the rest.
+  When Express doesn't bring the latest day forward (a Standard-only brand still arrives last),
+  its line reads "2 parcels arrive sooner, by Fri 11 Dec" (the brands it makes faster, and the
+  latest day among them) instead of "Everything arrives by …".
   Store pickup and unavailable options are never set from here. A brand not priced yet makes the
   total "from ₦X" ("Priced parcels arrive by …"). The order starts on **Standard**: a brand the
   shopper hasn't chosen for (or whose stored choice the quote no longer offers) is set to its

@@ -195,6 +195,30 @@ export function arrivesWords(t: OrderTotals): string | null {
   return `${t.pickup ? "Deliveries arrive" : "Everything arrives"} by ${formatDay(t.arrival.to)}`
 }
 
+/**
+ * Express's subtitle. When it gets the whole order there sooner than Standard: "Everything arrives
+ * by …". Otherwise (a Standard-only brand still arrives last) it names what it does speed up:
+ * "2 parcels arrive sooner, by Thu 10 Dec" (the latest end among the brands it makes faster).
+ */
+export function expressWords(brands: PlanBrand[]): string | null {
+  const standard = orderOption(brands, "cheapest")
+  const express = orderOption(brands, "fastest")
+  if (express.arrival && standard.arrival && express.arrival.to < standard.arrival.to) return arrivesWords(express)
+  let n = 0
+  let end: string | null = null
+  for (const b of brands) {
+    const c = pickFor(b.options, "cheapest")
+    const f = pickFor(b.options, "fastest")
+    if (!c || !f || planKey(c) === planKey(f)) continue
+    n++
+    const to = datedOf(f)?.to
+    if (to && (!end || to > end)) end = to
+  }
+  if (n === 0) return arrivesWords(express)
+  const head = n === 1 ? "1 parcel arrives sooner" : `${n} parcels arrive sooner`
+  return end ? `${head}, by ${formatDay(end)}` : head
+}
+
 /** "Tue 9 and Fri 12 Dec", "Tue 30 Dec 2026 and Mon 5 Jan 2027"; the same split as formatRange. */
 export function betweenWords(from: string, to: string) {
   return formatRange(from, to).replace(" – ", " and ")

@@ -5,6 +5,7 @@ import {
   betweenWords,
   currentTotals,
   expressDiffers,
+  expressWords,
   orderChoice,
   orderOption,
   parcelRows,
@@ -72,6 +73,16 @@ test("order-level Standard and Express: totals, arrival, keys", () => {
   assert.equal(standardOnlyLine(["Kente House"]), "Kente House ships Standard only")
   assert.equal(standardOnlyLine(["A", "B"]), "2 brands ship Standard only")
   assert.equal(standardOnlyLine([]), null)
+})
+
+test("Express subtitle: whole order sooner, else the parcels it speeds up", () => {
+  // Kente House (Standard only) arrives Mon 14, B's Standard Tue 15: Express gets everything there sooner.
+  assert.equal(expressWords(three(aStd, bStd, kStd)), "Everything arrives by Mon 14 Dec")
+  // A Standard-only brand arriving last: Express doesn't move the latest day.
+  const slow = opt("standard", 150000, "2026-12-12", "2026-12-18")
+  const brands = [brand("A", [aStd, aExp], aStd), brand("B", [bStd, bExp], bStd), brand("K", [slow], slow)]
+  assert.equal(expressWords(brands), "2 parcels arrive sooner, by Fri 11 Dec")
+  assert.equal(expressWords([brand("A", [aStd, aExp], aStd), brand("K", [slow], slow)]), "1 parcel arrives sooner, by Wed 9 Dec")
 })
 
 test("Express is not offered when no brand has a faster option", () => {
