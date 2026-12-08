@@ -96,19 +96,25 @@ webhook) before the live key goes on production.
   rates are offered instead**; checkout never breaks on the courier. Courier rates are offered only
   when the checkout charges in NGN (Shipbubble prices and charges in naira).
 - **Checkout › Shipping, two or more brands** (website; pure logic in
-  `src/components/market/checkout/delivery-plan.ts`, tested): above the per-brand choices, **Set all
-  deliveries: Cheapest / Fastest** (only when 2+ brands have 2+ parcel options). Cheapest picks each
-  brand's lowest-priced available parcel option (tie → earlier arrival), Fastest the earliest
-  arrival (tie → cheaper); store pickup and unavailable options are never set. The segment not in
-  force shows the delivery-total difference ("Fastest +₦2,300"); a brand changed by hand clears
-  the selection. Under the choices, **Your parcels**: "Everything arrives between Wed 9 and Sat 12
-  Dec" (earliest start → latest end of the chosen options), then each brand by arrival with "from
-  {origin city}" and its arrival words, the first and last marked. Store pickup reads "ready for
-  pickup …" and is left out of the range ("Deliveries arrive …" then); a brand not priced yet
-  reads "arrival shown once priced" and the line becomes "Everything else arrives by …" (none
-  when nothing is known). Client-side only: the preselected option, the keys sent to
-  `POST /api/checkout` and the prices charged are unchanged; no API field was added (the origin
-  city is the quote's `brand.originCity`).
+  `src/components/market/checkout/delivery-plan.ts`, tested): **one choice for the whole order**,
+  as option cards. **Standard** sets every brand to its cheapest available parcel option (tie →
+  earlier arrival), **Express** to its fastest (tie → cheaper); each shows the delivery total and
+  "Everything arrives by {latest day}". Express appears only when some brand really has a faster
+  option, with "Kente House ships Standard only" / "2 brands ship Standard only" for the rest.
+  Store pickup and unavailable options are never set from here. A brand not priced yet makes the
+  total "from ₦X" ("Priced parcels arrive by …"). The order starts on **Standard**: a brand the
+  shopper hasn't chosen for (or whose stored choice the quote no longer offers) is set to its
+  cheapest parcel option; before, the default was the option whose service is `standard`, which
+  is the same in practice (a courier brand's Standard is its cheapest rate) and differs only when
+  a brand's own Express costs less. Below: **Your parcels**, read-only, brands by expected arrival
+  with "from {origin city}" (the quote's `brand.originCity`), the chosen option's arrival words,
+  price and "via {courier}", the first and last marked; pickup reads "ready for pickup …" and is
+  left out of the range; unpriced reads "arrival shown once priced". **Choose per brand** (or
+  "Choose per brand (store pickup available)") expands the per-brand option cards inline; any
+  mix there shows as a selected **Custom** card with its total and arrival. A brand that needs the
+  shopper (can't ship here, courier unpriced, pickup only) always shows its own card. Single-brand
+  carts are unchanged. Client-side only: the keys sent to `POST /api/checkout`, the prices charged
+  and every API response are unchanged.
 - **Studio › Orders › an order paid with a courier rate**: a **Courier** panel and a **Book pickup**
   button (Fulfilment, Admin or Owner role). Booking pays the courier from Yard's wallet, saves the
   tracking code (and the courier's waybill when Shipbubble returns one), and moves the order to

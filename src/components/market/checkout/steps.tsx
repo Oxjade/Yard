@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { useCallback, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { CreditCardIcon as CreditCard, HashIcon as Hash, BankIcon as Landmark, PackageIcon as Package, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone, TruckIcon as Truck } from "@phosphor-icons/react"
 import { BrandMark } from "@/components/market/brand-mark"
@@ -36,7 +36,7 @@ import { Bone } from "@/components/feedback/skeletons"
 import { CourierVia, RetryButton } from "@/components/market/delivery/delivery-bits"
 import { businessDays, formatDay } from "@/lib/shipping/format"
 import { arrivalRange, chosenOption, optionKey, optionTitle, type ShippingChoice } from "./shipping"
-import { matchesMode, parcelSummary, setAllDelta, setAllOffered, setAllPicks, type PlanBrand, type SetAllMode } from "./delivery-plan"
+import { arrivesWords, currentTotals, expressDiffers, orderChoice, orderOption, parcelRows, standardDefaults, standardOnly, standardOnlyLine, type OrderTotals, type PlanBrand } from "./delivery-plan"
 
 const selectClass = "w-full data-[size=default]:h-11"
 const dialPad: Record<number, string> = { 2: "pl-9", 3: "pl-11", 4: "pl-13" }
@@ -209,6 +209,7 @@ export function ShippingStep({
   onChange,
   quote,
   onRemoveBrand,
+  choices,
 }: {
   groups: BrandGroup[]
   currency: CurrencyCode
@@ -217,9 +218,12 @@ export function ShippingStep({
   onChange: (brandId: string, choice: ShippingChoice) => void
   quote: QuoteStatus
   onRemoveBrand: (brandId: string) => void
+  /** The shopper's own per-brand choices (checkout state): a multi-brand order starts on Standard without overriding them. */
+  choices?: Record<string, ShippingChoice | undefined>
 }) {
   const failed = !quote.isLoading && !!quote.error && groups.every((g) => !g.quote)
-  // Multi-brand helpers (delivery-plan.ts): what each brand's chosen option says, never a new price.
+  const multi = groups.length > 1
+  // Multi-brand (delivery-plan.ts): one order-level choice; it sets per-brand keys the shopper could pick by hand.
   const plan = useMemo<PlanBrand[]>(
     () =>
       groups.map((g) => ({
@@ -231,200 +235,256 @@ export function ShippingStep({
       })),
     [groups],
   )
-  // The segment last tapped; shown only while every brand still has what it set.
-  const [setAll, setSetAll] = useState<SetAllMode | null>(null)
-  const applySetAll = (mode: SetAllMode) => {
-    const picks = setAllPicks(plan, mode)
-    for (const b of plan) if (picks[b.id] && picks[b.id] !== (b.chosen ? optionKey(b.chosen) : null)) onChange(b.id, picks[b.id])
-    setSetAll(mode)
+  // A multi-brand order starts on Standard (each brand's cheapest parcel option); a brand the shopper chose stays as chosen.
+  const defaults = multi && choices ? standardDefaults(plan, choices) : {}
+  const defaultsKey = JSON.stringify(defaults)
+  useEffect(() => {
+    for (const [brandId, key] of Object.entries(JSON.parse(defaultsKey) as Record<string, string>)) onChange(brandId, key)
+  }, [defaultsKey, onChange])
+  const [perBrand, setPerBrand] = useState(false)
+  const applyPicks = (picks: Record<string, string>) => {
+    for (const b of plan) if (picks[b.id] && (!b.chosen || optionKey(b.chosen) !== picks[b.id])) onChange(b.id, picks[b.id])
   }
-  const pickByHand = (brandId: string, choice: ShippingChoice) => {
-    setSetAll(null)
-    onChange(brandId, choice)
-  }
-  return (
-    <div className="grid grid-cols-1 gap-4">
-      {groups.length > 1 ? (
-        <Notice icon={Package}>
-          Your order comes from {groups.length} brands. Each ships separately from its own studio, so parcels can arrive on different days.
-        </Notice>
-      ) : null}
-      {groups.length > 1 && setAllOffered(plan) ? <SetAllControl plan={plan} selected={setAll && matchesMode(plan, setAll) ? setAll : null} currency={currency} onPick={applySetAll} /> : null}
-      {failed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm text-ink">
-          Couldn&apos;t calculate shipping.
-          <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
-        </div>
-      ) : null}
-      {groups.map((g) => {
-        const option = g.option
-        const handling = g.quote?.handling
-        const origin = g.quote?.brand ? `${g.quote.brand.originCity}, ${countries[g.quote.brand.originCountry as CountryCode]?.name ?? g.quote.brand.originCountry}` : `${g.brand.city}, ${countries[g.brand.shipsFrom].name}`
-        return (
-          <section key={g.brand.id} aria-labelledby={`ship-${g.brand.id}`} className="rounded-lg border border-line-soft bg-card p-4 md:p-5">
-            <header className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <BrandMark brand={g.brand} size="sm" />
-                <div className="min-w-0">
-                  <h3 id={`ship-${g.brand.id}`} className="truncate text-sm text-ink">
-                    {g.brand.name}
-                  </h3>
-                  <p className="text-xs text-ink-2">
-                    Ships from {origin}.{handling ? ` Usually dispatches in ${businessDays(handling)}.` : ""}
-                  </p>
-                </div>
-              </div>
-              <div role="img" className="flex -space-x-2" aria-label={`${g.lines.length} ${g.lines.length === 1 ? "piece" : "pieces"}: ${g.lines.map((l) => l.product.name).join(", ")}`}>
-                {g.lines.slice(0, 4).map((l) => (
-                  <span key={l.variant.id} className="relative size-9 overflow-hidden rounded-md border-2 border-card bg-surface">
-                    <Image src={l.product.images[0].src} alt="" fill sizes="36px" className="object-cover" />
-                  </span>
-                ))}
-              </div>
-            </header>
-            {!g.quote ? (
-              quote.isLoading ? (
-                <div role="status" aria-label={`Loading shipping options for ${g.brand.name}`}>
-                  <OptionBones />
-                </div>
-              ) : failed ? null : (
-                <p className="mt-4 text-sm text-ink-2">Shipping for {g.brand.name} couldn&apos;t be calculated.</p>
-              )
-            ) : g.outsideDelivery ? (
-              // Outside Yard's delivery area (the server's list changed under this checkout): the reason, not a broken brand.
-              <p role="status" className="mt-4 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink-2">
-                {g.reason ?? `${g.outsideDelivery}.`}
+
+  const brandSection = (g: BrandGroup) => {
+    const option = g.option
+    const handling = g.quote?.handling
+    const origin = g.quote?.brand ? `${g.quote.brand.originCity}, ${countries[g.quote.brand.originCountry as CountryCode]?.name ?? g.quote.brand.originCountry}` : `${g.brand.city}, ${countries[g.brand.shipsFrom].name}`
+    return (
+      <section key={g.brand.id} aria-labelledby={`ship-${g.brand.id}`} className="rounded-lg border border-line-soft bg-card p-4 md:p-5">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark brand={g.brand} size="sm" />
+            <div className="min-w-0">
+              <h3 id={`ship-${g.brand.id}`} className="truncate text-sm text-ink">
+                {g.brand.name}
+              </h3>
+              <p className="text-xs text-ink-2">
+                Ships from {origin}.{handling ? ` Usually dispatches in ${businessDays(handling)}.` : ""}
               </p>
-            ) : g.unavailable || !option ? (
-              <div role="alert" className="mt-4 grid gap-3 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink">
-                {g.quote.courierAtCheckout ? (
-                  // Ships by courier: never a fixed price in place of the courier's.
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    {g.quote.courierPending ? `${g.brand.name} ships by courier, priced once your address is in.` : `${g.brand.name} ships by courier. ${g.reason ?? ""}`}
-                    <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
-                  </p>
-                ) : (
-                  <p>{brandGapMessage(g.brand.name, country, deliveryCountries)}</p>
-                )}
-                <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => onRemoveBrand(g.brand.id)}>
-                  Remove {g.brand.name}&apos;s pieces
-                </Button>
-              </div>
-            ) : (
-              <OptionGroup value={optionKey(option)} onValueChange={(v) => pickByHand(g.brand.id, v)} label={`Shipping for ${g.brand.name}`} className={cn("mt-4", (g.options?.length ?? 0) > 1 && "sm:grid-cols-2")}>
-                {(g.options ?? []).map((o) => {
-                  const range = arrivalRange(o.estimate)
-                  return (
-                    <OptionCard
-                      key={optionKey(o)}
-                      value={optionKey(o)}
-                      checked={optionKey(option) === optionKey(o)}
-                      ringId={`ship-ring-${g.brand.id}`}
-                      title={o.label}
-                      description={
-                        <>
-                          {o.service === "pickup" ? (o.estimate?.arrivalFrom ? `Est. ready ${formatDay(o.estimate.arrivalFrom)}` : "Ready once packed") : range ? `Est. arrival ${range}` : "Estimated arrival unavailable"}
-                          <span className="block text-ink-3">{o.service === "pickup" ? "Collect from the brand's store" : o.courier ? (o.courier.eta ?? `${businessDays(o.transit)} in transit`) : `${businessDays(o.transit)} in transit`}</span>
-                          {o.courier ? <CourierVia name={o.courier.name} image={o.courier.image} className="mt-1" /> : null}
-                        </>
-                      }
-                      aside={o.free ? "Free" : <Price amount={o.price.amount} currency={currency} />}
-                    />
-                  )
-                })}
-              </OptionGroup>
-            )}
-            {g.quote?.courierAtCheckout && g.reason && !g.unavailable && option ? (
-              <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-ink-2">
-                <Truck className="size-3.5 shrink-0" aria-hidden />
-                <span className="min-w-0">{g.reason} Store pickup is still available.</span>
+            </div>
+          </div>
+          <div role="img" className="flex -space-x-2" aria-label={`${g.lines.length} ${g.lines.length === 1 ? "piece" : "pieces"}: ${g.lines.map((l) => l.product.name).join(", ")}`}>
+            {g.lines.slice(0, 4).map((l) => (
+              <span key={l.variant.id} className="relative size-9 overflow-hidden rounded-md border-2 border-card bg-surface">
+                <Image src={l.product.images[0].src} alt="" fill sizes="36px" className="object-cover" />
+              </span>
+            ))}
+          </div>
+        </header>
+        {!g.quote ? (
+          quote.isLoading ? (
+            <div role="status" aria-label={`Loading shipping options for ${g.brand.name}`}>
+              <OptionBones />
+            </div>
+          ) : failed ? null : (
+            <p className="mt-4 text-sm text-ink-2">Shipping for {g.brand.name} couldn&apos;t be calculated.</p>
+          )
+        ) : g.outsideDelivery ? (
+          // Outside Yard's delivery area (the server's list changed under this checkout): the reason, not a broken brand.
+          <p role="status" className="mt-4 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink-2">
+            {g.reason ?? `${g.outsideDelivery}.`}
+          </p>
+        ) : g.unavailable || !option ? (
+          <div role="alert" className="mt-4 grid gap-3 rounded-md border border-line bg-surface px-3 py-3 text-sm text-ink">
+            {g.quote.courierAtCheckout ? (
+              // Ships by courier: never a fixed price in place of the courier's.
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                {g.quote.courierPending ? `${g.brand.name} ships by courier, priced once your address is in.` : `${g.brand.name} ships by courier. ${g.reason ?? ""}`}
                 <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
               </p>
-            ) : null}
-            {g.quote && option && !g.freeShipping && g.toFreeShipping > 0 && option.service === "standard" ? (
-              <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-2">
-                <Truck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                <span className="min-w-0">
-                  Add <Price amount={g.toFreeShipping} currency={currency} className="text-xs text-ink" /> more from {g.brand.name} for free standard shipping.
-                </span>
-              </p>
-            ) : null}
-          </section>
-        )
-      })}
-      {groups.length > 1 && !failed ? <ParcelsSummary plan={plan} /> : null}
-      <p className="text-xs text-ink-3">Delivery dates are estimates, not guarantees. They skip weekends and public holidays.</p>
-    </div>
-  )
-}
+            ) : (
+              <p>{brandGapMessage(g.brand.name, country, deliveryCountries)}</p>
+            )}
+            <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => onRemoveBrand(g.brand.id)}>
+              Remove {g.brand.name}&apos;s pieces
+            </Button>
+          </div>
+        ) : (
+          <OptionGroup value={optionKey(option)} onValueChange={(v) => onChange(g.brand.id, v)} label={`Shipping for ${g.brand.name}`} className={cn("mt-4", (g.options?.length ?? 0) > 1 && "sm:grid-cols-2")}>
+            {(g.options ?? []).map((o) => {
+              const range = arrivalRange(o.estimate)
+              return (
+                <OptionCard
+                  key={optionKey(o)}
+                  value={optionKey(o)}
+                  checked={optionKey(option) === optionKey(o)}
+                  ringId={`ship-ring-${g.brand.id}`}
+                  title={o.label}
+                  description={
+                    <>
+                      {o.service === "pickup" ? (o.estimate?.arrivalFrom ? `Est. ready ${formatDay(o.estimate.arrivalFrom)}` : "Ready once packed") : range ? `Est. arrival ${range}` : "Estimated arrival unavailable"}
+                      <span className="block text-ink-3">{o.service === "pickup" ? "Collect from the brand's store" : o.courier ? (o.courier.eta ?? `${businessDays(o.transit)} in transit`) : `${businessDays(o.transit)} in transit`}</span>
+                      {o.courier ? <CourierVia name={o.courier.name} image={o.courier.image} className="mt-1" /> : null}
+                    </>
+                  }
+                  aside={o.free ? "Free" : <Price amount={o.price.amount} currency={currency} />}
+                />
+              )
+            })}
+          </OptionGroup>
+        )}
+        {g.quote?.courierAtCheckout && g.reason && !g.unavailable && option ? (
+          <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-ink-2">
+            <Truck className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0">{g.reason} Store pickup is still available.</span>
+            <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
+          </p>
+        ) : null}
+        {g.quote && option && !g.freeShipping && g.toFreeShipping > 0 && option.service === "standard" ? (
+          <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-2">
+            <Truck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0">
+              Add <Price amount={g.toFreeShipping} currency={currency} className="text-xs text-ink" /> more from {g.brand.name} for free standard shipping.
+            </span>
+          </p>
+        ) : null}
+      </section>
+    )
+  }
 
-const setAllLabel: Record<SetAllMode, string> = { cheapest: "Cheapest", fastest: "Fastest" }
-
-/**
- * One tap sets every brand to its cheapest (tie: faster) or fastest (tie: cheaper) parcel option;
- * store pickup is never set. A segment not in force shows what it would change the delivery total by.
- */
-function SetAllControl({ plan, selected, currency, onPick }: { plan: PlanBrand[]; selected: SetAllMode | null; currency: CurrencyCode; onPick: (m: SetAllMode) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span id="ship-set-all" className="text-xs text-ink-2">
-        Set all deliveries
-      </span>
-      <div role="group" aria-labelledby="ship-set-all" className="inline-flex items-center gap-0.5 rounded-full border border-line bg-card p-[3px]">
-        {(["cheapest", "fastest"] as const).map((m) => {
-          const on = selected === m
-          const delta = on ? 0 : setAllDelta(plan, m)
-          return (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onPick(m)}
-              className={cn(
-                "relative inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-violet focus-visible:ring-offset-2 focus-visible:ring-offset-obsidian sm:h-8",
-                on ? "text-ink" : "text-ink-2 hover:text-ink",
-              )}
-            >
-              {on ? <motion.span layoutId="ship-set-all-pill" aria-hidden className="absolute inset-0 rounded-full border-2 border-violet bg-purple/8" transition={{ duration: duration.dropdown, ease: ease.out }} /> : null}
-              <span className="relative">{setAllLabel[m]}</span>
-              {delta !== 0 ? (
-                <span className="relative font-normal text-ink-3 tabular">
-                  {delta > 0 ? "+" : "−"}
-                  <Price amount={Math.abs(delta)} currency={currency} className="text-xs text-ink-3" />
-                </span>
-              ) : null}
-            </button>
-          )
-        })}
+  if (!multi) {
+    return (
+      <div className="grid grid-cols-1 gap-4">
+        {failed ? <ShippingFailed quote={quote} /> : null}
+        {groups.map(brandSection)}
+        <EstimatesNote />
       </div>
+    )
+  }
+
+  // A brand that needs the shopper (can't ship here, courier unpriced, pickup only) is always shown in full.
+  const needsAttention = (g: BrandGroup) => (!g.quote ? !quote.isLoading && !failed : !!g.outsideDelivery || g.unavailable || !g.option || (!!g.quote.courierAtCheckout && !!g.reason))
+  const attention = groups.filter(needsAttention)
+  const rest = groups.filter((g) => !needsAttention(g))
+  const loading = quote.isLoading && groups.some((g) => !g.quote)
+  const pickupOffered = groups.some((g) => g.options?.some((o) => o.service === "pickup"))
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <Notice icon={Package}>
+        Your order comes from {groups.length} brands. Each ships separately from its own studio, so parcels can arrive on different days.
+      </Notice>
+      {failed ? <ShippingFailed quote={quote} /> : null}
+      {loading ? (
+        <div role="status" aria-label="Loading delivery options">
+          <OptionBones />
+        </div>
+      ) : !failed ? (
+        <OrderDelivery plan={plan} currency={currency} onPick={applyPicks} />
+      ) : null}
+      {attention.map(brandSection)}
+      {!loading && !failed ? <Parcels plan={plan} currency={currency} /> : null}
+      {rest.length > 0 && !loading ? (
+        <div className="grid gap-4">
+          <Button type="button" variant="link" size="sm" aria-expanded={perBrand} aria-controls="ship-per-brand" onClick={() => setPerBrand((v) => !v)} className="h-auto w-fit px-0 py-0.5">
+            {perBrand ? "Hide per-brand choices" : pickupOffered ? "Choose per brand (store pickup available)" : "Choose per brand"}
+          </Button>
+          {perBrand ? (
+            <div id="ship-per-brand" className="grid gap-4">
+              {rest.map(brandSection)}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      <EstimatesNote />
     </div>
   )
 }
 
+function ShippingFailed({ quote }: { quote: QuoteStatus }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm text-ink">
+      Couldn&apos;t calculate shipping.
+      <RetryButton onRetry={quote.retry} retrying={quote.retrying} />
+    </div>
+  )
+}
+
+function EstimatesNote() {
+  return <p className="text-xs text-ink-3">Delivery dates are estimates, not guarantees. They skip weekends and public holidays.</p>
+}
+
+/** "₦5,000", "Free", or "from ₦3,000" while a brand isn't priced yet. */
+function TotalAside({ t, currency }: { t: OrderTotals; currency: CurrencyCode }) {
+  if (t.partial) {
+    return (
+      <span className="inline-flex items-baseline gap-1">
+        <span className="text-xs text-ink-3">from</span>
+        <Price amount={t.total} currency={currency} />
+      </span>
+    )
+  }
+  return t.total === 0 ? <>Free</> : <Price amount={t.total} currency={currency} />
+}
+
 /**
- * "Your parcels" (2+ brands): when everything arrives (store pickup left out), then each brand by
- * expected arrival with where it ships from, the first and last marked. Follows the choices live.
+ * The whole order's delivery in one choice (2+ brands): Standard (each brand's cheapest parcel
+ * option), Express (each brand's fastest) when it differs, and Custom once the shopper mixes per
+ * brand. Store pickup is never set from here; it lives under "Choose per brand".
  */
-function ParcelsSummary({ plan }: { plan: PlanBrand[] }) {
-  const { headline, rows } = parcelSummary(plan)
+function OrderDelivery({ plan, currency, onPick }: { plan: PlanBrand[]; currency: CurrencyCode; onPick: (picks: Record<string, string>) => void }) {
+  const standard = orderOption(plan, "cheapest")
+  if (Object.keys(standard.picks).length === 0) return null
+  const express = expressDiffers(plan) ? orderOption(plan, "fastest") : null
+  const choice = orderChoice(plan)
+  const custom = choice === "custom" ? currentTotals(plan) : null
+  const only = express ? standardOnlyLine(standardOnly(plan)) : null
+  const words = (t: OrderTotals) => arrivesWords(t) ?? (t.partial ? "Arrival shown once priced" : "Estimated arrival unavailable")
+  return (
+    <OptionGroup
+      value={choice}
+      onValueChange={(v) => {
+        if (v === "standard") onPick(standard.picks)
+        else if (v === "express" && express) onPick(express.picks)
+      }}
+      label="Delivery for the whole order"
+      className={cn(!!express !== !!custom && "sm:grid-cols-2")}
+    >
+      <OptionCard value="standard" checked={choice === "standard"} ringId="ship-order-ring" title="Standard" description={words(standard)} aside={<TotalAside t={standard} currency={currency} />} />
+      {express ? (
+        <OptionCard
+          value="express"
+          checked={choice === "express"}
+          ringId="ship-order-ring"
+          title="Express"
+          description={
+            <>
+              {words(express)}
+              {only ? <span className="block text-ink-3">{only}</span> : null}
+            </>
+          }
+          aside={<TotalAside t={express} currency={currency} />}
+        />
+      ) : null}
+      {custom ? <OptionCard value="custom" checked ringId="ship-order-ring" title="Custom" description={`Your per-brand choices. ${words(custom)}`} aside={<TotalAside t={custom} currency={currency} />} /> : null}
+    </OptionGroup>
+  )
+}
+
+/** "Your parcels" (2+ brands): read-only, each brand by expected arrival with its chosen option. */
+function Parcels({ plan, currency }: { plan: PlanBrand[]; currency: CurrencyCode }) {
+  const rows = parcelRows(plan)
   return (
     <section aria-labelledby="ship-parcels" className="rounded-lg border border-line-soft bg-card p-4 md:p-5">
       <h3 id="ship-parcels" className="flex items-center gap-2 text-sm text-ink">
         <Package className="size-4 text-violet" aria-hidden />
         Your parcels
       </h3>
-      {headline ? (
-        <p aria-live="polite" className="mt-1 text-sm text-ink-2">
-          {headline}.
-        </p>
-      ) : null}
-      <ol className="mt-3 grid gap-2">
+      <ol className="mt-3 grid divide-y divide-line-soft">
         {rows.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-relaxed">
-            <span className="text-sm text-ink">{r.name}</span>
-            {r.from ? <span className="text-ink-3">from {r.from}</span> : null}
-            <span className={cn(r.kind === "unpriced" ? "text-ink-3" : "text-ink-2")}>{r.words}</span>
-            {r.mark ? <span className={cn("rounded-full border px-2 py-px text-[11px]", r.mark === "first" ? "border-violet/60 text-ink" : "border-line text-ink-2")}>{r.mark === "first" ? "arrives first" : "arrives last"}</span> : null}
+          <li key={r.id} className="flex items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+            <div className="min-w-0 text-xs leading-relaxed">
+              <p className="flex flex-wrap items-baseline gap-x-2">
+                <span className="text-sm text-ink">{r.name}</span>
+                {r.from ? <span className="text-ink-3">from {r.from}</span> : null}
+                {r.mark ? <span className={cn("rounded-full border px-2 py-px text-[11px]", r.mark === "first" ? "border-violet/60 text-ink" : "border-line text-ink-2")}>{r.mark === "first" ? "arrives first" : "arrives last"}</span> : null}
+              </p>
+              <p className={cn(r.kind === "unpriced" ? "text-ink-3" : "text-ink-2")}>
+                {r.words}
+                {r.via ? <span className="text-ink-3"> · via {r.via}</span> : null}
+              </p>
+            </div>
+            {r.price !== null ? <span className="shrink-0 text-sm text-ink tabular">{r.free ? "Free" : <Price amount={r.price} currency={currency} />}</span> : null}
           </li>
         ))}
       </ol>

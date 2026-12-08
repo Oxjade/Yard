@@ -460,6 +460,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
                       country={country}
                       deliveryCountries={deliveryCountries}
                       onChange={(b, m) => setShipping((s) => ({ ...s, [b]: m }))}
+                      choices={shipping}
                       quote={quote}
                       onRemoveBrand={(b) => bag.groups.find((g) => g.brand.id === b)?.lines.forEach((l) => removeLine(l.variant.id))}
                     />

@@ -2,14 +2,16 @@ import type { QuoteOptionDto } from "@/lib/api/contracts/shipping"
 import { formatDay, formatRange } from "@/lib/shipping/format"
 
 /**
- * The multi-brand delivery helpers on checkout's Shipping step (docs/SHIPPING.md › What shoppers,
- * brands and Admin see): the "Your parcels" summary and the one-tap "Set all: Cheapest / Fastest".
- * Pure: it reads the options the quote already returned and only ever proposes option keys the
- * shopper could pick by hand. Prices and keys are never changed here.
+ * Checkout's Shipping step for 2+ brands (docs/SHIPPING.md › What shoppers, brands and Admin see):
+ * one order-level choice (Standard / Express, or Custom once the shopper mixes per brand) and the
+ * read-only "Your parcels" list. Pure: it reads the options the quote already returned and only
+ * ever proposes option keys the shopper could pick by hand per brand. Prices and keys are never
+ * changed here.
  */
 
 export type PlanOption = Pick<QuoteOptionDto, "service" | "available" | "price" | "free" | "transit" | "key"> & {
   estimate?: { arrivalFrom?: string; arrivalTo?: string }
+  courier?: { name: string } | null
 }
 
 export type PlanBrand = {
@@ -23,14 +25,15 @@ export type PlanBrand = {
   chosen: PlanOption | null
 }
 
-export type SetAllMode = "cheapest" | "fastest"
+export type SpeedMode = "cheapest" | "fastest"
+export type OrderChoice = "standard" | "express" | "custom"
 
 /** Same rule as `optionKey` in `@/lib/cart` (kept here so this module stays data-free). */
 export const planKey = (o: Pick<PlanOption, "key" | "service">) => o.key ?? o.service
 
-const cost = (o: PlanOption) => (o.free ? 0 : o.price.amount)
+export const optionCost = (o: PlanOption) => (o.free ? 0 : o.price.amount)
 
-/** The options set-all may choose from: available parcel delivery, never store pickup. */
+/** The options an order-level choice may set: available parcel delivery, never store pickup. */
 export function deliveryOptions(options: PlanOption[] | null | undefined): PlanOption[] {
   return (options ?? []).filter((o) => o.available && o.service !== "pickup")
 }
@@ -51,21 +54,16 @@ function speedCompare(all: PlanOption[]) {
 }
 
 /** One brand's pick: cheapest (tie → faster) or fastest (tie → cheaper). Null when it has no parcel option. */
-export function pickFor(options: PlanOption[] | null | undefined, mode: SetAllMode): PlanOption | null {
+export function pickFor(options: PlanOption[] | null | undefined, mode: SpeedMode): PlanOption | null {
   const all = deliveryOptions(options)
   if (all.length === 0) return null
   const speed = speedCompare(all)
-  const order = mode === "cheapest" ? (a: PlanOption, b: PlanOption) => cost(a) - cost(b) || speed(a, b) : (a: PlanOption, b: PlanOption) => speed(a, b) || cost(a) - cost(b)
+  const order = mode === "cheapest" ? (a: PlanOption, b: PlanOption) => optionCost(a) - optionCost(b) || speed(a, b) : (a: PlanOption, b: PlanOption) => speed(a, b) || optionCost(a) - optionCost(b)
   return [...all].sort(order)[0]
 }
 
-/** Set-all appears only when two or more brands each have two or more parcel options. */
-export function setAllOffered(brands: PlanBrand[]) {
-  return brands.filter((b) => deliveryOptions(b.options).length >= 2).length >= 2
-}
-
-/** The keys set-all would choose, per brand id (brands with no parcel option are left out). */
-export function setAllPicks(brands: PlanBrand[], mode: SetAllMode): Record<string, string> {
+/** The keys a mode sets, per brand id (brands with no parcel option are left out and keep their choice). */
+export function picksFor(brands: PlanBrand[], mode: SpeedMode): Record<string, string> {
   const out: Record<string, string> = {}
   for (const b of brands) {
     const p = pickFor(b.options, mode)
@@ -74,39 +72,127 @@ export function setAllPicks(brands: PlanBrand[], mode: SetAllMode): Record<strin
   return out
 }
 
-/** Whether the current choices are exactly what `mode` would set (so the control shows it selected). */
-export function matchesMode(brands: PlanBrand[], mode: SetAllMode) {
-  const picks = setAllPicks(brands, mode)
+type Range = { from: string; to: string }
+const datedOf = (o: PlanOption | null): Range | null => (o && o.service !== "pickup" && o.estimate?.arrivalFrom && o.estimate.arrivalTo ? { from: o.estimate.arrivalFrom, to: o.estimate.arrivalTo } : null)
+
+/** What a set of per-brand options adds up to: the delivery total and when the parcels arrive. */
+export type OrderTotals = {
+  /** Shopper currency, minor units, over the brands that are priced. */
+  total: number
+  /** Some brand isn't priced yet: the total is a floor ("from ₦X"). */
+  partial: boolean
+  /** Earliest start → latest end over the dated parcels (store pickup left out); null when none. */
+  arrival: Range | null
+  /** A parcel option with no arrival estimate, or an unpriced brand: the range covers only the rest. */
+  undated: boolean
+  /** Some brand is on store pickup (left out of the range: "Deliveries arrive by …"). */
+  pickup: boolean
+}
+
+function totalsOf(entries: { option: PlanOption | null }[]): OrderTotals {
+  let total = 0
+  let partial = false
+  let undated = false
+  let pickup = false
+  let arrival = null as Range | null
+  for (const { option } of entries) {
+    if (!option) {
+      partial = true
+      undated = true
+      continue
+    }
+    total += optionCost(option)
+    const d = datedOf(option)
+    if (d) arrival = arrival ? { from: d.from < arrival.from ? d.from : arrival.from, to: d.to > arrival.to ? d.to : arrival.to } : d
+    else if (option.service !== "pickup") undated = true
+    else pickup = true
+  }
+  return { total, partial, arrival, undated, pickup }
+}
+
+export type OrderOption = OrderTotals & {
+  /** The key each brand gets (brands with no parcel option keep their current choice). */
+  picks: Record<string, string>
+}
+
+/** An order-level option: every brand on its cheapest (Standard) or fastest (Express) parcel option. */
+export function orderOption(brands: PlanBrand[], mode: SpeedMode): OrderOption {
+  const picks: Record<string, string> = {}
+  const entries = brands.map((b) => {
+    const p = pickFor(b.options, mode)
+    if (p) picks[b.id] = planKey(p)
+    return { option: p ?? b.chosen }
+  })
+  return { ...totalsOf(entries), picks }
+}
+
+/** The current per-brand choices, added up (the Custom option). */
+export function currentTotals(brands: PlanBrand[]): OrderTotals {
+  return totalsOf(brands.map((b) => ({ option: b.chosen })))
+}
+
+/** Express is offered only when some brand really has a faster parcel option than its cheapest. */
+export function expressDiffers(brands: PlanBrand[]) {
+  return brands.some((b) => {
+    const c = pickFor(b.options, "cheapest")
+    const f = pickFor(b.options, "fastest")
+    return !!c && !!f && planKey(c) !== planKey(f)
+  })
+}
+
+/** Brands whose fastest parcel option is their cheapest one: "Kente House ships Standard only". */
+export function standardOnly(brands: PlanBrand[]): string[] {
+  return brands
+    .filter((b) => {
+      const c = pickFor(b.options, "cheapest")
+      const f = pickFor(b.options, "fastest")
+      return !!c && !!f && planKey(c) === planKey(f)
+    })
+    .map((b) => b.name)
+}
+
+/** "Kente House ships Standard only", "2 brands ship Standard only"; null when none. */
+export function standardOnlyLine(names: string[]) {
+  if (names.length === 0) return null
+  return names.length === 1 ? `${names[0]} ships Standard only` : `${names.length} brands ship Standard only`
+}
+
+/** Whether every brand with a parcel option is on what `mode` sets. */
+export function matchesMode(brands: PlanBrand[], mode: SpeedMode) {
+  const picks = picksFor(brands, mode)
   return Object.keys(picks).length > 0 && brands.every((b) => !(b.id in picks) || (b.chosen ? planKey(b.chosen) === picks[b.id] : false))
 }
 
-/** Total delivery after set-all minus the current total (shopper currency, minor units). */
-export function setAllDelta(brands: PlanBrand[], mode: SetAllMode) {
-  let delta = 0
+/** Which order-level option the current choices are: Standard, Express (when offered), else Custom. */
+export function orderChoice(brands: PlanBrand[]): OrderChoice {
+  if (matchesMode(brands, "cheapest")) return "standard"
+  if (expressDiffers(brands) && matchesMode(brands, "fastest")) return "express"
+  return "custom"
+}
+
+/**
+ * The keys to set so the order starts on Standard: brands with no explicit choice (or one the quote
+ * no longer offers) whose current option isn't their cheapest parcel option. An explicit choice is
+ * never overwritten.
+ */
+export function standardDefaults(brands: PlanBrand[], explicit: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {}
   for (const b of brands) {
-    const p = pickFor(b.options, mode)
+    const p = pickFor(b.options, "cheapest")
     if (!p) continue
-    delta += cost(p) - (b.chosen ? cost(b.chosen) : 0)
+    const mine = explicit[b.id]
+    const offered = !!mine && (b.options ?? []).some((o) => o.available && (planKey(o) === mine || (o.service === mine && !o.courier)))
+    if (offered) continue
+    if (!b.chosen || planKey(b.chosen) !== planKey(p)) out[b.id] = planKey(p)
   }
-  return delta
+  return out
 }
 
-/* ---------- The "Your parcels" summary ---------- */
-
-export type ParcelRow = {
-  id: string
-  name: string
-  from: string | null
-  kind: "delivery" | "pickup" | "unpriced"
-  /** "arrives Tue 9 – Thu 11 Dec", "ready for pickup Tue 9 Dec", "arrival shown once priced". */
-  words: string
-  mark: "first" | "last" | null
-}
-
-export type ParcelSummary = {
-  /** "Everything arrives between Tue 9 and Fri 12 Dec", or null when no arrival is known. */
-  headline: string | null
-  rows: ParcelRow[]
+/** "Everything arrives by Sat 12 Dec" / "Arrives by …" wording for an order-level option. */
+export function arrivesWords(t: OrderTotals): string | null {
+  if (!t.arrival) return null
+  if (t.undated) return `Priced parcels arrive by ${formatDay(t.arrival.to)}`
+  return `${t.pickup ? "Deliveries arrive" : "Everything arrives"} by ${formatDay(t.arrival.to)}`
 }
 
 /** "Tue 9 and Fri 12 Dec", "Tue 30 Dec 2026 and Mon 5 Jan 2027"; the same split as formatRange. */
@@ -114,28 +200,39 @@ export function betweenWords(from: string, to: string) {
   return formatRange(from, to).replace(" – ", " and ")
 }
 
-const datedOf = (o: PlanOption | null) => (o && o.service !== "pickup" && o.estimate?.arrivalFrom && o.estimate.arrivalTo ? { from: o.estimate.arrivalFrom, to: o.estimate.arrivalTo } : null)
+/* ---------- "Your parcels" ---------- */
+
+export type ParcelRow = {
+  id: string
+  name: string
+  from: string | null
+  kind: "delivery" | "pickup" | "unpriced"
+  /** "arrives Wed 9 – Thu 11 Dec", "ready for pickup Wed 9 Dec", "arrival shown once priced". */
+  words: string
+  /** The chosen option's price (minor units) and whether it's free; null when unpriced. */
+  price: number | null
+  free: boolean
+  /** "GIG Logistics" for a live courier rate. */
+  via: string | null
+  mark: "first" | "last" | null
+}
 
 /**
- * The summary under the per-brand choices: brands by expected arrival (latest day, then earliest),
- * then store pickups, then brands not priced yet. The first and last deliveries are marked when
- * they differ. Store pickup is never part of the arrival range.
+ * The parcels by expected arrival (latest day, then earliest), then store pickups, then brands not
+ * priced yet. The first and last deliveries are marked when they differ.
  */
-export function parcelSummary(brands: PlanBrand[]): ParcelSummary {
+export function parcelRows(brands: PlanBrand[]): ParcelRow[] {
   const deliveries: { row: ParcelRow; from: string; to: string }[] = []
   const pickups: ParcelRow[] = []
-  const unpriced: ParcelRow[] = []
+  const rest: ParcelRow[] = []
   for (const b of brands) {
-    const base = { id: b.id, name: b.name, from: b.from?.trim() || null, mark: null as ParcelRow["mark"] }
     const o = b.chosen
+    const base = { id: b.id, name: b.name, from: b.from?.trim() || null, price: o ? optionCost(o) : null, free: !!o?.free, via: o?.courier?.name ?? null, mark: null as ParcelRow["mark"] }
     const d = datedOf(o)
-    if (o?.service === "pickup") {
-      pickups.push({ ...base, kind: "pickup", words: o.estimate?.arrivalFrom ? `ready for pickup ${formatDay(o.estimate.arrivalFrom)}` : "ready for pickup once packed" })
-    } else if (d) {
-      deliveries.push({ row: { ...base, kind: "delivery", words: `arrives ${formatRange(d.from, d.to)}` }, from: d.from, to: d.to })
-    } else {
-      unpriced.push({ ...base, kind: "unpriced", words: "arrival shown once priced" })
-    }
+    if (o?.service === "pickup") pickups.push({ ...base, kind: "pickup", words: o.estimate?.arrivalFrom ? `ready for pickup ${formatDay(o.estimate.arrivalFrom)}` : "ready for pickup once packed" })
+    else if (d) deliveries.push({ row: { ...base, kind: "delivery", words: `arrives ${formatRange(d.from, d.to)}` }, from: d.from, to: d.to })
+    else if (o) rest.push({ ...base, kind: "delivery", words: "arrival estimate unavailable" })
+    else rest.push({ ...base, kind: "unpriced", words: "arrival shown once priced" })
   }
   deliveries.sort((a, b) => a.to.localeCompare(b.to) || a.from.localeCompare(b.from) || a.row.name.localeCompare(b.row.name))
   if (deliveries.length >= 2) {
@@ -146,14 +243,5 @@ export function parcelSummary(brands: PlanBrand[]): ParcelSummary {
       last.row.mark = "last"
     }
   }
-  let headline: string | null = null
-  if (deliveries.length > 0) {
-    const start = deliveries.reduce((m, d) => (d.from < m ? d.from : m), deliveries[0].from)
-    const end = deliveries[deliveries.length - 1].to
-    const who = pickups.length > 0 ? "Deliveries arrive" : "Everything arrives"
-    if (unpriced.length > 0) headline = `Everything else arrives by ${formatDay(end)}`
-    else headline = start === end ? `${who} on ${formatDay(end)}` : `${who} between ${betweenWords(start, end)}`
-  }
-  const rows = [...deliveries.map((d) => d.row), ...pickups, ...unpriced]
-  return { headline, rows }
+  return [...deliveries.map((d) => d.row), ...pickups, ...rest]
 }
