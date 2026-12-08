@@ -95,6 +95,20 @@ webhook) before the live key goes on production.
   If Shipbubble is down, answers with no couriers, or the brand isn't set up, **the brand's own
   rates are offered instead**; checkout never breaks on the courier. Courier rates are offered only
   when the checkout charges in NGN (Shipbubble prices and charges in naira).
+- **Checkout › Shipping, two or more brands** (website; pure logic in
+  `src/components/market/checkout/delivery-plan.ts`, tested): above the per-brand choices, **Set all
+  deliveries: Cheapest / Fastest** (only when 2+ brands have 2+ parcel options). Cheapest picks each
+  brand's lowest-priced available parcel option (tie → earlier arrival), Fastest the earliest
+  arrival (tie → cheaper); store pickup and unavailable options are never set. The segment not in
+  force shows the delivery-total difference ("Fastest +₦2,300"); a brand changed by hand clears
+  the selection. Under the choices, **Your parcels**: "Everything arrives between Wed 9 and Sat 12
+  Dec" (earliest start → latest end of the chosen options), then each brand by arrival with "from
+  {origin city}" and its arrival words, the first and last marked. Store pickup reads "ready for
+  pickup …" and is left out of the range ("Deliveries arrive …" then); a brand not priced yet
+  reads "arrival shown once priced" and the line becomes "Everything else arrives by …" (none
+  when nothing is known). Client-side only: the preselected option, the keys sent to
+  `POST /api/checkout` and the prices charged are unchanged; no API field was added (the origin
+  city is the quote's `brand.originCity`).
 - **Studio › Orders › an order paid with a courier rate**: a **Courier** panel and a **Book pickup**
   button (Fulfilment, Admin or Owner role). Booking pays the courier from Yard's wallet, saves the
   tracking code (and the courier's waybill when Shipbubble returns one), and moves the order to

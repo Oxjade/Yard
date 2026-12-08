@@ -1,7 +1,7 @@
 "use client"
 
 import Image from "next/image"
-import { useCallback } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import { CreditCardIcon as CreditCard, HashIcon as Hash, BankIcon as Landmark, PackageIcon as Package, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone, TruckIcon as Truck } from "@phosphor-icons/react"
 import { BrandMark } from "@/components/market/brand-mark"
@@ -36,6 +36,7 @@ import { Bone } from "@/components/feedback/skeletons"
 import { CourierVia, RetryButton } from "@/components/market/delivery/delivery-bits"
 import { businessDays, formatDay } from "@/lib/shipping/format"
 import { arrivalRange, chosenOption, optionKey, optionTitle, type ShippingChoice } from "./shipping"
+import { matchesMode, parcelSummary, setAllDelta, setAllOffered, setAllPicks, type PlanBrand, type SetAllMode } from "./delivery-plan"
 
 const selectClass = "w-full data-[size=default]:h-11"
 const dialPad: Record<number, string> = { 2: "pl-9", 3: "pl-11", 4: "pl-13" }
@@ -218,6 +219,29 @@ export function ShippingStep({
   onRemoveBrand: (brandId: string) => void
 }) {
   const failed = !quote.isLoading && !!quote.error && groups.every((g) => !g.quote)
+  // Multi-brand helpers (delivery-plan.ts): what each brand's chosen option says, never a new price.
+  const plan = useMemo<PlanBrand[]>(
+    () =>
+      groups.map((g) => ({
+        id: g.brand.id,
+        name: g.brand.name,
+        from: g.quote?.brand?.originCity ?? g.brand.city,
+        options: g.quote && !g.outsideDelivery && !g.unavailable ? g.options : null,
+        chosen: g.quote && !g.outsideDelivery && !g.unavailable ? g.option : null,
+      })),
+    [groups],
+  )
+  // The segment last tapped; shown only while every brand still has what it set.
+  const [setAll, setSetAll] = useState<SetAllMode | null>(null)
+  const applySetAll = (mode: SetAllMode) => {
+    const picks = setAllPicks(plan, mode)
+    for (const b of plan) if (picks[b.id] && picks[b.id] !== (b.chosen ? optionKey(b.chosen) : null)) onChange(b.id, picks[b.id])
+    setSetAll(mode)
+  }
+  const pickByHand = (brandId: string, choice: ShippingChoice) => {
+    setSetAll(null)
+    onChange(brandId, choice)
+  }
   return (
     <div className="grid grid-cols-1 gap-4">
       {groups.length > 1 ? (
@@ -225,6 +249,7 @@ export function ShippingStep({
           Your order comes from {groups.length} brands. Each ships separately from its own studio, so parcels can arrive on different days.
         </Notice>
       ) : null}
+      {groups.length > 1 && setAllOffered(plan) ? <SetAllControl plan={plan} selected={setAll && matchesMode(plan, setAll) ? setAll : null} currency={currency} onPick={applySetAll} /> : null}
       {failed ? (
         <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-sm text-ink">
           Couldn&apos;t calculate shipping.
@@ -286,7 +311,7 @@ export function ShippingStep({
                 </Button>
               </div>
             ) : (
-              <OptionGroup value={optionKey(option)} onValueChange={(v) => onChange(g.brand.id, v)} label={`Shipping for ${g.brand.name}`} className={cn("mt-4", (g.options?.length ?? 0) > 1 && "sm:grid-cols-2")}>
+              <OptionGroup value={optionKey(option)} onValueChange={(v) => pickByHand(g.brand.id, v)} label={`Shipping for ${g.brand.name}`} className={cn("mt-4", (g.options?.length ?? 0) > 1 && "sm:grid-cols-2")}>
                 {(g.options ?? []).map((o) => {
                   const range = arrivalRange(o.estimate)
                   return (
@@ -327,8 +352,83 @@ export function ShippingStep({
           </section>
         )
       })}
+      {groups.length > 1 && !failed ? <ParcelsSummary plan={plan} /> : null}
       <p className="text-xs text-ink-3">Delivery dates are estimates, not guarantees. They skip weekends and public holidays.</p>
     </div>
+  )
+}
+
+const setAllLabel: Record<SetAllMode, string> = { cheapest: "Cheapest", fastest: "Fastest" }
+
+/**
+ * One tap sets every brand to its cheapest (tie: faster) or fastest (tie: cheaper) parcel option;
+ * store pickup is never set. A segment not in force shows what it would change the delivery total by.
+ */
+function SetAllControl({ plan, selected, currency, onPick }: { plan: PlanBrand[]; selected: SetAllMode | null; currency: CurrencyCode; onPick: (m: SetAllMode) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span id="ship-set-all" className="text-xs text-ink-2">
+        Set all deliveries
+      </span>
+      <div role="group" aria-labelledby="ship-set-all" className="inline-flex items-center gap-0.5 rounded-full border border-line bg-card p-[3px]">
+        {(["cheapest", "fastest"] as const).map((m) => {
+          const on = selected === m
+          const delta = on ? 0 : setAllDelta(plan, m)
+          return (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onPick(m)}
+              className={cn(
+                "relative inline-flex h-10 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-violet focus-visible:ring-offset-2 focus-visible:ring-offset-obsidian sm:h-8",
+                on ? "text-ink" : "text-ink-2 hover:text-ink",
+              )}
+            >
+              {on ? <motion.span layoutId="ship-set-all-pill" aria-hidden className="absolute inset-0 rounded-full border-2 border-violet bg-purple/8" transition={{ duration: duration.dropdown, ease: ease.out }} /> : null}
+              <span className="relative">{setAllLabel[m]}</span>
+              {delta !== 0 ? (
+                <span className="relative font-normal text-ink-3 tabular">
+                  {delta > 0 ? "+" : "−"}
+                  <Price amount={Math.abs(delta)} currency={currency} className="text-xs text-ink-3" />
+                </span>
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * "Your parcels" (2+ brands): when everything arrives (store pickup left out), then each brand by
+ * expected arrival with where it ships from, the first and last marked. Follows the choices live.
+ */
+function ParcelsSummary({ plan }: { plan: PlanBrand[] }) {
+  const { headline, rows } = parcelSummary(plan)
+  return (
+    <section aria-labelledby="ship-parcels" className="rounded-lg border border-line-soft bg-card p-4 md:p-5">
+      <h3 id="ship-parcels" className="flex items-center gap-2 text-sm text-ink">
+        <Package className="size-4 text-violet" aria-hidden />
+        Your parcels
+      </h3>
+      {headline ? (
+        <p aria-live="polite" className="mt-1 text-sm text-ink-2">
+          {headline}.
+        </p>
+      ) : null}
+      <ol className="mt-3 grid gap-2">
+        {rows.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-relaxed">
+            <span className="text-sm text-ink">{r.name}</span>
+            {r.from ? <span className="text-ink-3">from {r.from}</span> : null}
+            <span className={cn(r.kind === "unpriced" ? "text-ink-3" : "text-ink-2")}>{r.words}</span>
+            {r.mark ? <span className={cn("rounded-full border px-2 py-px text-[11px]", r.mark === "first" ? "border-violet/60 text-ink" : "border-line text-ink-2")}>{r.mark === "first" ? "arrives first" : "arrives last"}</span> : null}
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 
