@@ -140,6 +140,11 @@ export function BrandDetail({
       {app.brandId ? <ProductsSection appId={app.id} brandId={app.brandId} brandName={app.brandName} products={app.products} canPropose={canPropose} /> : null}
 
       {app.brandId ? <BrandPayoutAccount brandId={app.brandId} handle={app.handle} /> : null}
+      {app.brandId ? (
+        <DetailSection title="Pickup address">
+          <LinkRow href={`/admin/delivery?pickup=${encodeURIComponent(app.brandId)}#courier-readiness`} label="Set pickup address" hint="Where couriers collect, so Shipbubble can price delivery" />
+        </DetailSection>
+      ) : null}
 
       {app.brandId && onStorefront ? (
         <StorefrontSection key={app.brandId} brandId={app.brandId} brandName={app.brandName} onAsk={onStorefront} />
@@ -216,11 +221,6 @@ export function BrandDetail({
           {app.brandId && (!app.onboardingId || app.reviewed) ? (
             <li>
               <LinkRow href={`/admin/finance?tab=payouts&focus=po_${app.handle}`} label="Payouts and ledger" hint="This brand's payout in Finance" />
-            </li>
-          ) : null}
-          {app.brandId ? (
-            <li>
-              <LinkRow href={`/admin/delivery?pickup=${encodeURIComponent(app.brandId)}#courier-readiness`} label="Pickup address" hint="Where couriers collect, for live delivery prices" />
             </li>
           ) : null}
         </ul>
