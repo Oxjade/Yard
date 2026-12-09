@@ -18,14 +18,15 @@ import { log } from "../log"
 import { notify } from "../notify"
 import { emailBrandLeads } from "../orders/brand-email"
 import { courierSettingsDtoFor, savePickupFor } from "./courier-settings"
+import { createStarterShipping } from "./profile"
 import { latestPickupLinks, PICKUP_EMAIL_ACTIONS, PICKUP_REMIND_ACTION, pickupLinkContacts } from "./pickup-link"
 import { courierConfig, getCourier } from "./providers"
 
 /**
  * Admin › Delivery › Courier readiness (docs/SHIPPING.md › Courier readiness). Which public brands'
  * shoppers get live courier prices, and why not for the rest (lib/courier-readiness.ts, the rule
- * checkout uses). Yard sets the pickup address of a founding brand nobody has claimed (brands.founding),
- * through the same save as Studio; a brand with an owner gets a reminder instead (brands.email, one a
+ * checkout uses). Yard can set any brand's pickup address (brands.founding),
+ * through the same save as Studio (an owned brand is told in Studio); a brand with an owner can also get a reminder (brands.email, one a
  * day per brand: an in-app notification and an email to its owners and admins). Either kind can be
  * sent a one-time location link to set it from a phone (shipping/pickup-link.ts), which shares the
  * one-email-a-day window.
@@ -110,30 +111,43 @@ export async function adminCourierReadiness(): Promise<AdminCourierReadinessDto>
 async function brandOf(brandId: string) {
   refuseSampleBrand(brandId)
   const d = await db()
-  const [b] = await d.select({ id: brands.id, name: brands.name, founding: brands.founding, claimStatus: brands.claimStatus, closedAt: brands.closedAt }).from(brands).where(eq(brands.id, brandId)).limit(1)
+  const [b] = await d.select({ id: brands.id, name: brands.name, founding: brands.founding, claimStatus: brands.claimStatus, closedAt: brands.closedAt, currency: brands.currency }).from(brands).where(eq(brands.id, brandId)).limit(1)
   if (!b || b.closedAt) throw notFound("That brand doesn't exist.")
   return b
 }
 
-const OWNER_SETS_IT = "This brand has an owner, who sets the pickup address in Studio › Shipping. Remind the owner instead."
-
-/** The pickup form's data for a brand Yard runs (a founding brand nobody has claimed). */
+/** The pickup form's data for any listed brand (Admin › Delivery › Courier readiness). */
 export async function adminPickupSettings(brandId: string): Promise<CourierSettingsDto> {
   const b = await brandOf(brandId)
-  if (!yardRunsBrand(b)) throw forbidden(OWNER_SETS_IT)
   return courierSettingsDtoFor(b.id)
 }
 
-/** Yard saves a founding brand's pickup address: Studio's own save (provider validation, coordinates, unverified fallback), audited as Yard. */
+/**
+ * Yard saves a brand's pickup address, for any brand: Studio's own save (provider validation,
+ * coordinates, unverified fallback), audited as Yard. No brand approval: checkout prices couriers
+ * from it at once. A brand with no shipping settings yet gets the starter setup first (origin from
+ * this address), so it can be quoted. A brand with an owner gets a Studio notification saying Yard
+ * set it, so the owner can check or change it in Studio › Shipping.
+ */
 export async function adminSavePickup(actor: AdminActor, brandId: string, body: CourierSettingsBody, ipHash: string | null): Promise<CourierSettingsDto> {
   const b = await brandOf(brandId)
-  if (!yardRunsBrand(b)) throw forbidden(OWNER_SETS_IT)
-  const { notice } = await savePickupFor({ id: b.id, name: b.name }, body, ipHash, {
+  const d = await db()
+  const [profile] = await d.select({ brandId: shippingProfiles.brandId }).from(shippingProfiles).where(eq(shippingProfiles.brandId, b.id)).limit(1)
+  if (!profile) await createStarterShipping({ id: b.id, country: body.country, city: body.city, currency: b.currency }, { handling: [1, 3], delivery: ["domestic"] })
+  const { notice, verified } = await savePickupFor({ id: b.id, name: b.name }, body, ipHash, {
     userId: actor.userId,
     audit: { kind: "admin", id: actor.userId, name: actor.name, role: actor.role },
     action: PICKUP_SET_ACTION,
     via: "admin",
+    ...(profile ? {} : { meta: { createdShipping: true } }),
   })
+  if (!yardRunsBrand(b)) {
+    try {
+      await notify({ kind: "brand", id: b.id }, { key: `courier-pickup-yard:${b.id}`, template: "delivery.courier_pickup_set_by_yard", vars: { city: body.city, ready: verified ? 1 : 0 }, href: COURIER_PICKUP_PATH })
+    } catch (e) {
+      log.warn("courier pickup: owner notification failed", { brandId: b.id, err: String(e) })
+    }
+  }
   return { ...(await courierSettingsDtoFor(b.id)), notice }
 }
 

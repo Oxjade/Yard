@@ -186,15 +186,16 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
   **Not ready** (default; city-point brands aren't in it, their shoppers get live prices) / **City
   point** / **All**.
   One database read when an admin opens the page; no provider calls.
-  - **Set pickup address**, for a founding brand nobody has claimed (Yard runs it): `brands.founding`
+  - **Set pickup address**, for any brand (no brand approval needed): `brands.founding`
     (the Owner role). Opens the brand's tray with Studio's own pickup form, "Use my current location"
     included (`POST /api/geo/reverse?as=admin`), and saves through Studio's save (`savePickupFor` in
     `courier-settings.ts`): the same Shipbubble validation, coordinates and saved-unverified fallback.
     Audited as `shipping.courier_pickup_set_by_yard` (Studio's own save stays `shipping.courier_pickup_saved`).
-    Once claimed, the owner changes it in Studio.
+    A brand with no shipping settings (`no_profile`) gets the starter setup first (`createStarterShipping`,
+    origin from this address), so checkout quotes couriers at once. A brand with an owner gets a Studio
+    notification (`delivery.courier_pickup_set_by_yard`) and can change it in Studio › Shipping.
   - **Remind owner**, for a brand with an owner (claimed founding brands and ordinary brands):
-    `brands.email` (Owner, Trust & safety, Support). Admin never sets a claimed brand's pickup address:
-    "Owner sets this in Studio". The reminder is an in-app Studio notification
+    `brands.email` (Owner, Trust & safety, Support). The reminder is an in-app Studio notification
     (`delivery.courier_pickup_needed`, to `/studio/shipping#courier-pickup`) and an email
     (`brand_courier_pickup`) to the brand's active owners and admins. **One per brand in any 24 hours**,
     whoever sends it (the brand row is locked while the audit log is checked; a second answers 429).

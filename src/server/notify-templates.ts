@@ -94,6 +94,11 @@ export const templates = {
     category: "delivery_update",
     build: (v) => ({ title: "Live delivery prices are on", body: `Your deliveries start from Yard's ${s(v.city, "city")} pickup point for now. Set your exact pickup spot in Studio › Shipping so riders collect from you.` }),
   },
+  // Yard set the brand's pickup address in Admin › Delivery › Courier readiness. `ready` 1: verified, live courier prices are on.
+  "delivery.courier_pickup_set_by_yard": {
+    category: "delivery_update",
+    build: (v) => ({ title: "Yard added your pickup address", body: `${v.city ? `Riders collect in ${s(v.city)}. ` : ""}${v.ready === 1 || v.ready === "1" ? "Shoppers now get live courier prices at checkout." : "It isn't verified yet, so shoppers still see your own delivery prices."} Check or change it in Studio › Shipping.` }),
+  },
   // The brand saved its pickup address from Yard's location link (shipping/pickup-link.ts). `ready` 1: live courier prices are on.
   "delivery.courier_pickup_set_by_link": {
     category: "delivery_update",

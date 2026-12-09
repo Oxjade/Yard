@@ -136,10 +136,19 @@ if (!CHILD) {
       assert.equal(r.refused.kept, true)
     })
 
-    it("a brand with an owner can't be set from Admin (403), and an unclaimed one can't be reminded", () => {
-      assert.equal(r.ownedSave, 403)
-      assert.equal(r.ownedRead, 403)
+    it("Yard sets an owned brand's pickup too, and the owner is told in Studio; an unclaimed one can't be reminded", () => {
+      assert.equal(r.owned.read, 200)
+      assert.equal(r.owned.readiness, "ready")
+      assert.equal(r.owned.notified, 1)
+      assert.equal(r.owned.href, "/studio/shipping#courier-pickup")
+      assert.equal(r.owned.foundingNotified, 0, "nobody to tell on an unclaimed brand")
       assert.equal(r.foundingRemind, 403)
+    })
+
+    it("a brand with no shipping settings gets the starter setup from the address, so checkout quotes couriers at once", () => {
+      assert.equal(r.noProfile.readiness, "ready")
+      assert.deepEqual(r.noProfile.profile, { originCountry: "NG", originCity: "Lagos" })
+      assert.equal(r.noProfile.listed, "ready")
     })
 
     it("Remind owner: a Studio notification and an email to the owners and admins, once a day per brand", () => {
@@ -160,8 +169,8 @@ type FlowResult = {
   studioBlocker: string | null
   save: { verified: boolean; readiness: string | undefined; updatedBy: string | null; hasPoint: boolean; audit: { actorKind: string; action: string } | null; after: string | undefined }
   refused: { status: number; addressError: boolean; kept?: boolean }
-  ownedSave: number
-  ownedRead: number
+  owned: { read: number; readiness: string | undefined; notified: number; href: string | null; foundingNotified: number }
+  noProfile: { readiness: string | undefined; profile: { originCountry: string; originCity: string } | null; listed: string | undefined }
   foundingRemind: number
   remind: { emailed: number; outbox: string[]; notified: number; notificationHref: string | null; audit: number; second: number; listed: boolean }
 }
@@ -253,8 +262,6 @@ async function flow(): Promise<FlowResult> {
   const [kept] = await d.select({ address: courierSettings.address }).from(courierSettings).where(eq(courierSettings.brandId, "b_rd_found"))
   refused = { ...refused, kept: kept.address === body.address }
 
-  const ownedSave = await status(() => adminSavePickup(actor, "b_rd_owned", body, null))
-  const ownedRead = await status(() => adminPickupSettings("b_rd_owned"))
   const foundingRemind = await status(() => remindPickup(actor, "b_rd_found", null))
 
   const rem = await remindPickup(actor, "b_rd_owned", null)
@@ -263,6 +270,15 @@ async function flow(): Promise<FlowResult> {
   const audits = await d.select().from(auditLog).where(and(eq(auditLog.subjectId, "b_rd_owned"), eq(auditLog.action, "shipping.courier_pickup_reminded")))
   const second = await status(() => remindPickup(actor, "b_rd_owned", null))
   const listed = !!(await adminCourierReadiness()).brands.find((b) => b.id === "b_rd_owned")?.remindedAt
+  // Yard sets an owned brand's pickup too (after the reminder above, which needs it unready): the owner is told in Studio.
+  const ownedRead = await status(() => adminPickupSettings("b_rd_owned"))
+  const ownedSaved = await adminSavePickup(actor, "b_rd_owned", body, null)
+  const ownedNotes = await d.select().from(notifications).where(and(eq(notifications.recipientKind, "brand"), eq(notifications.recipientId, "b_rd_owned"), eq(notifications.eventKey, "courier-pickup-yard:b_rd_owned")))
+  // A brand with no shipping settings: the save creates its starter setup, so it is quoted at once.
+  const noProf = await adminSavePickup(actor, "b_rd_noprof", body, null)
+  const [noProfRow] = await d.select({ originCountry: shippingProfiles.originCountry, originCity: shippingProfiles.originCity }).from(shippingProfiles).where(eq(shippingProfiles.brandId, "b_rd_noprof"))
+  const noProfStatus = (await adminCourierReadiness()).brands.find((b) => b.id === "b_rd_noprof")?.status
+  const foundNotes = await d.select().from(notifications).where(and(eq(notifications.recipientKind, "brand"), eq(notifications.recipientId, "b_rd_found"), eq(notifications.eventKey, "courier-pickup-yard:b_rd_found")))
   ship.close()
 
   return {
@@ -271,8 +287,8 @@ async function flow(): Promise<FlowResult> {
     studioBlocker,
     save: { verified: !!saved.settings?.verified, readiness: saved.readiness, updatedBy: row.updatedBy, hasPoint: row.pickupLat !== null && row.pickupLng !== null, audit: audit ? { actorKind: audit.actorKind, action: audit.action } : null, after },
     refused,
-    ownedSave,
-    ownedRead,
+    owned: { read: ownedRead, readiness: ownedSaved.readiness, notified: ownedNotes.length, href: ownedNotes[0]?.href ?? null, foundingNotified: foundNotes.length },
+    noProfile: { readiness: noProf.readiness, profile: noProfRow ?? null, listed: noProfStatus },
     foundingRemind,
     remind: { emailed: rem.emailed, outbox: outbox.map((o) => o.to), notified: notes.length, notificationHref: notes[0]?.href ?? null, audit: audits.length, second, listed },
   }

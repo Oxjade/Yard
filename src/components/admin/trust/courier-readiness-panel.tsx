@@ -19,7 +19,7 @@ import type { AdminCourierReadinessDto, CourierReadinessRowDto, CourierSettingsD
 import { errorMessage, isApiError } from "@/lib/api/errors"
 import { ADMIN_CITY_POINTS_KEY, ADMIN_COURIER_READINESS_KEY, adminPickupKey, applyCityPointToBrand, createPickupLink, getAdminCourierReadiness, getAdminPickup, remindPickupOwner, saveAdminPickup, sendPickupLinksToAll } from "@/lib/api/shipping"
 import { revalidatePrefix, useApi } from "@/lib/api/use-api"
-import { cityPointActionFor, courierReadinessTone, PICKUP_LINK_DAYS, pickupActionFor, pickupLinkFor, pickupLinkLine, quotesLive, readinessLabel, readinessSummary, yardRunsBrand, type CityPointAction, type PickupAction, type PickupLinkAction } from "@/lib/courier-readiness"
+import { cityPointActionFor, courierReadinessTone, PICKUP_LINK_DAYS, pickupActionFor, pickupLinkFor, pickupLinkLine, pickupSetBlock, quotesLive, readinessLabel, readinessSummary, yardRunsBrand, type CityPointAction, type PickupAction, type PickupLinkAction } from "@/lib/courier-readiness"
 import { cn } from "@/lib/utils"
 import { ActionErrorNote, actionError, type ActionError } from "@/components/admin/finance/reauth"
 import { LoadError, TrustActionBar, useAdminSession, type TrustAction } from "./shared"
@@ -174,7 +174,8 @@ export function CourierReadinessPanel() {
       disabledReason: (r) => cityBlock(cityOf(r)),
       onSelect: (r) => void putOnCityPoint(r),
     },
-    { label: "Set pickup address", icon: MapPinIcon, separatorBefore: true, hidden: (r) => actionOf(r).kind !== "set", disabled: (r) => !!actionOf(r).disabledReason, disabledReason: (r) => actionOf(r).disabledReason, onSelect: open },
+    // Any brand: Yard can set (or correct) the pickup address itself; an owner is told in Studio.
+    { label: "Set pickup address", icon: MapPinIcon, separatorBefore: true, hidden: (r) => r.status === "couriers_off" || r.status === "outside_area", disabled: (r) => !!pickupSetBlock(r, role), disabledReason: (r) => pickupSetBlock(r, role), onSelect: open },
     { label: "Send location link", icon: PaperPlaneTiltIcon, separatorBefore: true, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!sendBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => sendBlock(linkOf(r)), onSelect: (r) => void sendLink(r) },
     { label: "Copy link", icon: LinkSimpleIcon, hidden: (r) => !linkOf(r).offered, disabled: (r) => !!copyBlock(linkOf(r)) || busy === r.id, disabledReason: (r) => copyBlock(linkOf(r)), onSelect: (r) => (r.link?.state === "active" ? open(r) : void copyLink(r)) },
     // A brand with an owner but no shipping settings: the link can't fix that, the reminder points to Studio › Shipping.
@@ -244,6 +245,7 @@ export function CourierReadinessPanel() {
         row={shown}
         provider={d?.provider?.label ?? null}
         action={shown ? actionOf(shown) : { kind: "none" }}
+        setBlock={shown ? pickupSetBlock(shown, role) : undefined}
         link={shown ? linkOf(shown) : { offered: false }}
         city={shown ? cityOf(shown) : { offered: false }}
         onUseCity={putOnCityPoint}
@@ -271,6 +273,7 @@ function ReadinessSheet({
   row,
   provider,
   action,
+  setBlock,
   link,
   city,
   onUseCity,
@@ -285,6 +288,7 @@ function ReadinessSheet({
   row?: Row
   provider: string | null
   action: PickupAction
+  setBlock: string | undefined
   link: PickupLinkAction
   city: CityPointAction
   onUseCity: (r: Row) => void
@@ -341,7 +345,7 @@ function ReadinessSheet({
       />
       {link.offered || r.link ? <LinkSection r={r} link={link} copied={copied} busy={busy} onCopy={() => onCopyLink(r)} /> : null}
       <DetailSection title="Pickup address">
-        <PickupBody r={r} provider={provider} action={action} onSaved={onSaved} />
+        <PickupBody r={r} provider={provider} setBlock={setBlock} onSaved={onSaved} />
       </DetailSection>
     </DetailSheet>
   )
@@ -493,34 +497,33 @@ function BulkLinks({ rows, linkOf, onSent }: { rows: Row[]; linkOf: (r: Row) => 
   )
 }
 
-function PickupBody({ r, provider, action, onSaved }: { r: Row; provider: string | null; action: PickupAction; onSaved: () => void }) {
-  const onPoint = r.status === "city_default" && r.cityPoint ? (
-    <p className={cn("flex min-w-0 items-start gap-2 px-3 py-2.5 text-[12.5px] text-ink-2", insetClass)}>
-      <BuildingsIcon className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
-      <span className="min-w-0">
-        Ships from Yard&apos;s {r.cityPoint.city} pickup point ({r.cityPoint.address}): shoppers get live courier prices, and riders collect there. {yardRunsBrand(r) ? "Set the brand's exact spot below to replace it." : "The brand replaces it with its exact spot from the location link or Studio › Shipping."}
-      </span>
-    </p>
-  ) : null
-  if (onPoint && !yardRunsBrand(r)) return onPoint
-  if (onPoint && action.kind === "set" && !action.disabledReason)
-    return (
-      <div className="grid gap-3">
-        {onPoint}
-        <AdminPickupForm brandId={r.id} onSaved={onSaved} />
-      </div>
-    )
-  if (onPoint) return onPoint
+function PickupBody({ r, provider, setBlock, onSaved }: { r: Row; provider: string | null; setBlock: string | undefined; onSaved: () => void }) {
   if (r.status === "couriers_off") return <EmptyLine>No courier service is connected on Yard, so there&apos;s nothing to set up yet.</EmptyLine>
   if (r.status === "outside_area") return <EmptyLine>{r.name} ships from outside the area {provider ?? "the courier service"} collects in. A pickup address can&apos;t change that; shoppers see the brand&apos;s own prices.</EmptyLine>
-  if (!yardRunsBrand(r)) {
-    return <EmptyLine icon={MapPinIcon}>{r.status === "ready" ? `Verified with ${provider ?? "the courier service"}. ` : ""}The owner sets this in Studio › Shipping.</EmptyLine>
-  }
-  if (action.kind === "set" && action.disabledReason) return <EmptyLine>{`Yard sets this brand's pickup address until it's claimed. ${action.disabledReason}.`}</EmptyLine>
-  return <AdminPickupForm brandId={r.id} onSaved={onSaved} />
+  const onPoint =
+    r.status === "city_default" && r.cityPoint ? (
+      <p className={cn("flex min-w-0 items-start gap-2 px-3 py-2.5 text-[12.5px] text-ink-2", insetClass)}>
+        <BuildingsIcon className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+        <span className="min-w-0">
+          Ships from Yard&apos;s {r.cityPoint.city} pickup point ({r.cityPoint.address}): shoppers get live courier prices, and riders collect there. Set the brand&apos;s exact spot below to replace it.
+        </span>
+      </p>
+    ) : null
+  if (setBlock) return onPoint ?? <EmptyLine icon={MapPinIcon}>{`${r.status === "ready" ? `Verified with ${provider ?? "the courier service"}. ` : ""}${setBlock}`}</EmptyLine>
+  const notes = [
+    r.status === "no_profile" ? "This brand has no shipping settings yet. Saving creates its starter setup from this address, so checkout can price couriers." : null,
+    yardRunsBrand(r) ? null : "The brand gets a Studio notification that Yard set it, and can change it in Studio › Shipping.",
+  ].filter(Boolean)
+  return (
+    <div className="grid gap-3">
+      {onPoint}
+      {notes.length ? <p className="text-[12px] text-ink-3">{notes.join(" ")}</p> : null}
+      <AdminPickupForm brandId={r.id} onSaved={onSaved} />
+    </div>
+  )
 }
 
-/** Studio's pickup form, loaded and saved through the admin routes (brands.founding). */
+/** Studio's pickup form, loaded and saved through the admin routes (brands.founding), for any brand. */
 function AdminPickupForm({ brandId, onSaved }: { brandId: string; onSaved: () => void }) {
   const q = useApi<CourierSettingsDto>(adminPickupKey(brandId), () => getAdminPickup(brandId), { revalidateOnFocus: false })
   if (!q.data) {

@@ -106,6 +106,17 @@ export function pickupActionFor(b: { founding: boolean; claimStatus: string; sta
   return { kind: "remind" }
 }
 
+/**
+ * Yard setting a brand's pickup address itself (Admin › Delivery › Courier readiness), for any brand:
+ * undefined when this admin may, else why not. Not offered where an address can't help (couriers off,
+ * ships from outside the area).
+ */
+export function pickupSetBlock(b: { status: CourierReadiness }, role: AdminRole | null): string | undefined {
+  if (b.status === "couriers_off" || b.status === "outside_area") return "An address can't help here."
+  if (!role) return "Sign in with an admin account."
+  return canAdmin(role, PICKUP_SET_PERMISSION) ? undefined : needsRole(PICKUP_SET_PERMISSION)
+}
+
 /** "12 of 18 brands use live courier prices (3 from a city pickup point)". City points count: their shoppers get live prices. */
 export function readinessSummary(rows: { status: CourierReadiness }[]) {
   const cityDefault = rows.filter((r) => r.status === "city_default").length
