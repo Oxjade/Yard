@@ -226,6 +226,37 @@ the same body is sent again on its own. 400 `fields.accountNumber` → back unde
 pair is not checked again. Success: success haptic, toast, close; `StudioStore.payoutAccountSaved`
 shows the new account at once on Me and Payouts and both reload `GET /api/studio/payouts`.
 
+### Shipping (`StudioShippingView`, `StudioCourierPickupView`, `StudioShippingModels.kt`)
+
+Website reference: `src/components/studio/shipping/*`, contracts `shipping.ts`, docs/SHIPPING.md. Reached
+from **Me › Shipping** (rows "Shipping & delivery" and "Courier pickup" with its status, under the
+payout account), the readiness banner (Home, top of Shipping) and the links `/studio/shipping`
+(`#courier-pickup` or `yard://studio/shipping/courier` → the pickup form on top of Shipping).
+
+- **Courier pickup** (`GET/PUT /api/studio/shipping/courier`): contact name (PICKUP_NAME_RE, Unicode
+  spaces spelled out), phone, optional email (sent as ""), street, city, optional state, read-only
+  country (from `originCountries`), weight kg → grams (`Math.round(kg × 1000)`), box L×W×H cm. "Use my
+  current location" reuses bag's `UseMyLocation` (actor `brand`: the device geocoder first, else
+  `POST /api/geo/reverse?as=brand`); it fills empty fields only and sends `lat`/`lng` both or neither,
+  dropped once city/street stop matching. 400 `fields` land on their fields (`parcel*Cm` → box, `lat/lng`
+  → street). Shows provider, sandbox note, Verified / Not verified / Not set / Yard's {city} point, the
+  blocker or "Couriers collect from {formattedAddress}", and the save `notice`. City default: fields
+  start empty, the parcel stays. Without `shipping.manage`: read-only with the role sentence.
+- **Readiness banner** (`StudioCourierReadyBanner`, `CourierBanner.of`): `shipping.manage` only;
+  `no_pickup` / `unverified` / `no_profile` with a blocker, or the softer city-point ask; closed per
+  brand for this run of the app; reloads after a save (`StudioStore.courierRevision`).
+- **Shipping profile** (`GET/PUT /api/studio/shipping`): editable on the phone: origin country/city,
+  handling min–max, cutoff, ship days, each zone's on/off, each Standard/Express method's on/off,
+  label, transit, price and (Standard) "free over". Read-only with "Edit on yardstore.space": the
+  pickup point, closures, holidays, zone names/countries, adding/removing zones, extra price tiers. The
+  PUT is built from the GET's raw JSON (`StudioShippingRules.body`): profile minus the GET-only keys
+  (`timeZone`, `providerId`, `currency`, `updatedAt`, `updatedBy`; the body is strict), zones /
+  methods / rates / closures sent back as received, only edited values changed (rate objects and ids
+  kept). Validation mirrors `model.ts validate`; server `fields` use the same paths. A brand without a
+  profile gets the server's 404 sentence with Retry (as the website). No estimate preview on the phone.
+- Tests: `StudioShippingTest`; screenshots `StudioShippingScreenshotTest` (`studio-pickup*`,
+  `studio-shipping*`, `studio-courier-banners`).
+
 ## 4. Push and deep links
 
 - `POST /api/devices` carries `studio: true` while the account is a brand member.

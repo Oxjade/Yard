@@ -107,6 +107,10 @@ sealed interface StudioRoute {
     data object Inbox : StudioRoute
     data class Thread(val id: String) : StudioRoute
     data object Support : StudioRoute
+    /** Me › Shipping (the shipping profile). */
+    data object Shipping : StudioRoute
+    /** Me › Shipping › Courier pickup (also from the readiness banner). */
+    data object CourierPickup : StudioRoute
 }
 
 /**
@@ -193,6 +197,8 @@ class StudioNav {
             is StudioLink.Product -> open(StudioTab.Products, StudioRoute.Product(link.id))
             is StudioLink.Suggestions -> open(StudioTab.Products, StudioRoute.Suggestions(link.focusAcceptAll))
             StudioLink.Payouts -> open(StudioTab.Me, StudioRoute.Payouts)
+            is StudioLink.Shipping ->
+                if (link.pickup) open(StudioTab.Me, StudioRoute.Shipping, StudioRoute.CourierPickup) else open(StudioTab.Me, StudioRoute.Shipping)
         }
     }
 
@@ -348,6 +354,8 @@ private fun StudioRouteView(route: StudioRoute) {
         StudioRoute.Inbox -> StudioInboxView()
         is StudioRoute.Thread -> StudioThreadView(conversationId = route.id)
         StudioRoute.Support -> StudioThreadView(conversationId = null)
+        StudioRoute.Shipping -> StudioShippingView()
+        StudioRoute.CourierPickup -> StudioCourierPickupView()
     }
 }
 

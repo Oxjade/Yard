@@ -244,6 +244,7 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
                 Modifier.padding(horizontal = Spacing.gutter).padding(top = Spacing.l),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
+                StudioCourierReadyBanner(Modifier.padding(bottom = Spacing.xs)) { nav.push(StudioRoute.CourierPickup, StudioTab.Me) }
                 QuickActions(
                     onAdd = { nav.select(StudioTab.Add) },
                     onOrders = { nav.select(StudioTab.Orders) },

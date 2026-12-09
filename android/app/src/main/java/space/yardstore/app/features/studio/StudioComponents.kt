@@ -96,6 +96,8 @@ fun StudioTextField(
     singleLine: Boolean = true,
     /** Hide what's typed (passwords, authenticator codes). */
     password: Boolean = false,
+    /** Shown but not editable (members without the permission to change it). */
+    readOnly: Boolean = false,
     onImeAction: () -> Unit = {},
 ) {
     val bg = if (onColor) Color.yard.onPhoto else Color.yard.surface2
@@ -108,7 +110,8 @@ fun StudioTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
-            textStyle = textStyle.copy(color = fg),
+            readOnly = readOnly,
+            textStyle = textStyle.copy(color = if (readOnly) fg.copy(alpha = 0.7f) else fg),
             cursorBrush = SolidColor(fg),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = false, keyboardType = keyboardType, imeAction = imeAction),
@@ -133,7 +136,7 @@ fun StudioTextField(
                 }
             },
         )
-        if (error != null) {
+        if (!error.isNullOrEmpty()) {
             Text(error, style = YardFonts.captionEmphasis, color = if (onColor) Color.yard.onAcid else Color.yard.danger)
         }
     }

@@ -22,6 +22,8 @@ sealed interface StudioLink {
     /** Suggestions from Yard; [focusAcceptAll] from `?focus=accept-all` ("Yard prepared N products for you"). */
     data class Suggestions(val focusAcceptAll: Boolean = false) : StudioLink
     data object Payouts : StudioLink
+    /** `/studio/shipping`; `#courier-pickup` (the readiness banner, the reminder email) opens the pickup form. */
+    data class Shipping(val pickup: Boolean = false) : StudioLink
 
     companion object {
         /**
@@ -60,6 +62,7 @@ sealed interface StudioLink {
                     else -> Product(third)
                 }
                 "payouts" -> Payouts
+                "shipping" -> Shipping(pickup = uri.rawFragment == "courier-pickup" || third == "courier")
                 else -> Home
             }
         }

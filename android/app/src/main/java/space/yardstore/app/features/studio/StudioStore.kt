@@ -145,6 +145,14 @@ class StudioStore(
         payoutsRevision += 1
     }
 
+    /** Bumped when the courier pickup address is saved in the app, so the readiness banner and Me reload. */
+    var courierRevision: Int by mutableStateOf(0)
+        private set
+
+    fun courierSaved() {
+        courierRevision += 1
+    }
+
     private var switchedBrandId: String? = null
     private val switchLock = Mutex()
     private var appliedForUser: String? = null

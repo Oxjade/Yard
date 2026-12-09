@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.LocalShipping
+import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -99,6 +101,20 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
         private set
     var testing by mutableStateOf(false)
         private set
+    /** The courier pickup address's state, for the Shipping group's status. */
+    var courier by mutableStateOf<StudioCourierSettings?>(null)
+        private set
+
+    /** The courier pickup status (also after a save in the app). */
+    suspend fun loadCourier() {
+        val store = store ?: return
+        try {
+            courier = store.courierSettings()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
 
     suspend fun load() {
         val store = store ?: return
@@ -119,6 +135,7 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
         }
         if (store.can("inbox.read")) runCatching { unread = store.inboxUnread() }
         runCatching { push = store.notificationSettings().push }
+        loadCourier()
     }
 
     /** Only the payouts (after the payout account changed in the app). */
@@ -192,6 +209,8 @@ fun StudioMeView() {
     LaunchedEffect(model, depth) { if (depth == 0) model.load() }
     val revision = studio.payoutsRevision
     LaunchedEffect(model, revision) { model.payoutsChanged(revision, studio.savedPayoutAccount) }
+    val courierRevision = studio.courierRevision
+    LaunchedEffect(model, courierRevision) { if (courierRevision > 0) model.loadCourier() }
     StudioMeScreen(model)
 }
 
@@ -243,6 +262,15 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         if (!model.payoutsHidden) {
             BalanceCard(model.payouts) { nav.push(StudioRoute.Payouts) }
             StudioPayoutAccountGroup(model.payouts, canEdit = StudioPayoutAccountRules.canEdit(studio.memberRole)) { nav.openPayoutAccount(it) }
+        }
+
+        StudioGroup("Shipping") {
+            StudioRow("Shipping & delivery", "Handling time, zones and rates", Icons.Outlined.LocalShipping) { nav.push(StudioRoute.Shipping) }
+            StudioRow(
+                "Courier pickup",
+                model.courier?.let { "${CourierPickupRules.statusLabel(it)} · where couriers collect" } ?: "Where couriers collect your parcels",
+                Icons.Outlined.LocationOn,
+            ) { nav.push(StudioRoute.CourierPickup) }
         }
 
         StudioGroup("Messages") {
