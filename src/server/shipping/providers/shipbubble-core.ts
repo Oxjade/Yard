@@ -91,9 +91,29 @@ export class ShipbubbleParseError extends Error {
  * The validate body. `latitude` / `longitude` are optional in the docs: sent only when the person
  * used their device's location, so Shipbubble places the address exactly instead of geocoding the text.
  */
+/**
+ * The name as Shipbubble accepts it: "a full name (e.g John Doe)", no numbers or symbols. Accents
+ * are dropped, anything but letters becomes a space, and a single word gets "Customer" after it, so
+ * a shopper saved as "Tobi" or "Ada (shop 2)" still gets delivery prices. The courier calls the
+ * phone number; the name only labels the parcel.
+ */
+export function courierName(raw: string): string {
+  const words = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .slice(0, 4)
+  if (!words.length) return "Yard Customer"
+  return words.length === 1 ? `${words[0]} Customer` : words.join(" ")
+}
+
 export function validateAddressBody(a: { name: string; email: string; phone: string; address: string; lat?: number | null; lng?: number | null }) {
   const at = coordsOf({ latitude: a.lat ?? undefined, longitude: a.lng ?? undefined })
-  return { name: a.name, email: a.email, phone: a.phone, address: a.address, ...(at ? { latitude: at.lat, longitude: at.lng } : {}) }
+  return { name: courierName(a.name), email: a.email, phone: a.phone, address: a.address, ...(at ? { latitude: at.lat, longitude: at.lng } : {}) }
 }
 
 /** A refusal that may be about the coordinates: a definite "no" (4xx, not success), or any error naming lat/long. */

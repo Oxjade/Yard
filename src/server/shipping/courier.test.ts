@@ -524,3 +524,15 @@ if (CHILD) {
     },
   )
 }
+
+describe("courierName (Shipbubble's full-name rule)", () => {
+  it("keeps a full name and cleans the rest", async () => {
+    const { courierName, validateAddressBody } = await import("./providers/shipbubble-core")
+    assert.equal(courierName("Ada Okafor"), "Ada Okafor")
+    assert.equal(courierName("Tobi"), "Tobi Customer")
+    assert.equal(courierName("ade (shop 2)"), "Ade Shop")
+    assert.equal(courierName("Chukwuemeka O'Neil-Adé"), "Chukwuemeka O Neil Ade")
+    assert.equal(courierName("123 !!"), "Yard Customer")
+    assert.equal(validateAddressBody({ name: "Tobi", email: "t@example.test", phone: "+2348000000000", address: "1 Allen Ave" }).name, "Tobi Customer")
+  })
+})

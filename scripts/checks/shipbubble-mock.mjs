@@ -9,7 +9,8 @@
 // Base path /v1, like https://api.shipbubble.com/v1. Every call needs Authorization: Bearer
 // sb_sandbox_… or sb_prod_… (anything else is 401). Envelope: { status: "success", message, data }.
 //   POST /v1/shipping/address/validate   { name, email, phone, address } → data.address_code (an address
-//                                        containing "nowhere" is refused: 400 { status: "failed" })
+//                                        containing "nowhere", or a name that isn't two or more words of
+//                                        letters, is refused: 400 { status: "failed" })
 //   GET  /v1/shipping/labels/categories  → data: [{ category_id, category }]
 //   POST /v1/shipping/fetch_rates        { sender_address_code, reciever_address_code, pickup_date, category_id,
 //                                          package_items: [{ name, description, unit_weight, unit_amount, quantity }],
@@ -140,6 +141,8 @@ export function startShipbubbleMock({ port = 3249, host = "127.0.0.1", webhookUr
 
     if (req.method === "POST" && p === "/shipping/address/validate") {
       for (const f of ["name", "email", "phone", "address"]) if (!body?.[f]) return fail(res, 400, `${f} is required`)
+      // As the live API: a full name, letters only.
+      if (!/^[A-Za-z]+(?: [A-Za-z]+)+$/.test(String(body.name))) return fail(res, 400, "Please provide a full name (e.g John Doe), please remove all numbers and symbols")
       if (/nowhere/i.test(body.address)) return fail(res, 400, "We could not validate this address")
       const code = 10_000_000 + Math.floor(Math.random() * 89_999_999)
       const parts = String(body.address).split(",").map((x) => x.trim()).filter(Boolean)

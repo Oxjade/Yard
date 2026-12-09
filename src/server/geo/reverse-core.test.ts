@@ -161,7 +161,7 @@ describe("provider settings", () => {
 })
 
 describe("Shipbubble address validation body", () => {
-  const a = { name: "Ada", email: "ada@example.com", phone: "+2348031234567", address: "12 Bode Thomas St, Surulere, Lagos" }
+  const a = { name: "Ada Okafor", email: "ada@example.com", phone: "+2348031234567", address: "12 Bode Thomas St, Surulere, Lagos" }
   it("sends latitude/longitude only when the device location was used", () => {
     assert.deepEqual(validateAddressBody(a), a)
     assert.deepEqual(validateAddressBody({ ...a, lat: 6.4969, lng: 3.3537 }), { ...a, latitude: 6.4969, longitude: 3.3537 })
