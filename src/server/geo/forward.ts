@@ -12,8 +12,9 @@ import { NOMINATIM_BASE, nominatimThrottle, userAgent } from "./reverse"
  * follows new addresses, not traffic. Never throws: no point is just no point. Addresses are
  * never logged.
  *
- * `freeOk` false (checkout): only Google is asked. Nominatim's one-a-second queue would hold a
- * shopper's delivery prices up, so without a key the shopper's address goes without a point.
+ * `maxWaitMs` (checkout): how long the caller waits. Past it the answer is null for this request,
+ * while the lookup carries on and is cached, so the shopper's next price check has the point.
+ * Nominatim's one-a-second queue never holds delivery prices up for longer than that.
  */
 
 const TIMEOUT_MS = 5_000
@@ -39,11 +40,11 @@ async function ask(text: string, country: string, key: string): Promise<ForwardP
   })
 }
 
-export async function forwardGeocode(text: string, country: string, opts: { freeOk?: boolean } = {}): Promise<ForwardPoint | null> {
+export async function forwardGeocode(text: string, country: string, opts: { maxWaitMs?: number } = {}): Promise<ForwardPoint | null> {
   // Tests never reach a third party (the courier tests run against a local mock).
   if (process.env.NODE_ENV === "test") return null
   const key = googleMapsKey()
-  if (!key && (opts.freeOk === false || geocoderMode(process.env.YARD_GEOCODER) === "off")) return null
+  if (!key && geocoderMode(process.env.YARD_GEOCODER) === "off") return null
   if (!text.trim()) return null
   const k = `${key ? "g" : "n"}:${forwardKey(text, country)}`
   const cached = cache.get(k)
@@ -59,7 +60,11 @@ export async function forwardGeocode(text: string, country: string, opts: { free
     inflight.set(k, p)
   }
   try {
-    return await p
+    if (!opts.maxWaitMs) return await p
+    const wait = opts.maxWaitMs
+    // Past the wait: null now; the lookup still finishes (its failure logged once below) and caches.
+    p.catch(() => undefined)
+    return await Promise.race([p, new Promise<null>((resolve) => setTimeout(() => resolve(null), wait).unref?.())])
   } catch (e) {
     if (e instanceof QueueFull) log.once("geo:forward-busy", "warn", "[yard] geo: forward geocoder queue full, going without a point")
     else log.once(`geo:forward-failed:${key ? "google" : "nominatim"}`, "warn", `[yard] geo: forward geocoding failed, going without a point: ${e instanceof Error ? e.message : String(e)}`)

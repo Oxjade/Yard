@@ -200,12 +200,12 @@ export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name
 
 /**
  * The receiver with a point: the shopper's device location when they used it, else their address
- * looked up on Google Maps (only with GOOGLE_MAPS_API_KEY; never the free one-a-second geocoder at
- * checkout), when it found the place itself. No point: the words alone, as before.
+ * looked up on the map (OpenStreetMap, or Google with GOOGLE_MAPS_API_KEY), waiting 2.5 s at most,
+ * when it found the place itself. No point: the words alone, as before.
  */
 export async function mappedReceiver(a: ShopperAddress): Promise<CourierAddress> {
   if (a.lat != null && a.lng != null) return receiverOf(a)
-  const found = await forwardGeocode(oneLineAddress(a), a.country, { freeOk: false })
+  const found = await forwardGeocode(oneLineAddress(a), a.country, { maxWaitMs: 2_500 })
   return found?.precise ? receiverOf({ ...a, lat: found.lat, lng: found.lng }) : receiverOf(a)
 }
 
