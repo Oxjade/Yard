@@ -1096,7 +1096,7 @@ fun CheckoutBrandShipping(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            BrandAvatar(name = brandName, size = 28.dp)
+            BrandAvatar(name = brandName, logoUrl = lines.firstNotNullOfOrNull { it.brandLogoUrl }, size = 28.dp)
             Column(Modifier.weight(1f)) {
                 Text(brandName, style = YardFonts.headline, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val pieces = lines.sumOf { it.qty }

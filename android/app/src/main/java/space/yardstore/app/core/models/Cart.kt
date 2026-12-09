@@ -73,8 +73,11 @@ data class CartLine(
     /** "gone" | "sold_out" | "not_for_sale". */
     val unavailableReason: String? = null,
     val brandName: String? = null,
+    /** The brand's public logo (`/api/media/<id>`); use [brandLogoUrl]. Null: show initials. */
+    val brandLogoSrc: String? = null,
 ) {
     val id: String get() = variantId
+    val brandLogoUrl: String? get() = Config.url(brandLogoSrc)
     /** Catalogue price in the brand's currency. */
     val unitPrice: Money? get() = unitPriceWire?.let { Money(it.amountMinor, it.currency) }
     val imageUrl: String? get() = Config.url(imagePath)

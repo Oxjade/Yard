@@ -289,7 +289,7 @@ private fun DropTitleBlock(drop: Drop, onBrand: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
-            BrandAvatar(drop.brandName, size = 28.dp)
+            BrandAvatar(drop.brandName, logoUrl = drop.brand.logoUrl, size = 28.dp)
             Text(drop.brandName, style = YardFonts.bodyEmphasis, color = Color.yard.ink)
             if (handle != null) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(16.dp))

@@ -428,7 +428,7 @@ private fun BagLinesPane(
                 val lines = c.lines(group)
                 val quote = quotes.quote(group.brandId)
                 Column(Modifier.animateItem(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    BagGroupHeader(name = bagBrandName(lines, quote), pieces = lines.sumOf { it.qty })
+                    BagGroupHeader(name = bagBrandName(lines, quote), pieces = lines.sumOf { it.qty }, logoUrl = lines.firstNotNullOfOrNull { it.brandLogoUrl })
                     Column(Modifier.fillMaxWidth().yardCard(radius = Radius.small)) {
                         lines.forEach { line ->
                             key(line.variantId) {
@@ -901,13 +901,13 @@ private fun Modifier.bagDesaturated(): Modifier = this
 
 /** Brand section header: name + piece count. */
 @Composable
-fun BagGroupHeader(name: String, pieces: Int?) {
+fun BagGroupHeader(name: String, pieces: Int?, logoUrl: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
-        BrandAvatar(name = name, size = 24.dp)
+        BrandAvatar(name = name, logoUrl = logoUrl, size = 24.dp)
         Text(name, style = YardFonts.headline, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (pieces != null) {
             Text(if (pieces == 1) "1 piece" else "$pieces pieces", style = YardFonts.caption, color = Color.yard.ink2)

@@ -48,7 +48,9 @@ data class Drop(
     val unitsAvailable: Int? = null,
 ) {
     @Serializable
-    data class BrandRef(val id: String = "", val handle: String? = null, val name: String? = null)
+    data class BrandRef(val id: String = "", val handle: String? = null, val name: String? = null, val logoSrc: String? = null) {
+        val logoUrl: String? get() = Config.url(logoSrc)
+    }
 
     val startDate: Instant? get() = YardDate.parse(startsAt)
     val endDate: Instant? get() = YardDate.parse(endsAt)
