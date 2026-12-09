@@ -6,6 +6,7 @@ import { JsonLd } from "@/components/seo/json-ld"
 import { Button } from "@/components/ui/button"
 import { toCatalogProduct } from "@/lib/api/catalog-products"
 import { categoryBySlug } from "@/lib/data"
+import { rotatePicks } from "@/lib/home-rotation"
 import type { Product } from "@/lib/data/types"
 import { itemListJsonLd } from "@/lib/seo/json-ld"
 import { publicOrigin } from "@/lib/seo/url"
@@ -15,13 +16,15 @@ import { SectionHeader } from "./section-header"
 
 /** How many pieces the home page shows: four rows on desktop, eight on phones. */
 const COUNT = 16
+/** The newest public pieces the grid rotates through. */
+const POOL = 60
 const TITLE = "Shop new in"
 
 const chipClass =
   "press inline-flex h-10 shrink-0 items-center rounded-full border border-line px-4 text-sm whitespace-nowrap text-ink transition-colors hover:border-ink-2/50 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-violet [--press-scale:0.96]"
 
 /**
- * The home page's shoppable grid (production): the newest public pieces a shopper can buy, so a
+ * The home page's shoppable grid (production): a rotating mix of the newest public pieces, so a
  * visitor who lands on / from a search can start shopping without finding /shop first. Pieces in
  * stock come first (newest first); sold-out ones only fill the grid when there aren't 16 in stock
  * (listPublicProducts sorts in-stock first in SQL). Server-rendered, so the HTML carries real
@@ -40,8 +43,9 @@ export async function HomeShopGrid() {
   let products: Product[] = []
   let chips: { slug: string; name: string }[] = []
   try {
-    const [page, cats] = await Promise.all([listPublicProducts({ sort: "new", limit: COUNT, offset: 0 }), publicCategories().catch(() => ({ categories: [] }))])
-    products = page.products.filter((p) => p.images.length > 0).map(toCatalogProduct)
+    const [page, cats] = await Promise.all([listPublicProducts({ sort: "new", limit: POOL, offset: 0 }), publicCategories().catch(() => ({ categories: [] }))])
+    // A fresh mix on every visit from the newest POOL pieces (home-rotation.ts): no extra read.
+    products = rotatePicks(page.products.filter((p) => p.images.length > 0).map(toCatalogProduct), COUNT, (p) => p.variants.some((v) => v.stock > 0))
     // Only categories with a public piece in them, and only ones /shop's category filter accepts.
     chips = cats.categories.filter((c) => c.productCount > 0 && categoryBySlug.has(c.slug as never)).map((c) => ({ slug: c.slug, name: c.name }))
   } catch {
