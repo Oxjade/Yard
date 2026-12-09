@@ -36,11 +36,11 @@ import { cn } from "@/lib/utils"
 import { formatDateTime } from "./model"
 import { LivePayoutAccountForm } from "./payout-account-form"
 import { FeesPanel, LiveReturnsSection, LiveTeamSection, ReturnsSection, ShippingSection, TeamSection } from "./settings-more"
-import { settingsDescription, accountNumberError, accountNumberLabel, bankCodeFor, banksFor, checkHandle, countryOptions, currencyOptions, providerLabel, providersFor, scheduleLabel } from "./settings-model"
+import { settingsDescription, accountNumberError, accountNumberLabel, bankCodeFor, banksFor, checkHandle, countryOptions, currencyOptions, providerLabel, providersFor } from "./settings-model"
 import { SaveRow } from "./settings-parts"
 import { useFocusReturn } from "./shared"
 import { SettingsSectionsSkeleton } from "./skeletons"
-import { accountOnFile, liveProfile, useBrandSettings, useSettingsReady, type PayoutProvider, type PayoutSchedule, type ProfileSettings } from "./settings-store"
+import { accountOnFile, liveProfile, useBrandSettings, useSettingsReady, type PayoutProvider, type ProfileSettings } from "./settings-store"
 import { Field, Panel, Segmented, control, inputClass, selectClass } from "@/components/studio/catalog/fields"
 
 const sections = [
@@ -364,21 +364,17 @@ function ProfileSection() {
 function PayoutsSection() {
   const profile = useBrandSettings((s) => s.profile)
   const payout = useBrandSettings((s) => s.payout)
-  const savedAt = useBrandSettings((s) => s.savedAt.payouts)
-  const saveSchedule = useBrandSettings((s) => s.saveSchedule)
-  const [schedule, setSchedule] = useState<PayoutSchedule>(payout.schedule)
   const [changing, setChanging] = useState(false)
   const a = payout.account
   // What the Payouts page pays into today. A change saved here stays pending until the backend verifies it.
   const onFile = accountOnFile()
   const mismatch = a.country !== profile.country
-  const save = useAsyncAction((next: PayoutSchedule) => saveSchedule(next))
   // A real brand's account lives on the server (the ledger pays into it); the demo brand keeps the browser sample.
   const member = useServerSession((s) => s.brand)
   const live = !!member && !member.demo
 
   return (
-    <Panel id="payouts" title="Payouts" description="Where your earnings go and how often. We never see or store the full account number in Studio.">
+    <Panel id="payouts" title="Payouts" description="Where your earnings go. Request a payout any time. We never see or store the full account number in Studio.">
       {live && member ? <LivePayoutAccount brandId={member.brand.id} role={member.role} fallbackCountry={profile.country} /> : <>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-md border border-line-soft bg-surface/60 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
         <BankLogo name={a.bankName} size="md" decorative />
@@ -417,28 +413,11 @@ function PayoutsSection() {
       </AnimatePresence>
       </>}
 
-      {live ? <PayoutFlow /> : <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (schedule !== payout.schedule) void save.run(schedule)
-        }}
-        className="mt-5 border-t border-line-soft pt-5"
-      >
-        <Field id="payout-schedule" label="Payout schedule" hint="Sample setting in this demo. On Yard, you request a payout from Payouts, Yard pays it to your bank account and marks it paid." className="max-w-sm">
-          <Select value={schedule} onValueChange={(v) => setSchedule(v as PayoutSchedule)}>
-            <SelectTrigger id="payout-schedule" aria-describedby="payout-schedule-hint" className={selectClass}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {(Object.keys(scheduleLabel) as PayoutSchedule[]).map((s) => (
-                <SelectItem key={s} value={s}>{scheduleLabel[s]}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <SaveRow dirty={schedule !== payout.schedule} savedAt={savedAt} onDiscard={() => setSchedule(payout.schedule)} saveLabel="Save schedule" pending={save.pending} succeeded={save.succeeded} />
-      </form>}
+      {live ? <PayoutFlow /> : (
+        <p className="mt-5 border-t border-line-soft pt-5 text-xs text-ink-2">
+          No fixed schedule: request a payout any time from Payouts. Yard pays it to your bank account and marks it paid.
+        </p>
+      )}
     </Panel>
   )
 }

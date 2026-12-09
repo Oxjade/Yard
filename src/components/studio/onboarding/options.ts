@@ -148,10 +148,10 @@ const bankFormat: Record<CountryCode, PayoutFormat> = {
 export function payoutMethodsFor(country: CountryCode): PayoutMethod[] {
   const cur = countries[country].currency
   const list: PayoutMethod[] = [
-    { id: "bank", label: `Bank account in ${countries[country].name}`, description: `Weekly payouts in ${cur}, straight to your bank.`, format: bankFormat[country] },
+    { id: "bank", label: `Bank account in ${countries[country].name}`, description: `Payouts in ${cur}, straight to your bank. Request one any time.`, format: bankFormat[country] },
   ]
   if (country === "GH" || country === "KE") {
-    list.push({ id: "mobile", label: "Mobile money", description: `Weekly payouts in ${cur} to your mobile money wallet.`, format: "mobile" })
+    list.push({ id: "mobile", label: "Mobile money", description: `Payouts in ${cur} to your mobile money wallet. Request one any time.`, format: "mobile" })
   }
   return list
 }
