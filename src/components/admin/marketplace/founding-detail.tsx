@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils"
 import { CopyValue, Initials } from "./bits"
 import { BrandEmailSection } from "./brand-email-section"
 import { PublishForBrandSection } from "./publish-for-brand-section"
+import { BrandPayoutAccount } from "./brand-payout-account"
 import { DetailSection, DetailSheet, Facts, LinkRow, insetClass } from "./detail-sheet"
 import { DeleteBrandSection, useDeleteBrand } from "./delete-brand-dialog"
 import { categoryName, countryName, formatDate, formatDateTime } from "./format"
@@ -559,6 +560,7 @@ function BrandSheet({ id: brandId, row, open, onOpenChange, onSaved, onDeleted }
       />
 
       <ProductsSection brand={b} />
+      <BrandPayoutAccount brandId={b.id} handle={b.handle} />
       {b.storefrontPublished ? null : (
         <PublishForBrandSection
           brandId={b.id}

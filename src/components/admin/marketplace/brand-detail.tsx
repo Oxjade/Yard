@@ -21,6 +21,7 @@ import { StorefrontSection, type StorefrontAction, type StorefrontTarget } from 
 import { allowedBrandActions, brandActions, onServer, useBrandStatusBlock, type BrandActionKey } from "./brand-actions"
 import { AdminImg, ServerActivity, TrustActionBar, useAdminSession } from "@/components/admin/trust/shared"
 import { verificationChecklist, type CheckState } from "./derive"
+import { BrandPayoutAccount } from "./brand-payout-account"
 import { ActivityList, DetailSection, DetailSheet, Facts, LinkRow, insetClass } from "./detail-sheet"
 import { categoryName, countryName, daysSince, formatDate, plural, relDays } from "./format"
 import { brandStatusMeta, kycMeta, riskMeta } from "./meta"
@@ -136,6 +137,8 @@ export function BrandDetail({
       />
 
       {app.brandId ? <ProductsSection appId={app.id} brandId={app.brandId} brandName={app.brandName} products={app.products} canPropose={canPropose} /> : null}
+
+      {app.brandId ? <BrandPayoutAccount brandId={app.brandId} handle={app.handle} /> : null}
 
       {app.brandId && onStorefront ? (
         <StorefrontSection key={app.brandId} brandId={app.brandId} brandName={app.brandName} onAsk={onStorefront} />
