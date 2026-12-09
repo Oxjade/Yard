@@ -8,6 +8,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { BankLogo } from "@/components/media/bank-logo"
 import { Field, control, inputClass } from "@/components/studio/catalog/fields"
 import { useAsyncAction } from "@/hooks/use-async-action"
 import { api, ApiError } from "@/lib/api/client"
@@ -173,7 +174,10 @@ export function LivePayoutAccountForm({ currency, manual, onDone, onSaved }: { c
                   inputClass,
                 )}
               >
-                <span className={cn("truncate", bank ? "text-ink" : "text-ink-3")}>{bank?.name ?? (banks.data ? "Choose your bank" : "Loading banks…")}</span>
+                <span className={cn("flex min-w-0 items-center gap-2", bank ? "text-ink" : "text-ink-3")}>
+                  {bank ? <BankLogo code={bank.code} name={bank.name} size="xs" decorative /> : null}
+                  <span className="truncate">{bank?.name ?? (banks.data ? "Choose your bank" : "Loading banks…")}</span>
+                </span>
                 <ChevronsUpDown className="size-4 shrink-0 text-ink-3" aria-hidden />
               </button>
             </PopoverTrigger>
@@ -192,6 +196,7 @@ export function LivePayoutAccountForm({ currency, manual, onDone, onSaved }: { c
                         window.setTimeout(() => document.getElementById("account-number")?.focus(), 0)
                       }}
                     >
+                      <BankLogo code={b.code} name={b.name} size="xs" decorative />
                       <span className="truncate">{b.name}</span>
                       {bank?.code === b.code ? <Check className="ml-auto size-4 text-violet" aria-hidden /> : null}
                     </CommandItem>
@@ -268,7 +273,7 @@ export function LivePayoutAccountForm({ currency, manual, onDone, onSaved }: { c
             </DialogDescription>
           </DialogHeader>
           <dl className="grid gap-2 rounded-lg border border-white/10 p-3 text-sm">
-            <div className="flex justify-between gap-4"><dt className="text-ink-2">Bank</dt><dd className="text-right text-ink">{found?.bankName ?? bank?.name}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Bank</dt><dd className="flex items-center justify-end gap-2 text-right text-ink"><BankLogo code={found?.bankCode ?? bank?.code} name={found?.bankName ?? bank?.name} size="xs" decorative />{found?.bankName ?? bank?.name}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">Account</dt><dd className="text-ink tabular">•••• {number.slice(-4)}</dd></div>
             <div className="flex justify-between gap-4">
               <dt className="text-ink-2">Name</dt>

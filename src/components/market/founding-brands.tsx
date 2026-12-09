@@ -3,6 +3,7 @@ import Link from "next/link"
 import { connection } from "next/server"
 import { countries, type CountryCode } from "@/config/markets"
 import { listFoundingBrandsForHome, type FoundingHomeBrand } from "@/server/catalog/founding"
+import { BrandLogo } from "./brand-logo"
 import { FoundingBadge, OpeningSoonTag } from "./founding-badge"
 import { SectionHeader } from "./section-header"
 
@@ -49,9 +50,7 @@ function FoundingBrandCard({ brand: b }: { brand: FoundingHomeBrand }) {
           <Image src={b.coverSrc} alt={`${b.name} banner`} fill unoptimized sizes="(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 78vw" className="object-cover transition-transform duration-[900ms] ease-out-quint group-hover/brand:scale-[1.04]" />
         ) : null}
         <span className="scrim-b absolute inset-0" />
-        <span className="absolute bottom-3 left-3 inline-flex size-16 items-center justify-center overflow-hidden rounded-lg border border-white/12 bg-obsidian font-display text-xl text-ink">
-          {b.logoSrc ? <Image src={b.logoSrc} alt={`${b.name} logo`} fill unoptimized sizes="64px" className="object-cover" /> : mark}
-        </span>
+        <BrandLogo name={b.name} src={b.logoSrc} mark={mark} size="lg" className="absolute bottom-3 left-3" />
         {b.forSale ? null : <OpeningSoonTag className="absolute top-3 left-3" />}
       </Link>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">

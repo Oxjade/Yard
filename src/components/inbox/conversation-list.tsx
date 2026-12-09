@@ -201,7 +201,7 @@ function ConversationRow({ c, selected, onSelect }: { c: ConversationSummary; se
         className={cn("press flex w-full items-start gap-3 rounded-xl px-2.5 py-3 text-left [--press-scale:0.985] focus-visible:bg-white/[0.05] focus-visible:outline-none", selected ? "bg-purple/15" : "hover:bg-white/[0.04]")}
       >
         {/* The server's mark (the sample brand's, else initials) and the brand's public logo. */}
-        <BrandMark brand={c.brand} size="sm" className="size-10" />
+        <BrandMark brand={c.brand} size="row" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className={cn("truncate text-sm", unread ? "font-medium text-ink" : "text-ink")}>{c.brand.name}</span>

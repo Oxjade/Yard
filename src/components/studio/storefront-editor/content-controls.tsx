@@ -239,9 +239,7 @@ export function ContentControls({
             <p id="sf-logo-label" className="text-[13px] leading-none font-medium text-ink">Logo</p>
             {serverMode ? (
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-line-soft bg-surface/50 p-3">
-                <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line-soft bg-obsidian">
-                  {liveLogo ? <Image src={liveLogo} alt="" fill sizes="44px" unoptimized className="object-cover" /> : <BrandMark brand={{ mark, name: brand.name }} size="md" />}
-                </span>
+                <BrandMark brand={{ mark, name: brand.name, logoSrc: liveLogo }} size="md" />
                 <p className="min-w-0 flex-1 text-xs text-ink-2">{liveLogo ? "Your logo shows on your storefront and across Yard. It saves straight away." : "No logo yet: your text mark shows instead. A square image works best."}</p>
                 <label className={cn("inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-md border border-line px-3 text-[13px] text-ink hover:bg-elevated has-focus-visible:ring-2 has-focus-visible:ring-violet md:h-8", (logoSaving || liveLogoUploader.busy) && "pointer-events-none opacity-60")}>
                   <UploadIcon aria-hidden className="size-4" /> {liveLogo ? "Change logo" : "Upload logo"}
@@ -286,9 +284,7 @@ export function ContentControls({
             <AnimatePresence initial={false} mode="popLayout">
               {config.logo?.kind === "image" ? (
                 <motion.div key="image" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-2 flex items-center gap-3 rounded-md border border-line-soft bg-surface/50 p-3">
-                  <span className="relative size-11 shrink-0 overflow-hidden rounded-md border border-white/12 bg-obsidian">
-                    {config.logo.image.src ? <Image src={config.logo.image.src} alt="" fill sizes="44px" unoptimized={config.logo.image.src.startsWith("/api/")} className="object-cover" /> : null}
-                  </span>
+                  <BrandMark brand={{ mark, name: brand.name, logoSrc: config.logo.image.src || null }} size="md" />
                   <p className="min-w-0 text-xs text-ink-2">
                     Saved with your draft. Storefronts show your text mark until image logos are switched on, so the preview keeps it too.
                   </p>

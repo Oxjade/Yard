@@ -2,6 +2,7 @@
 
 import Image from "next/image"
 import { ImageIcon, PlusIcon as Plus } from "@phosphor-icons/react"
+import { BrandLogo as SharedBrandLogo } from "@/components/market/brand-logo"
 import { BrandMark } from "@/components/market/brand-mark"
 import { accentStyle, storefrontSections, storefrontType } from "@/components/storefront/theme"
 import { countries } from "@/config/markets"
@@ -18,11 +19,7 @@ const logoSizes: Record<MarkSize, string> = { xs: "size-6 rounded-[4px]", sm: "s
 /** The brand's uploaded logo, or the generated typographic mark. */
 export function BrandLogo({ brand, size = "md", className }: { brand: OnboardingData["brand"]; size?: MarkSize; className?: string }) {
   if (brand.logoMode === "upload" && brand.logo) {
-    return (
-      <span className={cn("relative inline-flex shrink-0 overflow-hidden border border-white/12 bg-obsidian", logoSizes[size], className)}>
-        <Image src={brand.logo.src} alt={brand.logo.alt} fill sizes="96px" unoptimized={brand.logo.src.startsWith("/api/")} className="object-contain p-[8%]" />
-      </span>
-    )
+    return <SharedBrandLogo name={brand.name || "Your brand"} src={brand.logo.src} size={size} className={className} />
   }
   const text = brand.markText.trim() || initials(brand.name)
   if (!text) return <span aria-hidden className={cn("inline-flex shrink-0 border border-dashed border-white/20 bg-obsidian/60", logoSizes[size], className)} />

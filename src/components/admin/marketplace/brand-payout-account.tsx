@@ -1,6 +1,7 @@
 "use client"
 
 import { BankIcon } from "@phosphor-icons/react"
+import { BankLogo } from "@/components/media/bank-logo"
 import { Bone } from "@/components/feedback/skeletons"
 import type { AdminPayoutAccountRowDto } from "@/lib/api/contracts/admin-payout-accounts"
 import { listAdminPayoutAccounts, payoutAccountsKey } from "@/lib/api/admin-storefront"
@@ -34,9 +35,7 @@ export function BrandPayoutAccount({ brandId, handle }: { brandId: string; handl
     const a = row.account
     body = (
       <div className={cn("flex min-w-0 items-center gap-3 px-3 py-2.5", insetClass)}>
-        <span aria-hidden className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/[0.04] text-ink-2">
-          <BankIcon className="size-4" />
-        </span>
+        <BankLogo name={a.bankName} size="md" decorative />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-medium text-ink">{a.bankName}</span>
           <span className="block truncate text-[12px] text-ink-2">

@@ -1,5 +1,6 @@
 "use client"
 
+import { BrandLogo } from "@/components/market/brand-logo"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
@@ -34,7 +35,7 @@ import { useApi } from "@/lib/api/use-api"
 import { categories } from "@/lib/data"
 import { afterIdentityChange } from "@/lib/session/identity"
 import { cn } from "@/lib/utils"
-import { CopyValue, Initials } from "./bits"
+import { CopyValue } from "./bits"
 import { BrandEmailSection } from "./brand-email-section"
 import { PublishForBrandSection } from "./publish-for-brand-section"
 import { BrandPayoutAccount } from "./brand-payout-account"
@@ -346,7 +347,7 @@ function CreateSheet({ open, onOpenChange, onCreated }: { open: boolean; onOpenC
       onOpenChange={onOpenChange}
       title="New founding brand"
       description="Yard sets it up, then the owner claims it"
-      lead={<Initials name={f.name || "New brand"} size="lg" />}
+      lead={<BrandLogo name={f.name || "New brand"} size="md" />}
       actions={
         <div className="grid gap-2.5">
           {stepNote ? <p className="text-[11.5px] leading-snug text-ink-3">{stepNote}</p> : <p className="text-[11.5px] leading-snug text-ink-3">It&apos;s created verified, with the Founding badge on, starter shipping and a storefront draft. It stays hidden until its storefront is published, and isn&apos;t for sale until the owner claims it. Once claimed it can take orders; a payout account is how Yard pays the owner.</p>}
@@ -509,7 +510,7 @@ function BrandSheet({ id: brandId, row, open, onOpenChange, onSaved, onDeleted }
 
   if (!b) {
     return (
-      <DetailSheet open={open} onOpenChange={onOpenChange} title={q.error ? "Founding brand not found" : "Loading…"} lead={<Initials name="?" size="lg" />}>
+      <DetailSheet open={open} onOpenChange={onOpenChange} title={q.error ? "Founding brand not found" : "Loading…"} lead={<BrandLogo name="?" mark="?" size="md" />}>
         {q.error ? (
           <div role="alert" className={cn("grid gap-2 px-3 py-3 text-[13px] text-danger", insetClass)}>
             <p>{errorMessage(q.error, "This founding brand couldn't be loaded.")}</p>
@@ -537,7 +538,7 @@ function BrandSheet({ id: brandId, row, open, onOpenChange, onSaved, onDeleted }
       title={b.name}
       recordKey={b.id}
       description={`@${b.handle}, ${b.city}, ${countryName(b.country)}`}
-      lead={b.logo ? <AdminImg src={b.logo.src} alt="" className="size-11 shrink-0 rounded-md border border-white/10" /> : <Initials name={b.name} size="lg" />}
+      lead={<BrandLogo name={b.name} src={b.logo?.src} size="md" />}
       badges={
         <>
           <StatusBadge tone={status.tone}>{status.label}</StatusBadge>

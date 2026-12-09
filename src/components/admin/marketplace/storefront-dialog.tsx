@@ -1,5 +1,6 @@
 "use client"
 
+import { BankLogo } from "@/components/media/bank-logo"
 import { useCallback, useState } from "react"
 import { toast } from "sonner"
 import { EyeSlashIcon, RocketLaunchIcon, WarningIcon, XCircleIcon } from "@phosphor-icons/react"
@@ -176,6 +177,7 @@ function StorefrontFacts({ s }: { s: AdminStorefrontStateDto }) {
           <span className="text-ink-2">
             {s.payout.bankName ? (
               <>
+                <BankLogo name={s.payout.bankName} size="xs" decorative className="mr-1.5 inline-flex align-[-5px]" />
                 {s.payout.bankName} <span className="tabular">•••• {s.payout.last4}</span>, {s.payout.accountName}.{" "}
               </>
             ) : null}

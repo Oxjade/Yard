@@ -2,6 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { countries, type CountryCode } from "@/config/markets"
 import { categoryBySlug } from "@/lib/data/catalog"
+import { BrandLogo } from "@/components/market/brand-logo"
 import { brandMonogram, type PublicBrandCard } from "@/lib/api/public-brands"
 import { cn } from "@/lib/utils"
 import { FoundingBadge, OpeningSoonTag } from "../founding-badge"
@@ -22,9 +23,7 @@ export function LiveBrandCard({ brand: b, compact = false, className }: { brand:
           <Image src={b.coverSrc} alt={`${b.name} banner`} fill unoptimized sizes="(min-width: 1024px) 25vw, (min-width: 640px) 45vw, 90vw" className="object-cover transition-transform duration-[900ms] ease-out-quint group-hover/brand:scale-[1.04]" />
         ) : null}
         <span className="scrim-b absolute inset-0" />
-        <span className={cn("absolute bottom-3 left-3 inline-flex items-center justify-center overflow-hidden rounded-lg border border-white/12 bg-obsidian font-display text-ink", compact ? "size-12 text-base" : "size-16 text-xl")}>
-          {b.logoSrc ? <Image src={b.logoSrc} alt={`${b.name} logo`} fill unoptimized sizes="64px" className="object-cover" /> : brandMonogram(b.name)}
-        </span>
+        <BrandLogo name={b.name} src={b.logoSrc} mark={brandMonogram(b.name)} size={compact ? "tile" : "lg"} className="absolute bottom-3 left-3" />
         {b.forSale ? null : <OpeningSoonTag className="absolute top-3 left-3" />}
       </Link>
       <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">

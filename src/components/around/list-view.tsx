@@ -202,13 +202,7 @@ function OnlineOnly({ city }: { city: { slug: string; name: string } }) {
         {live.map((b) => (
           <li key={b.id} className="min-w-0">
             <Link href={`/brands/${b.handle}`} className="flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors hover:bg-white/[0.04]">
-              {b.logoSrc ? (
-                <BrandMark brand={b} size="sm" className="size-10 rounded-md" />
-              ) : (
-                <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-white/10 bg-obsidian font-display text-sm text-ink" aria-hidden>
-                  {b.mark.text}
-                </span>
-              )}
+              <BrandMark brand={b} size="row" />
               <span className="min-w-0">
                 <span className="block truncate text-sm text-ink">{b.name}</span>
                 <span className="block truncate text-xs text-ink-2">{b.city}</span>

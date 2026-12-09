@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { BankIcon as Landmark, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone } from "@phosphor-icons/react"
+import { BankLogo } from "@/components/media/bank-logo"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -98,11 +99,14 @@ export function PaymentsStep({ onNext }: StepProps) {
 
           {method && payments.accountSaved ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-soft bg-surface/50 p-3">
-              <div className="min-w-0">
-                <p className="text-sm text-ink">
-                  {method.format === "mobile" ? "Wallet" : payments.bankName || "Account"} ending <span className="tabular">{payments.accountLast4}</span>
-                </p>
-                <p className="text-xs text-ink-3">{payments.holder}</p>
+              <div className="flex min-w-0 items-center gap-3">
+                {method.format === "mobile" ? null : <BankLogo name={payments.bankName} size="md" decorative />}
+                <div className="min-w-0">
+                  <p className="text-sm text-ink">
+                    {method.format === "mobile" ? "Wallet" : payments.bankName || "Account"} ending <span className="tabular">{payments.accountLast4}</span>
+                  </p>
+                  <p className="text-xs text-ink-3">{payments.holder}</p>
+                </div>
               </div>
               <Button type="button" variant="secondary" size="sm" onClick={() => set({ accountSaved: false, accountLast4: "" })}>Change</Button>
             </div>

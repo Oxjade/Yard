@@ -18,6 +18,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import { toast } from "sonner"
+import { BrandLogo } from "@/components/market/brand-logo"
 import { PhotoOrInitials } from "@/components/media/person-photo"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { api } from "@/lib/api/client"
@@ -74,9 +75,11 @@ type RowProps = {
 function Row({ icon: I, label, value, badge, href, onClick, pending, tone = "default", lead, srExtra }: RowProps) {
   const inner = (
     <>
-      <span className={cn("inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full", tone === "danger" ? "bg-danger/10 text-danger" : "bg-elevated text-ink")}>
-        {lead ?? <I className="size-[18px]" weight="bold" aria-hidden />}
-      </span>
+      {lead ?? (
+        <span className={cn("inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full", tone === "danger" ? "bg-danger/10 text-danger" : "bg-elevated text-ink")}>
+          <I className="size-[18px]" weight="bold" aria-hidden />
+        </span>
+      )}
       <span className={cn("min-w-0 flex-1 truncate text-[0.9375rem]", tone === "danger" ? "text-danger" : "text-ink")}>
         {label}
         {srExtra ? <span className="sr-only">, {srExtra}</span> : null}
@@ -217,13 +220,7 @@ export function YouAccountList({ onTheWay }: { onTheWay: number | null }) {
                   icon={StorefrontIcon}
                   label={b.name}
                   lead={
-                    b.logoSrc && !b.logoSrc.includes("as=brand") ? (
-                      <PhotoOrInitials src={b.logoSrc} alt={`${b.name} logo`}>
-                        <span className="text-xs font-semibold">{b.initials}</span>
-                      </PhotoOrInitials>
-                    ) : (
-                      <span className="text-xs font-semibold">{b.initials}</span>
-                    )
+                    <BrandLogo name={b.name} src={b.logoSrc && !b.logoSrc.includes("as=brand") ? b.logoSrc : null} mark={b.initials} markStyle="grotesk" className="size-9" />
                   }
                   badge={s ? <Badge tone={s.tone}>{s.text}</Badge> : null}
                   value={b.canOpenStudio ? "Studio" : undefined}

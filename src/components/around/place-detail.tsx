@@ -120,7 +120,7 @@ export function PlaceDetail({ summary, detail, loading, error, onRetry, onBack, 
 
       <header className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 px-4">
         <div className="flex items-center gap-3">
-          <BrandMark brand={p.brand} size="md" className="rounded-full" />
+          <BrandMark brand={p.brand} size="md" />
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-1.5 text-[0.9375rem] font-medium text-ink">
               <Link href={`/brands/${p.brand.handle}`} className="truncate hover:underline">

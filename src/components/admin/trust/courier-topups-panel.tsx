@@ -1,5 +1,6 @@
 "use client"
 
+import { BankLogo } from "@/components/media/bank-logo"
 import { useState } from "react"
 import { toast } from "sonner"
 import { StatusBadge } from "@/components/dashboard/status-badge"
@@ -147,7 +148,10 @@ export function CourierTopupsPanel() {
         <dl className="grid gap-3 sm:grid-cols-3">
           <div className="grid gap-1 rounded-md border border-line-soft p-3">
             <dt className="text-[11px] text-ink-3">Funding account</dt>
-            <dd className="text-sm text-ink">{dest ? `${dest.accountName ?? "Account"} · ${dest.bankName ?? "Bank"} •••• ${dest.accountLast4 ?? "—"}` : "Not set"}</dd>
+            <dd className="flex min-w-0 items-center gap-2 text-sm text-ink">
+              {dest ? <BankLogo name={dest.bankName} size="sm" decorative /> : null}
+              <span className="min-w-0">{dest ? `${dest.accountName ?? "Account"} · ${dest.bankName ?? "Bank"} •••• ${dest.accountLast4 ?? "—"}` : "Not set"}</span>
+            </dd>
             <span className="text-[11px] text-ink-3">The Shipbubble wallet&apos;s bank account for funding by transfer.</span>
           </div>
           <div className="grid gap-1 rounded-md border border-line-soft p-3">
@@ -169,7 +173,9 @@ export function CourierTopupsPanel() {
             <form className="grid gap-3 rounded-md border border-line-soft p-3 sm:grid-cols-2" onSubmit={check}>
               <div className="grid min-w-0 gap-1.5">
                 <Label htmlFor="topup-bank">Bank</Label>
-                <select id="topup-bank" className="h-10 rounded-md border border-white/10 bg-obsidian px-3 text-sm text-ink" value={bankCode} onChange={(e) => { setBankCode(e.target.value); setChecked(null) }} disabled={!banks || busy} aria-invalid={!!fields.bankCode}>
+                <div className="flex min-w-0 items-center gap-2">
+                <BankLogo code={bankCode || null} name={banks?.find((b) => b.code === bankCode)?.name} size="md" decorative />
+                <select id="topup-bank" className="h-10 min-w-0 flex-1 rounded-md border border-white/10 bg-obsidian px-3 text-sm text-ink" value={bankCode} onChange={(e) => { setBankCode(e.target.value); setChecked(null) }} disabled={!banks || busy} aria-invalid={!!fields.bankCode}>
                   <option value="">{banks ? "Choose the bank" : "Loading banks…"}</option>
                   {(banks ?? []).map((b) => (
                     <option key={b.code} value={b.code}>
@@ -177,6 +183,7 @@ export function CourierTopupsPanel() {
                     </option>
                   ))}
                 </select>
+                </div>
                 {fields.bankCode ? <p role="alert" className="text-xs text-danger">{fields.bankCode}</p> : null}
               </div>
               <div className="grid min-w-0 gap-1.5">
@@ -186,8 +193,9 @@ export function CourierTopupsPanel() {
               </div>
               {checked ? (
                 <div role="status" className="grid gap-2 rounded-md border border-line bg-surface p-3 text-sm sm:col-span-2">
-                  <p className="text-ink">
-                    Bachs found <span className="font-medium">{checked.accountName ?? "an account with no name"}</span> · {checked.bankName ?? "bank"} •••• {checked.accountLast4 ?? "—"}
+                  <p className="flex items-center gap-2 text-ink">
+                    <BankLogo code={bankCode || null} name={checked.bankName} size="xs" decorative />
+                    <span className="min-w-0">Bachs found <span className="font-medium">{checked.accountName ?? "an account with no name"}</span> · {checked.bankName ?? "bank"} •••• {checked.accountLast4 ?? "—"}</span>
                   </p>
                   {checked.usable ? <p className="text-xs text-ink-3">Save it only if this is the Shipbubble wallet&apos;s funding account. Only Bachs&apos; reference for it, the bank and the last 4 digits are kept.</p> : <p className="text-xs text-danger">Bachs says this account can&apos;t receive payouts yet.</p>}
                   {fields.destinationId ? <p role="alert" className="text-xs text-danger">{fields.destinationId}</p> : null}

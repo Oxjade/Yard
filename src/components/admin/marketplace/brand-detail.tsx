@@ -1,5 +1,7 @@
 "use client"
 
+import { BankLogo } from "@/components/media/bank-logo"
+import { BrandLogo } from "@/components/market/brand-logo"
 import { useId, useState } from "react"
 import { CheckCircleIcon, CircleDashedIcon, ClockIcon, XCircleIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/ui/button"
@@ -14,7 +16,6 @@ import { formatMoney } from "@/lib/money"
 import { useAdmin } from "@/lib/stores/admin"
 import { sampleOnly, useAdminBrowserAudit, useAdminSampleData } from "../sample"
 import { cn } from "@/lib/utils"
-import { Initials } from "./bits"
 import { BrandEmailSection } from "./brand-email-section"
 import { PublishForBrandSection } from "./publish-for-brand-section"
 import { StorefrontSection, type StorefrontAction, type StorefrontTarget } from "./storefront-dialog"
@@ -100,7 +101,7 @@ export function BrandDetail({
       title={app.brandName}
       recordKey={app.id}
       description={`@${app.handle}, ${countryName(app.country)}`}
-      lead={<Initials name={app.brandName} photo={app.logoSrc} size="lg" />}
+      lead={<BrandLogo name={app.brandName} src={app.logoSrc} size="md" />}
       badges={
         <>
           <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
@@ -271,13 +272,13 @@ function ApplicationSection({ data }: { data: NonNullable<BrandApplication["appl
     ...(product?.images ?? []).map((image, i) => ({ key: `product-${i}`, src: "mediaId" in image ? mediaSrc(image.mediaId) : image.path, alt: image.alt || `First product, photo ${i + 1}` })),
   ]
   const sizes = product?.sizes?.map((x) => `${x.label} (${x.stock})`).join(", ")
-  const rows: { label: string; value: string | null | undefined }[] = [
+  const rows: { label: string; value: string | null | undefined; lead?: React.ReactNode }[] = [
     { label: "About the brand", value: brand?.description },
     { label: "Seller", value: [business?.sellerType === "company" ? "Company" : business?.sellerType ? "Individual" : null, business?.legalName].filter(Boolean).join(", ") },
     { label: "Based in", value: [business?.city, business?.country ? countryName(business.country) : null].filter(Boolean).join(", ") },
     { label: "First product", value: product?.name ? `${product.name}${product.priceMinor != null && business?.currency ? `, ${formatMoney(product.priceMinor, business.currency)}` : ""}` : null },
     { label: "Options and stock", value: sizes },
-    { label: "Payout", value: [payments?.bankName, payments?.accountLast4 ? `account ending ${payments.accountLast4}` : null].filter(Boolean).join(", ") || null },
+    { label: "Payout", value: [payments?.bankName, payments?.accountLast4 ? `account ending ${payments.accountLast4}` : null].filter(Boolean).join(", ") || null, lead: payments?.bankName ? <BankLogo name={payments.bankName} size="xs" decorative /> : null },
     { label: "Processing time", value: payments?.processingMin != null && payments.processingMax != null ? `${payments.processingMin} to ${plural(payments.processingMax, "day")}` : null },
   ]
   return (
@@ -286,7 +287,10 @@ function ApplicationSection({ data }: { data: NonNullable<BrandApplication["appl
         {rows.map((r) => (
           <div key={r.label} className="grid gap-0.5 px-3 py-2.5">
             <dt className="text-[11px] text-ink-3">{r.label}</dt>
-            <dd className={cn("text-[13px] break-words", r.value ? "text-ink-2" : "text-ink-3")}>{r.value || "Not given"}</dd>
+            <dd className={cn("text-[13px] break-words", r.value ? "text-ink-2" : "text-ink-3", r.value && r.lead && "flex items-center gap-2")}>
+              {r.value && r.lead ? r.lead : null}
+              {r.value || "Not given"}
+            </dd>
           </div>
         ))}
         <div className="grid gap-1.5 px-3 py-2.5">

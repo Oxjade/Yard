@@ -1,5 +1,6 @@
 "use client"
 
+import { BrandLogo } from "@/components/market/brand-logo"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -689,7 +690,7 @@ function ShopPreview({ brand: b, items, currency }: { brand: FoundingBrandRow; i
       <div className="relative aspect-[3/1] w-full bg-white/[0.03]">{b.banner ? <AdminImg src={b.banner.src} alt={`${b.name} banner`} className="size-full" /> : null}</div>
       <div className="grid gap-3 p-4">
         <div className="relative -mt-10 flex items-end gap-3">
-          {b.logo ? <AdminImg src={b.logo.src} alt={`${b.name} logo`} className="size-16 shrink-0 rounded-md border-2 border-obsidian" /> : <span className="size-16 shrink-0 rounded-md border-2 border-obsidian bg-white/[0.06]" aria-hidden />}
+          <BrandLogo name={b.name} src={b.logo?.src} size="lg" />
           <div className="min-w-0 pb-1">
             <p className="truncate text-[15px] font-medium text-ink">{b.name}</p>
             <p className="truncate text-[11.5px] text-ink-3">

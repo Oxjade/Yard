@@ -78,7 +78,7 @@ export const PlaceCard = forwardRef<HTMLButtonElement, Props>(function PlaceCard
       )}
       {...rest}
     >
-      <BrandMark brand={place.brand} size="sm" className="mt-0.5 size-10 rounded-full text-xs" />
+      <BrandMark brand={place.brand} size="row" className="mt-0.5" />
       <span className={cn("grid min-w-0 flex-1", variant === "carousel" ? "gap-0 leading-4" : "gap-0.5")}>
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium text-ink">{place.brand.name}</span>

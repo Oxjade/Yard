@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { CheckIcon as Check, InfoIcon as Info, BankIcon as Landmark, ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react"
+import { CheckIcon as Check, InfoIcon as Info, ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react"
+import { BankLogo } from "@/components/media/bank-logo"
 import { PageHeader } from "@/components/dashboard/page-header"
 import { StatusBadge } from "@/components/dashboard/status-badge"
 import { Button } from "@/components/ui/button"
@@ -380,7 +381,7 @@ function PayoutsSection() {
     <Panel id="payouts" title="Payouts" description="Where your earnings go and how often. We never see or store the full account number in Studio.">
       {live && member ? <LivePayoutAccount brandId={member.brand.id} role={member.role} fallbackCountry={profile.country} /> : <>
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-md border border-line-soft bg-surface/60 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <span className="inline-flex size-9 items-center justify-center rounded-full border border-line"><Landmark className="size-4 text-ink-2" aria-hidden /></span>
+        <BankLogo name={a.bankName} size="md" decorative />
         <div className="min-w-0">
           <p className="text-sm text-ink">
             {providerLabel[a.provider]} to {a.bankName} <span className="tabular">•••• {a.last4}</span>
@@ -525,7 +526,7 @@ function LivePayoutAccount({ brandId, role, fallbackCountry }: { brandId: string
         </div>
       ) : null}
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 rounded-md border border-line-soft bg-surface/60 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
-        <span className="inline-flex size-9 items-center justify-center rounded-full border border-line"><Landmark className="size-4 text-ink-2" aria-hidden /></span>
+        <BankLogo code={a?.bankCode} name={a?.bankName} size="md" decorative />
         <div className="min-w-0">
           {a ? (
             <>
@@ -675,7 +676,9 @@ function AccountForm({ country, onDone, live }: { country: CountryCode; onDone: 
               </SelectTrigger>
               <SelectContent position="popper">
                 {banks.map((b) => (
-                  <SelectItem key={b} value={b}>{b}</SelectItem>
+                  <SelectItem key={b} value={b}>
+                    <span className="flex items-center gap-2"><BankLogo name={b} size="xs" decorative />{b}</span>
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -721,7 +724,7 @@ function AccountForm({ country, onDone, live }: { country: CountryCode; onDone: 
           </DialogHeader>
           <dl className="grid gap-2 rounded-lg border border-white/10 p-3 text-sm">
             {live ? null : <div className="flex justify-between gap-4"><dt className="text-ink-2">Provider</dt><dd className="text-ink">{providerLabel[provider]}</dd></div>}
-            <div className="flex justify-between gap-4"><dt className="text-ink-2">Bank</dt><dd className="text-right text-ink">{bank}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-ink-2">Bank</dt><dd className="flex items-center justify-end gap-2 text-right text-ink"><BankLogo name={bank} size="xs" decorative />{bank}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">Account</dt><dd className="text-ink tabular">•••• {clean.slice(-4).toUpperCase()}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-2">Name</dt><dd className="text-right text-ink">{live ? holder.trim() : holder.trim().toUpperCase()}</dd></div>
           </dl>

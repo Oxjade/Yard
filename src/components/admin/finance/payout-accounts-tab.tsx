@@ -1,5 +1,6 @@
 "use client"
 
+import { BankLogo } from "@/components/media/bank-logo"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { MagnifyingGlassIcon } from "@phosphor-icons/react"
@@ -98,12 +99,15 @@ export function PayoutAccountsTab() {
       sortValue: (r) => r.account?.bankName.toLowerCase() ?? "",
       cell: (r) =>
         r.account ? (
-          <span className="grid min-w-0">
-            <span className="truncate text-ink">
-              {r.account.bankName} <span className="tabular">•••• {r.account.last4}</span>
-            </span>
-            <span className="truncate text-[11.5px] text-ink-3">
-              {r.account.accountName}, {r.account.currency}
+          <span className="flex min-w-0 items-center gap-2.5">
+            <BankLogo name={r.account.bankName} size="sm" decorative />
+            <span className="grid min-w-0">
+              <span className="truncate text-ink">
+                {r.account.bankName} <span className="tabular">•••• {r.account.last4}</span>
+              </span>
+              <span className="truncate text-[11.5px] text-ink-3">
+                {r.account.accountName}, {r.account.currency}
+              </span>
             </span>
           </span>
         ) : (

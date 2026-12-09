@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from "react"
 import Link from "next/link"
-import { ArrowLineDownIcon as ArrowDownToLine, CheckIcon as Check, ClockIcon as Clock, CopyIcon as Copy, BankIcon as Landmark, ShieldCheckIcon as ShieldCheck, XIcon as X } from "@phosphor-icons/react"
+import { ArrowLineDownIcon as ArrowDownToLine, CheckIcon as Check, ClockIcon as Clock, CopyIcon as Copy, ShieldCheckIcon as ShieldCheck, XIcon as X } from "@phosphor-icons/react"
+import { BankLogo } from "@/components/media/bank-logo"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -444,7 +445,7 @@ export default function StudioPayoutsPage() {
 
       <section aria-labelledby="destination-title" className="grid gap-3 rounded-lg border border-line-soft bg-card p-4 md:grid-cols-[1fr_auto] md:items-center md:p-5">
         <div className="flex items-start gap-3">
-          <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line"><Landmark className="size-4 text-ink-2" /></span>
+          <BankLogo code={hydrated && live ? liveAccount?.bankCode : null} name={!hydrated ? null : live ? liveAccount?.bankName : onFile.bankName} size="md" decorative />
           <div className="min-w-0">
             <h2 id="destination-title" className="text-sm font-medium text-ink">Payout destination</h2>
             {hydrated ? (

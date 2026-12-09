@@ -1,5 +1,6 @@
 "use client"
 
+import { BrandLogo } from "@/components/market/brand-logo"
 import { useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -7,7 +8,7 @@ import { toast } from "sonner"
 import { ArrowSquareOutIcon, EyeIcon, GlobeIcon, LinkSimpleIcon, PlusIcon, RocketLaunchIcon, SealIcon, TrashIcon, TrashSimpleIcon } from "@phosphor-icons/react"
 import { DataTable, type Column, type RowAction } from "@/components/dashboard/data-table"
 import { StatusBadge } from "@/components/dashboard/status-badge"
-import { AdminImg, useAdminSession } from "@/components/admin/trust/shared"
+import { useAdminSession } from "@/components/admin/trust/shared"
 import { PanelError } from "@/components/admin/ui/panel"
 import { Button } from "@/components/ui/button"
 import { useAsyncAction } from "@/hooks/use-async-action"
@@ -17,7 +18,6 @@ import { foundingKeys, listFoundingBrands, openSetupSession, revokeClaimLink, up
 import { useApi } from "@/lib/api/use-api"
 import { formatNumber } from "@/lib/money"
 import { afterIdentityChange } from "@/lib/session/identity"
-import { Initials } from "./bits"
 import { FoundingDetail, foundingStatusMeta, noPayoutHint } from "./founding-detail"
 import { useCanDeleteBrands, useDeleteBrand } from "./delete-brand-dialog"
 import { countryName, formatDate, formatDateTime } from "./format"
@@ -113,7 +113,7 @@ export function FoundingPanel({ phone }: { phone: boolean }) {
       sortValue: (b) => b.name.toLowerCase(),
       cell: (b) => (
         <button type="button" onClick={() => open(b)} className="group flex min-h-10 max-w-full min-w-0 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-violet">
-          {b.logo ? <AdminImg src={b.logo.src} alt="" className="size-8 shrink-0 rounded-md border border-white/10" /> : <Initials name={b.name} />}
+          <BrandLogo name={b.name} src={b.logo?.src} size="sm" />
           <span className="min-w-0">
             <span className="block truncate font-medium text-ink group-hover:text-violet">{b.name}</span>
             <span className="block truncate text-[11.5px] text-ink-3">

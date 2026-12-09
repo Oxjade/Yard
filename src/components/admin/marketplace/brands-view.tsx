@@ -1,5 +1,6 @@
 "use client"
 
+import { BrandLogo } from "@/components/market/brand-logo"
 import { useEffect, useId, useMemo } from "react"
 import { ClockIcon, HourglassIcon, IdentificationCardIcon, ShieldWarningIcon, EyeIcon, TrashIcon } from "@phosphor-icons/react"
 import { DataTable, bulkBarControl, type BulkAction, type Column, type RowAction } from "@/components/dashboard/data-table"
@@ -14,7 +15,6 @@ import type { BrandApplication, BrandReviewStatus } from "@/lib/data/admin"
 import { formatNumber } from "@/lib/money"
 import { canAdmin } from "@/lib/permissions"
 import { useServerSession } from "@/lib/session/use-server-session"
-import { Initials } from "./bits"
 import { BrandDetail } from "./brand-detail"
 import { allowedBrandActions, brandActions, brandAllowed, brandDecision, useBrandStatusBlock, type BrandActionKey } from "./brand-actions"
 import { useDecision } from "./decision"
@@ -143,7 +143,7 @@ export function BrandsView() {
       sortValue: (a) => a.brandName.toLowerCase(),
       cell: (a) => (
         <button type="button" onClick={() => open(a)} className="group flex min-h-10 max-w-full min-w-0 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-violet">
-          <Initials name={a.brandName} photo={a.logoSrc} />
+          <BrandLogo name={a.brandName} src={a.logoSrc} size="sm" />
           <span className="min-w-0">
             <span className="block truncate font-medium text-ink group-hover:text-violet">{a.brandName}</span>
             <span className="block truncate text-[11.5px] text-ink-3">
