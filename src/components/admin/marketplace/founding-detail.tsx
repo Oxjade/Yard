@@ -623,6 +623,7 @@ function ProductsSection({ brand: b }: { brand: FoundingBrandRow }) {
         />
       ) : null}
       {canImport && b.products.total ? <ImportedStockAction brandId={b.id} brandName={b.name} /> : null}
+      <LinkRow href={`/admin/delivery?pickup=${encodeURIComponent(b.id)}#courier-readiness`} label="Pickup address" hint="Where couriers collect, for live delivery prices" />
       {canPropose && (b.claimStatus === "claimed" || b.goLiveOnClaim) ? (
         <ul className="grid gap-1.5">
           <li>

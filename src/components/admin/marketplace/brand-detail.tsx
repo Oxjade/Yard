@@ -214,6 +214,11 @@ export function BrandDetail({
               <LinkRow href={`/admin/finance?tab=payouts&focus=po_${app.handle}`} label="Payouts and ledger" hint="This brand's payout in Finance" />
             </li>
           ) : null}
+          {app.brandId ? (
+            <li>
+              <LinkRow href={`/admin/delivery?pickup=${encodeURIComponent(app.brandId)}#courier-readiness`} label="Pickup address" hint="Where couriers collect, for live delivery prices" />
+            </li>
+          ) : null}
         </ul>
       </DetailSection>
 
