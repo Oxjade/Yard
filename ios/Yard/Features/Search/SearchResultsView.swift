@@ -99,7 +99,7 @@ struct SearchResultsView: View {
                     ForEach(model.brands) { brand in
                         NavigationLink(value: Route.brand(handle: brand.handle)) {
                             HStack(spacing: Spacing.s) {
-                                BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 32)
+                                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 32)
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(brand.name)
                                         .font(.yardCallout.weight(.semibold))

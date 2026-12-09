@@ -684,7 +684,7 @@ struct StudioPayoutAccountView: View {
         VStack(spacing: 0) {
             ForEach(0..<8, id: \.self) { i in
                 HStack(spacing: Spacing.m) {
-                    Skeleton(shape: .circle).frame(width: 40, height: 40)
+                    Skeleton(cornerRadius: 10).frame(width: 40, height: 40)
                     Skeleton(cornerRadius: 4).frame(width: CGFloat(110 + (i % 3) * 40), height: 14)
                     Spacer()
                 }
@@ -709,11 +709,7 @@ struct StudioPayoutAccountView: View {
             }
         } label: {
             HStack(spacing: Spacing.m) {
-                Text(StudioPayoutAccountLogic.monogram(bank.name))
-                    .font(.system(size: 14, weight: .black).width(.compressed))
-                    .foregroundStyle(Color.yard.ink)
-                    .frame(width: 40, height: 40)
-                    .background(Color.yard.surface2, in: Circle())
+                BankLogo(code: bank.code, name: bank.name, size: 40)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(bank.name)
@@ -815,11 +811,8 @@ struct StudioPayoutAccountView: View {
             withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) { model.back() }
         } label: {
             HStack(spacing: Spacing.s) {
-                Text(StudioPayoutAccountLogic.monogram(bank.name))
-                    .font(.system(size: 11, weight: .black).width(.compressed))
-                    .foregroundStyle(Color.yard.onAcid)
-                    .frame(width: 28, height: 28)
-                    .background(Color.yard.acid, in: Circle())
+                BankLogo(code: bank.code, name: bank.name, size: 28)
+                    .accessibilityHidden(true)
                 Text(bank.name)
                     .font(.yardCallout.weight(.semibold))
                     .foregroundStyle(Color.yard.ink)
@@ -925,9 +918,11 @@ struct StudioPayoutAccountView: View {
     private func confirmationCard(_ result: StudioPayoutLookup) -> some View {
         let bankName = result.bankName.isEmpty ? (model.bank?.name ?? "Your bank") : result.bankName
         let last4 = result.accountLast4.isEmpty ? String(model.digits.suffix(4)) : result.accountLast4
+        let bankCode: String? = result.bankCode.isEmpty ? model.bank?.code : result.bankCode
         return StudioInkCard {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 HStack(spacing: Spacing.s) {
+                    BankLogo(code: bankCode, name: bankName, size: 28)
                     Image(systemName: "checkmark.seal.fill")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Color.yard.acid)

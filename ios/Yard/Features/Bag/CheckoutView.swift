@@ -299,6 +299,7 @@ struct CheckoutView: View {
     private func brandShipping(_ group: CartGroup, in cart: Cart) -> some View {
         CheckoutBrandShipping(
             brandName: model.brandName(for: group),
+            brandId: group.brandId,
             lines: cart.lines(in: group),
             quote: model.quote(for: group.brandId),
             selected: model.choiceKey(for: group.brandId),
@@ -980,6 +981,8 @@ struct CourierVia: View {
 /// here" block, or the courier's state (waiting for the address, asking, failed with Retry).
 struct CheckoutBrandShipping: View {
     let brandName: String
+    /// Finds the brand's logo (cart lines carry none).
+    var brandId: String? = nil
     let lines: [CartLine]
     let quote: BagGroupQuote?
     /// The chosen option key (nil: the default the quote picks).
@@ -996,7 +999,7 @@ struct CheckoutBrandShipping: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(spacing: Spacing.s) {
-                BrandAvatar(name: brandName, size: 28)
+                BrandLogo(name: brandName, size: 28, brandId: brandId)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(brandName)
                         .font(.yardHeadline)
@@ -1156,7 +1159,9 @@ struct CheckoutParcelsSummary: View {
                 .padding(.top, Spacing.xs)
             VStack(spacing: Spacing.m) {
                 ForEach(rows) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
+                    HStack(alignment: .top, spacing: Spacing.s) {
+                        BrandLogo(name: row.name, size: 28, brandId: row.brandId)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.name)
                                 .font(.yardCallout.weight(.semibold))

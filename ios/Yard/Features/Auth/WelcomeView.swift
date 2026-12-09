@@ -465,7 +465,7 @@ private struct WelcomeBrandRow: View {
                     .clipped()
             }
             HStack(spacing: Spacing.m) {
-                BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 44, verified: brand.verified)
+                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 44, verified: brand.verified)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(brand.name)
                         .font(.yardHeadline)

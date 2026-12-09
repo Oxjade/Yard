@@ -57,6 +57,11 @@ struct YardPalette: Sendable {
     /// Scrim for gradients over photos (black, fixed). Use with `.opacity(…)`.
     let scrim = Color(light: UIColor(yardHex: 0x000000), dark: UIColor(yardHex: 0x000000))
 
+    // MARK: Brand logo tile
+    /// The tile behind a brand's initials when it has no logo: Yard black #080808 in both modes, with
+    /// the initials in `acid` (BrandLogo).
+    let logoTile = Color(light: UIColor(yardHex: 0x080808), dark: UIColor(yardHex: 0x080808))
+
     // MARK: Slide to confirm
     /// The slide-to-confirm track: always dark, #0B0B0B in light mode / #161616 in dark mode, so the
     /// acid knob and the light label read the same on either background. Put `onPhoto` text on it.

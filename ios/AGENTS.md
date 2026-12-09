@@ -118,7 +118,7 @@ ios/
 Shared design-system components (foundation builds these; everyone uses them, nobody re-invents
 them): `YardButton` (primary/secondary/onPhoto/destructive, loading state), `Chip`, `Tag`,
 `RemoteImage` (cached async image with placeholder shimmer and fade-in), `MasonryGrid`
-(two-column, height-balanced), `ProductTile`, `BrandAvatar`, `PriceText`, `SectionHeader`,
+(two-column, height-balanced), `ProductTile`, `BrandLogo`, `BankLogo`, `PriceText`, `SectionHeader`,
 `GlassIconButton`, `SegmentedPill`, `EmptyState`, `Skeleton`, `Toast` (environment-driven),
 `QuantityStepper`, `YardSheet` styling, `Card`.
 

@@ -151,6 +151,10 @@ struct BrandProfileView: View {
     private func identity(_ brand: StorefrontBrand) -> some View {
         VStack(spacing: Spacing.m) {
             VStack(spacing: Spacing.xs) {
+                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 64)
+                    .shadow(color: Color.yard.scrim.opacity(0.35), radius: 12, y: 2)
+                    .padding(.bottom, Spacing.xs)
+                    .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(brand.name)
                         .yardDisplay(58)

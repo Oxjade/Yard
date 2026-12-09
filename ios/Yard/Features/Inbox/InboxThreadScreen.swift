@@ -204,7 +204,7 @@ struct InboxThreadScreen: View {
 
     private var intro: some View {
         VStack(spacing: Spacing.s) {
-            BrandAvatar(name: model.displayName, logoURL: model.brandLogoURL, size: 72, verified: model.brandVerified)
+            BrandLogo(name: model.displayName, logoURL: model.brandLogoURL, size: 72, verified: model.brandVerified)
             Text("Ask \(model.displayName) anything")
                 .font(.yardHeadline)
                 .foregroundStyle(Color.yard.ink)
@@ -262,7 +262,7 @@ struct InboxThreadScreen: View {
             if let handle = model.brandHandle, !handle.isEmpty { router.push(.brand(handle: handle)) }
         } label: {
             HStack(spacing: Spacing.s) {
-                BrandAvatar(name: model.displayName, logoURL: model.brandLogoURL, size: 32, verified: false)
+                BrandLogo(name: model.displayName, logoURL: model.brandLogoURL, size: 32, verified: false)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: Spacing.xs) {
                         Text(model.brandName.isEmpty ? " " : model.brandName)

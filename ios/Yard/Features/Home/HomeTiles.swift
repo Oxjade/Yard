@@ -81,7 +81,7 @@ struct HomeBrandTile: View {
                 )
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack(spacing: Spacing.s) {
-                        BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 28, verified: brand.verified)
+                        BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 28, verified: brand.verified)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(brand.name)
                                 .font(.yardCallout.weight(.semibold))
@@ -269,7 +269,7 @@ struct HomeFoundingCard: View {
                     RemoteImage(url: brand.coverURL, maxPixelSize: 900)
                 }
                 LinearGradient(colors: [Color.yard.scrim.opacity(0), Color.yard.scrim.opacity(0.55)], startPoint: .center, endPoint: .bottom)
-                BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 48, verified: brand.verified)
+                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 48, verified: brand.verified)
                     .padding(Spacing.m)
             }
             .frame(width: 260, height: 195)

@@ -127,7 +127,7 @@ struct BagView: View {
                     .listRowBackground(Color.yard.surface)
                     .listRowSeparatorTint(Color.yard.line)
                 } header: {
-                    BagGroupHeader(name: brandName(lines: lines, quote: quote), pieces: lines.reduce(0) { $0 + $1.qty })
+                    BagGroupHeader(name: brandName(lines: lines, quote: quote), pieces: lines.reduce(0) { $0 + $1.qty }, brandId: group.brandId)
                 }
             }
 
@@ -487,11 +487,13 @@ struct BagGroupHeader: View {
     let name: String
     let pieces: Int?
     var showsAvatar: Bool = true
+    /// Finds the brand's logo (cart lines carry none).
+    var brandId: String? = nil
 
     var body: some View {
         HStack(spacing: Spacing.s) {
             if showsAvatar {
-                BrandAvatar(name: name, size: 24)
+                BrandLogo(name: name, size: 24, brandId: brandId)
             }
             Text(name)
                 .font(.yardHeadline)

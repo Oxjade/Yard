@@ -11,9 +11,9 @@ struct AroundPin: View {
     var body: some View {
         let ring: Color = isSelected ? Color.yard.acid : Color.yard.surface
         VStack(spacing: 0) {
-            BrandAvatar(name: name, logoURL: logoURL, size: isSelected ? 42 : 34)
+            BrandLogo(name: name, logoURL: logoURL, size: isSelected ? 42 : 34)
                 .padding(3)
-                .background(Circle().fill(ring))
+                .background(RoundedRectangle(cornerRadius: BrandLogo.cornerRadius(isSelected ? 48 : 40), style: .continuous).fill(ring))
                 .overlay(alignment: .topTrailing) {
                     if isOpen {
                         Circle()
@@ -74,7 +74,7 @@ struct AroundPlaceRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.m) {
-            BrandAvatar(name: place.brand.name, logoURL: logoURL, size: 44, verified: place.brand.verified)
+            BrandLogo(name: place.brand.name, logoURL: logoURL, size: 44, verified: place.brand.verified)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Spacing.s) {
                     Text(place.brand.name)

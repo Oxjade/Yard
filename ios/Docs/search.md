@@ -35,5 +35,5 @@ SearchComponents.swift (`SearchFlowLayout` wrap layout, `SearchSectionLabel`, ro
 ## Not done / notes
 - Website overlay also matches Cities (Around gazetteer) and Charts board names on device; not ported
   (no gazetteer/chart-slug data in Core). Browse chips cover Around and Charts.
-- Brand hits have no logo in the search API, so `BrandAvatar` shows the monogram.
+- Brand hits have no logo in the search API, so `BrandLogo` shows the initials.
 - No price/size/brand filters on the results page (category + in stock only, per brief).

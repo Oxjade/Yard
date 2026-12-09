@@ -63,6 +63,8 @@ enum StudioHomeGreetingDetail: Sendable { case text, chip }
 struct StudioHomeGreeting<Trailing: View>: View {
     let initials: String
     var logoURL: URL? = nil
+    /// Studio (a brand): the avatar is the shared `BrandLogo`. Admin (a person): initials on a disc.
+    var isBrand: Bool = false
     let name: String
     var detail: String? = nil
     var detailStyle: StudioHomeGreetingDetail = .text
@@ -74,11 +76,11 @@ struct StudioHomeGreeting<Trailing: View>: View {
         let on = Color.yard.onStudioAccent
         HStack(spacing: Spacing.m) {
             if let onAvatar {
-                Button { Haptics.selection(); onAvatar() } label: { StudioHomeAvatar(initials: initials, logoURL: logoURL) }
+                Button { Haptics.selection(); onAvatar() } label: { StudioHomeAvatar(initials: initials, logoURL: logoURL, brandName: isBrand ? name : nil) }
                     .buttonStyle(PressableButtonStyle(scale: 0.94))
                     .accessibilityLabel(Text(avatarLabel ?? name))
             } else {
-                StudioHomeAvatar(initials: initials, logoURL: logoURL)
+                StudioHomeAvatar(initials: initials, logoURL: logoURL, brandName: isBrand ? name : nil)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
@@ -122,12 +124,22 @@ struct StudioHomeGreeting<Trailing: View>: View {
     }
 }
 
-/// Initials on a translucent disc, or the picture over them.
+/// A brand (`brandName` set): the shared `BrandLogo`. A person: initials on a translucent disc,
+/// or the picture over them.
 struct StudioHomeAvatar: View {
     let initials: String
     var logoURL: URL? = nil
+    var brandName: String? = nil
 
     var body: some View {
+        if let brandName {
+            BrandLogo(name: brandName, logoURL: logoURL, size: 44, initials: initials)
+        } else {
+            personAvatar
+        }
+    }
+
+    private var personAvatar: some View {
         ZStack {
             Circle().fill(Color.yard.onStudioAccent.opacity(0.22))
             Text(String(initials.prefix(2)))

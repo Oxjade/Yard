@@ -104,7 +104,8 @@ struct AdminUsersView: View {
 
     private func row(_ user: AdminUser) -> some View {
         HStack(spacing: Spacing.m) {
-            AdminBrandMark(name: user.name, logoPath: nil, size: 40)
+            PersonAvatar(initials: AdminHomeFigures.initials(user.name), photoURL: nil, size: 40)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(user.name)
                     .font(.yardBodyEmphasis)

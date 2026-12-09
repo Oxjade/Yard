@@ -429,8 +429,8 @@ struct BrandDirectoryCard: View {
     }
 
     private var logo: some View {
-        BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 44)
-            .overlay(Circle().strokeBorder(Color.yard.onPhoto.opacity(0.25), lineWidth: 1))
+        BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 44)
+            .overlay(RoundedRectangle(cornerRadius: BrandLogo.cornerRadius(44), style: .continuous).strokeBorder(Color.yard.onPhoto.opacity(0.25), lineWidth: 1))
     }
 }
 

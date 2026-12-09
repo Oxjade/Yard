@@ -117,7 +117,7 @@ struct SearchBrandRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.m) {
-            BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 44)
+            BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(brand.name)
                     .font(.yardBodyEmphasis)

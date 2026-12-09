@@ -158,7 +158,7 @@ struct DropDetailView: View {
                 if let handle = drop.brand.handle { router.push(.brand(handle: handle)) }
             } label: {
                 HStack(spacing: Spacing.s) {
-                    BrandAvatar(name: drop.brandName, size: 28)
+                    BrandLogo(name: drop.brandName, size: 28, brandId: drop.brand.id)
                     Text(drop.brandName)
                         .font(.yardBodyEmphasis)
                         .foregroundStyle(Color.yard.ink)

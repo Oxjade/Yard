@@ -231,11 +231,7 @@ struct StudioMeView: View {
             .accessibilityHidden(true)
         if let account = data.account {
             HStack(alignment: .center, spacing: Spacing.m) {
-                Image(systemName: "building.columns.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Color.yard.acid)
-                    .frame(width: 40, height: 40)
-                    .background(Color.yard.onPhoto.opacity(0.08), in: Circle())
+                BankLogo(code: account.bankCode, name: account.bankName, size: 40)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(StudioPayoutAccountLogic.masked(bankName: account.bankName, last4: account.accountLast4))
@@ -414,6 +410,26 @@ struct StudioPayoutsView: View {
         StudioPayoutAccountLogic.canChangeAccount(role: studio.activeBrand?.role)
     }
 
+    /// The payout bank as a settings row, with the bank's logo in place of the row icon.
+    private func payoutBankRow(_ account: StudioPayoutAccount) -> some View {
+        HStack(spacing: Spacing.m) {
+            BankLogo(code: account.bankCode, name: account.bankName, size: 36)
+                .accessibilityHidden(true)
+            Text(account.bankName ?? "Bank account")
+                .font(.yardBody)
+                .foregroundStyle(Color.yard.ink)
+            Spacer(minLength: Spacing.s)
+            Text("•••• \(account.accountLast4 ?? "")")
+                .font(.yardCallout)
+                .foregroundStyle(Color.yard.ink2)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, Spacing.m)
+        .padding(.vertical, Spacing.s)
+        .frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
@@ -441,7 +457,7 @@ struct StudioPayoutsView: View {
                     }
                     StudioGroup("Payout account") {
                         if let account = data.account {
-                            SettingsRow(account.bankName ?? "Bank account", systemImage: "building.columns", value: "•••• \(account.accountLast4 ?? "")", showsChevron: false)
+                            payoutBankRow(account)
                             Divider().overlay(Color.yard.line).padding(.leading, 60)
                             if let name = account.accountName, !name.isEmpty {
                                 SettingsRow(name, systemImage: "person.text.rectangle", showsChevron: false)

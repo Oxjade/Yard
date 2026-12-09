@@ -140,26 +140,16 @@ struct AdminReauthPanel: View {
     }
 }
 
-/// A brand mark for admin rows: the brand's logo, else its initials on the Studio violet.
+/// A brand mark for admin rows: the shared `BrandLogo` (the brand's logo, else its initials in acid
+/// on black). Decorative: the row beside it names the brand.
 struct AdminBrandMark: View {
     let name: String
     let logoPath: String?
     var size: CGFloat = 44
 
     var body: some View {
-        ZStack {
-            Circle().fill(Color.yard.studio)
-            Text(initials)
-                .font(.system(size: size * 0.36, weight: .black).width(.compressed))
-                .foregroundStyle(Color.yard.onPhoto)
-            if let logoPath, let url = Config.url(for: logoPath) {
-                RemoteImage(url: url, contentMode: .fill, maxPixelSize: size * 3) { Color.clear }
-                    .clipShape(Circle())
-            }
-        }
-        .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(Color.yard.line, lineWidth: 1))
-        .accessibilityHidden(true)
+        BrandLogo(name: name, logoURL: logoPath.flatMap { Config.url(for: $0) }, size: size, initials: initials)
+            .accessibilityHidden(true)
     }
 
     private var initials: String {

@@ -187,7 +187,8 @@ struct StudioGroup<Content: View>: View {
     }
 }
 
-/// A brand avatar that loads a private (`?as=brand`) logo only once the brand session is open.
+/// A brand's logo (`BrandLogo`) that loads a private (`?as=brand`) logo only once the brand
+/// session is open. Decorative: the row beside it names the brand.
 struct StudioBrandMark: View {
     let brand: ShopperBrand
     var size: CGFloat = 44
@@ -195,24 +196,8 @@ struct StudioBrandMark: View {
 
     var body: some View {
         let url: URL? = (brand.isPrivateLogo && !sessionOpen) ? nil : brand.logoURL
-        ZStack {
-            Circle().fill(Color.yard.studio)
-            if let url {
-                RemoteImage(url: url, contentMode: .fill, maxPixelSize: size * 3) { initials }
-                    .clipShape(Circle())
-            } else {
-                initials
-            }
-        }
-        .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(Color.yard.line, lineWidth: 1))
-        .accessibilityHidden(true)
-    }
-
-    private var initials: some View {
-        Text(brand.initials)
-            .font(.system(size: size * 0.36, weight: .black).width(.compressed))
-            .foregroundStyle(Color.yard.onPhoto)
+        BrandLogo(name: brand.name, logoURL: url, size: size, initials: brand.initials)
+            .accessibilityHidden(true)
     }
 }
 

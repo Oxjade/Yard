@@ -260,6 +260,7 @@ struct StudioHomeContent: View {
             StudioHomeGreeting(
                 initials: initials,
                 logoURL: logoURL,
+                isBrand: true,
                 name: brandName,
                 avatarLabel: "\(brandName), open Me",
                 onAvatar: { onAction(.avatar) }

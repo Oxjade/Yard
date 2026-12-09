@@ -269,7 +269,7 @@ struct CollectionView: View {
             router.push(.brand(handle: model.brand?.handle ?? brand))
         } label: {
             HStack(spacing: Spacing.s) {
-                BrandAvatar(name: model.brandName, logoURL: model.brandLogoURL, size: 26)
+                BrandLogo(name: model.brandName, logoURL: model.brandLogoURL, size: 26)
                 Text(model.brandName)
                     .font(.yardCaptionEmphasis)
                     .foregroundStyle(Color.yard.ink)

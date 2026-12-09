@@ -173,7 +173,7 @@ struct ProductDetailView: View {
                 router.push(.brand(handle: brand.handle))
             } label: {
                 HStack(spacing: Spacing.m) {
-                    BrandAvatar(name: brand.name, logoURL: brand.logoURL, size: 44, verified: brand.verified)
+                    BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 44, verified: brand.verified)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: Spacing.xs) {
                             Text(brand.name)

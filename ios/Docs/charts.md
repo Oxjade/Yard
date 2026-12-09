@@ -40,7 +40,7 @@ plus pull to refresh. City charts with no city chosen use the bag's ship-to city
 `ChartsFiltersSheet.swift` (filters sheet + `ChartsFlowLayout`, a private wrapping layout).
 
 ## Unfinished / notes
-- The chart DTO has no brand logo URL (only a text mark), so avatars use `BrandAvatar`'s monogram.
+- The chart DTO has no brand logo URL (only a text mark), so avatars use `BrandLogo`'s initials.
 - No per-row Follow button or rank sparkline (website shows them on large screens only).
 - The website's saved-Around-area default for City charts isn't applied (Around stores it in web
   localStorage); the "How Charts work" card starts closed.

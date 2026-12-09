@@ -186,7 +186,7 @@ struct ChartsPodiumCard: View {
                 if let imageURL {
                     RemoteImage(url: imageURL, contentMode: .fill, maxPixelSize: lead ? 1200 : 700)
                 } else {
-                    BrandAvatar(name: entry.brand.name, logoURL: entry.brand.logoURL, size: lead ? 72 : 48)
+                    BrandLogo(name: entry.brand.name, logoURL: entry.brand.logoURL, size: lead ? 72 : 48)
                 }
             }
             .clipped()
@@ -212,7 +212,7 @@ struct ChartsPodiumCard: View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             HStack(spacing: Spacing.s) {
                 if lead {
-                    BrandAvatar(name: entry.brand.name, logoURL: entry.brand.logoURL, size: 36, verified: entry.drop == nil && entry.brand.verified)
+                    BrandLogo(name: entry.brand.name, logoURL: entry.brand.logoURL, size: 36, verified: entry.drop == nil && entry.brand.verified)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -319,7 +319,7 @@ struct ChartsRow: View {
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
         } else {
-            BrandAvatar(name: entry.brand.name, logoURL: entry.brand.logoURL, size: 44, verified: entry.brand.verified)
+            BrandLogo(name: entry.brand.name, logoURL: entry.brand.logoURL, size: 44, verified: entry.brand.verified)
         }
     }
 
@@ -423,7 +423,7 @@ struct ChartsSponsoredStrip: View {
                                     .frame(width: 52, height: 52)
                                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                             } else {
-                                BrandAvatar(name: item.brand.name, logoURL: item.brand.logoURL, size: 52)
+                                BrandLogo(name: item.brand.name, logoURL: item.brand.logoURL, size: 52)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.drop?.name ?? item.brand.name)
