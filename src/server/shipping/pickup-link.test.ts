@@ -157,6 +157,7 @@ if (!CHILD) {
       assert.equal(r.save.refused.status, 400)
       assert.equal(r.save.refused.addressError, true)
       assert.equal(r.save.refused.stillLive, true)
+      assert.equal(r.save.refused.savedUnverified, true, "saved first (not verified), then the field error")
     })
 
     it("a verified save uses the link up, makes the brand ready, is audited, and tells the brand and the admins", () => {
@@ -190,7 +191,7 @@ type FlowResult = {
   send: { outbox: string[]; emailed: number; audit: number; notified: number; again: number; remind: number; listedLink: string | undefined }
   perm: { supportFounding: number; supportFoundingCopy: number; ownerFounding: number; noEmailSend: number; noEmailCopy: number; ready: number; outside: number }
   save: {
-    refused: { status: number; addressError: boolean; stillLive: boolean }
+    refused: { status: number; addressError: boolean; stillLive: boolean; savedUnverified: boolean }
     ok: { done: boolean; verified: boolean; ready: boolean }
     readiness: string | undefined
     hasPoint: boolean
@@ -348,13 +349,15 @@ async function flow(): Promise<FlowResult> {
   const unknown = (await pickupLinkView("x".repeat(43))).state
 
   // The save: refused first, then verified.
-  let refused = { status: 0, addressError: false, stillLive: false }
+  let refused = { status: 0, addressError: false, stillLive: false, savedUnverified: false }
   try {
     await savePickupByLink({ token: t2, ...body, address: "Somewhere nowhere road" }, null)
   } catch (e) {
-    if (e instanceof HttpError) refused = { status: e.status, addressError: !!e.fields?.address, stillLive: false }
+    if (e instanceof HttpError) refused = { status: e.status, addressError: !!e.fields?.address, stillLive: false, savedUnverified: false }
   }
   refused.stillLive = !!(await peekToken(t2, "pickup_location"))
+  const [kept] = await d.select().from(courierSettings).where(eq(courierSettings.brandId, "b_pl_owned"))
+  refused.savedUnverified = kept?.address === "Somewhere nowhere road" && kept.verifiedAt === null
   const ok = await savePickupByLink({ token: t2, ...body }, "iphash")
   const [row] = await d.select().from(courierSettings).where(eq(courierSettings.brandId, "b_pl_owned"))
   const [audit] = await d.select().from(auditLog).where(and(eq(auditLog.subjectId, "b_pl_owned"), eq(auditLog.action, "shipping.courier_pickup_set_by_link")))

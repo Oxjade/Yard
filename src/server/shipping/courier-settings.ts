@@ -8,6 +8,7 @@ import { db } from "../db"
 import { courierCityPoints, courierSettings } from "../db/schema/courier"
 import { brandInvites, brandMembers } from "../db/schema"
 import { users } from "../db/schema/people"
+import { forwardGeocode } from "../geo/forward"
 import { BRAND_LEAD_ROLES } from "../orders/brand-email"
 import { badRequest } from "../http/errors"
 import { courierBlocker, invalidateCourierSettings, noteCourierFailure } from "./courier-quote"
@@ -151,17 +152,29 @@ export type ValidatedPickup = { code: string; formatted: string | null; lat: num
  * `address`; the service not answering is `unverifiedReason` (saved, not verified). Shared by the
  * brand save below and Yard's city pickup points (city-points.ts).
  */
-export async function validatePickupAddress(p: CourierProvider | null, body: Pick<CourierSettingsBody, "contactName" | "email" | "phone" | "address" | "city" | "state" | "country" | "lat" | "lng">, failureContext: Record<string, unknown>): Promise<{ verified: ValidatedPickup | null; unverifiedReason: string | null }> {
-  if (!p) return { verified: null, unverifiedReason: null }
+export type PickupCheck = { verified: ValidatedPickup | null; unverifiedReason: string | null; refusal: Record<string, string> | null; point: { lat: number; lng: number } | null }
+
+export async function validatePickupAddress(p: CourierProvider | null, body: Pick<CourierSettingsBody, "contactName" | "email" | "phone" | "address" | "city" | "state" | "country" | "lat" | "lng">, failureContext: Record<string, unknown>, opts: { keepRefusal?: boolean } = {}): Promise<PickupCheck> {
   const line = [body.address, body.city, body.state].map((x) => x?.trim()).filter(Boolean).join(", ")
+  // The device location when the person used it; else the address looked up on the map first
+  // (geo/forward.ts), only when it found the place itself and not just the city.
+  let point = body.lat != null && body.lng != null ? { lat: body.lat, lng: body.lng } : null
+  if (!point && p) {
+    const found = await forwardGeocode(line, body.country)
+    if (found?.precise) point = { lat: found.lat, lng: found.lng }
+  }
+  if (!p) return { verified: null, unverifiedReason: null, refusal: null, point }
   try {
-    const verified = await p.validateAddress({ name: body.contactName, email: body.email?.trim() || YARD_CONTACT_EMAIL, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country, lat: body.lat ?? null, lng: body.lng ?? null })
-    return { verified, unverifiedReason: null }
+    const verified = await p.validateAddress({ name: body.contactName, email: body.email?.trim() || YARD_CONTACT_EMAIL, phone: body.phone, address: line, city: body.city, state: body.state, country: body.country, lat: point?.lat ?? null, lng: point?.lng ?? null })
+    return { verified, unverifiedReason: null, refusal: null, point }
   } catch (e) {
-    // A definite "no" from the provider: the address is wrong. Anything else: it couldn't answer.
-    if (e instanceof CourierError && e.kind === "refused") throw badRequest(refusalFields(p.label, e.message))
+    // A definite "no" from the provider: something on the form is wrong. Anything else: it couldn't answer.
+    if (e instanceof CourierError && e.kind === "refused") {
+      if (!opts.keepRefusal) throw badRequest(refusalFields(p.label, e.message))
+      return { verified: null, unverifiedReason: null, refusal: refusalFields(p.label, e.message), point }
+    }
     await noteCourierFailure(p.id, "quote_failed", e, failureContext)
-    return { verified: null, unverifiedReason: `${p.label} couldn't be reached, so the address is saved but not verified yet. Save again in a few minutes.` }
+    return { verified: null, unverifiedReason: `${p.label} couldn't be reached, so the address is saved but not verified yet. Save again in a few minutes.`, refusal: null, point }
   }
 }
 
@@ -176,10 +189,14 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
   const cfg = courierConfig()
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
-  const { verified, unverifiedReason } = await validatePickupAddress(p, body, { brandId: brand.id })
+  const before = await read(brand.id)
+  // Saved first, checked second: a refusal still stores the address (not verified), then the form
+  // shows why. Except over a verified address: that one keeps couriers working, so it stays.
+  const keep = !!before?.verifiedAt && !!before.providerAddressCode
+  const { verified, unverifiedReason, refusal, point: found } = await validatePickupAddress(p, body, { brandId: brand.id }, { keepRefusal: !keep })
   const now = new Date()
   // The pickup point: where the provider geocoded it, else the device location it was filled from.
-  const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : null
+  const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : found
   const values = {
     contactName: body.contactName,
     phone: body.phone,
@@ -206,7 +223,6 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
     cityPointId: null,
   }
   const d = await db()
-  const before = await read(brand.id)
   await d
     .insert(courierSettings)
     .values({ brandId: brand.id, ...values })
@@ -220,7 +236,8 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
     subjectId: brand.id,
     brandId: brand.id,
     ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
+    meta: { provider: verified ? p!.id : null, verified: !!verified, ...(refusal ? { refused: Object.keys(refusal) } : {}), mapped: !!found && body.lat === undefined, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
   })
+  if (refusal) throw badRequest(Object.fromEntries(Object.entries(refusal).map(([k, v]) => [k, `${v} Your address is saved but not verified: fix this and save again.`])))
   return { notice: unverifiedReason, verified: !!verified }
 }

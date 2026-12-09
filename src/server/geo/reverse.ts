@@ -12,15 +12,15 @@ import { cellOf, createLru, createThrottle, gazetteerAddress, geocoderMode, mapN
  * (city and neighbourhood only). Coordinates are never logged.
  */
 
-const NOMINATIM_BASE = "https://nominatim.openstreetmap.org"
+export const NOMINATIM_BASE = "https://nominatim.openstreetmap.org"
 const TIMEOUT_MS = 6_000
 /** A street's name and number barely change: a week per cell, up to 20,000 cells (a few MB). */
 const cache = createLru<ReverseAddress | null>(20_000, 7 * 86_400_000)
 /** 1.1 s between calls (policy: at most 1/s); 20 waiting at most (~22 s), then the gazetteer answers. */
-const throttle = createThrottle({ gapMs: 1_100, maxQueue: 20 })
+export const nominatimThrottle = createThrottle({ gapMs: 1_100, maxQueue: 20 })
 const inflight = new Map<string, Promise<ReverseAddress | null>>()
 
-function userAgent() {
+export function userAgent() {
   const origin = getEnv().publicOrigin
   let host = "yard.example"
   try {
@@ -33,7 +33,7 @@ function userAgent() {
 }
 
 async function askNominatim(lat: number, lng: number): Promise<ReverseAddress | null> {
-  return throttle.run(async () => {
+  return nominatimThrottle.run(async () => {
     const res = await fetch(nominatimUrl(NOMINATIM_BASE, lat, lng), {
       headers: { "User-Agent": userAgent(), Accept: "application/json", "Accept-Language": "en" },
       signal: AbortSignal.timeout(TIMEOUT_MS),

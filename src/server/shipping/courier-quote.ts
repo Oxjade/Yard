@@ -1,4 +1,5 @@
 import "server-only"
+import { forwardGeocode } from "../geo/forward"
 import { and, desc, eq, gt, inArray, lt } from "drizzle-orm"
 import type { CurrencyCode } from "@/config/markets"
 import { courierReadiness, type CourierReadiness } from "@/lib/courier-readiness"
@@ -197,10 +198,22 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
 /** The receiver as the provider takes it. */
 export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name, email: a.email, phone: a.phone, address: oneLineAddress(a), city: a.city, state: a.region, country: a.country, ...(a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : {}) })
 
+/**
+ * The receiver with a point: the shopper's device location when they used it, else their address
+ * looked up on Google Maps (only with GOOGLE_MAPS_API_KEY; never the free one-a-second geocoder at
+ * checkout), when it found the place itself. No point: the words alone, as before.
+ */
+export async function mappedReceiver(a: ShopperAddress): Promise<CourierAddress> {
+  if (a.lat != null && a.lng != null) return receiverOf(a)
+  const found = await forwardGeocode(oneLineAddress(a), a.country, { freeOk: false })
+  return found?.precise ? receiverOf({ ...a, lat: found.lat, lng: found.lng }) : receiverOf(a)
+}
+
 /** A fresh stored quote for the same request, else a new one from the provider (stored). */
 export async function quoteFor(provider: CourierProvider, settings: SettingsRow, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean } = {}): Promise<StoredQuote> {
   const cfg = courierConfig()
-  let hit = await receiverCode(provider, receiverOf(a))
+  const to = await mappedReceiver(a)
+  let hit = await receiverCode(provider, to)
   let receiver = hit.code
   const parcel = await parcelFor(settings, lines, cfg.currency)
   const pickupDate = pickupDateFor(now, s.profile.timeZone, s.profile.handlingMin)
@@ -223,7 +236,7 @@ export async function quoteFor(provider: CourierProvider, settings: SettingsRow,
     // A refused rates call with a cached receiver code: validate the address again once (the code
     // may no longer be on the account) before giving up.
     if (!(e instanceof CourierError && e.kind === "refused")) throw e
-    const again = await receiverCode(provider, receiverOf(a), true)
+    const again = await receiverCode(provider, to, true)
     if (again.code === receiver) throw e
     hit = again
     receiver = again.code
