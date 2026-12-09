@@ -92,7 +92,8 @@ struct StudioHomeView: View {
                     range: $range,
                     dismissedCard: $dismissedCard,
                     onAction: perform,
-                    onRetry: { await model.load(studio: studio, force: true) }
+                    onRetry: { await model.load(studio: studio, force: true) },
+                    pickupBanner: AnyView(StudioCourierReadyBanner())
                 )
                 .frame(minHeight: geo.size.height, alignment: .top)
                 .background { Color.yard.studioCanvas }
@@ -106,6 +107,9 @@ struct StudioHomeView: View {
             }
             .task(id: "\(studio.activeBrandId ?? "")-\(studio.dataVersion)") {
                 await model.load(studio: studio, force: studio.dataVersion > 0)
+            }
+            .task(id: studio.activeBrandId) {
+                await studio.loadCourier()
             }
         }
     }
@@ -193,6 +197,8 @@ struct StudioHomeContent: View {
     var onRetry: () async -> Void
     /// Snapshot tests pass false: no entrance animation, bars at full height.
     var animated: Bool = true
+    /// The courier readiness banner (Shipping), above the quick actions.
+    var pickupBanner: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -201,7 +207,8 @@ struct StudioHomeContent: View {
         dashboard: StudioDashboard?, error: String?, suggestions: Int, suggestionsAllNew: Bool,
         showsPayouts: Bool, shareURL: URL?,
         range: Binding<StudioSalesRange>, dismissedCard: Binding<String>,
-        onAction: @escaping (StudioHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true
+        onAction: @escaping (StudioHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true,
+        pickupBanner: AnyView? = nil
     ) {
         self.brandName = brandName
         self.initials = initials
@@ -218,6 +225,7 @@ struct StudioHomeContent: View {
         self.onAction = onAction
         self.onRetry = onRetry
         self.animated = animated
+        self.pickupBanner = pickupBanner
     }
 
     private var card: StudioHomeCard? {
@@ -229,6 +237,9 @@ struct StudioHomeContent: View {
         VStack(spacing: 0) {
             hero
             VStack(spacing: Spacing.s) {
+                if let pickupBanner {
+                    pickupBanner
+                }
                 quickActions
                 if let d = dashboard {
                     HStack(alignment: .top, spacing: Spacing.s) {

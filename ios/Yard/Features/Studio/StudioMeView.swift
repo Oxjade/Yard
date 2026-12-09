@@ -56,6 +56,11 @@ struct StudioMeView: View {
                     .buttonStyle(.plain)
                 }
                 StudioGroup("Settings") {
+                    Button { open(.shipping) } label: {
+                        SettingsRow("Shipping", systemImage: "truck.box")
+                    }
+                    .buttonStyle(.plain)
+                    divider
                     Button { open(.notificationSettings) } label: {
                         SettingsRow("Notifications", systemImage: "bell.badge")
                     }

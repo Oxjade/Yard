@@ -87,6 +87,8 @@ extension View {
             case .websitePieces: StudioWebsitePiecesView()
             case .suggestions(let focus): StudioSuggestionsView(focusAcceptAll: focus)
             case .notificationSettings: StudioNotificationSettingsView()
+            case .shipping: StudioShippingView()
+            case .courierPickup: StudioCourierPickupView()
             }
         }
     }

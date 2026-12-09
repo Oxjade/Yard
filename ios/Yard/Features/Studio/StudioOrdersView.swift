@@ -129,6 +129,7 @@ struct StudioOrdersView: View {
                 Text("Orders")
                     .yardDisplay(40)
                     .foregroundStyle(Color.yard.ink)
+                StudioCourierReadyBanner()
                 tabs
                 searchField
                 content
@@ -144,6 +145,9 @@ struct StudioOrdersView: View {
         }
         .task(id: "\(studio.activeBrandId ?? "")|\(tab.rawValue)|\(searchCommitted)|\(studio.dataVersion)") {
             await model.load(studio: studio, tab: tab, search: searchCommitted, force: model.loadedKey != nil)
+        }
+        .task(id: studio.activeBrandId) {
+            await studio.loadCourier()
         }
     }
 

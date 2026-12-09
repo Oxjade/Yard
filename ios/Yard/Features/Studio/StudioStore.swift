@@ -127,6 +127,10 @@ enum StudioRoute: Hashable, Sendable {
     /// Suggestions from Yard; `focusAcceptAll` when arriving from the to-do, a push or an email.
     case suggestions(focusAcceptAll: Bool)
     case notificationSettings
+    /// Me › Shipping: dispatch, handling, zones and rates, and the courier pickup row.
+    case shipping
+    /// The courier pickup address (from Shipping, or the readiness banner on Home and Orders).
+    case courierPickup
 }
 
 /// A Studio deep link: `yard://studio/…` (push `data.link`) or the website path `/studio/…`
@@ -143,6 +147,8 @@ enum StudioLink: Equatable, Sendable {
     /// `/studio/products/suggestions?focus=accept-all`.
     case suggestions(focusAcceptAll: Bool)
     case payouts
+    /// `/studio/shipping`; `pickup` for `/studio/shipping#courier-pickup` (the readiness emails).
+    case shipping(pickup: Bool)
 
     init?(url: URL) {
         var parts = url.pathComponents.filter { $0 != "/" }
@@ -176,6 +182,8 @@ enum StudioLink: Equatable, Sendable {
             }
         case "payouts":
             self = .payouts
+        case "shipping":
+            self = .shipping(pickup: url.fragment == "courier-pickup")
         default:
             self = .home
         }
@@ -192,7 +200,7 @@ enum StudioLink: Equatable, Sendable {
         case .home: return .home
         case .orders, .order: return .orders
         case .products, .product, .suggestions: return .products
-        case .inbox, .conversation, .support, .payouts: return .me
+        case .inbox, .conversation, .support, .payouts, .shipping: return .me
         }
     }
 
@@ -207,6 +215,7 @@ enum StudioLink: Equatable, Sendable {
         case .conversation(let id): return [.inbox, .thread(.conversation(id))]
         case .support: return [.thread(.support)]
         case .payouts: return [.payouts]
+        case .shipping(let pickup): return pickup ? [.shipping, .courierPickup] : [.shipping]
         }
     }
 }
@@ -251,6 +260,15 @@ final class StudioStore {
     var websitePieces: Int = 0
     /// Suggestions from Yard waiting for an answer.
     var suggestionsPending: Int = 0
+
+    // Shipping
+    /// The active brand's courier pickup settings (Home and Orders' readiness banner, Shipping),
+    /// read once per brand and replaced after a save.
+    private(set) var courier: StudioCourierSettings?
+    private(set) var courierBrandId: String?
+    /// Brands whose readiness banner was dismissed (until the app restarts, like the website's
+    /// session-only dismissal).
+    var dismissedCourierBanners: Set<String> = []
 
     /// Set when a Studio call finds the shopper session gone; the root presents sign-in.
     var needsSignIn: Bool = false
@@ -391,6 +409,32 @@ final class StudioStore {
             try? await StudioAPI.switchOpenBrandSession(active)
         }
         gate.markOpened(active)
+    }
+
+    /// Reads the courier settings for the active brand (once, unless `force`). Members without
+    /// shipping.manage never see the banner, so it isn't read for them here.
+    func loadCourier(force: Bool = false) async {
+        guard let brandId = activeBrandId else { return }
+        if !force, courierBrandId == brandId, courier != nil { return }
+        do {
+            let next = try await call { try await StudioAPI.courierSettings() }
+            guard activeBrandId == brandId else { return }
+            courier = next
+            courierBrandId = brandId
+        } catch {
+            // The banner simply doesn't show; the Shipping screen shows its own error.
+        }
+    }
+
+    /// The courier settings, when they're the active brand's.
+    var activeCourier: StudioCourierSettings? {
+        courierBrandId == activeBrandId ? courier : nil
+    }
+
+    /// Keeps what a save answered (the banner updates at once).
+    func setCourier(_ settings: StudioCourierSettings) {
+        courier = settings
+        courierBrandId = activeBrandId
     }
 
     func bumpData() {

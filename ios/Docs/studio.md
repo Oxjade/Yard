@@ -34,6 +34,25 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   name in a confirmation card. `lookup: false` or a 409 shows a "Name on the account" field instead.
   Save: `PUT /api/studio/payouts/account`; a 403 `fields.reauth` shows the same inline re-confirm as
   the money actions, then the same body is retried. Success bumps `dataVersion` (Me reloads).
+- **Shipping** (`Shipping/`, website `/studio/shipping`): Me › Settings › Shipping (`StudioRoute.shipping`),
+  also `/studio/shipping` links (`#courier-pickup` opens the pickup screen on top).
+  - `StudioShippingView`: `GET/PUT /api/studio/shipping`. Editable (shipping.manage): ships-from country
+    and city, free store pickup + pickup point, handling days, cutoff, ship days, each zone's switch (and a
+    custom zone's name), Standard/Express per zone (switch, name, transit days, price, "free over").
+    Read-only, kept as received on save, edited on yardstore.space (links shown): a zone's countries, adding
+    or removing zones, extra price tiers, closures; holidays are Yard's. PUT replaces the whole profile, so
+    `StudioShippingRules.body` writes the edits over the zones/methods/rates/closures exactly as received
+    (ids, carrier labels, tiers and unknown keys kept); the top level carries only the strict body's keys.
+    No profile (404) → the server's sentence and "Set up on yardstore.space" (as the web).
+  - `StudioCourierPickupView`: `GET/PUT /api/studio/shipping/courier`. Contact name (PICKUP_NAME_RE),
+    phone, optional email ("" = the brand's account email), country (read-only), street, city, state,
+    weight (kg in the field, grams on the wire), box L×W×H. "Use my current location" (`UseMyLocationButton`
+    `actor: "brand"`: device geocoder, else `POST /api/geo/reverse?as=brand`) fills empty fields and sends
+    lat/lng with the save (both or neither; dropped when the city or street no longer match). 400 field
+    errors land on their fields; `notice`, verified/formatted address, blocker, sandbox and Yard's city
+    pickup point (`city_default`) show as on the web.
+  - `StudioCourierReadyBanner` (Home above the quick actions, Orders under the title, Shipping): the website's
+    courier-ready banner for shipping.manage members; dismissed until the app restarts.
 - **Push**: `POST /api/devices { platform: "ios", token, appVersion, studio }` on sign-in / new token /
   Studio access change; `DELETE /api/devices` before sign-out. Taps with `scope: "studio"` open
   `link` (or `url`) via `StudioLink`, switching brand (`brandId`) and mode. `yard://studio/…` URLs too.
