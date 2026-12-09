@@ -85,7 +85,7 @@ if (!CHILD) {
       assert.match(c.note ?? "", /^Link works once and expires in 7 days\./)
     })
     it("the page can't name another brand: the body has no brand field", () => {
-      const body = { token: "a".repeat(43), contactName: "Ada", phone: "+2348000000000", email: "a@example.test", address: "12 Bode Thomas St", city: "Lagos", country: "NG" }
+      const body = { token: "a".repeat(43), contactName: "Ada Okafor", phone: "+2348000000000", email: "a@example.test", address: "12 Bode Thomas St", city: "Lagos", country: "NG" }
       assert.equal(pickupLinkSaveBody.safeParse(body).success, true)
       assert.equal(pickupLinkSaveBody.safeParse({ ...body, brandId: "b_other" }).success, false)
       assert.equal(pickupLinkSaveBody.safeParse({ ...body, token: "short" }).success, false)
@@ -343,7 +343,7 @@ async function flow(): Promise<FlowResult> {
   const t3 = tokenOf(exp.url!)
   await d.update(authTokens).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(authTokens.brandId, "b_pl_found"))
   const expired = (await pickupLinkView(t3)).state
-  const body = { contactName: "Ada", phone: "+2348000000005", email: "ada@example.test", address: "12 Bode Thomas St, Surulere", city: "Lagos", state: "Lagos", country: "NG", lat: 6.4969, lng: 3.3524 }
+  const body = { contactName: "Ada Okafor", phone: "+2348000000005", email: "ada@example.test", address: "12 Bode Thomas St, Surulere", city: "Lagos", state: "Lagos", country: "NG", lat: 6.4969, lng: 3.3524 }
   const expiredSave = await status(() => savePickupByLink({ token: t3, ...body }, null))
   const unknown = (await pickupLinkView("x".repeat(43))).state
 

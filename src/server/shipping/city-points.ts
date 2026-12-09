@@ -19,7 +19,7 @@ import { newId } from "../ids"
 import { log } from "../log"
 import { notify } from "../notify"
 import { invalidateCourierSettings } from "./courier-quote"
-import { validatePickupAddress } from "./courier-settings"
+import { validatePickupAddress, YARD_CONTACT_EMAIL } from "./courier-settings"
 import { PICKUP_CITY_DEFAULT_ACTION, pickupLinkContacts, pickupLinkUrl } from "./pickup-link"
 import { courierConfig, getCourier } from "./providers"
 import type { CourierProvider } from "./providers/courier-types"
@@ -206,7 +206,7 @@ export async function saveCityPoint(actor: AdminActor, id: string | null, body: 
     city: body.city.trim(),
     contactName: body.contactName,
     phone: body.phone,
-    email: body.email,
+    email: body.email?.trim() || YARD_CONTACT_EMAIL,
     address: body.address,
     state: body.state ?? "",
     country: body.country,

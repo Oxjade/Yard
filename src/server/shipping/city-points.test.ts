@@ -330,7 +330,7 @@ async function flow(): Promise<FlowResult> {
   const { pickupFromOf } = await import("./courier-book")
 
   // The brand saves its own spot from the emailed link.
-  const own = await savePickupByLink({ token, contactName: "Boss", phone: "+2348000000200", email: "boss@example.test", address: "3 Shop Street, Surulere", city: "Lagos", state: "Lagos", country: "NG", lat: 6.4969, lng: 3.3524 }, null)
+  const own = await savePickupByLink({ token, contactName: "Bola Adeyemi", phone: "+2348000000200", email: "boss@example.test", address: "3 Shop Street, Surulere", city: "Lagos", state: "Lagos", country: "NG", lat: 6.4969, lng: 3.3524 }, null)
   const ownRow = (await settingsOf("b_cp_owned"))!
   const ownStatus = (await adminCourierReadiness()).brands.find((b) => b.id === "b_cp_owned")?.status
 

@@ -9,7 +9,7 @@ import { Field, control, inputClass } from "@/components/studio/catalog/fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { countries, type CountryCode } from "@/config/markets"
-import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contracts/shipping"
+import { PICKUP_NAME_ERROR, PICKUP_NAME_RE, type CourierSettingsBody, type CourierSettingsDto } from "@/lib/api/contracts/shipping"
 import { errorMessage, fieldErrors } from "@/lib/api/errors"
 import { getCourierSettings, saveCourierSettings, STUDIO_COURIER_KEY } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
@@ -59,8 +59,9 @@ const toDraft = (d: CourierSettingsDto | undefined): Draft => {
 function toBody(d: Draft): { body: CourierSettingsBody | null; errors: Record<string, string> } {
   const errors: Record<string, string> = {}
   if (!d.contactName.trim()) errors.contactName = "Add a contact name."
+  else if (!PICKUP_NAME_RE.test(d.contactName.trim())) errors.contactName = PICKUP_NAME_ERROR
   if (!/^\+?[0-9 ()-]{6,24}$/.test(d.phone.trim())) errors.phone = "Enter a phone number the courier can call."
-  if (!/^\S+@\S+\.\S+$/.test(d.email.trim())) errors.email = "Enter an email address."
+  if (d.email.trim() && !/^\S+@\S+\.\S+$/.test(d.email.trim())) errors.email = "Enter an email address."
   if (d.address.trim().length < 5) errors.address = "Add the street address."
   if (!d.city.trim()) errors.city = "Add the city."
   const kg = Number(d.weight.replace(",", "."))
@@ -244,13 +245,13 @@ export function CourierPickupForm({
         </p>
       ) : null}
       <fieldset disabled={disabled} className="grid gap-4 md:grid-cols-2" onKeyDown={onKey}>
-        <Field id="cp-contactName" label="Contact name" error={errors.contactName}>
+        <Field id="cp-contactName" label="Contact name" error={errors.contactName} hint="A person's first and last name, e.g. Ada Okafor. Put the shop or building in the address.">
           <Input {...control("cp-contactName", errors.contactName)} value={draft.contactName} onChange={(e) => set({ contactName: e.target.value })} maxLength={120} autoComplete="name" className={inputClass} />
         </Field>
         <Field id="cp-phone" label="Phone" error={errors.phone} hint="The courier calls this number on pickup day.">
           <Input {...control("cp-phone", errors.phone, true)} value={draft.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" maxLength={24} autoComplete="tel" className={inputClass} />
         </Field>
-        <Field id="cp-email" label="Email" error={errors.email}>
+        <Field id="cp-email" label="Email" optional error={errors.email} hint="Leave empty to use the brand's account email.">
           <Input {...control("cp-email", errors.email)} type="email" value={draft.email} onChange={(e) => set({ email: e.target.value })} maxLength={200} autoComplete="email" className={inputClass} />
         </Field>
         <Field id="cp-country" label="Country" hint={`Couriers collect in ${d.originCountries.map((c) => countries[c as CountryCode]?.name ?? c).join(", ")}.`}>

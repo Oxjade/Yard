@@ -449,13 +449,22 @@ export const shippingRealtimeEvents = {
 /* ---------- Courier shipping (docs/SHIPPING.md) ---------- */
 
 /** PUT /api/studio/shipping/courier: where couriers collect from, and the default parcel. */
+/** A person's first and last name: letters (any script), spaces, apostrophes, hyphens and dots; at least two words. */
+export const PICKUP_NAME_RE = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*)+$/u
+export const PICKUP_NAME_ERROR = "Enter the contact's first and last name, letters only (e.g. Ada Okafor). Not the shop's name."
 /** Who the courier calls and where it collects: shared by Studio's save and the brand's location link. */
 const pickupAddressFields = {
-    contactName: safeLine().trim().min(1, { error: "Add a contact name." }).max(120),
+    /** Couriers (Shipbubble) want a first and last name, letters only. */
+    contactName: safeLine()
+      .trim()
+      .min(1, { error: "Add a contact name." })
+      .max(120)
+      .regex(PICKUP_NAME_RE, { error: PICKUP_NAME_ERROR }),
     phone: safeLine()
       .trim()
       .regex(/^\+?[0-9 ()-]{6,24}$/, { error: "Enter a phone number the courier can call." }),
-    email: z.string().trim().email({ error: "Enter an email address." }).max(200),
+    /** Optional: left empty, the brand's account email (its owner's) is used. */
+    email: z.union([z.literal(""), z.string().trim().email({ error: "Enter an email address." }).max(200)]).optional(),
     address: safeLine().trim().min(5, { error: "Add the street address." }).max(300),
     city: safeLine().trim().min(1, { error: "Add the city." }).max(80),
     state: safeLine().trim().max(80).optional(),
