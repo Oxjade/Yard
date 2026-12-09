@@ -4,6 +4,7 @@ import { brands } from "../db/schema"
 import { catalogImages, catalogProducts, catalogVariants } from "../db/schema/catalog"
 import { db, type Executor } from "../db"
 import { mediaSrc } from "../media"
+import { publicLogoSrcSql } from "../media/brand-logo"
 import { availableOf } from "./availability"
 import { variantLabelOf } from "./dto"
 import { brandApprovedSql, notSampleBrandSql } from "./sample-guard"
@@ -87,6 +88,8 @@ export async function getSellableVariants(variantIds: string[]): Promise<
     productId: string
     brandId: string
     brandName: string
+    /** The brand's public logo (`/api/media/<id>`), or null for the initials. */
+    brandLogoSrc: string | null
     title: string
     variantLabel: string
     priceMinor: number
@@ -116,6 +119,7 @@ export async function getSellableVariants(variantIds: string[]): Promise<
       held: catalogVariants.held,
       trackStock: catalogVariants.trackStock,
       brandName: brands.name,
+      brandLogoSrc: publicLogoSrcSql(brands.logoMediaId),
       claimStatus: brands.claimStatus,
       forSale: sql<boolean>`${brandForSaleSql()}`,
     })
@@ -140,6 +144,7 @@ export async function getSellableVariants(variantIds: string[]): Promise<
       productId: r.productId,
       brandId: r.brandId,
       brandName: r.brandName,
+      brandLogoSrc: r.brandLogoSrc ?? null,
       title: r.title,
       variantLabel: variantLabelOf(r.options),
       priceMinor: r.variantPrice ?? r.productPrice,

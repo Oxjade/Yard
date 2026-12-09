@@ -36,6 +36,8 @@ export type PricedCartLine = {
   unavailableReason?: "gone" | "sold_out" | "not_for_sale"
   /** The brand's name when it isn't selling yet (for "{Brand} isn't selling yet"). */
   brandName?: string | null
+  /** The brand's public logo (`/api/media/<id>`), or null for the initials. */
+  brandLogoSrc?: string | null
 }
 
 export type BrandGroup = { brandId: string; lines: PricedCartLine[]; subtotalMinor: number }
@@ -84,6 +86,7 @@ export async function priceLines(lines: { variantId: string; qty: number }[], cu
         status: "unavailable" as const,
         unavailableReason: "not_for_sale" as const,
         brandName: s.brandName,
+        brandLogoSrc: s.brandLogoSrc,
       }
     }
     const unitMinor = toCurrency(s.priceMinor, s.currency, currency)
@@ -101,6 +104,7 @@ export async function priceLines(lines: { variantId: string; qty: number }[], cu
       lineMinor: unitMinor * l.qty,
       status: s.available <= 0 ? ("unavailable" as const) : s.available < l.qty ? ("short" as const) : ("ok" as const),
       ...(s.available <= 0 ? { unavailableReason: "sold_out" as const } : {}),
+      brandLogoSrc: s.brandLogoSrc,
     }
   })
 }
@@ -152,6 +156,8 @@ export type ShippingOption = {
 export type GroupQuote = {
   brandId: string
   brandName: string
+  /** The brand's public logo (`/api/media/<id>`), or null for the initials. */
+  brandLogoSrc?: string | null
   unavailable: boolean
   reason?: string
   options: ShippingOption[]
@@ -172,6 +178,7 @@ export async function quoteGroup(group: BrandGroup, to: CountryCode, city: strin
     return {
       brandId: group.brandId,
       brandName: q.s.brand.name,
+      brandLogoSrc: group.lines[0]?.brandLogoSrc ?? null,
       unavailable: q.unavailable,
       reason: q.reason,
       options: q.options.map((o) => ({ service: o.service, label: o.label, available: o.available, reason: o.reason, priceMinor: o.price.amount, currency: o.price.currency, free: !!o.free, estimate: o.estimate, key: o.key ?? o.service, transit: o.transit })),

@@ -6,6 +6,7 @@ import { writeAudit } from "../audit"
 import type { BrandActor, ShopperActor } from "../auth/dal"
 import { db, withTx } from "../db"
 import { brandMembers, brands, shopperFollows, shopperReminders } from "../db/schema"
+import { publicLogoSrcSql } from "../media/brand-logo"
 import { dropClaims, dropEntries, dropItems, drops } from "../db/schema/engagement"
 import { brandForSale, brandLaunchedSql, notForSaleMessage } from "../catalog/sellable"
 import { brandApproved, brandApprovedSql, notSampleBrandSql, refusedSampleDrop, sampleOff } from "../catalog/sample-guard"
@@ -40,7 +41,7 @@ export function phaseOf(d: DropRow, now = new Date()): DropPhase {
   return "upcoming"
 }
 
-type BrandInfo = { id: string; handle: string; name: string }
+type BrandInfo = { id: string; handle: string; name: string; logoSrc: string | null }
 
 /** A drop's brand name for page titles (null for an unknown brand). */
 export async function dropBrandName(brandId: string) {
@@ -50,7 +51,7 @@ export async function dropBrandName(brandId: string) {
 async function brandInfo(ids: string[]): Promise<Map<string, BrandInfo>> {
   if (!ids.length) return new Map()
   const d = await db()
-  const rows = await d.select({ id: brands.id, handle: brands.handle, name: brands.name }).from(brands).where(inArray(brands.id, [...new Set(ids)]))
+  const rows = await d.select({ id: brands.id, handle: brands.handle, name: brands.name, logoSrc: publicLogoSrcSql(brands.logoMediaId) }).from(brands).where(inArray(brands.id, [...new Set(ids)]))
   return new Map(rows.map((r) => [r.id, r]))
 }
 
@@ -81,7 +82,7 @@ export function toDropDto(row: DropRow, brand: BrandInfo | undefined, items: { p
   return {
     id: row.id,
     slug: row.slug,
-    brand: brand ? { id: brand.id, handle: brand.handle, name: brand.name } : { id: row.brandId, handle: null, name: null },
+    brand: brand ? { id: brand.id, handle: brand.handle, name: brand.name, logoSrc: brand.logoSrc ?? null } : { id: row.brandId, handle: null, name: null, logoSrc: null },
     name: row.name,
     description: row.description,
     image: row.image,
