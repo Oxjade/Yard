@@ -136,7 +136,9 @@ import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.designsystem.components.MasonryGrid
 import space.yardstore.app.designsystem.components.MasonrySkeleton
 import space.yardstore.app.designsystem.components.ProductTile
+import space.yardstore.app.designsystem.components.BrandLogo
 import space.yardstore.app.designsystem.components.RemoteImage
+import space.yardstore.app.designsystem.components.logoTileShape
 import space.yardstore.app.designsystem.components.SegmentedPill
 import space.yardstore.app.designsystem.components.Skeleton
 import space.yardstore.app.designsystem.components.SkeletonShape
@@ -161,6 +163,9 @@ import space.yardstore.app.designsystem.components.yardScreenBackground
 private val HeroHeight: Dp = 470.dp
 /** Medium+ windows (tablets, landscape, unfolded): a shorter hero so the grid shows sooner. */
 private val WideHeroHeight: Dp = 300.dp
+
+/** The brand's logo above its name (the name already reads it out). */
+private val BrandProfileLogoSize = 64.dp
 
 /** Hero height for the current window. */
 @Composable
@@ -484,7 +489,7 @@ private fun BrandProfileIdentity(
             Modifier
                 .align(Alignment.TopCenter)
                 .adaptiveContentWidth()
-                .padding(top = heroHeight - 150.dp, bottom = 64.dp),
+                .padding(top = heroHeight - 150.dp - BrandProfileLogoSize - Spacing.xs, bottom = 64.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
@@ -493,6 +498,13 @@ private fun BrandProfileIdentity(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
+                BrandLogo(
+                    brand.name,
+                    brand.logoUrl,
+                    Modifier.border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.25f)), logoTileShape(BrandProfileLogoSize)),
+                    size = BrandProfileLogoSize,
+                    contentDescription = null,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val size = when {
                         brand.name.length > 18 -> 40.sp

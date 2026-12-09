@@ -227,6 +227,9 @@ enum class BagPaymentMethod(val rawValue: String) {
         MobileMoney -> "$providerName asks for your mobile money number and sends a prompt to approve on your phone."
     }
 
+    /** Nigeria's bank transfer and USSD work from any bank: checkout shows a few banks' logos. */
+    fun showsBankLogos(country: String): Boolean = country == "NG" && (this == BankTransfer || this == Ussd)
+
     val icon: ImageVector
         get() = when (this) {
             Card -> Icons.Outlined.CreditCard

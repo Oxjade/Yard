@@ -104,7 +104,9 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
+import space.yardstore.app.designsystem.components.BankLogoStack
 import space.yardstore.app.designsystem.components.BrandAvatar
+import space.yardstore.app.designsystem.components.NigeriaEverydayBankCodes
 import space.yardstore.app.designsystem.components.Card
 import space.yardstore.app.designsystem.components.EmptyState
 import space.yardstore.app.designsystem.components.LocalToastCenter
@@ -657,6 +659,9 @@ private fun CheckoutPaymentSection(model: CheckoutModel) {
                     detail = m.detail(model.country),
                     icon = m.icon,
                     isSelected = m == selected,
+                    below = if (m.showsBankLogos(model.country)) {
+                        { BankLogoStack(NigeriaEverydayBankCodes, Modifier.padding(top = Spacing.xs)) }
+                    } else null,
                 ) { model.method = m }
             }
         }
@@ -1004,6 +1009,8 @@ fun CheckoutOptionRow(
     /** "via GIG Logistics" under the detail (Yard's courier pick), with the courier's small logo. */
     via: String? = null,
     viaImageUrl: String? = null,
+    /** Under the detail (bank transfer: a few banks' logos). */
+    below: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -1038,6 +1045,7 @@ fun CheckoutOptionRow(
             Text(title, style = YardFonts.bodyEmphasis, color = Color.yard.ink)
             if (detail != null) Text(detail, style = YardFonts.caption, color = Color.yard.ink2)
             if (via != null) CourierVia(via, viaImageUrl, Modifier.padding(top = 2.dp))
+            below?.invoke()
         }
         trailing?.invoke()
     }

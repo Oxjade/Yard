@@ -64,6 +64,7 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.rememberYardHaptics
+import space.yardstore.app.designsystem.components.BrandLogo
 import space.yardstore.app.designsystem.components.EmptyState
 import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.designsystem.components.SegmentedPill
@@ -281,8 +282,12 @@ internal fun AdminSupportScreen(model: AdminSupportModel) {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                     ) {
-                        Box(Modifier.size(44.dp).background(Color.yard.surface2, CircleShape), contentAlignment = Alignment.Center) {
-                            Text(c.party.name.take(1).uppercase(), style = YardFonts.headline, color = Color.yard.ink)
+                        if (c.party.kind == "brand") {
+                            BrandLogo(c.party.name, null, size = 44.dp, contentDescription = null)
+                        } else {
+                            Box(Modifier.size(44.dp).background(Color.yard.surface2, CircleShape), contentAlignment = Alignment.Center) {
+                                Text(c.party.name.take(1).uppercase(), style = YardFonts.headline, color = Color.yard.ink)
+                            }
                         }
                         Column(Modifier.weight(1f)) {
                             Text(c.party.name.ifBlank { "Unknown" }, style = if (unread) YardFonts.headline else YardFonts.body, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)

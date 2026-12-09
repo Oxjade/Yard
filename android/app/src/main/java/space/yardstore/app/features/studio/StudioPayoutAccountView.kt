@@ -90,6 +90,7 @@ import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
+import space.yardstore.app.designsystem.components.BankLogo
 import space.yardstore.app.designsystem.components.EmptyState
 import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.designsystem.components.Skeleton
@@ -261,7 +262,7 @@ private fun BankStep(model: StudioPayoutAccountModel, onChoose: (StudioPayoutBan
             ) {
                 repeat(7) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                        Skeleton(Modifier.size(40.dp), shape = SkeletonShape.Circle)
+                        Skeleton(Modifier.size(40.dp), cornerRadius = 40.dp * 0.24f)
                         Skeleton(Modifier.fillMaxWidth(if (it % 2 == 0) 0.55f else 0.4f).height(18.dp))
                     }
                 }
@@ -341,24 +342,9 @@ private fun BankRow(bank: StudioPayoutBank, selected: Boolean, onClick: () -> Un
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
-        BankMonogram(bank.name, selected, 40.dp)
+        BankLogo(bank.code, bank.name, size = 40.dp, contentDescription = null)
         Text(bank.name, style = YardFonts.body, color = Color.yard.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
-    }
-}
-
-@Composable
-private fun BankMonogram(name: String, selected: Boolean, size: Dp) {
-    Box(
-        Modifier.size(size).background(if (selected) Color.yard.acid else Color.yard.surface2, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            StudioPayoutAccountRules.monogram(name),
-            style = YardFonts.captionEmphasis.copy(fontSize = (size.value * 0.32f).sp),
-            color = if (selected) Color.yard.onAcid else Color.yard.ink2,
-            maxLines = 1,
-        )
     }
 }
 
@@ -403,7 +389,7 @@ private fun NumberStep(model: StudioPayoutAccountModel, onChangeBank: () -> Unit
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-                BankMonogram(bank.name, selected = true, 28.dp)
+                BankLogo(bank.code, bank.name, size = 28.dp, contentDescription = null)
                 Text(bank.name, style = YardFonts.bodyEmphasis, color = Color.yard.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text("Change", style = YardFonts.captionEmphasis, color = Color.yard.ink2)
             }
@@ -457,7 +443,7 @@ private fun NumberStep(model: StudioPayoutAccountModel, onChangeBank: () -> Unit
                         }
                     }
                 }
-                is PayoutLookupState.Confirmed -> ConfirmedNameCard(state.account, bank?.name, model.number)
+                is PayoutLookupState.Confirmed -> ConfirmedNameCard(state.account, bank?.name, bank?.code, model.number)
             }
         }
 
@@ -543,7 +529,7 @@ private fun AccountNumberField(value: String, onValueChange: (String) -> Unit, e
 
 /** The bank's name for the account: check seal, "ADA OBI", "GTBank •••• 6789". */
 @Composable
-private fun ConfirmedNameCard(account: StudioPayoutLookup, bankName: String?, number: String) {
+private fun ConfirmedNameCard(account: StudioPayoutLookup, bankName: String?, bankCode: String?, number: String) {
     val white = Color.yard.onPhoto
     val bank = account.bankName.ifBlank { bankName.orEmpty() }
     val last4 = account.accountLast4.ifBlank { number.takeLast(4) }
@@ -566,7 +552,10 @@ private fun ConfirmedNameCard(account: StudioPayoutLookup, bankName: String?, nu
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("NAME ON THE ACCOUNT", style = YardFonts.micro.copy(letterSpacing = 1.sp), color = white.copy(alpha = 0.55f))
             Text(account.accountName, style = YardFonts.display(26.sp), color = white, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(StudioPayoutAccountRules.accountLine(bank, last4), style = YardFonts.callout.monospacedDigits(), color = white.copy(alpha = 0.7f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                BankLogo(account.bankCode.ifBlank { bankCode.orEmpty() }, bank, size = 20.dp, contentDescription = null)
+                Text(StudioPayoutAccountRules.accountLine(bank, last4), style = YardFonts.callout.monospacedDigits(), color = white.copy(alpha = 0.7f))
+            }
         }
     }
 }
@@ -591,7 +580,7 @@ internal fun StudioPayoutAccountGroup(payouts: StudioPayouts?, canEdit: Boolean,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
             ) {
-                Skeleton(Modifier.size(40.dp), shape = SkeletonShape.Circle)
+                Skeleton(Modifier.size(40.dp), cornerRadius = 40.dp * 0.24f)
                 Skeleton(Modifier.fillMaxWidth(0.6f).height(18.dp))
             }
             account == null && canEdit -> StudioRow(
@@ -619,9 +608,7 @@ internal fun StudioPayoutAccountGroup(payouts: StudioPayouts?, canEdit: Boolean,
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                     ) {
-                        Box(Modifier.size(40.dp).background(Color.yard.surface2, CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
-                        }
+                        BankLogo(account.bankCode, account.bankName, size = 40.dp, contentDescription = null)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 StudioPayoutAccountRules.accountLine(account.bankName, account.accountLast4),

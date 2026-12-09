@@ -75,6 +75,7 @@ import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardShapes
+import space.yardstore.app.designsystem.components.BrandLogo
 import space.yardstore.app.designsystem.components.RemoteImage
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonStyle
@@ -171,6 +172,8 @@ internal fun HomeGreeting(
     initials: String,
     imageSrc: String?,
     name: String,
+    /** Set when the avatar is a brand (Studio): its logo tile instead of a person's disc. */
+    brandName: String? = null,
     detail: String? = null,
     detailStyle: HomeGreetingDetail = HomeGreetingDetail.Text,
     avatarLabel: String? = null,
@@ -179,7 +182,10 @@ internal fun HomeGreeting(
 ) {
     val on = Color.yard.onStudioAccent
     Row(verticalAlignment = Alignment.CenterVertically) {
-        HomeAvatar(
+        val avatarModifier = if (onAvatar != null) Modifier.pressableClick(pressedScale = 0.94f, onClickLabel = avatarLabel, onClick = onAvatar) else Modifier
+        if (brandName != null) {
+            BrandLogo(brandName, imageSrc, avatarModifier, size = 44.dp, initials = initials, contentDescription = null)
+        } else HomeAvatar(
             initials,
             imageSrc,
             if (onAvatar != null) Modifier.pressableClick(pressedScale = 0.94f, onClickLabel = avatarLabel, onClick = onAvatar) else Modifier,

@@ -347,6 +347,7 @@ private fun HomeHero(
             initials = brand?.mark ?: brandName.take(1).uppercase(),
             imageSrc = brand?.logoSrc,
             name = brandName,
+            brandName = brandName,
             avatarLabel = if (switches) "Switch brand" else "Me",
             onAvatar = onAvatar,
         ) {

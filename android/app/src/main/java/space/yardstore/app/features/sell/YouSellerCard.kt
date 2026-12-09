@@ -87,7 +87,7 @@ fun YouSellerCard(modifier: Modifier = Modifier) {
             title = "${state.brand.name}: in review",
             body = "Yard is reviewing ${state.brand.name}. We'll let you know. You can set up your shop in Studio meanwhile; nothing goes live until you're approved.",
             action = "Open Studio",
-            mark = { StudioBrandMark(state.brand.name, state.brand.mark, null, size = 44.dp, fill = Color.yard.acid, onFill = Color.yard.onAcid) },
+            mark = { StudioBrandMark(state.brand.name, state.brand.mark, null, size = 44.dp) },
         ) {
             haptics.click()
             studio.enter(state.brand.id)

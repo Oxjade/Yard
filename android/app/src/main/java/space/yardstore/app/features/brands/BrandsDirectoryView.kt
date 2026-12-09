@@ -93,6 +93,7 @@ import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.YardTabletPreviews
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.designsystem.components.BrandAvatar
+import space.yardstore.app.designsystem.components.logoTileShape
 import space.yardstore.app.designsystem.components.Chip
 import space.yardstore.app.designsystem.components.ChipRow
 import space.yardstore.app.designsystem.components.EmptyState
@@ -613,7 +614,7 @@ private fun BrandDirectoryCover(brand: BrandCard) {
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(Spacing.s)
-                .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.25f)), CircleShape),
+                .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.25f)), logoTileShape(44.dp)),
         )
         if (!brand.forSale) {
             Tag("Opening soon", Modifier.align(Alignment.TopStart).padding(Spacing.s), style = TagStyle.OnPhoto)

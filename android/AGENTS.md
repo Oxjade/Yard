@@ -291,7 +291,9 @@ Components (`designsystem/components/`, trailing lambda = action):
 - `MasonryGrid(products, modifier, spacing, state, contentPadding, header = { item(span = StaggeredGridItemSpan.FullLine) { … } }, footer, onLoadMore, columns) { product -> … }` and generic `MasonryGrid(items, key = { it.id }, …)` — the grid IS the lazy scroll container; `MasonryColumns(products, columns = …) { }` non-lazy for short grids inside a scrolling Column. `columns` defaults to `LocalYardWindow.current.gridColumns` (2 / 3 / 4)
 - `MasonrySkeleton(count, columns)` (defaults follow `gridColumns`), `Skeleton(modifier, cornerRadius, shape = SkeletonShape.Rounded|Circle|Capsule)`, `Modifier.shimmering()`
 - `ProductTile(product, modifier, showsBrand, showsPrice, showsSaveButton, maxPixelSize = 700)` — save heart wired to SavedStore (signed-out → Sign in sheet); navigate with `Modifier.pressableClick { router.push(Route.Product(product.slug)) }`. `ProductTileDefaults.captionHeight / clampedAspect`
-- `BrandAvatar(name, modifier, logoUrl, size = 40.dp, verified)`
+- `BrandAvatar(name, modifier, logoUrl, size = 40.dp, verified)` — `BrandLogo` plus the verified tick
+- `BrandLogo(name, logoUrl, modifier, size = 40.dp, initials, contentDescription = name)` — EVERY brand logo: rounded square (corner 24% of size), logo cropped to fill, hairline border; no logo → initials in acid on #080808. Never draw a brand's logo or initials any other way
+- `BankLogo(code, name, modifier, size = 40.dp, contentDescription = name)` — EVERY bank: bundled logo (assets/banks, MIT, `BankLogos.match`: code, exact name, short names like GTBank/UBA/OPay, normalised name), else the bank glyph on a neutral tile. `BankLogoStack(codes)` for "any bank" rows
 - `PriceText(minor, currency, modifier, compareAtMinor, style, color)`, `PriceText(money = …)`, `PriceText(product = …)`
 - `SectionHeader(title, modifier, subtitle, display, actionTitle) { action }` (has gutter padding)
 - `GlassIconButton(icon, contentDescription, modifier, size = 40.dp, tint) { }`
