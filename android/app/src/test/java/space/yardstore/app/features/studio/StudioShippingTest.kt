@@ -22,11 +22,10 @@ class StudioShippingTest {
 
     // region Courier pickup
 
-    @Test fun nameRuleMatchesPickupNameRe() {
-        for (ok in listOf("Ada Okafor", "  Ada Okafor  ", "Jean-Luc O'Neil", "Chiamaka N. Eze", "Zoë Ångström", "Ada Okafor", "李 小龙", "Ada  Okafor"))
-            assertTrue(ok, CourierPickupRules.isValidName(ok))
-        for (bad in listOf("Ada", "", "Kachi Studio 2", "Ada_Okafor", "Ada Okafor!", "'Ada Okafor", "Ada -", "Ada & Co"))
-            assertFalse(bad, CourierPickupRules.isValidName(bad))
+    @Test fun contactNameIsOptionalFreeText() {
+        // The server cleans the name for the courier and fills an empty one from the owner / brand.
+        for (name in listOf("Ada Okafor", "Ada", "", "   ", "Kachi Studio 2", "Ada & Co", "Ada Okafor!", "'Ada", "李 小龙"))
+            assertNull(name, CourierPickupRules.validate(good.copy(contactName = name))["contactName"])
     }
 
     @Test fun kgAndGrams() {
@@ -49,14 +48,13 @@ class StudioShippingTest {
     @Test fun validateMirrorsTheWebsite() {
         assertTrue(CourierPickupRules.validate(good).isEmpty())
         val e = CourierPickupRules.validate(CourierDraft(contactName = "Kachi", phone = "12", email = "nope", address = "12", city = " ", weight = "0", length = "0", width = "25", height = "301"))
-        assertEquals(CourierPickupRules.NAME_ERROR, e["contactName"])
+        assertNull(e["contactName"])
         assertEquals("Enter a phone number the courier can call.", e["phone"])
         assertEquals("Enter an email address.", e["email"])
         assertEquals("Add the street address.", e["address"])
         assertEquals("Add the city.", e["city"])
         assertEquals("Use a weight from 0.01 to 70 kg.", e["parcelWeightGrams"])
         assertEquals("Use whole centimetres from 1 to 300.", e["dims"])
-        assertEquals("Add a contact name.", CourierPickupRules.validate(good.copy(contactName = " "))["contactName"])
         assertEquals("Use a weight from 0.01 to 70 kg.", CourierPickupRules.validate(good.copy(weight = "70.5"))["parcelWeightGrams"])
     }
 
@@ -71,7 +69,9 @@ class StudioShippingTest {
         assertEquals("Lagos", withState["state"]!!.jsonPrimitive.content)
         assertTrue("lat" in withState && "lng" in withState)
         assertFalse("lat" in CourierPickupRules.body(good.copy(lat = 6.5))!!)
-        assertNull(CourierPickupRules.body(good.copy(contactName = "Kachi Studio 1")))
+        // Any name, or none: sent as typed (trimmed), "" when empty.
+        assertEquals("Kachi Studio 1", CourierPickupRules.body(good.copy(contactName = "Kachi Studio 1"))!!["contactName"]!!.jsonPrimitive.content)
+        assertEquals("", CourierPickupRules.body(good.copy(contactName = "  "))!!["contactName"]!!.jsonPrimitive.content)
     }
 
     @Test fun serverFieldErrorsLandOnTheirFields() {
@@ -146,8 +146,9 @@ class StudioShippingTest {
         assertEquals(CourierPickupStatus.Verified, CourierPickupRules.status(d))
         assertEquals("Couriers collect from 12 Bode Thomas St, Lagos." to true, CourierPickupRules.statusLine(d))
         assertEquals("Save and verify pickup address", CourierPickupRules.saveTitle(d))
-        assertEquals("Pickup address verified with Shipbubble" to true, CourierPickupRules.savedMessage(d))
-        assertEquals("Pickup address saved, not verified yet. Try again shortly." to false, CourierPickupRules.savedMessage(d.copy(notice = "Try again shortly.")))
+        assertEquals("Pickup address verified with Shipbubble" to CourierPickupRules.SaveTone.Success, CourierPickupRules.savedMessage(d))
+        // A refused address is saved with a notice: not an error.
+        assertEquals("Pickup address saved, not verified yet" to CourierPickupRules.SaveTone.Notice, CourierPickupRules.savedMessage(d.copy(notice = "Saved. Shipbubble couldn't confirm this address yet.")))
     }
 
     // endregion

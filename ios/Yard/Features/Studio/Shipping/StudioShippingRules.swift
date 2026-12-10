@@ -1,8 +1,7 @@
 import Foundation
 
 // The pure rules behind Studio › Shipping (unit-tested), mirroring the website:
-//  - courier pickup: `courier-pickup.tsx` (draft, toBody, the location fill) and the contract's
-//    PICKUP_NAME_RE;
+//  - courier pickup: `courier-pickup.tsx` (draft, toBody, the location fill);
 //  - the readiness banner: `courier-ready-banner.tsx`;
 //  - the shipping profile: `model.ts` (fromDto, validate, toBody), with every part this app doesn't
 //    edit sent back as it came.
@@ -74,18 +73,10 @@ struct StudioCourierDraft: Equatable, Sendable {
 }
 
 enum StudioCourierRules {
-    /// The contract's PICKUP_NAME_RE: a first and last name, letters (any script), apostrophes,
-    /// hyphens and dots, at least two words.
-    static let namePattern = "^\\p{L}[\\p{L}'’.-]*(?:\\s+\\p{L}[\\p{L}'’.-]*)+$"
-    static let nameError = "Enter the contact's first and last name, letters only (e.g. Ada Okafor). Not the shop's name."
-    static let nameHint = "A person's first and last name, e.g. Ada Okafor. Put the shop or building in the address."
+    /// The contact name is optional free text: empty means the server uses the brand owner's name,
+    /// then the brand's (it cleans the name for the courier itself).
+    static let nameHint = "Who the rider asks for. Leave empty to use your name."
     static let emailHint = "Leave empty to use the brand's account email."
-
-    static func isPersonName(_ raw: String) -> Bool {
-        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return false }
-        return s.range(of: namePattern, options: .regularExpression) != nil
-    }
 
     static func isPhone(_ raw: String) -> Bool {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^\\+?[0-9 ()-]{6,24}$", options: .regularExpression) != nil
@@ -124,11 +115,6 @@ enum StudioCourierRules {
     static func body(_ d: StudioCourierDraft) -> (body: StudioCourierBody?, errors: [String: String]) {
         var errors: [String: String] = [:]
         let name = d.contactName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty {
-            errors["contactName"] = "Add a contact name."
-        } else if !isPersonName(name) {
-            errors["contactName"] = nameError
-        }
         if !isPhone(d.phone) { errors["phone"] = "Enter a phone number the courier can call." }
         let email = d.email.trimmingCharacters(in: .whitespacesAndNewlines)
         if !email.isEmpty && !isEmail(email) { errors["email"] = "Enter an email address." }

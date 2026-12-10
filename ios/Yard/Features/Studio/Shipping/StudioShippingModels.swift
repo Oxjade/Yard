@@ -390,7 +390,7 @@ struct StudioCourierSettings: Decodable, Equatable, Sendable {
 }
 
 /// `courierSettingsBody` (strict on the server: only these keys). `state`, `lat` and `lng` are left
-/// out when nil; `email` is "" to use the brand's account email.
+/// out when nil; `contactName` is "" to use the brand owner's name, `email` "" the brand's account email.
 struct StudioCourierBody: Encodable, Equatable, Sendable {
     let contactName: String
     let phone: String

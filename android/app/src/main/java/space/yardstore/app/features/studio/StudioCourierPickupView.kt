@@ -154,7 +154,7 @@ class StudioCourierPickupModel(
     }
 
     /** Saves; null on success with the toast line, else the error sentence. */
-    suspend fun save(): Pair<String, Boolean>? {
+    suspend fun save(): Pair<String, CourierPickupRules.SaveTone>? {
         if (!canManage || saving) return null
         errors = CourierPickupRules.validate(draft)
         val body = CourierPickupRules.body(draft) ?: return null
@@ -172,7 +172,7 @@ class StudioCourierPickupModel(
             val api = if (e is APIError) e else APIError.network(e)
             val f = CourierPickupRules.fieldErrors(api.fields)
             if (f.isNotEmpty()) errors = f
-            APIError.messageFor(api) to false
+            APIError.messageFor(api) to CourierPickupRules.SaveTone.Error
         } finally {
             saving = false
         }
@@ -225,8 +225,11 @@ internal fun StudioCourierPickupScreen(model: StudioCourierPickupModel) {
                                     if (model.errors.isNotEmpty()) haptics.reject()
                                     return@launch
                                 }
-                                if (r.second) haptics.success() else haptics.reject()
-                                toast.show(r.first, if (r.second) Toast.Style.Success else Toast.Style.Error, durationMillis = if (r.second) 2600 else 5000)
+                                when (r.second) {
+                                    CourierPickupRules.SaveTone.Success -> { haptics.success(); toast.show(r.first, Toast.Style.Success, durationMillis = 2600) }
+                                    CourierPickupRules.SaveTone.Notice -> toast.show(r.first, Toast.Style.Info, durationMillis = 4000)
+                                    CourierPickupRules.SaveTone.Error -> { haptics.reject(); toast.show(r.first, Toast.Style.Error, durationMillis = 5000) }
+                                }
                             }
                         }
                     }
@@ -268,7 +271,7 @@ private fun CourierPickupHeader(d: StudioCourierSettings, notice: String?) {
             }
         }
         CourierPickupRules.statusLine(d)?.let { (line, ok) -> StatusLine(line, ok) }
-        if (notice != null) StatusLine("Saved, not verified yet. $notice", ok = false)
+        if (notice != null) StatusLine(notice, ok = false)
     }
 }
 
@@ -316,7 +319,7 @@ private fun CourierPickupFields(model: StudioCourierPickupModel, d: StudioCourie
     val e = model.errors
     val ro = !model.canManage || model.saving
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
-        ShippingFieldBlock("Contact name", hint = CourierPickupRules.NAME_HINT, error = e["contactName"]) {
+        ShippingFieldBlock("Contact name", optional = true, hint = CourierPickupRules.NAME_HINT, error = e["contactName"]) {
             StudioTextField(draft.contactName, { v -> model.edit { it.copy(contactName = v.take(120)) } }, "Ada Okafor", label = "Contact name", error = if (e["contactName"] != null) "" else null, capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next, readOnly = ro)
         }
         ShippingFieldBlock("Phone", hint = "The courier calls this number on pickup day.", error = e["phone"]) {

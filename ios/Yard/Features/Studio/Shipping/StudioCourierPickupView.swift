@@ -195,7 +195,7 @@ struct StudioCourierPickupForm: View {
 
     private var contactFields: some View {
         section("Contact") {
-            CheckoutTextField(label: "Contact name", text: text(\.contactName), error: errors["contactName"], hint: StudioCourierRules.nameHint, contentType: .name, capitalization: .words)
+            CheckoutTextField(label: "Contact name", text: text(\.contactName), error: errors["contactName"], hint: StudioCourierRules.nameHint, optional: true, contentType: .name, capitalization: .words)
             CheckoutTextField(label: "Phone", text: text(\.phone), error: errors["phone"], hint: "The courier calls this number on pickup day.", contentType: .telephoneNumber, keyboard: .phonePad, capitalization: .never)
             CheckoutTextField(label: "Email", text: text(\.email), error: errors["email"], hint: StudioCourierRules.emailHint, optional: true, contentType: .emailAddress, keyboard: .emailAddress, capitalization: .never)
         }

@@ -17,19 +17,20 @@ private func encodedObject<T: Encodable>(_ value: T) throws -> [String: Any] {
 // MARK: - Courier pickup
 
 final class StudioCourierRulesTests: XCTestCase {
-    func testPickupNameIsAPersonsFirstAndLastName() {
-        XCTAssertTrue(StudioCourierRules.isPersonName("Ada Okafor"))
-        XCTAssertTrue(StudioCourierRules.isPersonName("  Ada   Okafor  "), "trimmed, any spaces between")
-        XCTAssertTrue(StudioCourierRules.isPersonName("Ngozi O'Neil-Ade"))
-        XCTAssertTrue(StudioCourierRules.isPersonName("Chukwuemeka A. Obi"))
-        XCTAssertTrue(StudioCourierRules.isPersonName("Zoë Ågren"), "letters in any script")
-        XCTAssertTrue(StudioCourierRules.isPersonName("Ada O’Brien"), "curly apostrophe")
-        XCTAssertFalse(StudioCourierRules.isPersonName("Ada"), "one word")
-        XCTAssertFalse(StudioCourierRules.isPersonName(""))
-        XCTAssertFalse(StudioCourierRules.isPersonName("   "))
-        XCTAssertFalse(StudioCourierRules.isPersonName("Kachi Studio 2"), "digits")
-        XCTAssertFalse(StudioCourierRules.isPersonName("Ada & Co"))
-        XCTAssertFalse(StudioCourierRules.isPersonName("-Ada Obi"), "starts with a letter")
+    func testContactNameIsOptionalFreeText() throws {
+        // The server cleans the name for the courier and fills an empty one from the owner / brand.
+        for name in ["Ada Okafor", "Ada", "", "   ", "Kachi Studio 2", "Ada & Co", "-Ada Obi!", "李 小龙"] {
+            var d = valid
+            d.contactName = name
+            let built = StudioCourierRules.body(d)
+            XCTAssertNil(built.errors["contactName"], "accepts \(name.debugDescription)")
+            let body = try XCTUnwrap(built.body, "builds a body for \(name.debugDescription)")
+            XCTAssertEqual(body.contactName, name.trimmingCharacters(in: .whitespacesAndNewlines), "sent trimmed, \"\" when empty")
+        }
+        var empty = valid
+        empty.contactName = ""
+        let json = try encodedObject(try XCTUnwrap(StudioCourierRules.body(empty).body))
+        XCTAssertEqual(json["contactName"] as? String, "", "empty name: the server uses the owner's name")
     }
 
     func testPhoneAndEmail() {
@@ -121,15 +122,13 @@ final class StudioCourierRulesTests: XCTestCase {
         d.length = "0"
         let built = StudioCourierRules.body(d)
         XCTAssertNil(built.body)
-        XCTAssertEqual(built.errors["contactName"], StudioCourierRules.nameError)
+        XCTAssertNil(built.errors["contactName"], "any name is fine")
         XCTAssertEqual(built.errors["phone"], "Enter a phone number the courier can call.")
         XCTAssertEqual(built.errors["email"], "Enter an email address.")
         XCTAssertEqual(built.errors["address"], "Add the street address.")
         XCTAssertEqual(built.errors["city"], "Add the city.")
         XCTAssertEqual(built.errors["parcelWeightGrams"], "Use a weight from 0.01 to 70 kg.")
         XCTAssertEqual(built.errors["dims"], "Use whole centimetres from 1 to 300.")
-        d.contactName = ""
-        XCTAssertEqual(StudioCourierRules.body(d).errors["contactName"], "Add a contact name.")
         var dims = valid
         dims.height = "301"
         XCTAssertEqual(StudioCourierRules.body(dims).errors["dims"], "Use whole centimetres from 1 to 300.")

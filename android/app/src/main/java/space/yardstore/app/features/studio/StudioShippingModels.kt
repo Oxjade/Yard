@@ -100,24 +100,14 @@ data class CourierDraft(
 enum class CourierPickupStatus(val label: String) { CityPoint("Yard's point"), Verified("Verified"), NotVerified("Not verified"), NotSet("Not set") }
 
 object CourierPickupRules {
-    /**
-     * PICKUP_NAME_RE: a person's first and last name, letters (any script), spaces, apostrophes,
-     * hyphens and dots; at least two words. JavaScript's `\s` under the `u` flag is every Unicode
-     * space, so the space class is spelled out (Android's `\s` is ASCII only).
-     */
-    private const val SPACE = "[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]"
-    val NAME_RE = Regex("^\\p{L}[\\p{L}'’.-]*(?:$SPACE+\\p{L}[\\p{L}'’.-]*)+$")
-    const val NAME_ERROR = "Enter the contact's first and last name, letters only (e.g. Ada Okafor). Not the shop's name."
-    const val NAME_HINT = "A person's first and last name, e.g. Ada Okafor. Put the shop or building in the address."
+    /** The contact name is optional and free text: empty means the server uses the brand owner's name, then the brand's. */
+    const val NAME_HINT = "Who the rider asks for. Leave empty to use your name."
     const val EMAIL_HINT = "Leave empty to use the brand's account email."
     private val PHONE_RE = Regex("^\\+?[0-9 ()-]{6,24}$")
     private val EMAIL_RE = Regex("^\\S+@\\S+\\.\\S+$")
 
     /** The readiness states a pickup address fixes (the banner's FIXABLE). */
     val FIXABLE = setOf("no_pickup", "unverified", "no_profile")
-
-    /** A trimmed contact name passes PICKUP_NAME_RE. */
-    fun isValidName(name: String): Boolean = NAME_RE.matches(name.trim())
 
     /** The saved values as the form starts. On Yard's city point the brand starts from empty fields (the parcel stays). */
     fun toDraft(d: StudioCourierSettings?): CourierDraft {
@@ -166,8 +156,6 @@ object CourierPickupRules {
     /** The client-side checks (website `toBody`): field key → sentence. `dims` covers the three box fields. */
     fun validate(d: CourierDraft): Map<String, String> {
         val e = LinkedHashMap<String, String>()
-        val name = d.contactName.trim()
-        if (name.isEmpty()) e["contactName"] = "Add a contact name." else if (!NAME_RE.matches(name)) e["contactName"] = NAME_ERROR
         if (!PHONE_RE.matches(d.phone.trim())) e["phone"] = "Enter a phone number the courier can call."
         if (d.email.isNotBlank() && !EMAIL_RE.matches(d.email.trim())) e["email"] = "Enter an email address."
         if (d.address.trim().length < 5) e["address"] = "Add the street address."
@@ -181,7 +169,7 @@ object CourierPickupRules {
 
     /**
      * PUT /api/studio/shipping/courier (`courierSettingsBody`, strict): `state` only when typed,
-     * `email` "" means the brand's account email, `lat`/`lng` both or neither. Null when [validate] fails.
+     * `contactName` "" means the brand owner's name, `email` "" the brand's account email, `lat`/`lng` both or neither. Null when [validate] fails.
      */
     fun body(d: CourierDraft): JsonObject? {
         if (validate(d).isNotEmpty()) return null
@@ -283,12 +271,18 @@ object CourierPickupRules {
 
     fun saveTitle(d: StudioCourierSettings): String = if (d.available) "Save and verify pickup address" else "Save pickup address"
 
-    /** The toast after a save (website: warning with the notice, else verified / saved). */
-    fun savedMessage(r: StudioCourierSettings): Pair<String, Boolean> = when {
-        !r.notice.isNullOrBlank() -> "Pickup address saved, not verified yet. ${r.notice}" to false
-        r.settings?.verified == true -> "Pickup address verified with ${r.provider?.label ?: "the courier service"}" to true
-        else -> "Pickup address saved" to true
+    /**
+     * The toast after a save: [SaveTone.Notice] when the server saved it but couldn't confirm the
+     * address yet (its `notice`, shown in full under the header), else verified / saved.
+     */
+    fun savedMessage(r: StudioCourierSettings): Pair<String, SaveTone> = when {
+        !r.notice.isNullOrBlank() -> "Pickup address saved, not verified yet" to SaveTone.Notice
+        r.settings?.verified == true -> "Pickup address verified with ${r.provider?.label ?: "the courier service"}" to SaveTone.Success
+        else -> "Pickup address saved" to SaveTone.Success
     }
+
+    /** How a save's toast reads: done, saved with something to know (not an error), or failed. */
+    enum class SaveTone { Success, Notice, Error }
 
     /** "Couriers collect in Nigeria." */
     fun countryHint(d: StudioCourierSettings): String =
