@@ -153,9 +153,9 @@ if (!CHILD) {
       assert.equal(r.perm.outside, 403, "ships from outside the courier area")
     })
 
-    it("a refused address is a field error and the link keeps working", () => {
-      assert.equal(r.save.refused.status, 400)
-      assert.equal(r.save.refused.addressError, true)
+    it("a refused address is saved (not verified) with a note, and the link keeps working", () => {
+      assert.equal(r.save.refused.status, 200)
+      assert.equal(r.save.refused.addressError, true, "the note names the address")
       assert.equal(r.save.refused.stillLive, true)
       assert.equal(r.save.refused.savedUnverified, true, "saved first (not verified), then the field error")
     })
@@ -351,7 +351,8 @@ async function flow(): Promise<FlowResult> {
   // The save: refused first, then verified.
   let refused = { status: 0, addressError: false, stillLive: false, savedUnverified: false }
   try {
-    await savePickupByLink({ token: t2, ...body, address: "Somewhere nowhere road" }, null)
+    const r = await savePickupByLink({ token: t2, ...body, address: "Somewhere nowhere road" }, null)
+    refused = { status: 200, addressError: /confirm this address/.test(r.notice ?? ""), stillLive: false, savedUnverified: false }
   } catch (e) {
     if (e instanceof HttpError) refused = { status: e.status, addressError: !!e.fields?.address, stillLive: false, savedUnverified: false }
   }

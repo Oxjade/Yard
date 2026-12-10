@@ -89,7 +89,7 @@ if (!CHILD) {
       assert.deepEqual(r.bulk.skipped, { no_point: 2 })
       assert.equal(r.bulk.emailed, 3)
       assert.equal(r.bulk.noEmail, 0)
-      assert.deepEqual(r.after.b_cp_owned, { status: "city_default", source: "city_default", label: "Using Lagos pickup point", address: "12 Test Office Road, Lagos" })
+      assert.deepEqual(r.after.b_cp_owned, { status: "city_default", source: "city_default", label: "Using Lagos pickup point", address: "12 Test Office Road, Lagos, Nigeria" })
       assert.equal(r.after.b_cp_found.status, "city_default")
       assert.equal(r.after.b_cp_kano.status, "no_pickup")
     })
@@ -122,7 +122,7 @@ if (!CHILD) {
 
     it("booking from a city point needs the brand to confirm its address; its own address books as before", () => {
       assert.equal(r.booking.refused, 409)
-      assert.match(r.booking.refusedMessage, /collects this parcel from Yard's Lagos pickup point \(12 Test Office Road, Lagos\), not from you/)
+      assert.match(r.booking.refusedMessage, /collects this parcel from Yard's Lagos pickup point \(12 Test Office Road, Lagos, Nigeria\), not from you/)
       assert.equal(r.booking.confirmed, 404, "past the guard (the order doesn't exist)")
       assert.equal(r.booking.ownAddress, 404, "a brand's own address isn't asked")
       assert.equal(r.booking.pickupFrom, "Lagos")
@@ -134,7 +134,7 @@ if (!CHILD) {
 
     it("editing a point moves the brands still on it; removing it is refused while used", () => {
       assert.equal(r.edit.moved, 1)
-      assert.equal(r.edit.foundingAddress, "14 Test Office Road, Lagos")
+      assert.equal(r.edit.foundingAddress, "14 Test Office Road, Lagos, Nigeria")
       assert.equal(r.remove.used, 409)
       assert.equal(r.remove.unused, 200)
     })

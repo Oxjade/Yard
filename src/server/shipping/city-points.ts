@@ -198,13 +198,14 @@ export async function saveCityPoint(actor: AdminActor, id: string | null, body: 
   if (clash && clash.id !== id) throw badRequest({ city: `${clash.city} already has a pickup point. Edit that one instead.` })
 
   const provider = getCourier()
-  const { verified, unverifiedReason } = await validatePickupAddress(provider, body, { cityPoint: citySlug })
+  const contactName = body.contactName?.trim() || `Yard ${body.city.trim()} desk`
+  const { verified, unverifiedReason } = await validatePickupAddress(provider, { ...body, contactName }, { cityPoint: citySlug })
   const now = new Date()
   const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : body.lat !== undefined && body.lng !== undefined ? { lat: body.lat, lng: body.lng } : null
   const values = {
     citySlug,
     city: body.city.trim(),
-    contactName: body.contactName,
+    contactName,
     phone: body.phone,
     email: body.email?.trim() || YARD_CONTACT_EMAIL,
     address: body.address,

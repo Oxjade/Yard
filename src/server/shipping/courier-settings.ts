@@ -6,9 +6,10 @@ import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
 import { db } from "../db"
 import { courierCityPoints, courierSettings } from "../db/schema/courier"
-import { brandInvites, brandMembers } from "../db/schema"
+import { brandInvites, brandMembers, brands } from "../db/schema"
 import { users } from "../db/schema/people"
 import { forwardGeocode } from "../geo/forward"
+import { courierAddressLine } from "./address-line"
 import { BRAND_LEAD_ROLES } from "../orders/brand-email"
 import { badRequest } from "../http/errors"
 import { courierBlocker, invalidateCourierSettings, noteCourierFailure } from "./courier-quote"
@@ -114,10 +115,10 @@ export async function courierSettingsDtoFor(brandId: string): Promise<CourierSet
 export function refusalFields(label: string, message: string): Record<string, string> {
   const m = message.replace(/\.$/, "").slice(0, 160)
   const low = m.toLowerCase()
-  if (/full name|\bname\b/.test(low)) return { contactName: `${label} needs the contact's first and last name, letters only (e.g. Ada Okafor). Not the shop's name.` }
+  if (/full name|\bname\b/.test(low)) return { contactName: `${label} couldn't use this contact name (${m}). Try the name of the person the rider should ask for.` }
   if (/phone/.test(low)) return { phone: `${label} couldn't use this phone number (${m}). Use a Nigerian mobile number, e.g. 0803 123 4567.` }
   if (/e-?mail/.test(low)) return { email: `${label} couldn't use this email (${m}).` }
-  return { address: `${label} couldn't verify this address (${m}). Check the street, area and city.` }
+  return { address: `${label} couldn't confirm this address yet (${m}). Adding the area or a landmark usually fixes it.` }
 }
 
 /** Last resort for the courier's required email: Yard's own support address. */
@@ -129,19 +130,26 @@ export const YARD_CONTACT_EMAIL = "support@yardstore.space"
  * else Yard's support address.
  */
 export async function brandContactEmail(brandId: string): Promise<string> {
+  return (await brandContact(brandId)).email
+}
+
+/** The same lookup for both: the email above, and the name (the owner's, then the brand's). */
+export async function brandContact(brandId: string): Promise<{ email: string; name: string }> {
   const d = await db()
+  const [brandRow] = await d.select({ name: brands.name }).from(brands).where(eq(brands.id, brandId)).limit(1)
   const [lead] = await d
-    .select({ email: users.email })
+    .select({ email: users.email, name: users.name })
     .from(brandMembers)
     .innerJoin(users, eq(users.id, brandMembers.userId))
     .where(and(eq(brandMembers.brandId, brandId), eq(brandMembers.status, "active"), inArray(brandMembers.role, [...BRAND_LEAD_ROLES]), isNotNull(users.email)))
     .orderBy(desc(sql`${brandMembers.role} = 'owner'`))
     .limit(1)
-  if (lead?.email) return lead.email
+  const name = lead?.name?.trim() || brandRow?.name || "Yard"
+  if (lead?.email) return { email: lead.email, name }
   const [claim] = await d.select({ email: brandInvites.email }).from(brandInvites).where(and(eq(brandInvites.brandId, brandId), eq(brandInvites.kind, "founding_claim"))).limit(1)
-  if (claim?.email) return claim.email
+  if (claim?.email) return { email: claim.email, name }
   const [saved] = await d.select({ email: courierSettings.email }).from(courierSettings).where(eq(courierSettings.brandId, brandId)).limit(1)
-  return saved?.email || YARD_CONTACT_EMAIL
+  return { email: saved?.email || YARD_CONTACT_EMAIL, name }
 }
 
 export type ValidatedPickup = { code: string; formatted: string | null; lat: number | null; lng: number | null }
@@ -154,8 +162,8 @@ export type ValidatedPickup = { code: string; formatted: string | null; lat: num
  */
 export type PickupCheck = { verified: ValidatedPickup | null; unverifiedReason: string | null; refusal: Record<string, string> | null; point: { lat: number; lng: number } | null }
 
-export async function validatePickupAddress(p: CourierProvider | null, body: Pick<CourierSettingsBody, "contactName" | "email" | "phone" | "address" | "city" | "state" | "country" | "lat" | "lng">, failureContext: Record<string, unknown>, opts: { keepRefusal?: boolean } = {}): Promise<PickupCheck> {
-  const line = [body.address, body.city, body.state].map((x) => x?.trim()).filter(Boolean).join(", ")
+export async function validatePickupAddress(p: CourierProvider | null, body: Pick<CourierSettingsBody, "email" | "phone" | "address" | "city" | "state" | "country" | "lat" | "lng"> & { contactName: string }, failureContext: Record<string, unknown>, opts: { keepRefusal?: boolean } = {}): Promise<PickupCheck> {
+  const line = courierAddressLine(body)
   // The device location when the person used it; else the address looked up on the map first
   // (geo/forward.ts), only when it found the place itself and not just the city.
   let point = body.lat != null && body.lng != null ? { lat: body.lat, lng: body.lng } : null
@@ -185,7 +193,9 @@ export async function validatePickupAddress(p: CourierProvider | null, body: Pic
  */
 export async function savePickupFor(brand: { id: string; name: string }, input: CourierSettingsBody, ipHash: string | null, by: PickupSaver): Promise<{ notice: string | null; verified: boolean }> {
   // Email is optional on the form: the brand's account email (its owner's) is used when it's left empty.
-  const body = { ...input, email: input.email?.trim() || (await brandContactEmail(brand.id)) }
+  // Contact name and email are optional on the form: the brand's own (its owner's) fill the gaps.
+  const fill = !input.email?.trim() || !input.contactName?.trim() ? await brandContact(brand.id) : null
+  const body = { ...input, email: input.email?.trim() || fill!.email, contactName: input.contactName?.trim() || fill!.name }
   const cfg = courierConfig()
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
@@ -238,6 +248,8 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
     ipHash,
     meta: { provider: verified ? p!.id : null, verified: !!verified, ...(refusal ? { refused: Object.keys(refusal) } : {}), mapped: !!found && body.lat === undefined, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
   })
-  if (refusal) throw badRequest(Object.fromEntries(Object.entries(refusal).map(([k, v]) => [k, `${v} Your address is saved but not verified: fix this and save again.`])))
+  // A refusal isn't an error for the person saving: the address is saved, and a note says what the
+  // courier service wanted. Couriers start once it verifies (a later save, or Yard from Admin).
+  if (refusal) return { notice: `Saved. ${Object.values(refusal)[0]} Couriers start once it's confirmed.`, verified: false }
   return { notice: unverifiedReason, verified: !!verified }
 }

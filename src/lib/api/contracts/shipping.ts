@@ -450,16 +450,10 @@ export const shippingRealtimeEvents = {
 
 /** PUT /api/studio/shipping/courier: where couriers collect from, and the default parcel. */
 /** A person's first and last name: letters (any script), spaces, apostrophes, hyphens and dots; at least two words. */
-export const PICKUP_NAME_RE = /^\p{L}[\p{L}'’.-]*(?:\s+\p{L}[\p{L}'’.-]*)+$/u
-export const PICKUP_NAME_ERROR = "Enter the contact's first and last name, letters only (e.g. Ada Okafor). Not the shop's name."
 /** Who the courier calls and where it collects: shared by Studio's save and the brand's location link. */
 const pickupAddressFields = {
-    /** Couriers (Shipbubble) want a first and last name, letters only. */
-    contactName: safeLine()
-      .trim()
-      .min(1, { error: "Add a contact name." })
-      .max(120)
-      .regex(PICKUP_NAME_RE, { error: PICKUP_NAME_ERROR }),
+    /** Who the rider asks for. Optional: left empty, the brand owner's name (then the brand's) is used. Any text: the server cleans it into the full name couriers want (shipbubble-core courierName). */
+    contactName: z.union([z.literal(""), safeLine().trim().max(120)]).optional(),
     phone: safeLine()
       .trim()
       .regex(/^\+?[0-9 ()-]{6,24}$/, { error: "Enter a phone number the courier can call." }),

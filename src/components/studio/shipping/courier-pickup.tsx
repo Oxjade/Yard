@@ -9,7 +9,7 @@ import { Field, control, inputClass } from "@/components/studio/catalog/fields"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { countries, type CountryCode } from "@/config/markets"
-import { PICKUP_NAME_ERROR, PICKUP_NAME_RE, type CourierSettingsBody, type CourierSettingsDto } from "@/lib/api/contracts/shipping"
+import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contracts/shipping"
 import { errorMessage, fieldErrors } from "@/lib/api/errors"
 import { getCourierSettings, saveCourierSettings, STUDIO_COURIER_KEY } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
@@ -58,8 +58,6 @@ const toDraft = (d: CourierSettingsDto | undefined): Draft => {
 
 function toBody(d: Draft): { body: CourierSettingsBody | null; errors: Record<string, string> } {
   const errors: Record<string, string> = {}
-  if (!d.contactName.trim()) errors.contactName = "Add a contact name."
-  else if (!PICKUP_NAME_RE.test(d.contactName.trim())) errors.contactName = PICKUP_NAME_ERROR
   if (!/^\+?[0-9 ()-]{6,24}$/.test(d.phone.trim())) errors.phone = "Enter a phone number the courier can call."
   if (d.email.trim() && !/^\S+@\S+\.\S+$/.test(d.email.trim())) errors.email = "Enter an email address."
   if (d.address.trim().length < 5) errors.address = "Add the street address."
@@ -245,7 +243,7 @@ export function CourierPickupForm({
         </p>
       ) : null}
       <fieldset disabled={disabled} className="grid gap-4 md:grid-cols-2" onKeyDown={onKey}>
-        <Field id="cp-contactName" label="Contact name" error={errors.contactName} hint="A person's first and last name, e.g. Ada Okafor. Put the shop or building in the address.">
+        <Field id="cp-contactName" label="Contact name" optional error={errors.contactName} hint="Who the rider asks for. Leave empty to use your name.">
           <Input {...control("cp-contactName", errors.contactName)} value={draft.contactName} onChange={(e) => set({ contactName: e.target.value })} maxLength={120} autoComplete="name" className={inputClass} />
         </Field>
         <Field id="cp-phone" label="Phone" error={errors.phone} hint="The courier calls this number on pickup day.">

@@ -111,6 +111,13 @@ export function gazetteerAddress(lat: number, lng: number): ReverseAddress | nul
   return { line1: hood, city: city.name, region: GAZETTEER_REGION[city.slug] ?? null, postcode: null, country: city.country, approximate: true }
 }
 
+/** The state a known city is in ("Lagos" → "Lagos", "Port Harcourt" → "Rivers"), or null. */
+export function stateForCity(city: string, country: string): string | null {
+  const slug = city.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
+  const c = cities.find((x) => x.country === country && (x.slug === slug || x.name.toLowerCase() === city.trim().toLowerCase()))
+  return c ? (GAZETTEER_REGION[c.slug] ?? null) : null
+}
+
 /** Every gazetteer city has a state above: a test checks new cities get one. */
 export const gazetteerCitiesWithoutRegion = () => cities.filter((c) => c.country === "NG" && !GAZETTEER_REGION[c.slug]).map((c) => c.slug)
 

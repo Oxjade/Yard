@@ -1,5 +1,6 @@
 import "server-only"
 import { forwardGeocode } from "../geo/forward"
+import { courierAddressLine } from "./address-line"
 import { and, desc, eq, gt, inArray, lt } from "drizzle-orm"
 import type { CurrencyCode } from "@/config/markets"
 import { courierReadiness, type CourierReadiness } from "@/lib/courier-readiness"
@@ -196,7 +197,7 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
 }
 
 /** The receiver as the provider takes it. */
-export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name, email: a.email, phone: a.phone, address: oneLineAddress(a), city: a.city, state: a.region, country: a.country, ...(a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : {}) })
+export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name, email: a.email, phone: a.phone, address: courierAddressLine({ address: a.line1, city: a.city, state: a.region, postcode: a.postcode, country: a.country }), city: a.city, state: a.region, country: a.country, ...(a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : {}) })
 
 /**
  * The receiver with a point: the shopper's device location when they used it, else their address
@@ -205,7 +206,7 @@ export const receiverOf = (a: ShopperAddress): CourierAddress => ({ name: a.name
  */
 export async function mappedReceiver(a: ShopperAddress): Promise<CourierAddress> {
   if (a.lat != null && a.lng != null) return receiverOf(a)
-  const found = await forwardGeocode(oneLineAddress(a), a.country, { maxWaitMs: 2_500 })
+  const found = await forwardGeocode(courierAddressLine({ address: a.line1, city: a.city, state: a.region, postcode: a.postcode, country: a.country }), a.country, { maxWaitMs: 2_500 })
   return found?.precise ? receiverOf({ ...a, lat: found.lat, lng: found.lng }) : receiverOf(a)
 }
 

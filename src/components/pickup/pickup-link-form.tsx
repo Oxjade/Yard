@@ -40,7 +40,6 @@ function check(d: Draft) {
   const errors: Record<string, string> = {}
   if (d.address.trim().length < 5) errors.address = "Add the street address, or tap “Use my current location”."
   if (!d.city.trim()) errors.city = "Add the city."
-  if (!d.contactName.trim()) errors.contactName = "Add who the rider asks for."
   if (!/^\+?[0-9 ()-]{6,24}$/.test(d.phone.trim())) errors.phone = "Enter a phone number the rider can call."
   if (!/^\S+@\S+\.\S+$/.test(d.email.trim())) errors.email = "Enter an email address."
   return errors
@@ -166,7 +165,7 @@ function PickupForm({ token, view, onDone, onRefused }: { token: string; view: O
 
         <fieldset disabled={saving} className="grid gap-4 border-t border-line-soft pt-5">
           <legend className="sr-only">Who the rider asks for</legend>
-          <Field id="pk-contactName" label="Who the rider asks for" error={errors.contactName}>
+          <Field id="pk-contactName" label="Who the rider asks for" optional error={errors.contactName}>
             <Input {...control("pk-contactName", errors.contactName)} value={draft.contactName} onChange={(e) => set({ contactName: e.target.value })} maxLength={120} autoComplete="name" className={inputClass} />
           </Field>
           <Field id="pk-phone" label="Phone" error={errors.phone} hint="The rider calls this number on pickup day.">
