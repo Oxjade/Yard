@@ -18,7 +18,7 @@ struct AroundView: View {
 
     @State private var model = AroundViewModel()
     @State private var locator = AroundLocationManager()
-    @State private var position: MapCameraPosition = .automatic
+    @State private var position: MapCameraPosition = .region(AroundView.home)
     @State private var region: MKCoordinateRegion?
     @State private var selectedId: String?
     @State private var showSheet = false
@@ -32,6 +32,13 @@ struct AroundView: View {
     @FocusState private var searchFocused: Bool
 
     static let peekDetent: PresentationDetent = .height(150)
+
+    /// Where the map opens before we know the shopper's location: Nigeria, where Yard delivers.
+    /// Without this MapKit's .automatic opens on the Americas.
+    static let home = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 9.0, longitude: 8.0),
+        span: MKCoordinateSpan(latitudeDelta: 14, longitudeDelta: 14)
+    )
 
     /// Previews only.
     init(previewModel: AroundViewModel) {
@@ -49,6 +56,14 @@ struct AroundView: View {
             .sheet(isPresented: $showSheet) { sheetContent }
             .task {
                 await model.load()
+                if !hasCenteredOnUser && selectedId == nil {
+                    if let r = AroundViewModel.region(fitting: model.places.map { $0.coordinate }) {
+                        withAnimation(Motion.spring) { position = .region(r) }
+                    } else if model.hasLoaded && model.places.isEmpty {
+                        // Nothing on Around yet: lift the sheet so its message is readable, not just an icon.
+                        detent = .medium
+                    }
+                }
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                     now = Date()
@@ -228,7 +243,7 @@ struct AroundView: View {
             if let r = AroundViewModel.region(fitting: model.places.map { $0.coordinate }) {
                 position = .region(r)
             } else {
-                position = .automatic
+                position = .region(AroundView.home)
             }
         }
     }
