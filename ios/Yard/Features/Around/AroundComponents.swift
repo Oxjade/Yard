@@ -1,45 +1,5 @@
 import SwiftUI
 
-/// A map pin: the brand's avatar in a ring with a pointer. Acid ring when selected; a small acid
-/// dot when the place is live or open now.
-struct AroundPin: View {
-    let name: String
-    let logoURL: URL?
-    let isSelected: Bool
-    let isOpen: Bool
-
-    var body: some View {
-        let ring: Color = isSelected ? Color.yard.acid : Color.yard.surface
-        VStack(spacing: 0) {
-            BrandLogo(name: name, logoURL: logoURL, size: isSelected ? 42 : 34)
-                .padding(3)
-                .background(RoundedRectangle(cornerRadius: BrandLogo.cornerRadius(isSelected ? 48 : 40), style: .continuous).fill(ring))
-                .overlay(alignment: .topTrailing) {
-                    if isOpen {
-                        Circle()
-                            .fill(Color.yard.acid)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().strokeBorder(Color.yard.onAcid, lineWidth: 1.5))
-                            .offset(x: 1, y: -1)
-                            .accessibilityHidden(true)
-                    }
-                }
-            Image(systemName: "triangle.fill")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(ring)
-                .rotationEffect(.degrees(180))
-                .offset(y: -2)
-                .accessibilityHidden(true)
-        }
-        .compositingGroup()
-        .shadow(color: Color.yard.scrim.opacity(0.28), radius: 6, x: 0, y: 3)
-        .animation(Motion.snappy, value: isSelected)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(name))
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
 /// The status line with its dot: acid for live, success for open.
 struct AroundStatusText: View {
     let line: AroundStatusLine
@@ -146,10 +106,6 @@ struct AroundRowSkeleton: View {
         AroundPlaceRow(place: AroundFixtures.store, logoURL: nil, distanceText: "1.2 km", now: Date())
         AroundPlaceRow(place: AroundFixtures.popup, logoURL: nil, distanceText: nil, now: Date(), isSelected: true)
         AroundRowSkeleton()
-        HStack(spacing: 24) {
-            AroundPin(name: "Lagos Thread", logoURL: nil, isSelected: false, isOpen: true)
-            AroundPin(name: "Acme", logoURL: nil, isSelected: true, isOpen: false)
-        }
     }
     .padding()
     .frame(maxHeight: .infinity)
@@ -161,7 +117,6 @@ struct AroundRowSkeleton: View {
     VStack(spacing: Spacing.s) {
         AroundPlaceRow(place: AroundFixtures.store, logoURL: nil, distanceText: "850 m", now: Date())
         AroundPlaceRow(place: AroundFixtures.popup, logoURL: nil, distanceText: "24 km", now: Date())
-        AroundPin(name: "Lagos Thread", logoURL: nil, isSelected: true, isOpen: true)
     }
     .padding()
     .frame(maxHeight: .infinity)

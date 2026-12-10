@@ -73,18 +73,22 @@ struct AroundBrand: Decodable, Hashable, Sendable {
     let verified: Bool
     /// `logoSrc`: the brand's public logo (`/api/media/<id>`), or nil (null/absent) for its mark.
     let logoSrc: String?
+    /// `mark`: the brand's wordmark text and face ("condensed" | "expanded" | "grotesk"), which
+    /// the globe's pins draw (website pins.ts); nil when the server sends none (monogram instead).
+    let mark: BrandMark?
 
     var logoURL: URL? { Config.url(for: logoSrc) }
 
-    init(id: String, handle: String, name: String, verified: Bool = false, logoSrc: String? = nil) {
+    init(id: String, handle: String, name: String, verified: Bool = false, logoSrc: String? = nil, mark: BrandMark? = nil) {
         self.id = id
         self.handle = handle
         self.name = name
         self.verified = verified
         self.logoSrc = logoSrc
+        self.mark = mark
     }
 
-    enum CodingKeys: String, CodingKey { case id, handle, name, verified, logoSrc }
+    enum CodingKeys: String, CodingKey { case id, handle, name, verified, logoSrc, mark }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -92,6 +96,7 @@ struct AroundBrand: Decodable, Hashable, Sendable {
         name = c.lenient(.name, "A Yard brand")
         verified = c.lenient(.verified, false)
         logoSrc = c.lenientOptional(.logoSrc)
+        mark = c.lenientOptional(.mark)
     }
 }
 

@@ -28,6 +28,15 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Yard
+        excludes:
+          - "Resources/around"
+          - "Resources/around/**"
+      # Around's globe page (index.html, globe.js, MapLibre GL JS, Natural Earth, gazetteer, coasts,
+      # fonts): one folder reference, copied as Yard.app/around/ with its sub-folders intact, so
+      # the page's relative paths work and same-named files (LICENSEs, README) never collide.
+      - path: Yard/Resources/around
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: space.yardstore.app
