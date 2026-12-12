@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { pageAccess, type AdminAccess, type CookieHints, type PageAccess, type StudioAccess } from "./access-gate"
+import { ACCESS_RETRY_PAUSE_MS, askAccessTwice, pageAccess, type AdminAccess, type CookieHints, type PageAccess, type StudioAccess } from "./access-gate"
 import { studioGateRedirect } from "./studio-gate"
 
 /**
@@ -116,5 +116,70 @@ describe("route access matrix (production)", () => {
       assert.deepEqual(await decide(personas.anonymous, path), to(`/sign-in?next=${encodeURIComponent(path)}`))
     }
     assert.deepEqual(await decide(personas.anonymous, "/inbox?support=1"), to(`/sign-in?next=${encodeURIComponent("/inbox?support=1")}`))
+  })
+})
+
+/**
+ * How src/proxy.ts asks GET /api/pages/access (askAccessTwice): a failure that says nothing about
+ * the session (timeout or abort, network error, 5xx, unreadable body) is asked once more after a
+ * short pause; a definitive answer (2xx, or a 4xx) is never asked again.
+ */
+describe("the page gate's access check (askAccessTwice)", () => {
+  type Step = Response | Error
+  const admin: AdminAccess = { admin: true, permitted: true, signedIn: true }
+  const noAdmin: AdminAccess = { admin: false, permitted: false, signedIn: false }
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+  const status = (s: number) => new Response(JSON.stringify({ error: { code: "x" } }), { status: s, headers: { "content-type": "application/json" } })
+  const timeout = () => Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" })
+  async function ask(steps: Step[]) {
+    let calls = 0
+    let pauses = 0
+    const answer = await askAccessTwice<AdminAccess>(
+      async () => {
+        const s = steps[calls++]
+        if (!s) throw new Error("asked too often")
+        if (s instanceof Error) throw s
+        return s
+      },
+      async () => void pauses++,
+    )
+    return { answer, calls, pauses }
+  }
+
+  it("pauses briefly before the retry", () => {
+    assert.ok(ACCESS_RETRY_PAUSE_MS > 0 && ACCESS_RETRY_PAUSE_MS <= 1000)
+  })
+
+  it("an answer on the first try is used at once", async () => {
+    assert.deepEqual(await ask([ok(admin)]), { answer: { body: admin, setCookies: [] }, calls: 1, pauses: 0 })
+  })
+
+  it("a timeout, a network error, a 5xx (a restart's 502/503) or an unreadable body is asked once more", async () => {
+    for (const first of [timeout(), new TypeError("fetch failed"), status(500), status(502), status(503), new Response("<html>Bad gateway</html>", { status: 200 })]) {
+      const r = await ask([first, ok(admin)])
+      assert.deepEqual(r, { answer: { body: admin, setCookies: [] }, calls: 2, pauses: 1 }, String(first instanceof Error ? first.name : first.status))
+    }
+  })
+
+  it("still no answer after the retry: null, asked exactly twice", async () => {
+    assert.deepEqual(await ask([status(503), status(502)]), { answer: null, calls: 2, pauses: 1 })
+    assert.deepEqual(await ask([timeout(), timeout()]), { answer: null, calls: 2, pauses: 1 })
+  })
+
+  it("a definitive answer is never retried: a 2xx saying there's no admin session, or a 4xx", async () => {
+    assert.deepEqual(await ask([ok(noAdmin)]), { answer: { body: noAdmin, setCookies: [] }, calls: 1, pauses: 0 })
+    for (const s of [400, 401, 403, 404, 429]) assert.deepEqual(await ask([status(s)]), { answer: null, calls: 1, pauses: 0 }, String(s))
+  })
+
+  it("an admin page during a restart: the 503 is retried and the page is served; still no answer fails closed to the sign-in; 'no admin session' still redirects", async () => {
+    const gate = async (steps: Step[]) => {
+      const r = await ask(steps)
+      return pageAccess({ path: "/admin/orders", search: "", cookies: personas.admin.cookies, studioSignIn: null, ask: { admin: async () => r.answer?.body ?? null, studio: async () => null } })
+    }
+    assert.deepEqual(await gate([status(503), ok(admin)]), pass)
+    assert.deepEqual(await gate([timeout(), ok(admin)]), pass)
+    // The Control Center's pages don't check the admin session on the server, so the gate fails closed.
+    assert.deepEqual(await gate([status(503), timeout()]), to("/admin/sign-in?next=%2Fadmin%2Forders"))
+    assert.deepEqual(await gate([ok(noAdmin)]), to("/admin/sign-in?next=%2Fadmin%2Forders"))
   })
 })

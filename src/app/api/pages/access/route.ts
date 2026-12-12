@@ -2,7 +2,7 @@ import { and, eq, ne } from "drizzle-orm"
 import { z } from "zod"
 import { adminSectionAllowed } from "@/lib/admin-sections"
 import type { AdminAccess, StudioAccess } from "@/lib/access-gate"
-import { getAdmin, getBrandActor, getShopper } from "@/server/auth/dal"
+import { getAdmin, getBrandActor, getShopper, NO_RENEW } from "@/server/auth/dal"
 import { db } from "@/server/db"
 import { brandMembers } from "@/server/db/schema"
 import { json, route } from "@/server/http/route"
@@ -20,15 +20,17 @@ const query = z.object({
  *  - admin: { admin, permitted, signedIn } — a live admin session, whether its role may open
  *    `path` (src/lib/admin-sections.ts), and whether a shopper or brand session is live instead;
  *  - studio: { shopper, brandMember } — a live shopper session, and whether it belongs to any brand.
+ * Read-only: it never renews a session (NO_RENEW), so it never sets a cookie the proxy could lose
+ * on the way to the visitor; the page's own API calls renew as usual.
  */
 export const GET = route({ auth: "public", query, cache: "no-store", rate: { key: "pages.access", limit: 600, windowSec: 60 } }, async ({ query: q }) => {
   if (q.area === "admin") {
-    const admin = await getAdmin()
+    const admin = await getAdmin(NO_RENEW)
     if (admin) return json({ admin: true, permitted: adminSectionAllowed(q.path ?? "/admin", admin.role), signedIn: true } satisfies AdminAccess)
-    const [shopper, brand] = await Promise.all([getShopper(), getBrandActor()])
+    const [shopper, brand] = await Promise.all([getShopper(NO_RENEW), getBrandActor(NO_RENEW)])
     return json({ admin: false, permitted: false, signedIn: !!(shopper || brand) } satisfies AdminAccess)
   }
-  const shopper = await getShopper()
+  const shopper = await getShopper(NO_RENEW)
   if (!shopper) return json({ shopper: false, brandMember: false } satisfies StudioAccess)
   const d = await db()
   const [member] = await d

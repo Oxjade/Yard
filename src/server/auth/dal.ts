@@ -15,7 +15,7 @@ import {
   type BrandPermission,
   type MemberRole,
 } from "@/lib/permissions"
-import { loadSession, sessionsAllowed, type SessionRow } from "./session"
+import { loadSession, sessionsAllowed, type SessionRead, type SessionRow } from "./session"
 import { sessionAuthOf } from "./session-auth"
 import { brandApproved } from "../catalog/sample-guard"
 
@@ -78,9 +78,15 @@ const userOf = async (s: SessionRow) => {
   return d.query.users.findFirst({ where: (u, { eq }) => eq(u.id, s.userId) })
 }
 
+/**
+ * Reads a session without renewing it (GET /api/pages/access): pass to getShopper, getBrandActor
+ * or getAdmin. One shared object, so React cache() memoises those reads too.
+ */
+export const NO_RENEW: SessionRead = Object.freeze({ renew: false })
+
 /** The signed-in shopper, or null. Null when the user is suspended (their sessions are gone anyway). */
-export const getShopper = cache(async (): Promise<ShopperActor | null> => {
-  const s = await loadSession("shopper")
+export const getShopper = cache(async (read?: SessionRead): Promise<ShopperActor | null> => {
+  const s = await loadSession("shopper", read)
   if (!s) return null
   const u = await userOf(s)
   if (!u || u.status === "suspended" || (u.kind !== "shopper" && u.kind !== "brand_staff")) return null
@@ -128,8 +134,8 @@ export const getBrandSession = cache(async (): Promise<BrandSession | null> => {
   return a ? { sessionId: a.sessionId, userId: a.userId, activeBrandId: a.brandId, role: a.role } : null
 })
 
-const getBrandActorInternal = cache(async (): Promise<BrandActor | null> => {
-  const s = await loadSession("brand")
+const getBrandActorInternal = cache(async (read?: SessionRead): Promise<BrandActor | null> => {
+  const s = await loadSession("brand", read)
   if (!s || !s.activeBrandId) return null
   const d = await db()
   const [u, m, b] = await Promise.all([
@@ -207,8 +213,8 @@ export function assertBrandMayPublish(actor: BrandActor) {
   if (actor.brand.reviewStatus === "restricted") throw restricted(`Yard has restricted ${actor.brand.name}, so publishing and replies are paused.`)
 }
 
-export const getAdmin = cache(async (): Promise<AdminActor | null> => {
-  const s = await loadSession("admin")
+export const getAdmin = cache(async (read?: SessionRead): Promise<AdminActor | null> => {
+  const s = await loadSession("admin", read)
   if (!s) return null
   // v3: a real (non-demo) admin session must have passed TOTP (it is only ever created after it).
   const how = await sessionAuthOf(s.id)

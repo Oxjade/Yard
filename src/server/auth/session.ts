@@ -51,8 +51,9 @@ export function verifyCookieValue(value: string | undefined | null): string | nu
 }
 
 /**
- * After a rotation, the replaced token stays usable for a few seconds so requests already in
- * flight with the old cookie don't read as signed out (single process: an in-memory map).
+ * After a rotation (an active-brand switch), the replaced token stays usable for a few seconds so
+ * requests already in flight with the old cookie don't read as signed out (single process: an
+ * in-memory map). Time-based renewal never rotates (renew()), so it never relies on this.
  */
 function rotated() {
   const slots = (yard.slots ??= {})
@@ -106,12 +107,17 @@ export function sessionsAllowed(actor: ActorKind) {
   return getEnv().demoAuth[actor]
 }
 
+/** `renew: false` reads the session without renewing it (no write, no cookie). */
+export type SessionRead = { renew?: boolean }
+
 /**
  * The live session row for `actor`, or null. Expired rows, and rows of an actor kind whose demo
- * sign-in is off, are deleted. A session due for renewal gets a new token (rotation), but only
- * where cookies can be written (Route Handlers): in a Server Component the read is left as it is.
+ * sign-in is off, are deleted. A session due for renewal keeps its token (renew()): its idle
+ * expiry moves forward and the same cookie is sent again with a fresh Max-Age, but only where
+ * cookies can be written (Route Handlers): in a Server Component the read is left as it is.
+ * `{ renew: false }` never renews (GET /api/pages/access, which the proxy asks on a page's behalf).
  */
-export async function loadSession(actor: ActorKind): Promise<SessionRow | null> {
+export async function loadSession(actor: ActorKind, opts: SessionRead = {}): Promise<SessionRow | null> {
   const token = await cookieToken(actor)
   if (!token) return null
   const row = await rowByToken(actor, token)
@@ -127,15 +133,47 @@ export async function loadSession(actor: ActorKind): Promise<SessionRow | null> 
     await d.delete(sessions).where(eq(sessions.id, row.id))
     return null
   }
-  if (now - row.lastSeenAt.getTime() >= sessionPolicy[actor].renewMs && sha256hex(token) === row.tokenHash) {
-    return (await rotate(actor, row)) ?? row
+  // Only the token the row holds now renews (not one still honoured by the rotation grace map).
+  if (opts.renew !== false && now - row.lastSeenAt.getTime() >= sessionPolicy[actor].renewMs && sha256hex(token) === row.tokenHash) {
+    return (await renew(actor, row, token)) ?? row
   }
   return row
 }
 
 /**
+ * Time-based renewal (every renewMs of use): the SAME token, a later idle expiry (never past the
+ * absolute one), and the same cookie value sent again with a fresh Max-Age. Nothing the client
+ * holds is replaced, so a renewal whose response never reaches it (a timeout, a cancelled request,
+ * an app killed mid-request, a restart) costs nothing: the cookie it already has still opens the
+ * session. Idle and absolute limits are unchanged. Returns null when nothing changed: the token
+ * was rotated meanwhile (that request's cookie stands), or a Server Component (cookies are
+ * read-only there), where the expiry is put back so the database never runs ahead of the cookie.
+ */
+async function renew(actor: ActorKind, row: SessionRow, token: string) {
+  const now = new Date()
+  const idle = new Date(Math.min(now.getTime() + sessionPolicy[actor].idleMs, row.absoluteExpiresAt.getTime()))
+  const d = await db()
+  const [updated] = await d
+    .update(sessions)
+    .set({ lastSeenAt: now, idleExpiresAt: idle })
+    .where(and(eq(sessions.id, row.id), eq(sessions.tokenHash, row.tokenHash)))
+    .returning()
+  if (!updated) return null
+  try {
+    await setCookie(actor, token, idle.getTime() - now.getTime())
+  } catch {
+    await d
+      .update(sessions)
+      .set({ lastSeenAt: row.lastSeenAt, idleExpiresAt: row.idleExpiresAt })
+      .where(and(eq(sessions.id, row.id), eq(sessions.tokenHash, row.tokenHash), eq(sessions.lastSeenAt, now)))
+    return null
+  }
+  return updated
+}
+
+/**
  * The database half of rotation: a compare-and-swap on the token hash this request saw. Of two
- * parallel requests at the renewal boundary exactly one wins; the other gets the current row.
+ * parallel rotations of one session exactly one wins; the other gets the current row.
  * Exported for the dev self-test, which races two of them.
  */
 export async function swapToken(actor: ActorKind, row: SessionRow, patch: { activeBrandId?: string | null } = {}) {
@@ -159,10 +197,11 @@ export async function swapToken(actor: ActorKind, row: SessionRow, patch: { acti
 }
 
 /**
- * Issues a new token for the row (renewal, role or active-brand change). Never past the absolute
- * expiry. Only the request that wins the compare-and-swap sets a cookie; a loser sets none and
- * returns the current row, so the browser keeps the winner's cookie (the old token stays valid
- * for 15 s through the grace map). Returns null when nothing changed (a Server Component).
+ * Issues a new token for the row (an active-brand switch; never time-based renewal, see renew()).
+ * Never past the absolute expiry. Only the request that wins the compare-and-swap sets a cookie;
+ * a loser sets none and returns the current row, so the browser keeps the winner's cookie (the old
+ * token stays valid for 15 s through the grace map). Returns null when nothing changed (a Server
+ * Component).
  */
 export async function rotate(actor: ActorKind, row: SessionRow, patch: { activeBrandId?: string | null } = {}) {
   const r = await swapToken(actor, row, patch)

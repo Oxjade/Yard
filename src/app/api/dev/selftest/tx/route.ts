@@ -61,7 +61,7 @@ const handler = route({ auth: "admin", permission: "audit.view" }, async ({ acto
     // The self-test notification is test data: remove it so the admin bell stays clean.
     await d.delete(notifications).where(like(notifications.eventKey, "selftest:%"))
 
-    // Rotation race: two requests at the renewal boundary with the same row (no cookies here).
+    // Rotation race: two parallel rotations (brand switches) of the same row (no cookies here).
     const now = Date.now()
     const [probe] = await d
       .insert(sessions)

@@ -5,7 +5,7 @@ import { guardConfigFrom, guardRequest, TokenBuckets, type GuardConfig } from ".
 import { logRequest } from "./server/http/request-log"
 import { countEvent } from "./server/monitoring/minutes"
 import { BRAND_SESSION_COOKIES, studioGateRedirect } from "./lib/studio-gate"
-import { cookieHints, pageAccess, type AdminAccess, type StudioAccess } from "./lib/access-gate"
+import { ACCESS_RETRY_PAUSE_MS, askAccessTwice, cookieHints, pageAccess, type AdminAccess, type StudioAccess } from "./lib/access-gate"
 
 /**
  * The global per-IP safety net for /api/* (src/server/http/api-guard.ts): YARD_RATE_API_PER_MIN
@@ -140,20 +140,19 @@ async function checkPage(request: NextRequest, check: PageCheck): Promise<NextRe
  * The Control Center, Brand Studio and the shopper's own pages in production (src/lib/access-gate.ts
  * has the whole matrix). The cookie check runs here for free; when a page needs more than a cookie
  * (a real admin whose role holds the section; a shopper who belongs to a brand) the proxy asks
- * GET /api/pages/access with the visitor's cookies, which reads the session through the DAL. A
- * session renewed by that read (rotation) hands its new cookie on to the visitor's response.
+ * GET /api/pages/access with the visitor's cookies, which reads the session through the DAL
+ * without renewing it. A timeout, network error or 5xx is asked once more (askAccessTwice) before
+ * the gate treats it as no answer. Any cookie the answer sets is handed on to the visitor's response.
  */
 async function askAccess<T>(request: NextRequest, params: Record<string, string>): Promise<{ body: T | null; setCookies: string[] }> {
   const origin = process.env.__NEXT_PRIVATE_ORIGIN || request.nextUrl.origin
   const url = new URL("/api/pages/access", origin)
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v)
-  try {
-    const res = await fetch(url, { cache: "no-store", headers: { cookie: request.headers.get("cookie") ?? "" }, signal: AbortSignal.timeout(5000) })
-    const setCookies = res.headers.getSetCookie?.() ?? []
-    return { body: res.ok ? ((await res.json()) as T) : null, setCookies }
-  } catch {
-    return { body: null, setCookies: [] }
-  }
+  const answer = await askAccessTwice<T>(
+    () => fetch(url, { cache: "no-store", headers: { cookie: request.headers.get("cookie") ?? "" }, signal: AbortSignal.timeout(5000) }),
+    () => new Promise((resolve) => setTimeout(resolve, ACCESS_RETRY_PAUSE_MS)),
+  )
+  return { body: answer?.body ?? null, setCookies: answer?.setCookies ?? [] }
 }
 
 function redirectTo(request: NextRequest, target: string, setCookies: string[] = []) {

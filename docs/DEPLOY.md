@@ -420,8 +420,10 @@ has the rules; `src/lib/access-gate.test.ts` is the matrix):
 `/admin/sign-in`, `/studio/sign-in`, `/studio/onboarding`, `/bag` and `/sell` are open to everyone;
 `/dev/**` answers 404 in every production build. The proxy only looks for the session cookie; the
 Control Center (and a shopper's way into Studio) is confirmed on the server through
-`GET /api/pages/access`, and every API checks the session and permission again (401/403). The demo
-and development are unchanged.
+`GET /api/pages/access`, and every API checks the session and permission again (401/403). That check
+only reads the session (it never renews it or sets a cookie); a timeout, network error or 5xx (a
+restart) is asked once more after half a second, and only then does the page fail closed to the
+sign-in. The demo and development are unchanged.
 
 New brands stay `pending_review` and are invisible everywhere public (storefront 404, `/brands`,
 `/shop`, search, sitemap, feeds, `llms.txt`, charts, the homepage) until an admin approves them. After
