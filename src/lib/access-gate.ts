@@ -103,6 +103,8 @@ export async function askAccessTwice<T>(once: () => Promise<Response>, pause: ()
       const res = await once()
       if (res.ok) return { body: (await res.json()) as T, setCookies: res.headers.getSetCookie?.() ?? [] }
       retry = res.status >= 500
+      // Release the unread body (and its connection) before asking again or giving up.
+      await res.body?.cancel().catch(() => {})
     } catch {
       retry = true
     }

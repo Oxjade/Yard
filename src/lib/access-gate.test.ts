@@ -171,6 +171,14 @@ describe("the page gate's access check (askAccessTwice)", () => {
     for (const s of [400, 401, 403, 404, 429]) assert.deepEqual(await ask([status(s)]), { answer: null, calls: 1, pauses: 0 }, String(s))
   })
 
+  it("an error answer's unread body is released (its connection with it), whether it is retried or final", async () => {
+    const errors = [status(503), status(502), status(401)]
+    await ask([errors[0], ok(admin)])
+    await ask([errors[1], status(404)])
+    await ask([errors[2]])
+    for (const e of errors) assert.equal(e.bodyUsed, true, String(e.status))
+  })
+
   it("an admin page during a restart: the 503 is retried and the page is served; still no answer fails closed to the sign-in; 'no admin session' still redirects", async () => {
     const gate = async (steps: Step[]) => {
       const r = await ask(steps)

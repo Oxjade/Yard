@@ -6,7 +6,7 @@ import type { OpensSoonBrand } from "./public"
 /**
  * True when this request's Brand Studio session acts for `brandId` (its active brand), so it may
  * preview that brand's pages before the shop opens. Reads the session cookie only (a Server
- * Component never rotates it).
+ * Component never renews it).
  */
 export async function viewerActsForBrand(brandId: string) {
   const actor = await getBrandActor()

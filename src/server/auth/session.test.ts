@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url"
  *    expiry moved forward, never a new token hash and never the in-memory grace map;
  *  - a client that never received the renewal response (a timeout, a cancelled request, an app
  *    killed, a restart that empties the grace map) is still signed in with the cookie it holds;
- *  - a Server Component (cookies are read-only there) leaves the session as it was;
+ *  - a Server Component (cookies are read-only there) leaves the session as it was, and never undoes
+ *    a renewal another request made meanwhile (renewal is a compare-and-swap on last seen);
  *  - GET /api/pages/access (the proxy's page gate) reads without renewing;
  *  - idle and absolute limits still end sessions, and renewal never passes the absolute expiry;
  *  - a brand switch still rotates: a new token, the old one honoured for the grace period only.
@@ -48,6 +49,7 @@ type Result = {
     early: { set: Cookie[]; lastSeenUnchanged: boolean }
   }
   serverComponent: { found: boolean; set: Cookie[]; threw: string | null; before: Row; after: Row; thenRoute: { set: Cookie[]; row: Row } }
+  race: { before: Row; route: { set: Cookie[]; row: Row }; sc: { found: boolean; set: Cookie[] }; after: Row; signInValue: string }
   admin: {
     signIn: Cookie
     hashAtSignIn: string
@@ -148,6 +150,16 @@ if (!CHILD) {
       assert.equal(sc.thenRoute.set.length, 1)
       assert.equal(sc.thenRoute.row?.tokenHash, sc.before?.tokenHash)
       assert.ok((sc.thenRoute.row?.lastSeenAt ?? 0) > (sc.before?.lastSeenAt ?? 0))
+    })
+
+    it("a Server Component and a Route Handler renewing at once: the Route Handler's renewal stands (the Server Component's undo never touches it)", () => {
+      const x = r.race
+      assert.equal(x.route.set.length, 1)
+      assert.equal(x.route.set[0].value, x.signInValue)
+      assert.ok((x.route.row?.lastSeenAt ?? 0) > (x.before?.lastSeenAt ?? 0), "the Route Handler renewed")
+      assert.equal(x.sc.found, true)
+      assert.deepEqual(x.sc.set, [])
+      assert.deepEqual(x.after, x.route.row, "the database still holds the renewal the browser's cookie matches")
     })
 
     it("GET /api/pages/access (the proxy's page gate) reads the admin session without renewing it; GET /api/session then renews it with the same token (12 h idle)", () => {
@@ -310,6 +322,40 @@ if (!CHILD) {
     const scRoute = await snapshot(cookieS)
     const scRouteRow = await rowOf(shop.row.id)
 
+    // ── A Server Component and a Route Handler renew at once ──
+    // Both read the row last seen 25 h ago; the Route Handler (GET /api/session) renews and sends the
+    // cookie while the Server Component's renewal UPDATE is held, then the Server Component goes on.
+    await age(shop.row.id, "shopper", 25 * HOUR)
+    const raceBefore = await rowOf(shop.row.id)
+    let raceRoute: { set: Cookie[]; row: Row } = { set: [], row: null }
+    const dx = d as unknown as Record<string, unknown>
+    const realUpdate = (d.update as unknown as (t: unknown) => Record<string, unknown>).bind(d)
+    dx.update = (table: unknown) => {
+      const b = realUpdate(table)
+      if (table !== sessions) return b
+      delete dx.update
+      const set = (b.set as (v: unknown) => Record<string, unknown>).bind(b)
+      b.set = (v: unknown) => {
+        const q = set(v)
+        const then = (q.then as (ok: unknown, ko: unknown) => Promise<unknown>).bind(q)
+        q.then = (ok: unknown, ko: unknown) =>
+          (async () => {
+            const rh = await snapshot(cookieS)
+            raceRoute = { set: rh.set, row: await rowOf(shop.row.id) }
+          })().then(() => then(ok, ko))
+        return q
+      }
+      return b
+    }
+    let raceSc: { found: boolean; set: Cookie[] }
+    try {
+      const sc = await inRequest("/you", cookieS, async () => loadSession("shopper"), { render: true })
+      raceSc = { found: !!sc.result, set: sc.set }
+    } finally {
+      delete dx.update
+    }
+    const raceAfter = await rowOf(shop.row.id)
+
     // ── Admin: the page gate reads without renewing; /api/session renews (same token) ──
     const adm = await signIn("admin", "u_sk_admin", null)
     const cookieA = pair(adm.cookie)
@@ -372,6 +418,7 @@ if (!CHILD) {
         early: { set: early.set, lastSeenUnchanged: earlyBefore?.lastSeenAt === earlyAfter?.lastSeenAt && earlyBefore?.idleExpiresAt === earlyAfter?.idleExpiresAt },
       },
       serverComponent: { found: scFound, set: scSet, threw: scThrew, before: scBefore, after: scAfter, thenRoute: { set: scRoute.set, row: scRouteRow } },
+      race: { before: raceBefore, route: raceRoute, sc: raceSc, after: raceAfter, signInValue: shop.cookie.value },
       admin: {
         signIn: adm.cookie,
         hashAtSignIn: adm.hash,

@@ -20,8 +20,8 @@ const query = z.object({
  *  - admin: { admin, permitted, signedIn } — a live admin session, whether its role may open
  *    `path` (src/lib/admin-sections.ts), and whether a shopper or brand session is live instead;
  *  - studio: { shopper, brandMember } — a live shopper session, and whether it belongs to any brand.
- * Read-only: it never renews a session (NO_RENEW), so it never sets a cookie the proxy could lose
- * on the way to the visitor; the page's own API calls renew as usual.
+ * It never renews a session (NO_RENEW; an expired one is still ended, as on any read), so it never
+ * sets a cookie the proxy could lose on the way to the visitor; the page's own API calls renew as usual.
  */
 export const GET = route({ auth: "public", query, cache: "no-store", rate: { key: "pages.access", limit: 600, windowSec: 60 } }, async ({ query: q }) => {
   if (q.area === "admin") {

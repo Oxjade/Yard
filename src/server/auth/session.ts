@@ -107,7 +107,7 @@ export function sessionsAllowed(actor: ActorKind) {
   return getEnv().demoAuth[actor]
 }
 
-/** `renew: false` reads the session without renewing it (no write, no cookie). */
+/** `renew: false` reads the session without renewing it (no cookie; an expired row is still deleted). */
 export type SessionRead = { renew?: boolean }
 
 /**
@@ -145,9 +145,12 @@ export async function loadSession(actor: ActorKind, opts: SessionRead = {}): Pro
  * absolute one), and the same cookie value sent again with a fresh Max-Age. Nothing the client
  * holds is replaced, so a renewal whose response never reaches it (a timeout, a cancelled request,
  * an app killed mid-request, a restart) costs nothing: the cookie it already has still opens the
- * session. Idle and absolute limits are unchanged. Returns null when nothing changed: the token
- * was rotated meanwhile (that request's cookie stands), or a Server Component (cookies are
- * read-only there), where the expiry is put back so the database never runs ahead of the cookie.
+ * session. Idle and absolute limits are unchanged. A compare-and-swap on the token hash and the
+ * last-seen time this request read, so of two parallel renewals exactly one wins, and a Server
+ * Component's undo below only ever puts back its own write. Returns null when nothing changed:
+ * another request renewed or rotated meanwhile (its write and cookie stand; the token is the same
+ * either way), or a Server Component (cookies are read-only there), where the expiry is put back
+ * so the database never runs ahead of the cookie.
  */
 async function renew(actor: ActorKind, row: SessionRow, token: string) {
   const now = new Date()
@@ -156,7 +159,7 @@ async function renew(actor: ActorKind, row: SessionRow, token: string) {
   const [updated] = await d
     .update(sessions)
     .set({ lastSeenAt: now, idleExpiresAt: idle })
-    .where(and(eq(sessions.id, row.id), eq(sessions.tokenHash, row.tokenHash)))
+    .where(and(eq(sessions.id, row.id), eq(sessions.tokenHash, row.tokenHash), eq(sessions.lastSeenAt, row.lastSeenAt)))
     .returning()
   if (!updated) return null
   try {
