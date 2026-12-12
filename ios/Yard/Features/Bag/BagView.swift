@@ -338,7 +338,9 @@ struct BagView: View {
 
     private func goToCheckout() {
         checkoutTaps += 1
-        guard session.isSignedIn else {
+        // Sign in only once the session answered: while it is still connecting, checkout shows
+        // its skeleton until the answer (then the form, or "Sign in to check out").
+        guard session.isSignedIn || !session.hasLoaded else {
             router.present(.signIn)
             return
         }

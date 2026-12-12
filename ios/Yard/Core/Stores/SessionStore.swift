@@ -66,6 +66,9 @@ final class SessionStore {
     /// The next try while the first answer is missing (see `SessionRetry`).
     private var retryTask: Task<Void, Never>?
     private var retriesSoFar: Int = 0
+    /// Bumped by sign-in and sign-out: a read sent before them answers for the old cookie, and
+    /// its late answer (or failure) is dropped instead of overwriting the newer state.
+    private var generation: Int = 0
 
     init(api: APIClient = .shared, retryDelays: [Double] = SessionRetry.delays) {
         self.api = api
@@ -85,10 +88,13 @@ final class SessionStore {
     /// in (`shopper: null` = signed out). A failure keeps the previous answer; with none yet, the
     /// store stays "connecting" and tries again (`SessionRetry`).
     func refresh() async {
+        let started = generation
         isLoading = true
         defer { isLoading = false }
         do {
             let s: Session = try await api.get("/api/session")
+            // Sent before a sign-in or sign-out: a newer read answers for the current cookie.
+            guard started == generation else { return }
             // An empty or foreign 2xx body isn't an answer about who is signed in.
             guard s.hasShopperKey else { throw APIError.decoding(SessionAnswerMissing()) }
             let wasSignedIn = shopper != nil
@@ -101,9 +107,11 @@ final class SessionStore {
             // drop alerts that belong to that account.
             if wasSignedIn && s.shopper == nil { await DropLocalReminder.cancelAll() }
         } catch let error as APIError {
+            guard started == generation else { return }
             if !error.isCancelled { lastError = error }
             readFailed()
         } catch {
+            guard started == generation else { return }
             lastError = APIError.network(error)
             readFailed()
         }
@@ -156,6 +164,7 @@ final class SessionStore {
     /// Call after a successful sign-in/sign-up response (the cookie is already stored): re-reads the
     /// session. Ends any "connecting" retries: if this read fails too, the app shows what it has.
     func didSignIn() async {
+        generation += 1
         stopRetrying()
         retriesSoFar = retryDelays.count
         await refresh()
@@ -183,6 +192,7 @@ final class SessionStore {
         } catch {
             // The server always succeeds; a network failure still signs out locally.
         }
+        generation += 1
         stopRetrying()
         shopper = nil
         pendingPhoto = nil

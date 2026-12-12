@@ -18,14 +18,22 @@ enum PayBarState: Equatable, Sendable {
     static let pausedMessage = "Payments are paused right now"
     static let optionsLoadingMessage = "Getting delivery prices…"
     static let totalMissingMessage = "Delivery isn't priced yet"
+    static let contactMissingMessage = "Add your name and phone to see the total"
 
+    /// The address fields of `CheckoutModel.localErrors` (the rest, name and phone, are Contact).
+    static let addressFields: Set<String> = ["line1", "city", "region", "postcode"]
+
+    /// - Parameter missingFields: the keys of `CheckoutModel.localErrors` (what the local rules
+    ///   still miss, shown or not). The courier is asked only once contact and address both pass,
+    ///   so its locked label names the part that is still missing.
     static func make(
         phase: CheckoutModel.Phase,
         paymentsClosed: Bool,
         optionsReady: Bool,
         shippingBlock: CheckoutShippingBlock?,
         totalMinor: Int?,
-        currency: String
+        currency: String,
+        missingFields: Set<String> = []
     ) -> PayBarState {
         let amount: String? = totalMinor.map { Formatters.price(minor: $0, currency: currency) }
         switch phase {
@@ -38,9 +46,19 @@ enum PayBarState: Equatable, Sendable {
         }
         if paymentsClosed { return .locked(message: pausedMessage, canReveal: false) }
         if !optionsReady { return .locked(message: optionsLoadingMessage, canReveal: true) }
-        if let block = shippingBlock { return .locked(message: block.lockLabel, canReveal: true) }
+        if let block = shippingBlock { return .locked(message: lockMessage(for: block, missingFields: missingFields), canReveal: true) }
         guard let amount else { return .locked(message: totalMissingMessage, canReveal: true) }
         return .ready(amount: amount)
+    }
+
+    /// The locked label for a shipping block: its `lockLabel`, except while the courier waits for
+    /// the delivery details, where it says which part is missing (the address, else name and phone).
+    static func lockMessage(for block: CheckoutShippingBlock, missingFields: Set<String>) -> String {
+        guard case .courierNeedsAddress = block else { return block.lockLabel }
+        if !missingFields.isDisjoint(with: addressFields) { return block.lockLabel }
+        if !missingFields.isEmpty { return contactMissingMessage }
+        // Contact and address pass, the courier just hasn't been asked yet.
+        return totalMissingMessage
     }
 
     /// The slider's label: the amount while it can pay, else what is missing.

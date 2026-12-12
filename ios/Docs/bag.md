@@ -33,7 +33,8 @@
 - **Pay bar** (`payBar`, state from `PayBarState.swift`, pure, tests `YardTests/PayBarStateTests.swift`): the
   progress row, the red error or neutral notice and "View order status" as before, then (only when the
   country, currency and provider offer more than one method) "Paying with Card · Change", which scrolls to
-  Payment, then the shared `SlideToConfirm`, full width, dark track and white knob (no yellow), with
+  Payment (kept, inactive, while the payment runs so the bar doesn't jump), then the shared
+  `SlideToConfirm`, full width, dark track and white knob (no yellow), with
   `celebratesOnComplete: false`, `idleHint: true`, `locksWhenDisabled: true`:
   - **ready** (the total is known): "Slide to pay · ₦30,412" (`Formatters.price`; VoiceOver "Pay ₦30,412",
     double-tap pays). Idle: the knob's » chevrons light in turn, the knob nudges 4 pt right and back, the
@@ -45,7 +46,9 @@
   - **locked** (no total, a shipping block, options loading): dimmed knob with a lock, not draggable,
     a short label ("Add your delivery address to see the total", "Getting delivery prices…", "Remove
     unavailable pieces to pay", …: `CheckoutShippingBlock.lockLabel`; the full `shippingBlock` messages are
-    unchanged). A tap or the VoiceOver action runs `revealPayProblems()`: Pay's checks without paying
+    unchanged). A courier brand waits for contact and address both, so its label names what is still
+    missing (`PayBarState.lockMessage`): the address, else "Add your name and phone to see the total".
+    A tap or the VoiceOver action runs `revealPayProblems()`: Pay's checks without paying
     (field errors show, Pay's message), a warning haptic, and the first problem scrolled into view.
     Payments paused → "Payments are paused right now", no action.
   - The stage pills show **Pay** once the slider is ready (Details before).

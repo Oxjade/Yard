@@ -191,7 +191,8 @@ struct SlideToConfirm: View {
                     .environment(\.colorScheme, .dark)
                 if idleHint {
                     // Paused (one still frame) unless the hint plays.
-                    TimelineView(.animation(minimumInterval: nil, paused: !hinting)) { context in
+                    // At most 60 frames a second (not 120 on ProMotion) for this small idle motion.
+                    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !hinting)) { context in
                         let t: Double = SlideToConfirmMath.hintTime(context.date.timeIntervalSinceReferenceDate)
                         knobView(progress: progress, hintTime: hinting ? t : nil)
                             .offset(x: padding + shown + (hinting ? SlideToConfirmMath.hintNudge(at: t) : 0))
@@ -213,6 +214,11 @@ struct SlideToConfirm: View {
         .onChange(of: isLoading) { wasLoading, loading in
             if loading { startedLoading = true }
             if wasLoading && !loading { reset() }
+        }
+        // Disabled (or locked) mid-drag: the drag ends without moving the knob, so send it home
+        // rather than leave it stranded mid-track.
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled && !completed && offset != 0 { reset() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityTitle ?? title))

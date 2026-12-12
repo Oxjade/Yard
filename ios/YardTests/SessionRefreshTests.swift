@@ -22,9 +22,11 @@ final class SessionRetryTests: XCTestCase {
     }
 }
 
-/// Answers every request in order (the last one repeats) and counts them.
+/// Answers every request in order (the last one repeats) and counts them. `latency[i]` (seconds)
+/// holds back the answer to request `i`.
 private final class SessionStubProtocol: URLProtocol {
     static var answers: [(status: Int, body: String)] = []
+    static var latency: [Double] = []
     static var requests = 0
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -32,13 +34,27 @@ private final class SessionStubProtocol: URLProtocol {
 
     override func startLoading() {
         let all = SessionStubProtocol.answers
-        let index = min(SessionStubProtocol.requests, max(0, all.count - 1))
+        let number = SessionStubProtocol.requests
+        let index = min(number, max(0, all.count - 1))
         SessionStubProtocol.requests += 1
         let answer = all.isEmpty ? (status: 200, body: "{}") : all[index]
+        let delay = number < SessionStubProtocol.latency.count ? SessionStubProtocol.latency[number] : 0
         let response = HTTPURLResponse(url: request.url!, statusCode: answer.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(answer.body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        let deliver: () -> Void = { [self] in
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(answer.body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        if delay > 0 {
+            // The client is called back on the loading thread's run loop, as URLProtocol expects.
+            let loop: CFRunLoop = CFRunLoopGetCurrent()
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue, deliver)
+                CFRunLoopWakeUp(loop)
+            }
+        } else {
+            deliver()
+        }
     }
 
     override func stopLoading() {}
@@ -53,6 +69,7 @@ final class SessionStoreRefreshTests: XCTestCase {
     /// A store whose requests get `answers`; long delays by default, so no retry fires mid-test.
     private func store(_ answers: [(status: Int, body: String)], delays: [Double] = [60, 60, 60, 60, 60]) -> SessionStore {
         SessionStubProtocol.answers = answers
+        SessionStubProtocol.latency = []
         SessionStubProtocol.requests = 0
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SessionStubProtocol.self]
@@ -115,6 +132,26 @@ final class SessionStoreRefreshTests: XCTestCase {
         XCTAssertEqual(s.shopper?.id, "u_1")
         XCTAssertFalse(s.isRetrying)
         XCTAssertEqual(SessionStubProtocol.requests, 2)
+    }
+
+    func testAReadSentBeforeSignInCannotSignTheShopperOut() async throws {
+        // The older read (a retry or a foreground refresh, sent before signing in) answers late with
+        // "signed out"; the read after sign-in answers at once with the shopper.
+        let s = store([(status: 200, body: signedOut), (status: 200, body: signedIn)])
+        SessionStubProtocol.latency = [0.4, 0]
+        let older = Task { @MainActor in await s.refresh() }
+        var waited = 0
+        while SessionStubProtocol.requests < 1 && waited < 100 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            waited += 1
+        }
+        XCTAssertEqual(SessionStubProtocol.requests, 1, "the older read is out")
+        await s.didSignIn()
+        XCTAssertEqual(s.shopper?.id, "u_1")
+        await older.value
+        XCTAssertEqual(s.shopper?.id, "u_1", "the older read's late answer is dropped")
+        XCTAssertTrue(s.isSignedIn)
+        XCTAssertFalse(s.isConfirmedSignedOut)
     }
 
     func testOutOfTriesShowsWhatThereIs() async throws {

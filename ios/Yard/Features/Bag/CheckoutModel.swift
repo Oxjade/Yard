@@ -308,7 +308,8 @@ final class CheckoutModel {
             optionsReady: optionsReady,
             shippingBlock: shippingBlockReason,
             totalMinor: totalMinor,
-            currency: cart?.currency ?? chargeCurrency
+            currency: cart?.currency ?? chargeCurrency,
+            missingFields: Set(localErrors.keys)
         )
     }
 
@@ -813,7 +814,8 @@ enum CheckoutShippingBlock: Equatable, Sendable {
         }
     }
 
-    /// The short line on the locked Pay slider.
+    /// The short line on the locked Pay slider (`courierNeedsAddress`: `PayBarState.lockMessage`
+    /// names the part of the details still missing).
     var lockLabel: String {
         switch self {
         case .calculating, .courierLoading: return "Getting delivery prices…"

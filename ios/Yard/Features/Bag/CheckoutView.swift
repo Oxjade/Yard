@@ -540,8 +540,11 @@ struct CheckoutView: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                if model.methods.count > 1 && model.phase == .idle && !model.paymentsClosed {
+                // Kept (inactive) while the payment runs, so the bar doesn't jump as the slide completes.
+                if model.methods.count > 1 && model.phase != .done && !model.paymentsClosed {
                     payingWithRow(scroll: scroll)
+                        .disabled(model.isBusy)
+                        .opacity(model.isBusy ? 0.5 : 1)
                 }
                 // The total is in the label; locked, it says what's missing (a tap shows where).
                 // No success from the slider itself: the knob waits for the payment's answer, and

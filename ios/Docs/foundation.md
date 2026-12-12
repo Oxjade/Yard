@@ -112,8 +112,11 @@ function (not just `body`), mark the view struct `@MainActor`. Spawn work with
   answer; with none yet (a cold launch while the server restarts) `hasLoaded` stays false
   ("connecting": skeletons, never the sign-in card) and it tries again after 1, 2, 4, 8 and 15 s
   (`SessionRetry`, pure, tests `YardTests/SessionRefreshTests.swift`). It stops on an answer, a
-  sign-in or sign-out, or after the last try (then `hasLoaded` = true, as before). Open sign-in
-  by itself only on `isConfirmedSignedOut` (Checkout does).
+  sign-in or sign-out, or after the last try (then `hasLoaded` = true, as before). A read sent
+  before a sign-in or sign-out (a retry, a foreground refresh) is dropped when it answers late, so
+  it can't undo the newer state. Open sign-in by itself only on `isConfirmedSignedOut` (Checkout
+  does); the bag's Checkout button opens sign-in only once `hasLoaded` (while connecting it goes
+  to checkout's skeleton).
 - Launch order (`RootView`): the session first; the bag, follows and saved load in a
   `.task(id:)` keyed on `hasLoaded ? (shopper?.id ?? "signed-out") : "pending"` (no request while
   pending), so a bag request is never cancelled by the session answer arriving (a cancelled

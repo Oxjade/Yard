@@ -16,9 +16,10 @@ final class PayBarStateTests: XCTestCase {
         closed: Bool = false,
         optionsReady: Bool = true,
         block: CheckoutShippingBlock? = nil,
-        total: Int? = 3_041_250
+        total: Int? = 3_041_250,
+        missing: Set<String> = []
     ) -> PayBarState {
-        PayBarState.make(phase: phase, paymentsClosed: closed, optionsReady: optionsReady, shippingBlock: block, totalMinor: total, currency: "NGN")
+        PayBarState.make(phase: phase, paymentsClosed: closed, optionsReady: optionsReady, shippingBlock: block, totalMinor: total, currency: "NGN", missingFields: missing)
     }
 
     func testReadyCarriesTheTotal() {
@@ -43,10 +44,25 @@ final class PayBarStateTests: XCTestCase {
     }
 
     func testAShippingBlockSaysWhatIsMissing() {
-        XCTAssertEqual(state(block: .courierNeedsAddress(brand: "Acme Studio"), total: nil), .locked(message: "Add your delivery address to see the total", canReveal: true))
+        XCTAssertEqual(state(block: .courierNeedsAddress(brand: "Acme Studio"), total: nil, missing: ["line1", "city"]), .locked(message: "Add your delivery address to see the total", canReveal: true))
         XCTAssertEqual(state(block: .courierLoading(brand: "Acme Studio"), total: nil), .locked(message: "Getting delivery prices…", canReveal: true))
         // A block wins over a total (a piece went unavailable after pricing).
         XCTAssertEqual(state(block: .unavailablePieces), .locked(message: "Remove unavailable pieces to pay", canReveal: true))
+    }
+
+    func testTheCourierLabelNamesWhatIsMissing() {
+        let courier = CheckoutShippingBlock.courierNeedsAddress(brand: "Acme Studio")
+        let address = "Add your delivery address to see the total"
+        XCTAssertEqual(state(block: courier, total: nil, missing: ["line1", "city", "phone"]).title, address)
+        XCTAssertEqual(state(block: courier, total: nil, missing: ["region"]).title, address)
+        // The address is complete: the courier still waits for contact, so don't point at the address.
+        XCTAssertEqual(state(block: courier, total: nil, missing: ["phone"]), .locked(message: PayBarState.contactMissingMessage, canReveal: true))
+        XCTAssertEqual(state(block: courier, total: nil, missing: ["name"]).title, PayBarState.contactMissingMessage)
+        XCTAssertNotEqual(state(block: courier, total: nil, missing: ["phone"]).title, address)
+        XCTAssertEqual(state(block: courier, total: nil).title, PayBarState.totalMissingMessage, "nothing missing locally: not an address problem")
+        // Other blocks keep their own label whatever is missing.
+        XCTAssertEqual(state(block: .courierLoading(brand: "Acme Studio"), total: nil, missing: ["phone"]).title, "Getting delivery prices…")
+        XCTAssertLessThanOrEqual(PayBarState.contactMissingMessage.count, 44)
     }
 
     func testOptionsStillLoading() {
@@ -133,5 +149,24 @@ final class PayBarStateTests: XCTestCase {
         m.name = "Ada Obi"
         m.phone = "0803 123 4567"
         XCTAssertEqual(m.firstPayProblemPart, .address)
+    }
+
+    func testAnEmptyPhoneWithACompleteAddressIsNotAnAddressProblem() throws {
+        let m = try courierModel()
+        m.name = "Ada Obi"
+        m.line1 = "12 Admiralty Way"
+        m.city = "Lekki"
+        m.region = "Lagos"
+        XCTAssertEqual(Set(m.localErrors.keys), ["phone"])
+        let block = try XCTUnwrap(m.shippingBlockReason)
+        XCTAssertEqual(block, .courierNeedsAddress(brand: "Acme Studio"), "no phone, no courier request")
+        let label = PayBarState.lockMessage(for: block, missingFields: Set(m.localErrors.keys))
+        XCTAssertEqual(label, PayBarState.contactMissingMessage)
+        XCTAssertNotEqual(label, "Add your delivery address to see the total")
+
+        m.phone = "0803 123 4567"
+        m.line1 = ""
+        let addressBlock = try XCTUnwrap(m.shippingBlockReason)
+        XCTAssertEqual(PayBarState.lockMessage(for: addressBlock, missingFields: Set(m.localErrors.keys)), "Add your delivery address to see the total")
     }
 }
