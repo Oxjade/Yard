@@ -14,6 +14,8 @@ import { badRequest, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { notify } from "../notify"
+import { newOrderPushBody } from "../shipping/courier-book-core"
+import { emailCourierOrdersPaid, isCourierOrder } from "../shipping/courier-book-remind"
 import { COURIER_PROVIDER_PREFIX, courierShopperPrice, type CourierChoice } from "../shipping/courier-core"
 import { computeEstimate, estimateValues } from "../shipping/orders"
 import { addEvent, announce, assertAmbientTx, brandName, customerEmail, orderPath, orderUrl, setMerchantStatus, updateState } from "./core"
@@ -213,6 +215,8 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
   }
 
   if (newlyPaid.length) await queueNewOrderPushes(tx, newlyPaid)
+  // A courier order: its brand books the rider (Studio › the order › Book pickup), so tell it to.
+  if (newlyPaid.length) await emailCourierOrdersPaid(tx, newlyPaid)
 
   if (newlyPaid.length) {
     const total = newlyPaid.reduce((s, o) => s + o.totalMinor, 0)
@@ -251,7 +255,8 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
 
 /**
  * Studio pushes for newly paid orders (push/studio.ts): "New order 🎉 {amount}" with the first
- * item and its options ("Product (M / Black)", no options for a single-variant product), and
+ * item and its options ("Product (M / Black)", no options for a single-variant product), plus
+ * "Book the courier pickup when it's packed." for a courier order (it opens the order), and
  * "Low stock" for each variant the sale left at the low-stock line or below. Sent after commit.
  */
 async function queueNewOrderPushes(tx: Tx, paid: (typeof orderRefs.$inferSelect)[]) {
@@ -267,7 +272,9 @@ async function queueNewOrderPushes(tx: Tx, paid: (typeof orderRefs.$inferSelect)
     const mine = lines.filter((l) => l.orderRefId === o.id).sort((a, b) => a.position - b.position)
     const first = mine[0]
     const more = mine.length - 1
-    const body = first ? `${money(o.totalMinor, o.currency)}, ${label(first)}${first.qty > 1 ? ` ×${first.qty}` : ""}${more > 0 ? ` and ${more} more` : ""}` : money(o.totalMinor, o.currency)
+    const what = first ? `${money(o.totalMinor, o.currency)}, ${label(first)}${first.qty > 1 ? ` ×${first.qty}` : ""}${more > 0 ? ` and ${more} more` : ""}` : money(o.totalMinor, o.currency)
+    // Paid with a courier rate: the brand books the rider from the order (it opens on tap).
+    const body = newOrderPushBody(what, isCourierOrder(o))
     queueStudioPush(o.brandId, "orders", { kind: "studio.order", key: o.id, title: `New order 🎉 ${money(o.totalMinor, o.currency)}`, body, url: `/studio/orders/${o.id}`, linkId: o.id })
   }
   // Low stock: read after commit, when the sale's stock movement is in.

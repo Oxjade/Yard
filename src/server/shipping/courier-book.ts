@@ -6,7 +6,7 @@ import { cityPickupConfirmed, cityPickupVersion } from "@/lib/city-points"
 import { formatMoney } from "@/lib/money"
 import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
-import { db, withTx, type Tx } from "../db"
+import { db, withTx, type Executor, type Tx } from "../db"
 import { orderRefs, shipmentEvents, users } from "../db/schema"
 import { courierEvents, courierShipments } from "../db/schema/courier"
 import { orderStates } from "../db/schema/orders-v3"
@@ -16,6 +16,7 @@ import { postCourierBooked } from "../ledger"
 import { log } from "../log"
 import { notify, notifyAdmins } from "../notify"
 import { addEvent, announce, emailCustomer, lockOrder, orderUrl, syncFulfilment, type OrderActor } from "../orders/core"
+import { bookingPickupRefusal, PICKUP_ACTION, rateForBooking, requoteReason, type RequoteReason } from "./courier-book-core"
 import { absorbDecision, bookRefusal, courierShopperPrice, eventForCourierStatus, shipmentStateFor, tokenUsable, type CourierChoice } from "./courier-core"
 import { courierSettingsFor, invalidateCourierSettings, noteCourierFailure, quoteFor, storedQuote, type ShopperAddress } from "./courier-quote"
 import { fundBeforeBooking } from "./courier-topup"
@@ -33,6 +34,12 @@ import { CourierError, type CourierProvider, type CourierRate, type CourierTrack
  * before the provider is called, so a double click, a second tab or a second member never books
  * twice. The provider call runs outside any transaction; its outcome is written in a second one
  * (shipment booked, ledger: courier wallet → shipping spent, order shipped, shopper told).
+ *
+ * A rider is only ever booked to the brand's own verified pickup address (or Yard's city point it
+ * confirms): without one, booking is refused before anything is claimed or paid, with the way to
+ * add it. The order's stored quote token is reused only when it was quoted from that same address
+ * (courier-book-core.ts requoteReason); otherwise booking re-quotes. A shipment the courier
+ * cancelled books again on the same row (bookRefusal).
  *
  * With automatic courier wallet top-ups on (courier-topup.ts), a booking the wallet can't cover
  * first waits in `funding` while Yard sends that order's courier money to the wallet; the pickup
@@ -71,15 +78,25 @@ export function pickupFromOf(settings: SettingsRow | null): StudioCourierDto["pi
   return { city: settings.city, address: settings.formattedAddress ?? [settings.address, settings.city].filter(Boolean).join(", "), version: cityPickupVersion(settings) }
 }
 
-export function toStudioCourier(order: Pick<OrderRow, "id" | "status" | "paid" | "quoted">, shipment: ShipmentRow | null, settings: SettingsRow | null = null): StudioCourierDto {
+/**
+ * The Courier panel's view of an order. `settings`: the brand's pickup address as it is now, when
+ * the caller read it (undefined: not read, so no pickup check); `shippedByHand`: the brand recorded
+ * a shipment itself (a cancelled courier pickup then doesn't book again).
+ */
+export function toStudioCourier(order: Pick<OrderRow, "id" | "status" | "paid" | "quoted">, shipment: ShipmentRow | null, settings?: SettingsRow | null, ctx: { shippedByHand?: boolean } = {}): StudioCourierDto {
   const choice = choiceOf(order)
   const booked = !!shipment && (DONE.includes(shipment.status) || shipment.status === "funding")
+  const provider = getCourier()
+  const orderRefusal = booked ? null : bookRefusal(order, order.quoted as { courier?: unknown } | null, shipment, ctx.shippedByHand)
+  // Nothing about the order stops it: the rider still needs the brand's own verified address.
+  const pickup = !booked && !orderRefusal && choice && provider && settings !== undefined ? bookingPickupRefusal(settings, provider) : null
   return {
-    pickupFrom: choice && !booked ? pickupFromOf(settings) : null,
+    pickupFrom: choice && !booked ? pickupFromOf(settings ?? null) : null,
     courierOrder: !!choice,
     // What the shopper paid for delivery: the courier's price plus Yard's handling charge, as one price.
     choice: choice ? { name: choice.name, amountMinor: courierShopperPrice(choice), currency: choice.currency, eta: choice.eta } : null,
-    refusal: shipment && (DONE.includes(shipment.status) || shipment.status === "funding") ? null : bookRefusal(order, order.quoted as { courier?: unknown } | null) ?? (getCourier() ? null : "Courier booking isn't connected on Yard right now. Add tracking by hand."),
+    refusal: booked ? null : (orderRefusal ?? (provider ? (pickup?.message ?? null) : "Courier booking isn't connected on Yard right now. Add tracking by hand.")),
+    refusalAction: pickup ? { ...PICKUP_ACTION } : null,
     notice: shipment?.status === "funding" ? FUNDING_MESSAGE : null,
     shipment: shipment
       ? {
@@ -116,17 +133,38 @@ async function brandOrder(brandId: string, orderRefId: string) {
 
 export async function studioCourier(actor: BrandActor, orderRefId: string): Promise<StudioCourierDto> {
   const { order, shipment } = await brandOrder(actor.brandId, orderRefId)
-  return toStudioCourier(order, shipment, await courierSettingsFor(actor.brandId))
+  return toStudioCourier(order, shipment, await courierSettingsFor(actor.brandId), { shippedByHand: await shippedByHand(await db(), order.id) })
+}
+
+const HAND_SHIPPED = ["shipped", "in_transit", "out_for_delivery", "delivered"]
+
+/** Whether the brand recorded a shipment on this order itself ("Add tracking"): it went another way, so no courier is booked again. */
+async function shippedByHand(ex: Executor, orderRefId: string): Promise<boolean> {
+  const [row] = await ex
+    .select({ id: shipmentEvents.id })
+    .from(shipmentEvents)
+    .where(and(eq(shipmentEvents.orderRefId, orderRefId), eq(shipmentEvents.source, "merchant"), inArray(shipmentEvents.status, HAND_SHIPPED)))
+    .limit(1)
+  return !!row
+}
+
+/** The pickup refusal as the API answers it: 422 with `fields.pickupAddress` ("missing" or "unverified"). */
+function pickupRefused(r: NonNullable<ReturnType<typeof bookingPickupRefusal>>) {
+  return new HttpError(422, "rule", r.message, { pickupAddress: r.kind })
 }
 
 /**
- * Booking from Yard's city pickup point needs the brand to have seen that point's address (Studio's
- * "Book pickup from the Lagos point" sends its version back): a rider is never booked to an address
- * the brand isn't expecting. Checked against fresh settings, before anything is claimed.
+ * Before anything is claimed or paid, against fresh settings: the rider needs the brand's own
+ * verified pickup address (never a stand-in: that only priced the order), and booking from Yard's
+ * city pickup point needs the brand to have seen that point's address (Studio's "Book pickup from
+ * the Lagos point" sends its version back): a rider is never booked to an address the brand isn't
+ * expecting.
  */
-async function assertPickupConfirmed(brandId: string, confirm: string | undefined) {
+async function assertPickupConfirmed(brandId: string, confirm: string | undefined, provider: CourierProvider) {
   invalidateCourierSettings(brandId)
   const settings = await courierSettingsFor(brandId)
+  const missing = bookingPickupRefusal(settings, provider)
+  if (missing) throw pickupRefused(missing)
   if (cityPickupConfirmed(settings, confirm)) return settings
   const from = pickupFromOf(settings)!
   throw new HttpError(
@@ -156,14 +194,16 @@ async function claim(actor: BrandActor, orderRefId: string, provider: CourierPro
       throw conflict("The last booking didn't finish, so Yard is checking with the courier before booking again. Yard's team has been told.")
     }
     if (existing?.status === "needs_review") throw conflict("Yard is checking this booking with the courier before trying again. Yard's team has been told; add tracking by hand if you ship it another way.")
-    const refusal = bookRefusal(order, order.quoted as { courier?: unknown } | null)
+    const refusal = bookRefusal(order, order.quoted as { courier?: unknown } | null, existing ?? null, existing?.bookedAt ? await shippedByHand(tx, order.id) : false)
     if (refusal) throw rule(refusal)
     const choice = choiceOf(order)!
     const now = new Date()
     if (existing) {
+      // Booking again after the courier cancelled: where that courier last placed the parcel no longer applies.
+      const fresh = existing.bookedAt ? { parcelLocation: null, parcelLat: null, parcelLng: null, parcelPrecise: false, parcelSeenAt: null } : {}
       const [row] = await tx
         .update(courierShipments)
-        .set({ status: "booking", error: null, attempts: existing.attempts + 1, bookedBy: actor.userId, updatedAt: now })
+        .set({ status: "booking", error: null, attempts: existing.attempts + 1, bookedBy: actor.userId, updatedAt: now, ...fresh })
         .where(and(eq(courierShipments.id, existing.id), inArray(courierShipments.status, ["failed", "cancelled"])))
         .returning()
       if (!row) throw conflict("This pickup is being booked right now. It shows here in a moment.")
@@ -189,33 +229,52 @@ async function receiverFor(order: OrderRow): Promise<ShopperAddress | null> {
   return { name: t.name, email: u.email, phone: t.phone, line1: [t.line1, t.line2].filter(Boolean).join(", "), city: t.city, region: t.region, postcode: t.postalCode ?? t.postcode, country: t.country }
 }
 
-/** The rate to book: the stored quote's token while it's usable, else a fresh quote for the same courier (or the cheapest). */
-async function rateToBook(provider: CourierProvider, order: OrderRow, choice: CourierChoice, opts: { requote?: boolean } = {}) {
+/**
+ * Why booking re-quoted (courier_shipments.requoted, the audit's `requoteReason`): a RequoteReason, or
+ * `refused` (the courier refused the stored token), `token` (no usable stored token: past its pickup
+ * date or the provider's 7 days), `courier_gone` (the stored quote no longer lists the shopper's courier).
+ */
+type BookingRequote = RequoteReason | "refused" | "token" | "courier_gone"
+
+/**
+ * The rate to book: the stored quote's token while it's usable and was quoted from the address the
+ * rider will go to; otherwise a fresh quote from the brand's own verified pickup address (or the city
+ * point it confirmed), booking the shopper's courier when it's still offered, else Yard's pick
+ * (rateForBooking: door to door, not excluded). `reason` says why it re-quoted (null: it didn't).
+ */
+async function rateToBook(provider: CourierProvider, order: OrderRow, choice: CourierChoice, opts: { requote?: boolean } = {}): Promise<{ requestToken: string; rate: CourierRate; requoted: boolean; reason: BookingRequote | null }> {
   const s = await loadBrandShipping(order.brandId, { fresh: true })
   if (!s) throw rule("This brand's shipping isn't set up.")
   const now = Date.now()
-  // A price quoted from a stand-in sender (choice.standIn, courier-stand-in.ts) was quoted from
-  // Yard's city point, not the brand's spot: its token would send the rider there. Re-quote.
-  const stored = opts.requote || choice.standIn ? null : await storedQuote(choice.quoteId)
-  if (stored && stored.provider === provider.id && tokenUsable(stored, now, s.profile.timeZone)) {
-    const r = (stored.options as CourierRate[]).find((x) => x.courierId === choice.courierId && x.serviceCode === choice.serviceCode)
-    if (r) return { requestToken: stored.requestToken, rate: r, requoted: false }
-  }
   invalidateCourierSettings(order.brandId)
-  const settings = await courierSettingsFor(order.brandId)
-  if (!settings?.providerAddressCode) throw rule("Add and verify your pickup address in Studio › Shipping first.")
+  const fresh = await courierSettingsFor(order.brandId)
+  // Checked before anything is claimed too (bookPickup); this covers a pickup that books itself
+  // after a wallet top-up, when the address may have changed meanwhile.
+  const missing = bookingPickupRefusal(fresh, provider)
+  if (missing) throw pickupRefused(missing)
+  const settings = fresh! // verified for this provider: bookingPickupRefusal checked it
+  let reason: BookingRequote | null = opts.requote ? "refused" : requoteReason(choice, settings)
+  if (!reason) {
+    const stored = await storedQuote(choice.quoteId)
+    if (!stored || stored.provider !== provider.id || !tokenUsable(stored, now, s.profile.timeZone)) reason = "token"
+    else reason = requoteReason(choice, settings, stored.createdAt)
+    if (stored && !reason) {
+      const r = (stored.options as CourierRate[]).find((x) => x.courierId === choice.courierId && x.serviceCode === choice.serviceCode)
+      if (r) return { requestToken: stored.requestToken, rate: r, requoted: false, reason: null }
+      reason = "courier_gone"
+    }
+  }
   const found = await receiverFor(order)
   // The point the checkout quote placed the shopper at (their device location or the courier's
   // geocode): a re-quote validates the same spot, not just the words.
   const to = found && choice.receiver ? { ...found, lat: choice.receiver.lat, lng: choice.receiver.lng } : found
   if (!to) throw rule("This order's delivery address is incomplete, so the courier can't be booked. Add tracking by hand.")
   const items = ((order.items ?? []) as { productId: string; qty: number; unitMinor: number }[]).map((i) => ({ productId: i.productId, qty: i.qty, unitMinor: i.unitMinor, currency: order.currency }))
+  // Sender: the brand's saved address code (its own, or the city point it confirmed), never a stand-in.
   const q = await quoteFor(provider, settings, s, items, to, now, { reuse: false })
-  const rates = q.options as CourierRate[]
-  const same = rates.find((x) => x.courierId === choice.courierId && x.serviceCode === choice.serviceCode)
-  const rate = same ?? [...rates].sort((a, b) => a.amountMinor - b.amountMinor)[0]
-  if (!rate) throw new CourierError("No courier can collect this parcel right now", "refused")
-  return { requestToken: q.requestToken, rate, requoted: true }
+  const rate = rateForBooking(q.options as CourierRate[], choice, courierConfig().exclude)
+  if (!rate) throw new CourierError("No door-to-door courier can collect this parcel right now", "refused")
+  return { requestToken: q.requestToken, rate, requoted: true, reason }
 }
 
 /** Who a booking is made for: the brand member who pressed "Book pickup", or Yard itself after a wallet top-up. */
@@ -224,7 +283,7 @@ type BookingBy = { kind: "brand" | "system"; id: string | null; name: string | n
 export async function bookPickup(actor: BrandActor, orderRefId: string, ipHash: string | null, body: BookPickupBody = {}): Promise<StudioCourierDto> {
   const provider = getCourier()
   if (!provider) throw notConfigured("Courier booking isn't connected on Yard right now. Add tracking by hand.")
-  const settings = await assertPickupConfirmed(actor.brandId, body.cityPoint)
+  const settings = await assertPickupConfirmed(actor.brandId, body.cityPoint, provider)
   const claimed = await claim(actor, orderRefId, provider)
   if (claimed.done) return toStudioCourier(claimed.order, claimed.row, settings)
   const { order } = claimed
@@ -290,7 +349,13 @@ async function performBooking(provider: CourierProvider, claimedRow: ShipmentRow
 
   const cfg = courierConfig()
   const cost = booking.costMinor !== null && (booking.currency ?? picked.rate.currency) === choice.currency ? booking.costMinor : picked.rate.amountMinor
+  // Who pays doesn't change with a re-quote: the shopper paid choice.amountMinor (+ handling) at
+  // checkout and nothing is charged or refunded now. Dearer: Yard absorbs the gap (Admin alerted over
+  // the cap). Cheaper: the difference stays with Yard (priceDiffMinor < 0), no refund.
   const absorb = absorbDecision(choice.amountMinor, cost, cfg.absorbCapMinor)
+  // Booked once before (the courier cancelled that pickup): the ledger already holds this
+  // shipment's one courier cost (postCourierBooked is idempotent per shipment), so nothing more is posted.
+  const rebook = !!claimedRow.bookedAt
   const courierName = booking.courierName ?? picked.rate.courierName
   const by = opts.by
   const actorOf: OrderActor = by.kind === "brand" ? { kind: "brand", id: by.id, name: by.name, role: by.role } : { kind: "system", id: null, name: "Yard" }
@@ -335,7 +400,7 @@ async function performBooking(provider: CourierProvider, claimedRow: ShipmentRow
       subjectId: order.id,
       brandId: order.brandId,
       ipHash: opts.ipHash,
-      meta: { provider: provider.id, courier: courierName, costMinor: cost, collectedMinor: choice.amountMinor, priceDiffMinor: absorb.diffMinor, requoted: picked.requoted, overCap: absorb.overCap, ...(by.kind === "system" ? { after: "courier_wallet_topup" } : {}) },
+      meta: { provider: provider.id, courier: courierName, costMinor: cost, collectedMinor: choice.amountMinor, priceDiffMinor: absorb.diffMinor, requoted: picked.requoted, ...(picked.reason ? { requoteReason: picked.reason } : {}), overCap: absorb.overCap, ...(rebook ? { rebook: true, ledger: "unchanged" } : {}), ...(by.kind === "system" ? { after: "courier_wallet_topup" } : {}) },
     })
     return updated
   })
@@ -355,7 +420,7 @@ export async function bookFundedShipment(shipmentId: string): Promise<{ booked: 
     const locked = await lockOrder(tx, s.orderRefId)
     if (!locked) return null
     const brand = await tx.query.brands.findFirst({ where: (b, { eq }) => eq(b.id, s.brandId), columns: { name: true } })
-    const refusal = bookRefusal(locked.order, locked.order.quoted as { courier?: unknown } | null)
+    const refusal = bookRefusal(locked.order, locked.order.quoted as { courier?: unknown } | null, s, s.bookedAt ? await shippedByHand(tx, s.orderRefId) : false)
     if (refusal) {
       await tx.update(courierShipments).set({ status: "failed", error: refusal.slice(0, 300), updatedAt: new Date() }).where(eq(courierShipments.id, s.id))
       return { refused: refusal, order: locked.order, brandName: brand?.name ?? "The brand" }
@@ -444,7 +509,8 @@ export async function applyCourierUpdate(providerId: string, u: CourierTracking,
     await tx.update(courierShipments).set(patch).where(eq(courierShipments.id, s.id))
     if (step) {
       await moveOrder(tx, order.id, step, { carrier: s.courierName, tracking: patch.trackingCode ?? s.trackingCode, brandName, actor: { kind: "provider", id: null, name: s.courierName }, occurredAt: u.occurredAt ? new Date(u.occurredAt) : null, location: u.location })
-      const words = step === "delivered" ? "delivered" : step === "exception" ? "cancelled by the courier" : "picked up"
+      // A cancelled pickup can be booked again from the order (bookRefusal).
+      const words = step === "delivered" ? "delivered" : step === "exception" ? "pickup cancelled by the courier, book it again" : "picked up"
       await notify({ kind: "brand", id: order.brandId }, { key: `courier:${s.id}:${step}`, template: "delivery.courier_for_brand", vars: { reference: order.reference, step: words, courier: s.courierName ?? undefined, tracking: patch.trackingCode ?? s.trackingCode ?? undefined }, href: `/studio/orders/${order.id}` })
     }
     if (next === "cancelled" && s.status !== "cancelled") {

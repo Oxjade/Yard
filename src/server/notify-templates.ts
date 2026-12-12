@@ -109,10 +109,12 @@ export const templates = {
     category: "shipping_issue",
     build: (v) => ({ title: v.ready === 1 || v.ready === "1" ? `${s(v.brand, "A brand")} added its pickup address — live courier prices are on` : `${s(v.brand, "A brand")} added its pickup address`, body: v.ready === 1 || v.ready === "1" ? "From the location link. Admin › Delivery › Courier readiness shows it as Ready." : "From the location link. It isn't verified yet: see Admin › Delivery › Courier readiness." }),
   },
-  // To the brand: `step` is "picked up", "delivered" or "cancelled by the courier".
+  // To the brand: `step` is "picked up", "delivered" or "pickup cancelled by the courier, book it again".
   // Courier wallet top-ups (docs/SHIPPING.md): a pickup Yard was going to book by itself after paying the courier money in.
   "delivery.courier_not_booked": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: pickup not booked`, body: "Yard couldn't book the courier for this order by itself. Open the order to book it again, or add tracking by hand." }) },
   "finance.courier_topup_issue": { category: "system_alert", build: (v) => ({ title: `Courier wallet top-up: ${s(v.kind, "needs a look")}`, body: `Order ${s(v.reference)}${v.amount ? `, ${s(v.amount)}` : ""}. Details are in Admin › Delivery › Courier wallet top-ups.` }) },
+  // A paid courier order with no pickup booked by its ship-by date (shipping/late.ts, once per order). `shipBy`: the date, in words.
+  "delivery.courier_book_due": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: book the courier pickup`, body: `It was due to ship by ${s(v.shipBy, "now")}. Open the order and tap Book pickup; Yard pays the courier.` }) },
   "delivery.courier_for_brand": { category: "delivery_update", build: (v) => ({ title: `Order ${s(v.reference)}: ${s(v.step, "courier update")}`, body: `${s(v.courier, "The courier")}${v.tracking ? `, tracking ${s(v.tracking)}` : ""}.` }) },
   // A parcel that came back to the brand (shipment event `returned`, D's caller).
   "delivery.returned": { category: "delivery_update", build: (v) => ({ title: `${s(v.brand)} says your parcel came back to them`, body: "Open your order for what happens next." }) },

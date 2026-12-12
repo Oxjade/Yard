@@ -9,6 +9,8 @@ import {
   bodyParagraphs,
   brandEmailPresets,
   brandMessageCopy,
+  COURIER_PICKUP_PATH,
+  courierBookCopy,
   draftNudgeCopy,
   draftNudgeEligible,
   groupDraftNudges,
@@ -159,6 +161,24 @@ describe("brand email copy", () => {
     assert.ok(held.paragraphs.some((p) => p.startsWith("Why: “Photos")))
     assert.equal(listingBackCopy({ brand: "Narcisista", product: "Thorn Tee", productId: "p_1" }).subject, "Thorn Tee is back on Yard 🎉")
   })
+  it("book the courier pickup: names the order, opens it in Studio, and says what to fix first", () => {
+    const paid = courierBookCopy({ brand: "Danfo Studio", reference: "YRD-48213-1", url: "/studio/orders/o_1", shipBy: "Mon 14 Dec", variant: "paid" })
+    assert.equal(paid.subject, "Order YRD-48213-1 is paid: book the courier pickup")
+    assert.equal(paid.action?.url, "/studio/orders/o_1")
+    assert.match(paid.paragraphs.join(" "), /tap Book pickup\. Yard books the rider and pays the courier/)
+    assert.match(paid.paragraphs.join(" "), /Please ship it by Mon 14 Dec/)
+    assert.deepEqual(paid.facts, [{ label: "Order", value: "YRD-48213-1" }, { label: "Ship by", value: "Mon 14 Dec" }])
+    assert.equal(paid.linkParagraphs, undefined, "its own verified address: nothing to fix")
+    const due = courierBookCopy({ brand: "Danfo Studio", reference: "YRD-48213-1", url: "/studio/orders/o_1", shipBy: "Mon 14 Dec", variant: "due", pickup: "missing" })
+    assert.equal(due.subject, "Order YRD-48213-1 is due to ship: book the courier pickup")
+    assert.match(due.paragraphs[0], /was due to ship by Mon 14 Dec, and no courier pickup is booked/)
+    const link = due.linkParagraphs?.[0].find((r) => r.href)
+    assert.equal(link?.href, COURIER_PICKUP_PATH)
+    assert.match(due.linkParagraphs![0].map((r) => r.text).join(""), /no pickup address on your shop yet/)
+    assert.match(courierBookCopy({ brand: "N", reference: "R", url: "/u", variant: "paid", pickup: "unverified" }).linkParagraphs![0].map((r) => r.text).join(""), /hasn't verified your pickup address/)
+    assert.match(courierBookCopy({ brand: "N", reference: "R", url: "/u", variant: "paid", pickup: "city_point" }).linkParagraphs![0].map((r) => r.text).join(""), /Yard's city pickup point/)
+    assert.doesNotMatch(courierBookCopy({ brand: "N", reference: "R", url: "/u", variant: "due" }).preheader, /undefined/)
+  })
   it("every email keeps to one emoji, and none is in a rejection", () => {
     const all = [
       draftNudgeCopy({ brand: "N", product: "T" }),
@@ -166,6 +186,8 @@ describe("brand email copy", () => {
       applicationRejectedCopy({ brand: "N", reason: "x" }),
       listingHeldCopy({ brand: "N", product: "T", reason: "x" }),
       listingBackCopy({ brand: "N", product: "T" }),
+      courierBookCopy({ brand: "N", reference: "YRD-1-1", url: "/studio/orders/o_1", variant: "paid" }),
+      courierBookCopy({ brand: "N", reference: "YRD-1-1", url: "/studio/orders/o_1", variant: "due" }),
       ...BRAND_EMAIL_PRESETS.map((p) => brandMessageCopy({ brand: "N", preset: p, subject: brandEmailPresets[p].subject("N"), body: brandEmailPresets[p].body("N") || "Hello there, friend." })),
     ]
     for (const c of all) assert.ok(emoji(c) <= 1, c.subject)

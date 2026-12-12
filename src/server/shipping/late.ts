@@ -5,10 +5,12 @@ import { addBusinessDays, businessDaysBetween, dateIn, makeCalendar, WEEKDAYS } 
 import { formatShortRange } from "@/lib/shipping/format"
 import { db, withTx } from "../db"
 import { deliveryComplaints, deliveryEstimates, orderRefs } from "../db/schema"
+import { log } from "../log"
 import { notifyAdmins } from "../notify"
 import { queueLiveActivityPush } from "../push/live-activity"
 import { publish } from "../realtime/bus"
 import { channels } from "../realtime/channels"
+import { remindCourierBookings } from "./courier-book-remind"
 import { notifyLateOnce, recomputeOrder, toEstimateDto, type EstimateCache } from "./orders"
 import { loadBrandShipping } from "./profile"
 import { destTimeZone } from "./quote"
@@ -23,6 +25,8 @@ const MON_FRI = makeCalendar(WEEKDAYS, [])
  * - Unpaid orders are never late: no payment provider is connected, so no brand should ship them.
  * - Sample (seeded) orders get fresh estimates but no notifications.
  * - A delivery problem the brand hasn't answered within 2 business days goes to Yard's support team.
+ * - A paid courier order with no courier pickup booked by its ship-by date: the brand is reminded
+ *   to book it, once per order, in the daytime (courier-book-remind.ts).
  */
 export async function checkLate(now = Date.now()) {
   const d = await db()
@@ -80,5 +84,9 @@ export async function checkLate(now = Date.now()) {
       await notifyAdmins("shipping.view", { key: `delivery-issue:${c.id}`, template: "delivery.admin_issue", vars: { kind: complaintKindLabels[c.kind as keyof typeof complaintKindLabels]?.toLowerCase() ?? "delivery problem", reference: order?.reference ?? "", brand: s?.brand.name ?? "" }, href: `/admin/delivery?complaint=${c.id}` })
     })
   }
-  return { checked: open.length, late, escalated }
+  const bookReminders = await remindCourierBookings(now).catch((e) => {
+    log.error("[yard] couriers: book reminders failed", e)
+    return 0
+  })
+  return { checked: open.length, late, escalated, bookReminders }
 }

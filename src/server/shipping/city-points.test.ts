@@ -120,11 +120,13 @@ if (!CHILD) {
       assert.deepEqual(r.studio, { source: "city_default", cityPoint: "Lagos", readiness: "city_default" })
     })
 
-    it("booking from a city point needs the brand to confirm its address; its own address books as before", () => {
+    it("booking from a city point needs the brand to confirm its address; its own address is never asked about the point", () => {
       assert.equal(r.booking.refused, 409)
       assert.match(r.booking.refusedMessage, /collects this parcel from Yard's Lagos pickup point \(12 Test Office Road, Lagos, Nigeria\), not from you/)
       assert.equal(r.booking.confirmed, 404, "past the guard (the order doesn't exist)")
-      assert.equal(r.booking.ownAddress, 404, "a brand's own address isn't asked")
+      // Not a 409 about the point: its own address (saved, never verified by the courier) is refused
+      // with what to fix, before the order is looked up (docs/SHIPPING.md › Booking a pickup safely).
+      assert.equal(r.booking.ownAddress, 422, "a brand's own address isn't asked about the point, and an unverified one can't book")
       assert.equal(r.booking.pickupFrom, "Lagos")
     })
 

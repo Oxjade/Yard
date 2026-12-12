@@ -10,7 +10,7 @@ development, prints each email to the server log.
 - Copy and rules: `src/lib/brand-emails.ts` (pure, unit-tested in `src/lib/brand-emails.test.ts`).
 - Templates: `src/server/email/templates.ts` (`brand_draft_nudge`, `brand_storefront_nudge`,
   `brand_rejected`, `listing_held`, `listing_back`, `brand_message`, `brand_shop_live`,
-  `brand_website_pieces`, `brand_payout_needed`, `brand_courier_pickup`).
+  `brand_website_pieces`, `brand_payout_needed`, `brand_courier_pickup`, `brand_courier_book`).
 - Recipients: the brand's active **owners and admins** (`brandLeads` in
   `src/server/orders/brand-email.ts`); Yard setup is never a recipient. An application email goes to
   the applicant.
@@ -24,6 +24,16 @@ never fake urgency. Decisions stay kind and say exactly what to do next.
 Admin › Delivery › Courier readiness (`brands.email`), at most once per brand in any 24 hours, with a
 Studio notification. Operational (category `account`), so it doesn't follow Emails from Yard. Audited
 `shipping.courier_pickup_reminded` with `meta.emailed`. docs/SHIPPING.md › Courier readiness.
+
+**Book the courier pickup** (`brand_courier_book`): an order paid with a courier rate needs a rider
+booked from Studio › Orders › the order › **Book pickup** (Yard pays the courier). Variant `paid`:
+sent when the order is paid ("Order {ref} is paid: book the courier pickup"); variant `due`: sent
+by the hourly late check when its ship-by date came with no pickup booked ("Order {ref} is due to
+ship: book the courier pickup"), with a Studio notification and push. Each once per order, to the
+members who fulfil orders (Owner, Admin, Fulfilment; `emailBrandMembersWith` with `orders.fulfil`),
+button **Open the order**. Without a verified pickup address of its own the email says what to fix
+first and links to Studio › Shipping › Courier pickup. Order mail (category `orders`, transactional),
+so it doesn't follow Emails from Yard. docs/SHIPPING.md › Booking a pickup safely.
 
 **Share your pickup spot** (`brand_pickup_link`): sent when an admin taps **Send location link** (or
 the bulk "Send to all not-ready brands with an email") in Admin › Delivery › Courier readiness

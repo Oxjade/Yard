@@ -141,14 +141,18 @@ webhook) before the live key goes on production.
   100 × 150 mm label (sender, receiver, courier, order, tracking barcode).
   Idempotent: the order's one booking is claimed before Shipbubble is called, so a double click,
   two tabs or two members book once. If the stored rate can't be reused (the token expired after 7
-  days, or its pickup date passed), Yard re-quotes the same courier (or the cheapest) and books it;
-  a higher price is absorbed by Yard, silently up to `YARD_COURIER_ABSORB_CAP`, with an Admin alert
-  above it. The booking goes ahead either way, so the brand isn't held up.
+  days, its pickup date passed, or it wasn't quoted from where the rider will go), Yard re-quotes
+  from the brand's own verified pickup address and books the same courier, or checkout's Standard
+  when it's gone ([Booking a pickup safely](#booking-a-pickup-safely)); a higher price is absorbed
+  by Yard, silently up to `YARD_COURIER_ABSORB_CAP`, with an Admin alert above it. The booking goes
+  ahead either way, so the brand isn't held up. Without a verified pickup address of its own the
+  brand can't book; the panel says what to fix with an **Add pickup address** button.
   If Shipbubble's answer to the booking is lost (timeout, 5xx), the shipment is marked **being
   checked** and is never booked blind a second time; Admin is alerted (check the Shipbubble
   dashboard; the brand can add tracking by hand meanwhile).
 - **Tracking**: Shipbubble's webhooks move the order on: picked up → in transit, completed →
-  delivered (the return window starts), cancelled → a delivery exception and an Admin alert. The
+  delivered (the return window starts), cancelled → a delivery exception and an Admin alert (the
+  brand can book the pickup again). The
   shopper is notified and emailed ("shipped", "delivered"); the brand gets a notification. An hourly
   job also asks Shipbubble about booked shipments with no news for 6 hours (at most 25 a run).
 - **Order page › "How far away is your order"** (shopper, `tracking` on the delivery DTO): "Your
@@ -210,10 +214,13 @@ one:
   new fields and show a plain Standard option). `reason` stays empty: nothing blocks the brand.
 - The order keeps a courier choice marked as the fallback (`quoteId` "fallback", courier "auto",
   service `fallback`, tier `standard`; the courier money is the price minus the handling charge). Its
-  label reads "Standard courier". **Book pickup** finds no stored quote for it, so it re-quotes from
-  the brand's own verified pickup address and books the cheapest rate; a dearer courier is absorbed by Yard as
-  for any re-quote (`YARD_COURIER_ABSORB_CAP` alerts Admin above the cap), a cheaper one leaves the
-  difference with Yard.
+  label reads "Standard courier". **Book pickup** always re-quotes it (there's no courier quote
+  behind it) from the brand's own verified pickup address and books checkout's Standard
+  (`pickCourierTiers`: the cheapest door-to-door rate, never a courier on `YARD_COURIER_EXCLUDE`);
+  a dearer courier is absorbed by Yard as for any re-quote (`YARD_COURIER_ABSORB_CAP` alerts Admin
+  above the cap), a cheaper one leaves the difference with Yard (no refund). Example: ₦3,500 paid
+  (₦3,400 courier money + ₦100 handling) and GIG at ₦3,117.50 on the re-quote: ₦282.50 stays with
+  Yard (`price_diff_minor` −28,250).
 - **Place order** (`startCheckout` re-quotes every brand): a shopper who chose Yard's price keeps
   it even if Shipbubble answers again by then (the price is the same deterministic one). A shopper
   who chose a live rate gets Yard's price in its place when the re-quote now has no live rate; the
@@ -253,8 +260,8 @@ prices it from a **stand-in sender**, with nothing for the brand to do first:
   cityPointId, state }` or `{ kind: "state", state }`), which `startCheckout` keeps on the order
   (`order_refs.quoted.courier`). **Book pickup** never reuses a stand-in quote's Shipbubble token
   (its sender is Yard's point, so it would send the rider there): it re-quotes from the brand's own
-  verified address, and until the brand has one it answers "Add and verify your pickup address in
-  Studio › Shipping first." Booking from a stand-in is the next slice.
+  verified address, and until the brand has one it refuses with what to fix
+  ([Booking a pickup safely](#booking-a-pickup-safely)).
 - **No shipping settings** (`no_profile`): the first price check (product page, bag or checkout)
   gives a listed brand from the courier area the starter setup an approved application gets
   (`createStarterShipping`, origin from its brand profile's country and city), instead of answering
@@ -275,6 +282,72 @@ prices it from a **stand-in sender**, with nothing for the brand to do first:
 - Cost: no new Shipbubble calls per brand beyond today's (one rates call per brand, address and
   parcel per hold period); a brand priced from a point shares the point's address code, and a brand
   priced by state makes none. Reading the points is one database read a minute per server.
+
+## Booking a pickup safely
+
+`courier-book-core.ts` (pure), `bookPickup` and `rateToBook` in `courier-book.ts`,
+`courier-book-remind.ts`. Booking a courier never sends a rider somewhere the brand isn't, never
+strands an order, and never changes who pays.
+
+- **Where the rider goes**: only the brand's own verified pickup address (set in Studio, by Yard or
+  from the location link; verified by the connected courier service), or Yard's city pickup point
+  the brand confirmed ([City pickup points](#city-pickup-points)). Never a stand-in sender: that
+  only priced the order.
+- **No verified pickup address**: Book pickup answers 422 with `fields.pickupAddress` `missing`
+  ("Add your pickup address before booking: the rider collects the parcel from it. Open Studio ›
+  Shipping › Courier pickup, save your address, then book the pickup here.") or `unverified`
+  ("Shipbubble hasn't verified your pickup address yet, so no rider can be sent to it. …"), before
+  anything is claimed, quoted or paid, and again right before the courier is quoted (a pickup that
+  books itself after a wallet top-up). The Courier panel shows the same words with an **Add pickup
+  address** button (`refusalAction` on `GET /api/studio/orders/{id}/courier`, to
+  `/studio/shipping#courier-pickup`).
+- **When booking re-quotes** instead of reusing the stored quote's Shipbubble token
+  (`requoteReason`; the audit's `meta.requoteReason`, `courier_shipments.requoted`):
+
+  | Reason | When |
+  | - | - |
+  | `fallback` | The order was priced at Yard's own courier price: there's no courier quote. |
+  | `stand_in` | Priced from a stand-in sender: its token would send the rider to Yard's point. |
+  | `city_point` | The brand ships from Yard's city point: always priced afresh from the point. |
+  | `settings_changed` | The brand's pickup settings were saved after the stored quote. |
+  | `token` | No usable stored token (gone, another provider, past its pickup date or 7 days). |
+  | `courier_gone` | The stored quote doesn't list the shopper's courier and service. |
+  | `refused` | Shipbubble refused the stored token at booking (re-quoted once). |
+
+- **What a re-quote books** (`rateForBooking`): the shopper's own courier and service when it's
+  still offered; otherwise checkout's pick (`pickCourierTiers` with `YARD_COURIER_EXCLUDE`: door to
+  door, a positive price), Standard (the cheapest), or the fastest for an Express order when there
+  is one. Only rates in the order's currency count; none: "No door-to-door courier can collect
+  this parcel right now", and the shipment is marked failed so the brand can try again.
+- **Money**: who pays doesn't change. The shopper paid the delivery price at checkout; nothing is
+  charged or refunded at booking. A dearer re-quote is absorbed by Yard (Admin alert above
+  `YARD_COURIER_ABSORB_CAP`); a cheaper one leaves the difference with Yard
+  (`price_diff_minor` < 0). The ledger posts the booked cost once per shipment (Dr shipping_spent,
+  Cr courier_wallet), balanced.
+- **Booking again**: a pickup the courier cancelled, or one that failed, can be booked again from
+  the order (`bookRefusal` with the shipment). It reuses the same `courier_shipments` row
+  (`attempts` + 1, the parcel's last place cleared), books a new Shipbubble order and records a new
+  `shipped` event with the new tracking; the order stays **shipped** throughout (its status
+  rules are unchanged) and the shopper gets no second "shipped" email. Not once the brand recorded
+  a shipment itself (a `merchant` shipped, in transit, out for delivery or delivered event). The
+  ledger isn't posted again: the shipment's one courier posting stands (audit `meta.rebook`,
+  `meta.ledger` "unchanged"; whether Shipbubble credits the wallet back for a cancelled pickup isn't
+  documented, so the wallet balance Admin reads from Shipbubble is the real figure).
+- **Telling the brand to book**:
+  - When a courier order is paid, its "New order" Studio push ends "Book the courier pickup when
+    it's packed." and opens the order, and `brand_courier_book` ("paid") goes to the members who
+    fulfil orders (Owner, Admin, Fulfilment; never Yard setup), once per order each (dedupe key
+    `brand_courier_book:paid:{orderId}:{email}`). In a savepoint: an email problem never undoes the
+    payment. The email says what to fix first when the brand has no verified address of its own.
+  - The hourly late check reminds the brand once per order when a paid courier order still isn't
+    shipped and has no live courier pickup (none, or one that failed) on or after its ship-by date
+    (the order's first estimate), between 08:00 and 21:00 in the brand's time zone: a Studio
+    notification "Order {ref}: book the courier pickup" (`delivery.courier_book_due`, key
+    `courier-book-due:{orderId}`, the marker that it was sent), a Studio push, and
+    `brand_courier_book` ("due"). At most 500 orders a run, one indexed query.
+- Cost: no new Shipbubble calls beyond today's (a re-quote is the one rates call a stale token
+  already needed); one email per fulfilling member per courier order, and at most one reminder per
+  order.
 
 ## Courier readiness
 
@@ -534,7 +607,7 @@ still follows every payout.
 | - | - |
 | Payment captured, order with a courier rate S | Dr provider_clearing gross; Cr **shipping_collected** S; Cr platform_commission c; Cr brand_pending / brand_reserve (gross − S − c). Commission is taken on the brand's part only (gross − S). |
 | Payment captured, courier price S with handling charge H (shopper paid S + H) | Cr **shipping_collected** S (courier money); Cr **platform_courier_handling** H (Yard revenue). The rest as above. |
-| Pickup booked, cost C | Dr **shipping_spent** C; Cr **courier_wallet** C. No brand account and no provider_clearing entry. Idempotent per shipment. |
+| Pickup booked, cost C | Dr **shipping_spent** C; Cr **courier_wallet** C. No brand account and no provider_clearing entry. Idempotent per shipment: booking again after the courier cancelled posts nothing more. |
 | Wallet top-up paid out, amount A, Bachs fee F (₦50) | Dr **courier_wallet** A; Dr **courier_transfer_fees** F (Yard expense, paid by the handling charge); Cr **provider_clearing** A + F (Yard's Bachs balance). Idempotent per top-up. |
 | Refund R | The brand's part first (commission back pro rata); only what is left above the brand's part comes out of **shipping_collected** (then **platform_courier_handling**), so a full refund returns the courier shipping and the handling charge too. |
 
@@ -630,7 +703,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Rules (pure) | `src/server/shipping/courier-core.ts` (incl. `pickCourierTiers`, `parseCourierExclude`), `order-distance.ts` (the order page's distance) |
 | Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts` (`quoteSenderFor`, `courierOptionsFor`), `quote.ts` (`quoteBrand`, `quoteGroups`), `courier-fallback.ts` (Yard's own courier price, states, Place order's choice; pure), `courier-stand-in.ts` (the stand-in sender for a brand without a verified address; pure), `startCheckout` in `src/server/payments/checkout.ts` |
 | Pickup address | `src/server/shipping/courier-settings.ts`, `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
-| Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
+| Book pickup, tracking, label | `src/server/shipping/courier-book-core.ts` (pure booking rules: pickup, re-quote, rate, reminder), `courier-book.ts`, `courier-book-remind.ts` (telling the brand to book), `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
 | Courier readiness | `src/lib/courier-readiness.ts` (the rule and who may act, pure), `src/server/shipping/courier-readiness.ts`, `GET /api/admin/delivery/couriers/readiness`, `GET`/`PUT …/readiness/{brandId}`, `POST …/readiness/{brandId}/remind`, `src/components/admin/trust/courier-readiness-panel.tsx`, `src/components/studio/shipping/courier-ready-banner.tsx` |
@@ -642,7 +715,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
 | Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-stand-in.test.ts` (the stand-in rules, and brands with no address, unverified or no shipping settings, outside the area, couriers off, and a bag of several brands against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-stand-in.test.ts` (the stand-in rules, and brands with no address, unverified or no shipping settings, outside the area, couriers off, and a bag of several brands against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `courier-book.test.ts` (booking rules, and a fallback-priced order booked by re-quote, stand-in, changed settings, city point, courier gone, no address, booking again and the brand's reminders against the mock), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 

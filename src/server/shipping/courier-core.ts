@@ -115,13 +115,32 @@ export function absorbDecision(collectedMinor: number, costMinor: number, capMin
   return { diffMinor: diff, overCap: diff > capMinor }
 }
 
-/** The shipment states a "Book pickup" can come from: a paid order that hasn't shipped and isn't closed. */
-export function bookRefusal(order: { status: string; paid: boolean }, quoted: { courier?: unknown } | null): string | null {
+/** The order's courier shipment (courier_shipments) as "Book pickup" reads it. */
+export type BookedShipment = { status: string; bookedAt?: Date | string | null }
+
+/**
+ * The states a courier shipment that was booked once can be booked again from: the courier
+ * cancelled the pickup (`cancelled`), or a booking after that didn't go through (`failed`), or
+ * Yard is paying that new booking's courier money into the wallet first (`funding`, the top-up
+ * step of the same booking, courier-topup.ts).
+ */
+export const REBOOK_FROM: readonly string[] = ["cancelled", "failed", "funding"]
+
+/**
+ * Why "Book pickup" can't run on this order (null when it can): a paid order that hasn't shipped
+ * and isn't closed; or one that reads shipped only because an earlier courier booking on its
+ * shipment moved it there (`shipment.bookedAt`), which is no longer live (REBOOK_FROM: the courier
+ * cancelled the pickup) and the brand didn't ship it another way since (`shippedByHand`: it recorded
+ * a shipment itself). A shipment that never booked (`failed` on a paid order) books again as a paid
+ * order does. Booking never changes when an order becomes shipped: the new booking records it again.
+ */
+export function bookRefusal(order: { status: string; paid: boolean }, quoted: { courier?: unknown } | null, shipment: BookedShipment | null = null, shippedByHand = false): string | null {
   if (!quoted?.courier) return "This order wasn't paid with a courier rate, so add tracking by hand."
   if (!order.paid) return "This order isn't paid yet. Don't ship it until it is."
   if (order.status === "cancelled" || order.status === "refunded") return `This order was ${order.status}, so there's nothing to ship.`
-  if (order.status !== "paid" && order.status !== "processing") return "This order has already shipped."
-  return null
+  if (order.status === "paid" || order.status === "processing") return null
+  if (order.status === "shipped" && shipment?.bookedAt && REBOOK_FROM.includes(shipment.status) && !shippedByHand) return null
+  return "This order has already shipped."
 }
 
 const SHIPPED_STEPS = new Set(["shipped", "in_transit", "out_for_delivery", "delivered"])

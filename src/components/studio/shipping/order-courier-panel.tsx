@@ -24,6 +24,10 @@ import { COURIER_PICKUP_PATH } from "@/lib/brand-emails"
  * blind tap: the panel shows the point's address ("the rider collects here, so take the parcel
  * there") with "Book pickup from the Lagos point", which sends the point's version back so the
  * server knows the brand saw it, and "Use my exact location instead" (Studio › Shipping).
+ *
+ * A brand with no verified pickup address of its own can't book (the rider needs it): the panel
+ * says so with "Add pickup address" (`refusalAction`, Studio › Shipping › Courier pickup). A pickup
+ * the courier cancelled can be booked again here.
  */
 
 export function useStudioCourier(orderId: string) {
@@ -165,8 +169,19 @@ export function OrderCourierPanel({ orderId, canFulfil, onBooked }: { orderId: s
               {d.notice}
             </p>
           ) : d.refusal ? (
-            <p className="text-ink-2">{d.refusal}</p>
-          ) : d.pickupFrom ? null : (
+            <div className="grid gap-2">
+              <p className="text-ink-2">{d.refusal}</p>
+              {d.refusalAction && canFulfil ? (
+                <Button asChild size="sm" variant="secondary" className="w-full sm:w-fit">
+                  <Link href={d.refusalAction.href}>
+                    <MapPinIcon /> {d.refusalAction.label}
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          ) : d.pickupFrom ? null : s?.status === "cancelled" ? (
+            <p className="text-ink-2">The courier cancelled this pickup, so nothing is on its way yet. Book it again when the parcel is ready; Yard pays the courier as before.</p>
+          ) : (
             <p className="text-ink-2">When the parcel is packed, book the pickup. The courier collects from your pickup address; Yard pays it from its courier wallet.</p>
           )}
           {canFulfil ? (

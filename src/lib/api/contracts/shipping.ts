@@ -543,6 +543,12 @@ export type StudioCourierDto = {
   choice: { name: string; amountMinor: number; currency: string; eta: string | null } | null
   /** Why "Book pickup" isn't offered (null when it is, or once booked). */
   refusal: string | null
+  /**
+   * What fixes the refusal, when the brand can fix it itself: no verified pickup address of its own
+   * yet → { label: "Add pickup address", href: "/studio/shipping#courier-pickup" }. Booking is refused
+   * (422 `fields.pickupAddress` "missing" or "unverified") until it has one.
+   */
+  refusalAction?: { label: string; href: string } | null
   /** A status line to show instead of the booking button (Yard arranging the courier payment: the pickup books itself). */
   notice?: string | null
   /**

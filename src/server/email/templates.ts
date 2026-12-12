@@ -2,7 +2,7 @@ import "server-only"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
-import { applicationRejectedCopy, brandMessageCopy, cityDefaultPickupCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
+import { applicationRejectedCopy, brandMessageCopy, cityDefaultPickupCopy, courierBookCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
 import { durationWords } from "@/lib/sign-in-help"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
@@ -466,6 +466,26 @@ export const templates = {
     category: "account",
     required: ["brand"],
     build: (x) => brandCopy(courierPickupCopy({ brand: v(x, "brand"), provider: has(x, "provider") ? v(x, "provider") : undefined })),
+  },
+  // "Book the courier pickup" (orders/checkout.ts when a courier order is paid, variant "paid"; shipping/late.ts when
+  // its ship-by date came with no pickup booked, "due"): to the members who fulfil orders, once per order each.
+  // `url`: the order in Studio; `shipBy`: formatted date; `pickup`: own, city_point, unverified or missing. Orders mail.
+  brand_courier_book: {
+    category: "orders",
+    required: ["brand", "reference", "url"],
+    build: (x) => {
+      const pickup = String(x.pickup ?? "own")
+      return brandCopy(
+        courierBookCopy({
+          brand: v(x, "brand"),
+          reference: v(x, "reference"),
+          url: v(x, "url"),
+          shipBy: has(x, "shipBy") ? v(x, "shipBy") : undefined,
+          pickup: pickup === "missing" || pickup === "unverified" || pickup === "city_point" ? pickup : "own",
+          variant: x.variant === "due" ? "due" : "paid",
+        }),
+      )
+    },
   },
   // "Share your pickup spot" (shipping/pickup-link.ts): a one-time link to /pickup/{token} where the brand sets its
   // pickup address from its phone, no sign-in. `url` carries the raw token (a SECRET_TEMPLATE in email/index.ts);
