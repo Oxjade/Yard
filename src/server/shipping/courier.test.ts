@@ -366,7 +366,7 @@ if (!CHILD) {
       assert.equal(r.reason, undefined)
       assert.deepEqual(courierDelivery(manual.slice(0, 2), { options: [], atCheckout: true }, false), { options: [], pending: true })
     })
-    it("a courier brand with an address but no rates: store pickup only, never the fixed rates, and why", () => {
+    it("a courier brand with an address but no rates and no Yard price to offer: store pickup only, never the fixed rates, and why (courier-fallback.test.ts covers Yard's price)", () => {
       const r = courierDelivery(manual, { options: [], atCheckout: true }, true)
       assert.deepEqual(r.options.map((o) => o.key), ["pickup"])
       assert.equal(r.pending, false)

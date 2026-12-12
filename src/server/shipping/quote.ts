@@ -17,7 +17,8 @@ import { hmacB64url, safeEqual } from "../security/crypto"
 import { keys } from "../security/keys"
 import { holidaysFor, loadBrandShipping, toRef, type BrandShipping } from "./profile"
 import { courierDelivery } from "./courier-core"
-import { courierOptionsFor, type ShopperAddress } from "./courier-quote"
+import { isCourierFallback } from "./courier-fallback"
+import { courierOptionsFor, type CourierQuoteResult, type ShopperAddress } from "./courier-quote"
 import { deliveryCountries, outsideDeliveryReason } from "./delivery-area"
 import { getProvider, zoneFor, type QuoteOption } from "./providers"
 
@@ -101,6 +102,14 @@ export type BrandQuote = {
   /** Server-side details of each courier option, by option key (the quote id never reaches the browser). */
   courier: Map<string, NonNullable<QuoteOption["courier"]>>
   /**
+   * With an address, for a courier brand: Yard's own courier price for it (courier-fallback.ts),
+   * whether or not it's offered now. Place order honours it for a shopper who chose it, or offers it
+   * when the live rate they chose is gone with no live rate left (payments/checkout.ts).
+   */
+  courierFallback?: { option: QuoteOptionDto; courier: NonNullable<QuoteOption["courier"]> }
+  /** Information for the shopper about the courier price ("Courier price estimated; …"), never an error. */
+  courierNote?: string
+  /**
    * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES, delivery-area.ts):
    * the countries it does deliver to. `reason` then reads "Yard delivers within Nigeria only for now."
    */
@@ -148,26 +157,30 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
   })
   // A brand that ships by courier (docs/SHIPPING.md) is priced by the courier, never by its own
   // parcel rates: live rates replace them and its store pickup stays; before the address is known
-  // the parcel is priced at checkout; no rates for an address leave store pickup only. Couriers
-  // off, or a brand not courier-ready: its own rates. A product page's estimate (`estimateOnly`,
-  // nothing is charged from it) keeps reading the brand's own rates until there's an address.
+  // the parcel is priced at checkout; no live rate for an address gets Yard's own courier price
+  // (courier-fallback.ts) and its store pickup. Couriers off, or a brand not courier-ready: its own
+  // rates. A product page's estimate (`estimateOnly`, nothing is charged from it) shows a courier
+  // brand's "from" price (YARD_COURIER_FROM) until there's an address, never its own rates.
   const zone = zoneFor(s.zones, input.to)
   const std = zone?.methods.find((m) => m.service === "standard")
-  const live = input.lines.length
+  const live: CourierQuoteResult = input.lines.length
     ? await courierOptionsFor({
         s,
         lines: input.lines.map((l) => ({ productId: l.product.id, qty: l.qty, unitMinor: l.product.price, currency: l.product.currency })),
         address: input.address ? { ...input.address, country: input.to } : null,
+        city: input.city,
         currency: input.currency,
         now: input.now,
         fallbackTransit: std ? [std.transitMin, Math.max(std.transitMin, std.transitMax)] : [1, 3],
       })
     : { options: [], atCheckout: false }
-  const delivery = input.estimateOnly && !input.address ? { options: manual, pending: false, reason: undefined } : courierDelivery(manual, live, !!input.address)
+  const pickup = manual.filter((o) => o.service === "pickup" && o.available)
+  const delivery: ReturnType<typeof courierDelivery<QuoteOption>> =
+    input.estimateOnly && !input.address ? { options: live.atCheckout && live.from ? [live.from, ...pickup] : manual, pending: false } : courierDelivery(manual, live, !!input.address)
   const raw: QuoteOption[] = delivery.options
-  const courier = new Map(live.options.filter((o) => o.courier && o.key).map((o) => [o.key!, o.courier!]))
+  const courier = new Map(raw.filter((o) => o.courier && o.key).map((o) => [o.key!, o.courier!]))
   const calendars = await calendarsFor(s, input.to)
-  const options: QuoteOptionDto[] = raw.map((o) => {
+  const toDto = (o: QuoteOption): QuoteOptionDto => {
     const price = { amount: o.free ? 0 : convert(o.price.amount, o.price.currency, input.currency), currency: input.currency }
     const estimate = o.available
       ? estimateDelivery({
@@ -199,9 +212,13 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
       estimate,
       pickup: o.pickup,
       key: o.key ?? o.service,
-      ...(o.courier ? { courier: { name: o.courier.name, image: o.courier.image, eta: o.courier.eta, expiresAt: o.courier.expiresAt } } : {}),
+      // Yard's own courier price names no courier (one is booked at dispatch): flagged, not "via …".
+      ...(o.courier && !isCourierFallback(o.courier) ? { courier: { name: o.courier.name, image: o.courier.image, eta: o.courier.eta, expiresAt: o.courier.expiresAt } } : {}),
+      ...(o.courier && isCourierFallback(o.courier) ? { courierFallback: true } : {}),
+      ...(o.priceFrom ? { priceFrom: true } : {}),
     }
-  })
+  }
+  const options: QuoteOptionDto[] = raw.map(toDto)
   const available = options.filter((o) => o.available)
   const today = dateIn(s.profile.timeZone, input.now)
   const beforeCutoff = isBusinessDay(today, calendars.H) && localHHMM(input.now, s.profile.timeZone) < s.profile.cutoffLocal
@@ -218,6 +235,8 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
     courierAtCheckout: live.atCheckout,
     courierPending: delivery.pending,
     courier,
+    ...(live.fallback?.courier ? { courierFallback: { option: toDto(live.fallback), courier: live.fallback.courier } } : {}),
+    ...(delivery.note ? { courierNote: delivery.note } : {}),
   }
 }
 
@@ -356,6 +375,7 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
       ...(q.outsideDelivery ? { outsideDelivery: q.outsideDelivery } : {}),
       ...(q.courierAtCheckout ? { courierAtCheckout: true } : {}),
       ...(q.courierPending ? { courierPending: true } : {}),
+      ...(q.courierNote ? { courierNote: q.courierNote } : {}),
       quoteToken: signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub: q.subtotal.amount, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o: prices, exp }),
     })
   }

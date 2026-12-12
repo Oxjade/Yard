@@ -27,6 +27,7 @@ import { recordProviderEvent, processEvent } from "./events"
 import { bachsCorridorsFor } from "./bachs-core"
 import { getProvider, ProviderError } from "./providers"
 import { assertDeliversTo } from "../shipping/delivery-area"
+import { checkoutOption, isCourierFallback } from "../shipping/courier-fallback"
 import { randomBytes } from "node:crypto"
 
 /* ---------- Request contracts ---------- */
@@ -325,8 +326,12 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       // The shipped apps (X-Yard-Client: 1) only know standard/express/pickup: a courier brand's parcel needs an update.
       const legacyRefusal = legacyCourierRefusal(client, q, chosen)
       if (legacyRefusal) throw new HttpError(409, "conflict", legacyRefusal, { [`shipping.${g.brandId}`]: legacyRefusal })
-      const option = q.options.find((o) => o.available && (chosen.option ? o.key === chosen.option : o.service === service))
-      if (!option) throw new HttpError(409, "conflict", "A delivery option changed. Choose again.", { [`shipping.${g.brandId}`]: q.reason ?? "This delivery option isn't available to your address." })
+      // The chosen option, or Yard's own courier price (courier-fallback.ts): honoured for a shopper
+      // who chose it even if the courier answers again now, and offered in place of a live rate
+      // that's gone with no live rate left. A different price is then refused by the total check.
+      const picked = checkoutOption(q, { service, option: chosen.option })
+      if (!picked || (picked.substituted && body.expectedTotalMinor === undefined)) throw new HttpError(409, "conflict", "A delivery option changed. Choose again.", { [`shipping.${g.brandId}`]: q.reason ?? "This delivery option isn't available to your address." })
+      const { option, courier } = picked
       const subtotalMinor = g.subtotalMinor
       return {
         brandId: g.brandId,
@@ -337,7 +342,8 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
         subtotalMinor,
         totalMinor: subtotalMinor + option.priceMinor,
         // Yard's pick ("Standard" / "Express") and the courier it books: the order remembers both.
-        ...(q.courier?.[option.key] ? { courier: q.courier[option.key], shippingLabel: `${option.label} · ${q.courier[option.key].name}`.slice(0, 120), transit: option.transit } : {}),
+        // Yard's own courier price names no courier yet: "Standard courier".
+        ...(courier ? { courier, shippingLabel: (isCourierFallback(courier) ? `${option.label} courier` : `${option.label} · ${courier.name}`).slice(0, 120), transit: option.transit } : {}),
       }
     }),
   )

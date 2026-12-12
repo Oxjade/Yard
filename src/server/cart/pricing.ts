@@ -9,6 +9,8 @@ import { HttpError, badRequest } from "../http/errors"
 import type { CourierChoice } from "../shipping/courier-core"
 import type { ShopperAddress } from "../shipping/courier-quote"
 import { isCountry, isCurrency, quoteBrand, type PricedLine } from "../shipping/quote"
+import type { QuoteOption } from "../shipping/providers/types"
+import type { QuoteOptionDto } from "@/lib/api/contracts/shipping"
 
 /**
  * Re-pricing from CATALOG (never from the client) and shipping quotes through the existing
@@ -165,26 +167,41 @@ export type GroupQuote = {
   courier?: Record<string, CourierChoice>
   /** Parcel delivery is priced by the courier at checkout, once the address is known. */
   courierPending?: boolean
+  /**
+   * With an address, for a courier brand: Yard's own courier price for it and its courier choice
+   * (server side, never sent to the browser), whether or not it's offered now. Place order honours
+   * it for a shopper who chose it (courier-fallback.ts checkoutOption).
+   */
+  fallback?: { option: ShippingOption; courier: CourierChoice }
+  /** Information for the shopper about the courier price ("Courier price estimated; …"), never an error. */
+  courierNote?: string
   /** Yard doesn't deliver to this destination (YARD_DELIVERY_COUNTRIES): the countries it does. `reason` says so. */
   outsideDelivery?: { countries: string[] }
 }
+
+const shippingOptionOf = (o: QuoteOptionDto): ShippingOption => ({ service: o.service, label: o.label, available: o.available, reason: o.reason, priceMinor: o.price.amount, currency: o.price.currency, free: !!o.free, estimate: o.estimate, key: o.key ?? o.service, transit: o.transit })
+
+/** What the order keeps about a courier option (never the provider's request token). */
+const choiceOf = (c: NonNullable<QuoteOption["courier"]>): CourierChoice => ({ provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta, tier: c.tier, ...(c.receiver ? { receiver: c.receiver } : {}) })
 
 /** Quotes one brand group to a destination, prices in `currency`. A brand without shipping set up comes back unavailable. */
 export async function quoteGroup(group: BrandGroup, to: CountryCode, city: string | null | undefined, currency: CurrencyCode, now = Date.now(), address?: ShopperAddress | null): Promise<GroupQuote> {
   try {
     const q = await quoteBrand({ brandId: group.brandId, lines: group.lines.map(engineLine), to, city, currency, now, address })
     const courier: Record<string, CourierChoice> = {}
-    for (const [key, c] of q.courier) courier[key] = { provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta, tier: c.tier, ...(c.receiver ? { receiver: c.receiver } : {}) }
+    for (const [key, c] of q.courier) courier[key] = choiceOf(c)
     return {
       brandId: group.brandId,
       brandName: q.s.brand.name,
       brandLogoSrc: group.lines[0]?.brandLogoSrc ?? null,
       unavailable: q.unavailable,
       reason: q.reason,
-      options: q.options.map((o) => ({ service: o.service, label: o.label, available: o.available, reason: o.reason, priceMinor: o.price.amount, currency: o.price.currency, free: !!o.free, estimate: o.estimate, key: o.key ?? o.service, transit: o.transit })),
+      options: q.options.map(shippingOptionOf),
       ...(Object.keys(courier).length ? { courier } : {}),
       ...(q.courierPending ? { courierPending: true } : {}),
       ...(q.outsideDelivery ? { outsideDelivery: q.outsideDelivery } : {}),
+      ...(q.courierFallback ? { fallback: { option: shippingOptionOf(q.courierFallback.option), courier: choiceOf(q.courierFallback.courier) } } : {}),
+      ...(q.courierNote ? { courierNote: q.courierNote } : {}),
     }
   } catch (e) {
     if (e instanceof HttpError && (e.status === 503 || e.status === 404)) {

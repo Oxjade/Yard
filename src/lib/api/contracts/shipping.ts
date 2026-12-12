@@ -73,6 +73,19 @@ export const quoteOptionDto = z.object({
   key: z.string().optional(),
   /** A live courier rate (docs/SHIPPING.md): the courier, its own ETA words and until when the price is held. */
   courier: z.object({ name: z.string(), image: z.string().nullable(), eta: z.string().nullable(), expiresAt: z.string() }).optional(),
+  /**
+   * Yard's own courier price (docs/SHIPPING.md › When there's no live courier price): no live rate
+   * for this address right now, so a flat Yard price by same state / other state; the courier is
+   * confirmed when the order ships. A courier option like the others (its key is "c:auto:fallback");
+   * no `courier` (none is named yet). Absent otherwise. Added 2026-12: older apps ignore it.
+   */
+  courierFallback: z.literal(true).optional(),
+  /**
+   * A courier brand before the address is known (product pages): `price` is a "from" price
+   * (YARD_COURIER_FROM, converted), the courier prices delivery at checkout. No `freeOver`.
+   * Absent otherwise. Added 2026-12: older apps ignore it.
+   */
+  priceFrom: z.literal(true).optional(),
 })
 export type QuoteOptionDto = z.infer<typeof quoteOptionDto>
 
@@ -185,6 +198,12 @@ export const quoteGroupDto = z.object({
   courierAtCheckout: z.boolean().optional(),
   /** Its parcel delivery is priced by the courier at checkout (no address yet): show "At checkout", not a number. */
   courierPending: z.boolean().optional(),
+  /**
+   * Information for the shopper about this brand's courier price, never an error: "Courier price
+   * estimated; the courier is confirmed when your order ships." with Yard's own courier price.
+   * `reason` stays for what blocks a brand. Added 2026-12: older apps ignore it.
+   */
+  courierNote: z.string().optional(),
 })
 export type QuoteGroupDto = z.infer<typeof quoteGroupDto>
 

@@ -54,8 +54,9 @@ export function chosenOption(group: BrandGroup, choice: ShippingChoice) {
   return optionFor(group.options, choice) ?? group.option
 }
 
-/** How an option is named: the pickup point, Yard's courier pick with its courier ("Standard via GIG Logistics"), else Standard / Express. */
-export function optionTitle(o: Pick<QuoteOptionDto, "service" | "label" | "courier">) {
+/** How an option is named: the pickup point, Yard's courier pick with its courier ("Standard via GIG Logistics"), Yard's own courier price ("Standard courier"), else Standard / Express. */
+export function optionTitle(o: Pick<QuoteOptionDto, "service" | "label" | "courier" | "courierFallback">) {
   if (o.service === "pickup") return o.label
-  return o.courier ? `${o.label} via ${o.courier.name}` : shippingMethodLabel[o.service]
+  if (o.courier) return `${o.label} via ${o.courier.name}`
+  return o.courierFallback ? `${o.label} courier` : shippingMethodLabel[o.service]
 }

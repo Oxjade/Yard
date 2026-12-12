@@ -23,6 +23,15 @@ import { shipbubbleKeyKind, SHIPBUBBLE_BASE } from "./shipbubble-core"
  *                               (cheapest) and Express (fastest) from the provider's rates.
  *   YARD_COURIER_TOPUP_DAILY_MAX_MINOR  optional: the most the automatic courier wallet top-ups may send from
  *                               Yard's Bachs balance in one Lagos day, minor units (default 10000000 = ₦100,000)
+ *   YARD_COURIER_FALLBACK_SAME_STATE   optional: Yard's own courier price when no live rate is available for an
+ *                               address (the provider is down or slow, refuses the address, or has no door-to-door
+ *                               courier), sender and shopper in the same state: the TOTAL the shopper pays,
+ *                               handling included, minor units (default 350000 = ₦3,500; 1 to 3 days in transit)
+ *   YARD_COURIER_FALLBACK_OTHER_STATE  optional: the same, other states or a state Yard can't tell (default
+ *                               900000 = ₦9,000; 2 to 5 days in transit). Never free, never the brand's own flat rates.
+ *                               Booking re-quotes such an order and books the cheapest courier (courier-book.ts).
+ *   YARD_COURIER_FROM           optional: the "from" price a courier brand shows before the shopper's address is
+ *                               known (product pages), minor units (default 260000 = ₦2,600)
  */
 
 export type CourierConfig = {
@@ -41,6 +50,12 @@ export type CourierConfig = {
   currency: "NGN"
   /** Countries a brand can ship from with this provider (Shipbubble serves the account's country of origin only). */
   originCountries: string[]
+  /** Yard's own courier price (shopper total, handling included, provider currency) when no live rate is available: same state. */
+  fallbackSameStateMinor: number
+  /** The same, for other states (or a state Yard can't tell). */
+  fallbackOtherStateMinor: number
+  /** The "from" price (provider currency) a courier brand shows before the address is known. */
+  fromMinor: number
 }
 
 type Env = Record<string, string | undefined>
@@ -72,7 +87,13 @@ export function readCourierConfig(env: Env, ctx: { dev: boolean; allowHttp?: boo
   const topupDailyMaxMinor = intIn(env, "YARD_COURIER_TOPUP_DAILY_MAX_MINOR", 10_000_000, 0, 10_000_000_000, problems)
   const exclude = parseCourierExclude(env.YARD_COURIER_EXCLUDE)
   problems.push(...exclude.problems)
-  const base: CourierConfig = { provider: "off", shipbubble: null, absorbCapMinor, walletLowMinor, quoteTtlMs, handlingMinor, exclude: exclude.list, topupDailyMaxMinor, currency: "NGN", originCountries: ["NG"] }
+  const fallbackSameStateMinor = intIn(env, "YARD_COURIER_FALLBACK_SAME_STATE", 350_000, 1, 100_000_000, problems)
+  const fallbackOtherStateMinor = intIn(env, "YARD_COURIER_FALLBACK_OTHER_STATE", 900_000, 1, 100_000_000, problems)
+  const fromMinor = intIn(env, "YARD_COURIER_FROM", 260_000, 1, 100_000_000, problems)
+  // The fallback is a delivery price with Yard's handling charge inside it: it can't be less than the charge.
+  if (fallbackSameStateMinor < handlingMinor) problems.push("YARD_COURIER_FALLBACK_SAME_STATE must be at least YARD_COURIER_HANDLING_MINOR (the fallback price includes it)")
+  if (fallbackOtherStateMinor < fallbackSameStateMinor) problems.push("YARD_COURIER_FALLBACK_OTHER_STATE must be at least YARD_COURIER_FALLBACK_SAME_STATE")
+  const base: CourierConfig = { provider: "off", shipbubble: null, absorbCapMinor, walletLowMinor, quoteTtlMs, handlingMinor, exclude: exclude.list, topupDailyMaxMinor, currency: "NGN", originCountries: ["NG"], fallbackSameStateMinor, fallbackOtherStateMinor, fromMinor }
 
   if (raw !== "off" && raw !== "shipbubble" && raw !== "topship") {
     problems.push("YARD_SHIPPING_PROVIDER must be off, shipbubble or topship")

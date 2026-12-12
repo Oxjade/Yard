@@ -47,7 +47,12 @@ export type QuoteOption = {
   pickup?: { name: string; area: string }
   /** What the shopper picks (the service for manual rates; "c:{courier}:{service}" for a courier rate: Yard's Standard or Express pick). */
   key?: string
-  /** A live courier rate (docs/SHIPPING.md). `quoteId` and the rest stay server side; the DTO carries name, image, eta and expiry. `amountMinor` is the courier's price, `handlingMinor` Yard's charge on top (the option's price is both). */
+  /** A courier brand before the address is known (product pages): the price is a "from" price (YARD_COURIER_FROM), the courier prices delivery at checkout. */
+  priceFrom?: boolean
+  /**
+   * A live courier rate (docs/SHIPPING.md). `quoteId` and the rest stay server side; the DTO carries name, image, eta and expiry. `amountMinor` is the courier's price, `handlingMinor` Yard's charge on top (the option's price is both).
+   * Yard's own courier price when there's no live rate (courier-fallback.ts) has `quoteId` "fallback" and courier "auto": booking re-quotes it, and its DTO carries `courierFallback` instead.
+   */
   courier?: {
     provider: string
     quoteId: string

@@ -324,6 +324,13 @@ export function ShippingStep({
             })}
           </OptionGroup>
         )}
+        {g.quote?.courierNote && !g.unavailable && option?.courierFallback ? (
+          // Yard's own courier price (no live rate for this address right now): information, not an error.
+          <p role="status" className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-ink-2">
+            <Truck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0">{g.quote.courierNote}</span>
+          </p>
+        ) : null}
         {g.quote?.courierAtCheckout && g.reason && !g.unavailable && option ? (
           <p role="status" className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-relaxed text-ink-2">
             <Truck className="size-3.5 shrink-0" aria-hidden />

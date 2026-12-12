@@ -78,8 +78,17 @@ webhook) before the live key goes on production.
 
 ## What shoppers, brands and Admin see
 
-- **Cart**: the brand's own rates as before (the courier needs the full address), with "Ships by
-  courier: the courier's price is confirmed at checkout".
+- **Product page** (`GET /api/shipping/estimate`, `productEstimate` in `quote.ts`): a courier
+  brand shows **"Courier delivery from ₦2,600"** (`YARD_COURIER_FROM`, converted to the shopper's
+  currency) with Yard's arrival estimate for the shopper's city (1–3 business days in transit in the
+  brand's state, 2–5 elsewhere or when the city is unknown), plus its store pickup if it has one.
+  Never the brand's own Standard/Express prices or "free over". The estimate's one Standard option
+  carries `priceFrom: true`; no Shipbubble call is made (cost stays flat with traffic). A brand that
+  doesn't ship by courier shows its own rates as before.
+- **Cart** (no address yet): a courier brand's parcel is **priced at checkout** (`courierPending`:
+  "At checkout" in the bag, "After your address" in the checkout summary), in **every currency**
+  (a bag shown in USD no longer falls back to the brand's converted flat rate), plus its store
+  pickup if it has one.
 - **Checkout › Shipping** (once contact and address are in, signed in): per brand, **Yard picks the
   courier**: at most two options, **Standard** (the cheapest rate; a tie goes to the faster ETA) and
   **Express** (the fastest rate by its ETA; a tie goes to the cheaper), each with its price, the
@@ -92,9 +101,12 @@ webhook) before the live key goes on production.
   `courier-core.ts`). The order's shipping label reads "Standard · GIG Logistics". The price is held for
   `YARD_COURIER_QUOTE_MINUTES` (30): the checkout charges exactly what was shown. After that, or if
   the option disappears, checkout answers "A delivery option changed. Choose again."
-  If Shipbubble is down, answers with no couriers, or the brand isn't set up, **the brand's own
-  rates are offered instead**; checkout never breaks on the courier. Courier rates are offered only
-  when the checkout charges in NGN (Shipbubble prices and charges in naira).
+  If Shipbubble is down or slow, refuses the address, or answers with no door-to-door courier,
+  the shopper gets **Yard's own courier price** instead (below); checkout never dead-ends on the
+  courier and never falls back to the brand's own rates. A brand that isn't courier-ready keeps its
+  own rates. Courier prices are charged only when the checkout charges in NGN (Shipbubble prices and
+  charges in naira, and the order's courier money must be naira for the ledger): a checkout charging
+  another currency gets the brand's own rates.
 - **Checkout › Shipping, two or more brands** (website; pure logic in
   `src/components/market/checkout/delivery-plan.ts`, tested): **one choice for the whole order**,
   as option cards. **Standard** sets every brand to its cheapest available parcel option (tie →
@@ -162,6 +174,48 @@ webhook) before the live key goes on production.
 - **Admin › Finance** shows "Courier shipping collected / spent" per currency (and "Courier
   handling" / "Courier top-up fees" once there are any), and the Bachs reconciliation counts
   collected courier shipping as money held at Bachs.
+
+## When there's no live courier price
+
+`courier-fallback.ts` (pure), `courierOptionsFor` in `courier-quote.ts`, `courierDelivery` in
+`courier-core.ts`. A courier brand always has a delivery price for an address. When the shopper's
+address is in but there is no usable live rate (Shipbubble errors or times out, refuses the address,
+or returns rates of which `pickCourierTiers` keeps none, e.g. all drop-off or excluded), checkout
+offers **one Standard courier option at Yard's flat price**, plus the brand's store pickup if it has
+one:
+
+| Brand's pickup and shopper | Price (total, handling included) | Transit |
+| - | - | - |
+| Same state | `YARD_COURIER_FALLBACK_SAME_STATE`, default ₦3,500 | 1–3 business days |
+| Other states, or either state unknown | `YARD_COURIER_FALLBACK_OTHER_STATE`, default ₦9,000 | 2–5 business days |
+
+- **States** are compared by name: case, a "State" suffix and punctuation don't matter, and FCT,
+  Abuja and Federal Capital Territory are one. A missing state is read from the city text ("Ikeja,
+  Lagos", "Wuse 2, Abuja", a gazetteer city, area or alias via `stateForCity`). What Yard can't place
+  ("Ajah" with no state) counts as another state: the safer, higher price.
+- Measured on prod from a verified Yaba pickup, Shipbubble's cheapest door-to-door
+  Standard was about ₦2,515 Lagos→Lagos and ₦7,266 Lagos→Abuja before the ₦100 handling charge, so
+  the defaults sit above typical live prices. Never free, no "free over".
+- The option's key is `c:auto:fallback`; the DTO carries `courierFallback: true` and no `courier`
+  (no courier is named yet), and the group carries `courierNote`: "Courier price estimated; the
+  courier is confirmed when your order ships." (website: under the option; current apps ignore the
+  new fields and show a plain Standard option). `reason` stays empty: nothing blocks the brand.
+- The order keeps a courier choice marked as the fallback (`quoteId` "fallback", courier "auto",
+  service `fallback`, tier `standard`; the courier money is the price minus the handling charge). Its
+  label reads "Standard courier". **Book pickup** finds no stored quote for it, so it re-quotes from
+  the brand's pickup address and books the cheapest rate; a dearer courier is absorbed by Yard as
+  for any re-quote (`YARD_COURIER_ABSORB_CAP` alerts Admin above the cap), a cheaper one leaves the
+  difference with Yard.
+- **Place order** (`startCheckout` re-quotes every brand): a shopper who chose Yard's price keeps
+  it even if Shipbubble answers again by then (the price is the same deterministic one). A shopper
+  who chose a live rate gets Yard's price in its place when the re-quote now has no live rate; the
+  total check (`expectedTotalMinor`) then answers 409 "Prices or delivery changed" only if the price
+  actually changed (without `expectedTotalMinor`, such a swap answers "A delivery option changed.
+  Choose again."). A live rate that's gone while other live rates are offered still answers "A
+  delivery option changed. Choose again.", as before.
+- Not covered: a checkout charging a currency other than NGN (the brand's own rates, above), and
+  the shipped protocol-1 apps, which are refused on every courier brand (`legacyCourierRefusal`)
+  with or without this price.
 
 ## Courier readiness
 
@@ -435,6 +489,9 @@ unchanged: their shipping is the brand's, as before.
 | `YARD_COURIER_HANDLING_MINOR` | `10000` (₦100) | Kobo, 0–10,000,000. Yard's handling charge added to every live courier price (one delivery price). `0` turns it off. |
 | `YARD_COURIER_EXCLUDE` | | Couriers Yard never offers: comma-separated courier ids or names, case-insensitive (`gigl, DHL Express`). Up to 50; letters, digits, spaces and `. _ & ' ( ) -` only (anything else is refused at boot). Applied before Standard/Express are picked. |
 | `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` (₦100,000) | Kobo. The most the automatic wallet top-ups send from Bachs per Lagos day. The on/off switch itself is in Admin (default off). |
+| `YARD_COURIER_FALLBACK_SAME_STATE` | `350000` (₦3,500) | Kobo, 1–100,000,000, at least `YARD_COURIER_HANDLING_MINOR`. [Yard's own courier price](#when-theres-no-live-courier-price) when there's no live rate, pickup and shopper in the same state: the total the shopper pays, handling included. 1–3 days. |
+| `YARD_COURIER_FALLBACK_OTHER_STATE` | `900000` (₦9,000) | Kobo, 1–100,000,000, at least the same-state price. The same for other states, or a state Yard can't tell. 2–5 days. |
+| `YARD_COURIER_FROM` | `260000` (₦2,600) | Kobo, 1–100,000,000. The "from" price a courier brand's product page shows before the address is known (converted to the shopper's currency). |
 
 Keys are read from the environment only, checked at boot (`src/server/shipping/providers/courier-config.ts`,
 called from `src/server/env.ts`), never logged, never sent to the browser, and only the provider in
@@ -499,7 +556,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | - | - |
 | Provider interface, config, adapter | `src/server/shipping/providers/courier-types.ts`, `courier-config.ts`, `courier.ts`, `shipbubble-core.ts` (pure), `shipbubble.ts` (HTTP) |
 | Rules (pure) | `src/server/shipping/courier-core.ts` (incl. `pickCourierTiers`, `parseCourierExclude`), `order-distance.ts` (the order page's distance) |
-| Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts`, `quote.ts` (`quoteBrand`) |
+| Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts`, `quote.ts` (`quoteBrand`), `courier-fallback.ts` (Yard's own courier price, states, Place order's choice; pure), `startCheckout` in `src/server/payments/checkout.ts` |
 | Pickup address | `src/server/shipping/courier-settings.ts`, `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
 | Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
@@ -513,13 +570,15 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
 | Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 
 Shipbubble documents no per-call fee for addresses, rates, tracking or the wallet balance; the
 money that moves is the courier price of each booked pickup, from the prepaid wallet, which the
-shopper has already paid. Yard calls Shipbubble only from checkout for signed-in shoppers with a
+shopper has already paid. Yard's own courier price and the product page's "from" price are computed
+locally (no call). An order placed at Yard's price can cost Yard the gap when the courier booked
+later is dearer (absorbed like any re-quote); the defaults sit above the measured live prices. Yard calls Shipbubble only from checkout for signed-in shoppers with a
 full address (cached: one rates call per brand, address and parcel per hold period), on Book
 pickup, on webhooks, and from the hourly job (at most 25 tracking reads and one wallet read).
 

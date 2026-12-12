@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { ClockIcon, PackageIcon as Package, ArrowCounterClockwiseIcon as RotateCcw, TruckIcon as Truck, LightningIcon } from "@phosphor-icons/react"
+import { ClockIcon, PackageIcon as Package, ArrowCounterClockwiseIcon as RotateCcw, TruckIcon as Truck, LightningIcon, TagIcon } from "@phosphor-icons/react"
 import { Bone } from "@/components/feedback/skeletons"
 import { AskAboutProductLink } from "@/components/inbox/entry"
 import { RetryButton } from "@/components/market/delivery/delivery-bits"
@@ -158,6 +158,15 @@ export function DeliverySummary({ brand, product, drop, status = "available", va
             <Bone className="mt-0.5 h-4 w-[220px]" />
           </li>
         ) : null}
+        {std?.priceFrom && d && !d.unavailable && status !== "unavailable" ? (
+          // A brand that ships by courier: Yard's "from" price, never the brand's own flat rates.
+          <li className="flex gap-3">
+            <TagIcon className="mt-0.5 size-4 shrink-0 text-ink-2" aria-hidden />
+            <span className="text-ink-2">
+              Courier delivery from <Price amount={std.price.amount} currency={std.price.currency as CurrencyCode} className="text-sm text-ink" />. The exact price is shown at checkout.
+            </span>
+          </li>
+        ) : null}
         {express?.estimate?.arrivalFrom && express.estimate.arrivalTo && status === "available" ? (
           <li className="flex gap-3">
             <LightningIcon className="mt-0.5 size-4 shrink-0 text-ink-2" aria-hidden />
@@ -201,12 +210,15 @@ export function ShippingDetails({ brand, product }: { brand: Brand; product: Pro
   const options = d?.options.filter((o) => o.available) ?? []
   const std = standardOf(d)
   const to = (d?.destination.country as CountryCode | undefined) ?? null
+  // A brand that ships by courier: a "from" price here, the courier's own price at checkout.
+  const byCourier = !!std?.priceFrom
 
   return (
     <div className="grid gap-4 text-sm leading-relaxed text-ink-2">
       <p>
-        {brand.name} ships its own orders from {d?.brand.originCity ?? brand.city}
-        {d ? ` and usually dispatches in ${businessDays(d.handling)}` : ""}. Times below are business days in transit, after dispatch{to ? `, to ${countryInSentence(to)}` : ""}.
+        {byCourier ? `A courier collects ${brand.name}'s orders in ` : `${brand.name} ships its own orders from `}
+        {d?.brand.originCity ?? brand.city}
+        {d ? ` and ${brand.name} usually dispatches in ${businessDays(d.handling)}` : ""}. Times below are business days in transit, after dispatch{to ? `, to ${countryInSentence(to)}` : ""}.
       </p>
       {e.isLoading && !d ? (
         <div className="grid gap-2" role="status" aria-label="Loading shipping options">
@@ -235,7 +247,17 @@ export function ShippingDetails({ brand, product }: { brand: Brand; product: Pro
                     : `${businessDays(o.transit)} in transit${o.estimate?.arrivalFrom && o.estimate.arrivalTo ? `, est. ${formatShortRange(o.estimate.arrivalFrom, o.estimate.arrivalTo)}` : ""}`}
                 </span>
               </dt>
-              <dd className="shrink-0 text-ink">{o.free ? "Free" : <Price amount={o.price.amount} currency={o.price.currency as CurrencyCode} />}</dd>
+              <dd className="shrink-0 text-ink">
+                {o.free ? (
+                  "Free"
+                ) : o.priceFrom ? (
+                  <>
+                    from <Price amount={o.price.amount} currency={o.price.currency as CurrencyCode} />
+                  </>
+                ) : (
+                  <Price amount={o.price.amount} currency={o.price.currency as CurrencyCode} />
+                )}
+              </dd>
             </div>
           ))}
           {std?.freeOver ? (
@@ -248,7 +270,11 @@ export function ShippingDetails({ brand, product }: { brand: Brand; product: Pro
           ) : null}
         </dl>
       ) : null}
-      <p className="text-xs text-ink-3">Prices are for this piece alone. Checkout prices shipping once for everything in your cart from {brand.name}. Delivery dates are estimates, not guarantees.</p>
+      <p className="text-xs text-ink-3">
+        {byCourier
+          ? `The courier prices delivery at checkout, once your address is in, once for everything in your cart from ${brand.name}. Delivery dates are estimates, not guarantees.`
+          : `Prices are for this piece alone. Checkout prices shipping once for everything in your cart from ${brand.name}. Delivery dates are estimates, not guarantees.`}
+      </p>
       {to && d && to !== d.brand.originCountry && !d.outsideDelivery ? <p>Import duties for {countryInSentence(to)}, if any, are collected by the courier on delivery.</p> : null}
       <div>
         <p className="mb-2 text-xs text-ink-3">Shipping somewhere else? Change your country and the estimate updates.</p>
