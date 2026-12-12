@@ -3,8 +3,9 @@ import UIKit
 
 /// Checkout (website: /checkout, src/components/market/checkout/checkout-flow.tsx + steps.tsx +
 /// order-summary.tsx). One scrolling page: contact, delivery address, shipping per brand (from the
-/// server's quote), payment method, order summary, and a bottom "Pay" pill. Payment happens on the
-/// provider's hosted page (Paystack / Bachs) opened in-app; see `CheckoutModel`.
+/// server's quote), payment method, order summary, and a bottom "Slide to pay · total" slider
+/// (`PayBarState`). Payment happens on the provider's hosted page (Paystack / Bachs) opened
+/// in-app; see `CheckoutModel`.
 @MainActor
 struct CheckoutView: View {
     @Environment(CartStore.self) private var cartStore
@@ -13,7 +14,6 @@ struct CheckoutView: View {
     @Environment(ToastCenter.self) private var toast
 
     @State private var model: CheckoutModel
-    @State private var payTaps: Int = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Field?
 
@@ -62,7 +62,8 @@ struct CheckoutView: View {
                 }
             }
             .onAppear {
-                if session.hasLoaded && !session.isSignedIn { router.present(.signIn) }
+                // Only when the server said nobody is signed in, never after a failed read.
+                if session.isConfirmedSignedOut { router.present(.signIn) }
             }
             .onDisappear { model.cancelPolling() }
             .onChange(of: model.completedCheckoutId) { _, id in
@@ -92,7 +93,6 @@ struct CheckoutView: View {
                 }
                 .ignoresSafeArea()
             }
-            .sensoryFeedback(.impact(weight: .medium), trigger: payTaps)
             .sensoryFeedback(.success, trigger: model.completedCheckoutId)
     }
 
@@ -134,6 +134,13 @@ struct CheckoutView: View {
     // MARK: Form
 
     private func form(_ cart: Cart) -> some View {
+        // The pay bar scrolls the page: to the first problem (locked slider) or to Payment ("Change").
+        ScrollViewReader { scroll in
+            formScroll(cart, scroll: scroll)
+        }
+    }
+
+    private func formScroll(_ cart: Cart, scroll: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.xl) {
                 VStack(alignment: .leading, spacing: Spacing.m) {
@@ -154,9 +161,13 @@ struct CheckoutView: View {
                 }
 
                 contactSection
+                    .id(CheckoutPart.contact)
                 addressSection
+                    .id(CheckoutPart.address)
                 shippingSection(cart)
+                    .id(CheckoutPart.shipping)
                 paymentSection
+                    .id(CheckoutPart.payment)
                 summarySection(cart)
 
                 Text("Delivery dates are estimates, not guarantees. They skip weekends and public holidays. Import duties, if any, are collected by the courier on delivery.")
@@ -169,7 +180,7 @@ struct CheckoutView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            payBar(cart)
+            payBar(scroll: scroll)
         }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
@@ -497,8 +508,10 @@ struct CheckoutView: View {
 
     // MARK: Pay bar
 
-    private func payBar(_ cart: Cart) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
+    private func payBar(scroll: ScrollViewProxy) -> some View {
+        let state = model.payBarState
+        let reveal: (() -> Void)? = state.canReveal ? { revealPayProblems(scroll: scroll) } : nil
+        return VStack(alignment: .leading, spacing: Spacing.s) {
             if model.phase == .confirming || model.phase == .paying {
                 HStack(spacing: Spacing.s) {
                     ProgressView().controlSize(.small).tint(Color.yard.violet)
@@ -526,27 +539,26 @@ struct CheckoutView: View {
                     router.push(.orderConfirmation(checkoutId: pending))
                 }
             }
-            HStack(spacing: Spacing.m) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.totalMinor == nil ? "Subtotal" : "Total")
-                        .font(.yardCaption)
-                        .foregroundStyle(Color.yard.ink2)
-                    PriceText(minor: model.totalMinor ?? cart.subtotalMinor, currency: cart.currency, font: .yardNumber(22))
-                        .yardNumericTransition(Double(model.totalMinor ?? cart.subtotalMinor))
+            VStack(alignment: .leading, spacing: 0) {
+                if model.methods.count > 1 && model.phase == .idle && !model.paymentsClosed {
+                    payingWithRow(scroll: scroll)
                 }
-                Spacer(minLength: Spacing.s)
-                YardButton(
-                    "Pay",
-                    systemImage: "lock.fill",
-                    isLoading: model.phase == .starting || model.phase == .confirming || model.phase == .paying,
-                    fullWidth: false
+                // The total is in the label; locked, it says what's missing (a tap shows where).
+                // No success from the slider itself: the knob waits for the payment's answer, and
+                // the success haptic stays on `completedCheckoutId` above.
+                SlideToConfirm(
+                    state.title,
+                    isLoading: state.isWorking,
+                    isEnabled: !state.isLocked,
+                    celebratesOnComplete: false,
+                    idleHint: true,
+                    accessibilityTitle: state.accessibilityTitle,
+                    locksWhenDisabled: state.isLocked
                 ) {
-                    payTaps += 1
                     focused = nil
                     Task { @MainActor in await model.pay() }
                 }
-                .frame(minWidth: 150)
-                .disabled(model.paymentsClosed || model.phase == .done || !model.optionsReady)
+                .onLockedTap(reveal)
             }
         }
         .padding(.horizontal, Spacing.gutter)
@@ -557,13 +569,63 @@ struct CheckoutView: View {
         .animation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion), value: model.phase)
     }
 
-    /// Where this checkout is, from its real state: details until Pay is tapped, then paying,
-    /// then done (the bag step is always behind you here).
+    /// "Paying with Card · Change" above the slider when there is a real choice of method: jumps
+    /// to the Payment section.
+    private func payingWithRow(scroll: ScrollViewProxy) -> some View {
+        let method = model.effectiveMethod
+        let name = method.title(country: model.country)
+        return Button {
+            focused = nil
+            withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
+                scroll.scrollTo(CheckoutPart.payment, anchor: .top)
+            }
+        } label: {
+            HStack(spacing: Spacing.xs) {
+                Image(systemName: method.systemImage)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.yard.ink2)
+                Text("Paying with \(name)")
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink2)
+                    .lineLimit(1)
+                Text("·")
+                    .font(.yardCallout)
+                    .foregroundStyle(Color.yard.ink3)
+                Text("Change")
+                    .font(.yardCallout.weight(.semibold))
+                    .foregroundStyle(Color.yard.ink)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Paying with \(name)"))
+        .accessibilityHint(Text("Double-tap to change how you pay."))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    /// The locked slider was tapped: Pay's checks without paying (field errors and the message
+    /// show), a warning, and the first problem scrolled into view.
+    private func revealPayProblems(scroll: ScrollViewProxy) {
+        focused = nil
+        model.revealPayProblems()
+        Haptics.warning()
+        if let part = model.firstPayProblemPart {
+            withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) {
+                scroll.scrollTo(part, anchor: .top)
+            }
+        }
+    }
+
+    /// Where this checkout is, from its real state: details until the total is known and the
+    /// slider is ready, then pay, then done (the bag step is always behind you here).
     private var checkoutStage: CheckoutStages.Stage {
         switch model.phase {
         case .done: return .done
         case .starting, .paying, .confirming: return .pay
-        case .idle: return .details
+        case .idle: return model.payBarState.isReady ? .pay : .details
         }
     }
 

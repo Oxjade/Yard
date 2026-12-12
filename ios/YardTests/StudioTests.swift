@@ -601,6 +601,41 @@ final class SlideToConfirmTests: XCTestCase {
         XCTAssertEqual(SlideToConfirmMath.tick(1), SlideToConfirmMath.tickCount)
         XCTAssertEqual(SlideToConfirmMath.travel(trackWidth: 40, knob: 56, padding: 4), 0)
     }
+
+    /// Checkout's "Slide to pay" idle hint (opt-in `idleHint`): a 2.7 s loop where the knob's two
+    /// chevrons light up in turn and the knob nudges ~4 pt right and back, then rests.
+    func testIdleHintLoop() {
+        XCTAssertEqual(SlideToConfirmMath.hintCycle, 2.7)
+        XCTAssertEqual(SlideToConfirmMath.hintTime(0), 0)
+        XCTAssertEqual(SlideToConfirmMath.hintTime(2.7 + 0.5), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(SlideToConfirmMath.hintTime(-0.5), 2.2, accuracy: 1e-9)
+        XCTAssertEqual(SlideToConfirmMath.hintTime(.nan), 0)
+
+        XCTAssertEqual(SlideToConfirmMath.hintNudge(at: 0), 0)
+        XCTAssertEqual(SlideToConfirmMath.hintNudge(at: 0.7), SlideToConfirmMath.hintNudgeDistance, accuracy: 0.001)
+        XCTAssertEqual(SlideToConfirmMath.hintNudgeDistance, 4)
+        XCTAssertEqual(SlideToConfirmMath.hintNudge(at: 1.1), 0)
+        XCTAssertEqual(SlideToConfirmMath.hintNudge(at: 2.0), 0, "rests until the loop starts again")
+        for step in 0...270 {
+            let nudge = SlideToConfirmMath.hintNudge(at: Double(step) / 100)
+            XCTAssertGreaterThanOrEqual(nudge, 0)
+            XCTAssertLessThanOrEqual(nudge, SlideToConfirmMath.hintNudgeDistance)
+        }
+
+        // Left chevron first, then the right one; both rest between glows.
+        XCTAssertEqual(SlideToConfirmMath.hintChevron(0, at: 0.35), 1, accuracy: 1e-9)
+        XCTAssertEqual(SlideToConfirmMath.hintChevron(1, at: 0.55), 1, accuracy: 1e-9)
+        XCTAssertGreaterThan(SlideToConfirmMath.hintChevron(0, at: 0.35), SlideToConfirmMath.hintChevron(1, at: 0.35))
+        XCTAssertGreaterThan(SlideToConfirmMath.hintChevron(1, at: 0.6), SlideToConfirmMath.hintChevron(0, at: 0.6))
+        XCTAssertEqual(SlideToConfirmMath.hintChevron(0, at: 2.0), SlideToConfirmMath.hintChevronRest)
+        XCTAssertEqual(SlideToConfirmMath.hintChevron(1, at: 2.0), SlideToConfirmMath.hintChevronRest)
+    }
+
+    /// The opt-in options don't move the defaults every other slider uses.
+    func testDefaultsUnchanged() {
+        XCTAssertEqual(SlideToConfirmMath.completionThreshold, 0.85)
+        XCTAssertEqual(SlideToConfirmMath.tickCount, 10)
+    }
 }
 
 // MARK: - Quick add and money

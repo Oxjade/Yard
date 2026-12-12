@@ -17,7 +17,8 @@
   postcode — rules ported from `src/components/market/checkout/rules.ts`), Shipping per brand
   (options from the quote, with price and arrival; "doesn't ship here" → remove that brand's pieces),
   Payment method (card / bank transfer / USSD / mobile money, by country + charge currency + provider),
-  Order summary (rows + Subtotal / Shipping / Service fee / VAT / Total) and a bottom **Pay** pill.
+  Order summary (rows + Subtotal / Shipping / Service fee / VAT / Total) and a bottom **Slide to pay**
+  bar (below).
   Courier brands: "ships by courier, priced once your address is in" until contact + address pass
   the local rules; then POST /api/shipping/quote with the address (debounced, refreshed every 20 min)
   and Yard's courier picks replace the brand's own rates: at most **Standard** and **Express**
@@ -26,8 +27,28 @@
   store pickup stays. Pay sends the option's `key` (it decides); 409 "A delivery option changed.
   Choose again." → the message, a re-quote, and a stale choice falls back so the shopper picks again. No courier price → store pickup chosen with the server's
   reason + Retry, or the brand is blocked with the reason + Retry; a failed request → Retry. Signed out → sign-in
-  gate + Sign in sheet. Payments off → the server's "Payments open soon…" notice, Pay disabled.
-  Stub mode → notice; the checkout goes straight to the confirmation (nothing charged).
+  gate (the Sign in sheet opens by itself only when the server said nobody is signed in, never after
+  a failed session read). Payments off → the server's "Payments open soon…" notice, the slider
+  locked. Stub mode → notice; the checkout goes straight to the confirmation (nothing charged).
+- **Pay bar** (`payBar`, state from `PayBarState.swift`, pure, tests `YardTests/PayBarStateTests.swift`): the
+  progress row, the red error or neutral notice and "View order status" as before, then (only when the
+  country, currency and provider offer more than one method) "Paying with Card · Change", which scrolls to
+  Payment, then the shared `SlideToConfirm`, full width, dark track and white knob (no yellow), with
+  `celebratesOnComplete: false`, `idleHint: true`, `locksWhenDisabled: true`:
+  - **ready** (the total is known): "Slide to pay · ₦30,412" (`Formatters.price`; VoiceOver "Pay ₦30,412",
+    double-tap pays). Idle: the knob's » chevrons light in turn, the knob nudges 4 pt right and back, the
+    label's sheen sweeps (2.7 s loop; all off under Reduce Motion). Sliding: fill behind the knob, the label
+    fades, rising ticks, an early release springs back. At the end: one medium tap, the knob holds with a
+    spinner while starting / paying / confirming; if `pay()` starts nothing (form errors, a shipping block)
+    the knob springs back with a warning and the error shows as before. No success from the slider: the
+    screen's own success haptic on `completedCheckoutId` stays. Field errors don't lock it: sliding shows them.
+  - **locked** (no total, a shipping block, options loading): dimmed knob with a lock, not draggable,
+    a short label ("Add your delivery address to see the total", "Getting delivery prices…", "Remove
+    unavailable pieces to pay", …: `CheckoutShippingBlock.lockLabel`; the full `shippingBlock` messages are
+    unchanged). A tap or the VoiceOver action runs `revealPayProblems()`: Pay's checks without paying
+    (field errors show, Pay's message), a warning haptic, and the first problem scrolled into view.
+    Payments paused → "Payments are paused right now", no action.
+  - The stage pills show **Pay** once the slider is ready (Details before).
 - **Multi-brand delivery** (2+ brands; `DeliveryPlan.swift`, pure; tests `YardTests/DeliveryPlanTests.swift`): ONE
   delivery choice for the order instead of per-brand selection. **Standard** = each brand's cheapest parcel option
   (tie → sooner), **Express** = each brand's fastest (tie → cheaper), shown only when it differs, with "Kente House

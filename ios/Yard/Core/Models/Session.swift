@@ -8,13 +8,17 @@ struct Session: Decodable, Sendable {
     let shopper: Shopper?
     let brand: BrandMember?
     let sampleData: Bool
+    /// The answer carried the `shopper` key (null or an account). An empty or foreign 2xx body
+    /// (a proxy page, a captive portal) doesn't: `SessionStore` never reads that as "signed out".
+    let hasShopperKey: Bool
 
     static let signedOut = Session(shopper: nil, brand: nil, sampleData: false)
 
-    init(shopper: Shopper?, brand: BrandMember?, sampleData: Bool) {
+    init(shopper: Shopper?, brand: BrandMember?, sampleData: Bool, hasShopperKey: Bool = true) {
         self.shopper = shopper
         self.brand = brand
         self.sampleData = sampleData
+        self.hasShopperKey = hasShopperKey
     }
 
     enum CodingKeys: String, CodingKey { case shopper, brand, sampleData }
@@ -23,6 +27,7 @@ struct Session: Decodable, Sendable {
         shopper = c.lenientOptional(.shopper)
         brand = c.lenientOptional(.brand)
         sampleData = c.lenient(.sampleData, false)
+        hasShopperKey = c.contains(.shopper)
     }
 }
 

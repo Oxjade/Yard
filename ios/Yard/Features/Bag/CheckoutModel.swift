@@ -69,7 +69,7 @@ final class CheckoutModel {
     }
 
     private(set) var phase: Phase = .idle
-    /// Why the last Pay didn't go through (shown above the Pay pill).
+    /// Why the last Pay didn't go through (shown above the Pay slider).
     var placeError: String?
     /// A neutral note ("You left the payment page…", "Still waiting for…").
     var notice: String?
@@ -265,35 +265,51 @@ final class CheckoutModel {
     }
 
     /// Why Pay can't go yet because of shipping or the cart (the website's shippingBlock).
-    var shippingBlock: String? {
+    var shippingBlock: String? { shippingBlockReason?.message }
+
+    /// The same, as a reason: its full message (above the Pay slider after a try) and the short
+    /// line the locked slider carries.
+    var shippingBlockReason: CheckoutShippingBlock? {
         guard let cart else {
-            if quotes.error != nil { return "Couldn't calculate shipping. Retry to continue." }
-            return "Shipping is still being calculated."
+            return quotes.error != nil ? .quoteFailed : .calculating
         }
         if cart.lines.contains(where: { $0.isUnavailable }) {
-            return "Some pieces in your bag aren't available any more. Remove them to continue."
+            return .unavailablePieces
         }
         for g in cart.groups {
             let brand = brandName(for: g)
             switch courierState(for: g.brandId) {
             case .waitingForAddress:
-                return "\(brand) ships by courier, priced once your address is in."
+                return .courierNeedsAddress(brand: brand)
             case .loading:
-                return "Getting courier prices for \(brand)…"
+                return .courierLoading(brand: brand)
             case .failed:
-                return "Couldn't get courier prices for \(brand). Retry to continue."
+                return .courierFailed(brand: brand)
             case .notCourier, .ready:
                 break
             }
-            guard let q = quote(for: g.brandId) else { return "Shipping isn't ready for every brand yet." }
+            guard let q = quote(for: g.brandId) else { return .notReady }
             if q.unavailable || q.option(for: choiceKey(for: g.brandId)) == nil {
                 if q.courierAtCheckout {
-                    return "\(brand) ships by courier. \(q.reason ?? "Its courier price isn't ready yet.")"
+                    return .courierNotPriced(brand: brand, reason: q.reason)
                 }
-                return brandGapMessage(brand)
+                return .brandGap(brand: brand, message: brandGapMessage(brand))
             }
         }
         return nil
+    }
+
+    /// What the pay bar shows now (`PayBarState`, pure): the slider with the total, locked with
+    /// what's missing, working, or done.
+    var payBarState: PayBarState {
+        PayBarState.make(
+            phase: phase,
+            paymentsClosed: paymentsClosed,
+            optionsReady: optionsReady,
+            shippingBlock: shippingBlockReason,
+            totalMinor: totalMinor,
+            currency: cart?.currency ?? chargeCurrency
+        )
     }
 
     /// "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (a brand's own gap inside the area).
@@ -529,6 +545,34 @@ final class CheckoutModel {
 
     // MARK: Pay
 
+    /// Pay's checks, in order: what to show when a payment can't start yet, or nil.
+    private var payProblem: String? {
+        if !localErrors.isEmpty { return "Check the highlighted details." }
+        if paymentsClosed { return BagCheckoutOptions.offMessage }
+        guard optionsReady else { return "Still loading payment options. Try again in a moment." }
+        if let block = shippingBlock { return block }
+        guard cart != nil, totalMinor != nil else { return "Shipping isn't ready for every brand yet." }
+        return nil
+    }
+
+    /// The locked Pay slider was tapped: run Pay's checks without starting a payment. Every field's
+    /// error shows from now on and the message is the one Pay would show.
+    func revealPayProblems() {
+        guard !isBusy else { return }
+        notice = nil
+        attempted = true
+        placeError = payProblem
+    }
+
+    /// The part of the page holding the first thing to fix (after `revealPayProblems()`), or nil.
+    var firstPayProblemPart: CheckoutPart? {
+        let errors = localErrors
+        if errors["name"] != nil || errors["phone"] != nil { return .contact }
+        if !errors.isEmpty { return .address }
+        if shippingBlockReason != nil { return .shipping }
+        return nil
+    }
+
     func pay() async {
         guard !isBusy else { return }
         placeError = nil
@@ -536,20 +580,8 @@ final class CheckoutModel {
         pendingCheckoutId = nil
         attempted = true
         serverFieldErrors = [:]
-        if !localErrors.isEmpty {
-            placeError = "Check the highlighted details."
-            return
-        }
-        if paymentsClosed {
-            placeError = BagCheckoutOptions.offMessage
-            return
-        }
-        guard optionsReady else {
-            placeError = "Still loading payment options. Try again in a moment."
-            return
-        }
-        if let block = shippingBlock {
-            placeError = block
+        if let problem = payProblem {
+            placeError = problem
             return
         }
         guard let cart, let total = totalMinor else {
@@ -718,7 +750,7 @@ final class CheckoutModel {
                 }
                 if !whilePaying, checkout.payment?.providerStatus == "abandoned" {
                     phase = .idle
-                    notice = "You left the payment page before paying. Nothing was charged. Tap Pay to go back to it."
+                    notice = "You left the payment page before paying. Nothing was charged. Slide to pay to go back to it."
                     return
                 }
             }
@@ -752,6 +784,54 @@ final class CheckoutModel {
         pollTask?.cancel()
         pollTask = nil
     }
+}
+
+/// Why Pay can't go yet because of shipping or the cart (`CheckoutModel.shippingBlockReason`).
+enum CheckoutShippingBlock: Equatable, Sendable {
+    case calculating
+    case quoteFailed
+    case unavailablePieces
+    case courierNeedsAddress(brand: String)
+    case courierLoading(brand: String)
+    case courierFailed(brand: String)
+    case notReady
+    case courierNotPriced(brand: String, reason: String?)
+    case brandGap(brand: String, message: String)
+
+    /// The full message Pay shows (unchanged wording).
+    var message: String {
+        switch self {
+        case .calculating: return "Shipping is still being calculated."
+        case .quoteFailed: return "Couldn't calculate shipping. Retry to continue."
+        case .unavailablePieces: return "Some pieces in your bag aren't available any more. Remove them to continue."
+        case .courierNeedsAddress(let brand): return "\(brand) ships by courier, priced once your address is in."
+        case .courierLoading(let brand): return "Getting courier prices for \(brand)…"
+        case .courierFailed(let brand): return "Couldn't get courier prices for \(brand). Retry to continue."
+        case .notReady: return "Shipping isn't ready for every brand yet."
+        case .courierNotPriced(let brand, let reason): return "\(brand) ships by courier. \(reason ?? "Its courier price isn't ready yet.")"
+        case .brandGap(_, let message): return message
+        }
+    }
+
+    /// The short line on the locked Pay slider.
+    var lockLabel: String {
+        switch self {
+        case .calculating, .courierLoading: return "Getting delivery prices…"
+        case .quoteFailed, .courierFailed: return "Couldn't get delivery prices"
+        case .unavailablePieces: return "Remove unavailable pieces to pay"
+        case .courierNeedsAddress: return "Add your delivery address to see the total"
+        case .notReady, .courierNotPriced: return "Delivery isn't priced yet"
+        case .brandGap(let brand, _): return "\(brand) doesn't ship here"
+        }
+    }
+}
+
+/// A part of the checkout page (scroll targets: the first problem, the pay bar's "Change").
+enum CheckoutPart: Hashable, Sendable {
+    case contact
+    case address
+    case shipping
+    case payment
 }
 
 /// The delivery details, kept on the device so the next checkout starts filled in.

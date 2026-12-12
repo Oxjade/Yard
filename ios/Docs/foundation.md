@@ -104,8 +104,21 @@ function (not just `body`), mark the view struct `@MainActor`. Spawn work with
 `Task { @MainActor in … }`. View models: `@Observable @MainActor final class`, held in `@State`.
 
 ### SessionStore (`Core/Stores/SessionStore.swift`)
-- `shopper: Shopper?`, `session: Session?`, `isSignedIn: Bool`, `isLoading`, `hasLoaded`, `lastError: APIError?`
-- `func refresh() async` — GET /api/session (root calls on launch and when the app becomes active)
+- `shopper: Shopper?`, `session: Session?`, `isSignedIn: Bool`, `isLoading`, `hasLoaded`, `lastError: APIError?`,
+  `isConfirmedSignedOut` (the server answered and nobody is signed in), `isRetrying`
+- `func refresh() async` — GET /api/session (root calls on launch and when the app becomes active).
+  Only a 2xx that carries `shopper` says who is signed in (`shopper: null` = signed out). A failed
+  read (timeout, offline, 5xx, a proxy's 502, an empty or unreadable body) keeps the previous
+  answer; with none yet (a cold launch while the server restarts) `hasLoaded` stays false
+  ("connecting": skeletons, never the sign-in card) and it tries again after 1, 2, 4, 8 and 15 s
+  (`SessionRetry`, pure, tests `YardTests/SessionRefreshTests.swift`). It stops on an answer, a
+  sign-in or sign-out, or after the last try (then `hasLoaded` = true, as before). Open sign-in
+  by itself only on `isConfirmedSignedOut` (Checkout does).
+- Launch order (`RootView`): the session first; the bag, follows and saved load in a
+  `.task(id:)` keyed on `hasLoaded ? (shopper?.id ?? "signed-out") : "pending"` (no request while
+  pending), so a bag request is never cancelled by the session answer arriving (a cancelled
+  request that carried the server's cookie renewal used to sign the shopper out 15 s later). It
+  still reloads on every sign-in and sign-out.
 - `func didSignIn() async` — call after a successful sign-in/up
 - `func signOut() async` — POST /api/auth/sign-out?actor=shopper; never throws
 - `static func preview(signedIn: Bool = true) -> SessionStore`
