@@ -237,6 +237,9 @@ if (!CHILD) {
       assert.equal(shipmentStateFor("in_transit", "delivered"), "delivered")
       assert.equal(shipmentStateFor("delivered", "in_transit"), "delivered", "never backwards")
       assert.equal(shipmentStateFor("booked", "pending"), "booked")
+      assert.equal(shipmentStateFor("booked", "cancelled"), "cancelled", "cancelled before collection: book again")
+      assert.equal(shipmentStateFor("in_transit", "cancelled"), "needs_review", "cancelled after collection: Yard checks first")
+      for (const current of ["booking", "funding"]) for (const st of ["cancelled", "in_transit", "delivered"] as const) assert.equal(shipmentStateFor(current, st), current, `${current} holds no live booking (${st})`)
     })
   })
 
@@ -423,14 +426,7 @@ if (!CHILD) {
 
   describe("ledger: courier shipping is Yard's, never the brand's (real database)", () => {
     it("brand owed balance excludes courier shipping; commission is on the brand's part; refunds take the brand's part first", () => {
-      const out = execFileSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF], {
-        env: { ...process.env, COURIER_LEDGER_CHILD: "1", NODE_ENV: "test", NODE_TEST_CONTEXT: "" },
-        encoding: "utf8",
-        timeout: 120_000,
-      })
-      const line = out.split("\n").find((l) => l.startsWith("RESULT "))
-      assert.ok(line, `child printed no result:\n${out.slice(-2000)}`)
-      const r = JSON.parse(line.slice(7))
+      const r = JSON.parse(ledgerOut())
       // Order 1: ₦50,000 of items + ₦2,500 courier shipping. Order 2: ₦10,000 + ₦300 of the brand's own shipping.
       assert.equal(r.afterCapture.brandOwed, 4_750_000 + 978_500, "brand: items less 5% commission, plus its own (manual) shipping; no courier money")
       assert.equal(r.afterCapture.shippingCollected, 250_000)
@@ -451,7 +447,36 @@ if (!CHILD) {
       assert.equal(r.overRefund, true, "never more than was paid")
       assert.equal(r.balanced, true, "every transaction balances")
     })
+
+    it("a courier-priced parcel the brand delivered itself: at completion the courier money (less Yard's handling) goes to the brand, never when Yard paid a courier", () => {
+      const r = JSON.parse(ledgerOut()).byHand
+      // Order 3 (hand-shipped, no Yard pickup) and order 4 (Yard booked a courier): ₦20,000 of items + ₦9,000 courier, ₦100 of it Yard's handling.
+      assert.equal(r.afterCapture.shippingCollected, 2 * 890_000)
+      assert.equal(r.afterComplete.brandOwed - r.afterCapture.brandOwed, 890_000, "order 3's courier money, without commission; order 4's stays with Yard")
+      assert.equal(r.afterComplete.shippingCollected, 890_000, "only order 4's courier money is left (its pickup was booked)")
+      assert.equal(r.afterComplete.handling, 2 * 10_000, "Yard keeps its handling charge")
+      assert.equal(r.afterComplete.available, 2 * (1_900_000 - r.reserve3) + 890_000, "both orders' pending share, plus order 3's courier money")
+      assert.deepEqual(r.handPostings, [{ key: "complete:or_3:courier_by_hand", amount: 890_000 }])
+      assert.equal(r.orderMoney3.courierShippingMinor, 10_000, "the order's courier shipping is now only Yard's handling")
+      assert.equal(r.completedAgain, 0, "completing again posts nothing more")
+      assert.equal(r.afterRefund.shippingCollected, 890_000, "a full refund takes the passed-on courier money back from the brand, not from shipping_collected")
+      assert.equal(r.afterRefund.brandOwed, r.afterCapture.brandOwed - 1_900_000, "order 3 is gone from the brand")
+      assert.equal(r.afterRefund.handling, 10_000)
+      assert.equal(r.balanced, true)
+    })
   })
+}
+
+let ledgerRun: string | null = null
+function ledgerOut() {
+  ledgerRun ??= execFileSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF], {
+    env: { ...process.env, COURIER_LEDGER_CHILD: "1", NODE_ENV: "test", NODE_TEST_CONTEXT: "" },
+    encoding: "utf8",
+    timeout: 120_000,
+  })
+  const line = ledgerRun.split("\n").find((l) => l.startsWith("RESULT "))
+  assert.ok(line, `child printed no result:\n${ledgerRun.slice(-2000)}`)
+  return line.slice(7)
 }
 
 /* ---------- Child: the ledger on PGlite (react-server, so server-only modules load) ---------- */
@@ -464,7 +489,7 @@ async function ledgerChild() {
   const { and, eq, sql } = await import("drizzle-orm")
   const { brands } = await import("../db/schema/brands")
   const { ledgerAccounts, ledgerBrandSettings, ledgerOrderMoney, ledgerTransactions } = await import("../db/schema/ledger")
-  const { postPaymentCaptured, postRefund, postCourierBooked } = await import("../ledger/postings")
+  const { postPaymentCaptured, postRefund, postCourierBooked, postOrderCompleted } = await import("../ledger/postings")
 
   const pg = new PGlite()
   const d = drizzle(pg)
@@ -509,10 +534,32 @@ async function ledgerChild() {
   const [om1] = await d.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, "or_1"))
   const afterFullRefund = { ...(await snapshot()), orderStatus: om1.status }
 
+  // A courier-priced parcel the brand delivered itself (order 3), and one Yard booked a courier for (order 4).
+  const handSnap = async () => ({ ...(await snapshot()), handling: await bal("platform", ["platform_courier_handling"]) })
+  const courierOrder = { brandId: "b_ls", currency: "NGN", grossMinor: 2_900_000, courierShippingMinor: 900_000, courierHandlingMinor: 10_000 }
+  await tx((t) => postPaymentCaptured(t, { paymentId: "pay_3", orderId: "or_3", ...courierOrder }))
+  await tx((t) => postPaymentCaptured(t, { paymentId: "pay_4", orderId: "or_4", ...courierOrder }))
+  await tx((t) => postCourierBooked(t, { shipmentId: "cs_4", orderId: "or_4", brandId: "b_ls", currency: "NGN", costMinor: 880_000 }))
+  const handBefore = await handSnap()
+  const [om3Before] = await d.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, "or_3"))
+  await tx((t) => postOrderCompleted(t, { orderId: "or_3", brandId: "b_ls", courierShippedByHand: true }))
+  await tx((t) => postOrderCompleted(t, { orderId: "or_4", brandId: "b_ls", courierShippedByHand: true }))
+  const available = await bal("brand", ["brand_available"])
+  const afterComplete = { ...(await handSnap()), available }
+  const handTx = await d.select().from(ledgerTransactions).where(sql`${ledgerTransactions.idempotencyKey} like 'complete:%:courier_by_hand'`)
+  const handPostings = await Promise.all(handTx.map(async (t) => ({ key: t.idempotencyKey, amount: Number((await d.execute(sql`select sum(amount_minor) as a from ledger_entries where transaction_id = ${t.id} and direction = 'debit'`)).rows[0].a) })))
+  const [orderMoney3] = await d.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, "or_3"))
+  const txCount = (await d.select().from(ledgerTransactions)).length
+  await tx((t) => postOrderCompleted(t, { orderId: "or_3", brandId: "b_ls", courierShippedByHand: true }))
+  const completedAgain = (await d.select().from(ledgerTransactions)).length - txCount
+  await tx((t) => postRefund(t, { refundId: "rf_3", orderId: "or_3", brandId: "b_ls", currency: "NGN", amountMinor: 2_900_000 }))
+  const afterRefund = await handSnap()
+
   const sums = await d.execute(sql`select t.id, sum(case when e.direction = 'debit' then e.amount_minor else 0 end) as dr, sum(case when e.direction = 'credit' then e.amount_minor else 0 end) as cr from ledger_transactions t join ledger_entries e on e.transaction_id = t.id group by t.id`)
   const balanced = (sums.rows as { dr: string | number; cr: string | number }[]).every((x) => Number(x.dr) === Number(x.cr))
   await pg.close()
-  return { afterCapture, orderMoney, afterBooking, bookingTwice, afterPartialRefund, afterFullRefund, overRefund, balanced }
+  const byHand = { afterCapture: handBefore, afterComplete, reserve3: om3Before.reserveMinor, handPostings, orderMoney3, completedAgain, afterRefund, balanced }
+  return { afterCapture, orderMoney, afterBooking, bookingTwice, afterPartialRefund, afterFullRefund, overRefund, balanced, byHand }
 }
 
 if (CHILD) {

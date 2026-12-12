@@ -320,7 +320,8 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   delete shipTo.lng
   const priced = await Promise.all(
     groups.map(async (g) => {
-      const q = await quoteGroup(g, to, body.shipTo.city, currency, now, address)
+      // The shipped apps (X-Yard-Client: 1) keep a stand-in brand's own rates (courier-quote.ts).
+      const q = await quoteGroup(g, to, body.shipTo.city, currency, now, address, { legacyApp: client.legacyApp })
       const chosen = choice.get(g.brandId)!
       const service = chosen.service
       // The shipped apps (X-Yard-Client: 1) only know standard/express/pickup: a courier brand's parcel needs an update.

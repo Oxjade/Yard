@@ -317,4 +317,10 @@ describe("shipping options from the brand's rates", () => {
       ["NG"],
     )
   })
+
+  it("a brand priced by courier at checkout (no one rate): no shippingDetails, never its flat rate or free tier", () => {
+    const courier = { countries: ["NG"], rateMinor: null, currency: "NGN", handling: [1, 2] as [number, number], transit: [2, 5] as [number, number] }
+    const node = productJsonLd(base, product({ variants: [{ sku: "A", options: {}, priceMinor: 35_000_000, available: 2 }], shipping: [courier] }))
+    assert.equal((node.offers as JsonLdNode).shippingDetails, undefined)
+  })
 })

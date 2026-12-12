@@ -167,11 +167,17 @@ export function eventForCourierStatus(status: CourierStatus, existing: string[])
   }
 }
 
-/** The courier_shipments.status a provider status moves a booked shipment to (never backwards). */
+/**
+ * The courier_shipments.status a provider status moves a booked shipment to (never backwards). A
+ * cancellation after the courier collected the parcel (`in_transit`) is `needs_review`, not
+ * `cancelled`: the parcel is with the courier, so Yard checks with them rather than letting the
+ * brand book (and pay for) a second rider. A shipment being booked again (`booking`, `funding`)
+ * isn't moved by an update: it holds no live booking yet.
+ */
 export function shipmentStateFor(current: string, status: CourierStatus): string {
-  if (current === "delivered" || current === "cancelled") return current
+  if (current === "delivered" || current === "cancelled" || current === "booking" || current === "funding") return current
   if (status === "delivered") return "delivered"
-  if (status === "cancelled") return "cancelled"
+  if (status === "cancelled") return current === "in_transit" ? "needs_review" : "cancelled"
   if ((status === "picked_up" || status === "in_transit") && current !== "in_transit") return "in_transit"
   return current
 }
@@ -186,30 +192,39 @@ export function mergeCourierOptions<T extends { service: string; available: bool
   return [...live, ...manual.filter((o) => o.service === "pickup" && o.available)]
 }
 
-/** Why a courier brand's parcel can't be placed: the courier gave no price for the shopper's address (only without Yard's own price to offer). */
+/** Why a courier brand's parcel can't be placed: the courier gave no price for the shopper's address (it refused the address, or no door-to-door courier serves it). */
 export const COURIER_UNPRICED = "We couldn't get a courier price for this address right now. Check the address or try again in a moment."
 
-/** The buyer's note when checkout offers Yard's own courier price (courier-fallback.ts): information, not an error. */
-export const COURIER_ESTIMATED = "Courier price estimated; the courier is confirmed when your order ships."
+/** Why a courier brand's parcel can't be placed in a checkout charging another currency: courier money is NGN (the provider's currency). */
+export const COURIER_NGN_ONLY = "This brand's courier delivery is charged in naira. Pay in NGN (₦) to order it."
+
+/**
+ * The buyer's note when checkout offers Yard's own courier price (courier-fallback.ts): information,
+ * not an error. The price is final: no refund when the booked courier costs less, no surcharge when
+ * it costs more.
+ */
+export const COURIER_ESTIMATED = "Yard's courier price for this address. We'll book the courier when your order ships."
 
 /**
  * What a brand group offers, given its live courier answer. A brand that ships by courier
  * (`live.atCheckout`) is never priced by its own fixed parcel rates: with courier rates, those
  * replace them (mergeCourierOptions); before the address is known (the cart) only its store
  * pickup is offered and the parcel is `pending`, priced at checkout; with an address but no live
- * rate (the provider failed, refused the address or had no door-to-door courier), Yard's own
- * courier price (`live.fallback`, courier-fallback.ts) and its store pickup, with `note` saying the
- * price is estimated. Only a caller with no fallback to give gets store pickup alone and `reason`.
+ * rate because the provider couldn't be asked (down, slow), Yard's own courier price
+ * (`live.fallback`, courier-fallback.ts) and its store pickup, with `note` saying it's Yard's price.
+ * With no fallback (the courier refused the address or no door-to-door courier serves it, or the
+ * checkout charges another currency): store pickup alone, and `reason` (`live.reason`, else
+ * COURIER_UNPRICED).
  * A brand that doesn't ship by courier (couriers off, ships from outside the courier area, or a
  * checkout charging another currency) keeps its own options, unchanged. Every brand shipping from
  * Nigeria ships by courier, with or without its own verified pickup address (courier-stand-in.ts).
  */
-export function courierDelivery<T extends { service: string; available: boolean }>(manual: T[], live: { options: T[]; atCheckout: boolean; fallback?: T }, hasAddress: boolean): { options: T[]; pending: boolean; reason?: string; note?: string } {
+export function courierDelivery<T extends { service: string; available: boolean }>(manual: T[], live: { options: T[]; atCheckout: boolean; fallback?: T; reason?: string }, hasAddress: boolean): { options: T[]; pending: boolean; reason?: string; note?: string } {
   if (!live.atCheckout || live.options.length) return { options: mergeCourierOptions(manual, live.options), pending: false }
   const pickup = manual.filter((o) => o.service === "pickup" && o.available)
   if (!hasAddress) return { options: pickup, pending: true }
   if (live.fallback) return { options: [live.fallback, ...pickup], pending: false, note: COURIER_ESTIMATED }
-  return { options: pickup, pending: false, reason: COURIER_UNPRICED }
+  return { options: pickup, pending: false, reason: live.reason ?? COURIER_UNPRICED }
 }
 
 /* ---------- Yard picks the courier ---------- */

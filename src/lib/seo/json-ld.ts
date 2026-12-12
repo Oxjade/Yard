@@ -50,10 +50,15 @@ export type SeoVariant = {
   available: number
 }
 
-/** One delivery option of the brand for a set of countries, from the brand's own shipping rates. */
+/**
+ * One delivery option of the brand for a set of countries, from the brand's own shipping rates.
+ * `rateMinor` null: checkout prices it by courier for each address (a brand shipping by courier,
+ * docs/SHIPPING.md), so there is no one rate to state. The days still describe it; structured data
+ * and the merchant feed leave the option out (both need a price).
+ */
 export type SeoShippingOption = {
   countries: string[]
-  rateMinor: number
+  rateMinor: number | null
   currency: string
   /** Business days to dispatch. */
   handling: [number, number]
@@ -142,12 +147,19 @@ export function returnPolicyJsonLd(base: string): JsonLdNode {
 const days = ([min, max]: [number, number]) => ({ "@type": "QuantitativeValue", minValue: min, maxValue: max, unitCode: "DAY" })
 
 export function shippingDetailsJsonLd(options: SeoShippingOption[] | undefined): JsonLdNode[] {
-  return (options ?? []).map((o) => ({
-    "@type": "OfferShippingDetails",
-    shippingRate: { "@type": "MonetaryAmount", value: decimalPrice(o.rateMinor, o.currency), currency: o.currency },
-    shippingDestination: o.countries.map((c) => ({ "@type": "DefinedRegion", addressCountry: c })),
-    deliveryTime: { "@type": "ShippingDeliveryTime", handlingTime: days(o.handling), transitTime: days(o.transit) },
-  }))
+  // An option priced by courier at checkout has no one rate: left out (shippingRate is required).
+  return (options ?? []).flatMap((o) =>
+    o.rateMinor === null
+      ? []
+      : [
+          {
+            "@type": "OfferShippingDetails",
+            shippingRate: { "@type": "MonetaryAmount", value: decimalPrice(o.rateMinor, o.currency), currency: o.currency },
+            shippingDestination: o.countries.map((c) => ({ "@type": "DefinedRegion", addressCountry: c })),
+            deliveryTime: { "@type": "ShippingDeliveryTime", handlingTime: days(o.handling), transitTime: days(o.transit) },
+          },
+        ],
+  )
 }
 
 /* ---------- Product ---------- */

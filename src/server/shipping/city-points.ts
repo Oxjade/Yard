@@ -430,19 +430,19 @@ export async function applyCityPointToBrand(actor: AdminActor, brandId: string, 
  * city point (put there while nobody owned it), the new owner gets the notice and link. Never
  * throws: the action that called it has already happened.
  */
-export async function autoApplyCityPoint(brandId: string, by: ApplyBy): Promise<void> {
+export async function autoApplyCityPoint(brandId: string, by: ApplyBy): Promise<boolean> {
   try {
     const provider = getCourier()
-    if (!provider) return
+    if (!provider) return false
     const d = await db()
     const rows = await loadPoints(d)
-    if (!rows.length) return
+    if (!rows.length) return false
     const [c] = await candidates(d, [brandId])
-    if (!c) return
+    if (!c) return false
     const dec = cityDefaultDecision(c, rows.map((p) => lite(p, provider)))
     if ("apply" in dec) {
       await applyTo(c, dec.apply.row, by, null)
-      return
+      return true
     }
     if (by.via === "claim" && c.pickupSource === "city_default") {
       const [s] = await d.select({ pointId: courierSettings.cityPointId }).from(courierSettings).where(eq(courierSettings.brandId, brandId)).limit(1)
@@ -452,4 +452,5 @@ export async function autoApplyCityPoint(brandId: string, by: ApplyBy): Promise<
   } catch (e) {
     log.warn(`[yard] couriers: couldn't put ${brandId} on its city pickup point (${by.via})`, e)
   }
+  return false
 }

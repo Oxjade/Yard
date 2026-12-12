@@ -145,11 +145,31 @@ if (!CHILD) {
       ])
     })
 
-    it("a refused application address: approved anyway, saved unverified (shoppers are priced from a stand-in)", () => {
+    it("a brand approved outside Nigeria starts with the zone that reaches Nigeria switched on (Regional from Accra, International from London)", () => {
+      assert.deepEqual(r.starterAbroad.gh, [
+        ["Domestic", false],
+        ["Regional", true],
+        ["International", false],
+      ])
+      assert.deepEqual(r.starterAbroad.gb, [
+        ["Domestic", false],
+        ["Regional", false],
+        ["International", true],
+      ])
+    })
+
+    it("a refused application address with Yard's point in its city: approved, on the point (a rider can be booked at once), the refused address not saved over it", () => {
       assert.equal(r.refused.status, "approved")
-      assert.deepEqual(r.refused.row, { source: "brand", verified: false, address: "1 Nowhere Close" })
-      assert.equal(r.refused.readiness, "unverified")
-      assert.equal(r.refused.pricing, "stand_in")
+      assert.deepEqual(r.refused.row, { source: "city_default", verified: true, address: "1 Point Road, Yaba" })
+      assert.equal(r.refused.readiness, "city_default")
+      assert.equal(r.refused.pricing, "live")
+    })
+
+    it("a refused application address with no point in its city: saved unverified for the brand to confirm (shoppers are priced from a stand-in)", () => {
+      assert.equal(r.refusedNoPoint.status, "approved")
+      assert.deepEqual(r.refusedNoPoint.row, { source: "brand", verified: false, address: "1 Nowhere Close" })
+      assert.equal(r.refusedNoPoint.readiness, "unverified")
+      assert.equal(r.refusedNoPoint.pricing, "stand_in")
     })
 
     it("no street line in the application: nothing saved from it, Yard's city point applies as before", () => {
@@ -185,14 +205,14 @@ if (!CHILD) {
       assert.deepEqual(r.firstRefused.row, { address: "3 Nowhere Lane", verified: false })
     })
 
-    it("Shipbubble down: a verified address stays (the notice says to save again); a brand with none is saved unverified; approval goes ahead", () => {
+    it("Shipbubble down: a verified address stays (the notice says to save again); a brand with none is saved unverified; approval goes ahead on Yard's city point", () => {
       assert.equal(r.down.kept.kept, true)
       assert.match(r.down.kept.notice ?? "", /^The new address isn't confirmed yet, so couriers still collect from your verified address .*Shipbubble couldn't be reached to confirm it\. Save again in a few minutes\.$/)
       assert.equal(r.down.kept.address, "5 Allen Avenue", "not downgraded to the unchecked address")
       assert.equal(r.down.kept.verified, true)
       assert.equal(r.down.direct, "unverified")
       assert.equal(r.down.approval.status, "approved")
-      assert.deepEqual(r.down.approval.row, { source: "brand", verified: false })
+      assert.deepEqual(r.down.approval.row, { source: "city_default", verified: true })
     })
   })
 }
@@ -201,12 +221,14 @@ type Row = Record<string, unknown>
 type FlowResult = {
   approved: { status: string; row: Row | null; readiness: string | undefined; audit: { actorKind: string; via: unknown; onboardingId: unknown } | null; zones: [string, boolean][] }
   refused: { status: string; row: Row | null; readiness: string | undefined; pricing: string | undefined }
+  refusedNoPoint: { status: string; row: Row | null; readiness: string | undefined; pricing: string | undefined }
   noStreet: { status: string; source: string | null; fromApplication: unknown }
   hasAddress: { result: string; address: string | null }
   keptRefused: { kept: boolean; verified: boolean; notice: string | null; row: Row | null; audit: Row | null; readiness: string | undefined }
   keptPoint: { kept: boolean; notice: string | null; source: string | null; readiness: string | undefined }
   firstRefused: { kept: boolean; notice: string | null; row: Row | null }
   down: { kept: { kept: boolean; notice: string | null; address: string | null; verified: boolean }; direct: string; approval: { status: string; row: Row | null } }
+  starterAbroad: { gh: [string, boolean][]; gb: [string, boolean][] }
 }
 
 const freePort = () =>
@@ -231,13 +253,14 @@ async function flow(): Promise<FlowResult> {
   const { courierCityPoints, courierSettings } = await import("../db/schema/courier")
   const { auditLog } = await import("../db/schema/platform")
   const { reviewOnboarding } = await import("../catalog/onboarding")
+  const { createStarterShipping } = await import("./profile")
   const { courierSettingsDtoFor, PICKUP_FROM_APPLICATION_ACTION, savePickupFor, savePickupFromApplication } = await import("./courier-settings")
 
   const d = await db()
   const admin = { kind: "admin", sessionId: "s1", userId: "u_su_admin", name: "Ola", role: "owner", permissions: [], demo: false } as unknown as Parameters<typeof reviewOnboarding>[0]
   await d.insert(users).values([
     { id: "u_su_admin", kind: "admin", name: "Ola", email: "ola@example.test" },
-    ...["a1", "a2", "a3", "a4", "a5"].map((x) => ({ id: `u_su_${x}`, kind: "shopper", name: "Ada Obi", email: `${x}@example.test` })),
+    ...["a1", "a2", "a3", "a4", "a5", "a6"].map((x) => ({ id: `u_su_${x}`, kind: "shopper", name: "Ada Obi", email: `${x}@example.test` })),
   ])
   await d.insert(adminMembers).values({ userId: "u_su_admin", role: "owner" })
   const brand = (id: string, name: string, extra: Partial<typeof brands.$inferInsert> = {}) => ({ id, handle: id.replace(/_/g, "-"), name, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["streetwear"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true, ...extra })
@@ -252,6 +275,9 @@ async function flow(): Promise<FlowResult> {
     brand("b_su_app2", "Signup Two", applying),
     brand("b_su_app3", "Signup Three", applying),
     brand("b_su_app5", "Signup Five", applying),
+    brand("b_su_gh", "Accra Co", { city: "Accra", citySlug: "accra", country: "GH", currency: "GHS", timeZone: "Africa/Accra" }),
+    brand("b_su_gb", "London Co", { city: "London", citySlug: "london", country: "GB", currency: "GBP", timeZone: "Europe/London" }),
+    brand("b_su_app6", "Signup Six", { ...applying, city: "Ibadan", citySlug: "ibadan" }),
   ])
   await d.insert(shippingProfiles).values(["b_su_own", "b_su_point", "b_su_new", "b_su_has", "b_su_down"].map((brandId) => ({ brandId, originCountry: "NG", originCity: "Lagos", timeZone: "Africa/Lagos", handlingMin: 1, handlingMax: 2, currency: "NGN" })))
 
@@ -297,11 +323,25 @@ async function flow(): Promise<FlowResult> {
     zones: zones1.map((z) => [z.name, z.enabled]),
   }
 
+  // 1b. The starting zones of brands shipping from Ghana and from the UK.
+  const starterZones = async (id: string, country: string, city: string, currency: string) => {
+    await createStarterShipping({ id, country, city, currency }, { handling: [1, 3] })
+    const rows = await d.select({ name: shippingZones.name, enabled: shippingZones.enabled }).from(shippingZones).where(eq(shippingZones.brandId, id)).orderBy(asc(shippingZones.position))
+    return rows.map((z): [string, boolean] => [z.name, z.enabled])
+  }
+  const starterAbroad = { gh: await starterZones("b_su_gh", "GH", "Accra", "GHS"), gb: await starterZones("b_su_gb", "GB", "London", "GBP") }
+
   // 2. Approval with an address Shipbubble refuses.
   const s2 = await submit("onb_su_2", "u_su_a2", "b_su_app2", application({ address: "1 Nowhere Close" }))
   const row2 = await settled("b_su_app2", (x) => !!x)
   const dto2 = await courierSettingsDtoFor("b_su_app2")
   const refused: FlowResult["refused"] = { status: s2, row: row2 && { source: row2.source, verified: !!row2.verifiedAt, address: row2.address }, readiness: dto2.readiness, pricing: dto2.pricing }
+
+  // 2b. The same in a city Yard has no point for.
+  const s6 = await submit("onb_su_6", "u_su_a6", "b_su_app6", application({ address: "1 Nowhere Close", city: "Ibadan" }))
+  const row6 = await settled("b_su_app6", (x) => !!x)
+  const dto6 = await courierSettingsDtoFor("b_su_app6")
+  const refusedNoPoint: FlowResult["refusedNoPoint"] = { status: s6, row: row6 && { source: row6.source, verified: !!row6.verifiedAt, address: row6.address }, readiness: dto6.readiness, pricing: dto6.pricing }
 
   // 3. Approval with no street line: Yard's Lagos point, as before.
   const s3 = await submit("onb_su_3", "u_su_a3", "b_su_app3", application({ address: "" }))
@@ -346,6 +386,7 @@ async function flow(): Promise<FlowResult> {
   return {
     approved,
     refused,
+    refusedNoPoint,
     noStreet,
     hasAddress,
     keptRefused,
@@ -356,6 +397,7 @@ async function flow(): Promise<FlowResult> {
       direct,
       approval: { status: s5, row: row5 && { source: row5.source, verified: !!row5.verifiedAt } },
     },
+    starterAbroad,
   }
 }
 

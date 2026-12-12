@@ -11,8 +11,8 @@ import { catalogProducts } from "../db/schema/catalog"
 import { courierCityPoints, courierEvents, courierQuotes, courierSettings } from "../db/schema/courier"
 import { newId } from "../ids"
 import { log } from "../log"
-import { COURIER_PROVIDER_PREFIX, COURIER_TIER_LABEL, courierOptionKey, pickCourierTiers, pickupDateFor, quoteCacheKey } from "./courier-core"
-import { COURIER_FALLBACK_COURIER_ID, COURIER_FALLBACK_KEY, COURIER_FALLBACK_NAME, COURIER_FALLBACK_QUOTE_ID, COURIER_FALLBACK_SERVICE_CODE, fallbackAmounts, fallbackCourierQuote } from "./courier-fallback"
+import { COURIER_NGN_ONLY, COURIER_PROVIDER_PREFIX, COURIER_TIER_LABEL, courierOptionKey, pickCourierTiers, pickupDateFor, quoteCacheKey } from "./courier-core"
+import { COURIER_FALLBACK_COURIER_ID, COURIER_FALLBACK_KEY, COURIER_FALLBACK_NAME, COURIER_FALLBACK_QUOTE_ID, COURIER_FALLBACK_SERVICE_CODE, fallbackAmounts, fallbackCourierQuote, fallbackPrice } from "./courier-fallback"
 import { brandCity, brandState, standInPointFor, type CourierStandIn, type StandInPoint } from "./courier-stand-in"
 import type { BrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
@@ -26,13 +26,16 @@ import type { QuoteOption } from "./providers/types"
  * verified pickup address or Yard's city point when it has one, else from a stand-in sender
  * (courier-stand-in.ts: Yard's verified point in its state, else Yard's own courier price by state),
  * with nothing for the brand to do first. Live rates need the checkout to charge in the provider's
- * currency (NGN) and the shopper's full address. Anything going wrong (the provider down or slow,
- * the address refused, no door-to-door courier, past the request's time budget) leaves no live
- * options, and Yard's own courier price for the address is offered instead (`fallback`,
- * courier-fallback.ts); the brand's fixed parcel rates never are. Before the address, a courier
- * brand ships by courier whatever the shopper's currency, with a "from" price for product pages
- * (`from`, YARD_COURIER_FROM). Prices are held for YARD_COURIER_QUOTE_MINUTES (courier_quotes), so
- * the price shown is the price charged.
+ * currency (NGN) and the shopper's full address. When the provider can't be asked (down, slow, past
+ * the request's time budget) or the brand has no verified point to quote from, Yard's own courier
+ * price for the address is offered instead (`fallback`, courier-fallback.ts); the brand's fixed
+ * parcel rates never are. An address the courier refuses, or one no door-to-door courier serves,
+ * gets no parcel price at all (COURIER_UNPRICED, the shopper can fix the address): no rider could
+ * ever be booked there. Before the address, a courier brand ships by courier whatever the shopper's
+ * currency, with a "from" price for product pages (`from`); with an address, a checkout charging
+ * another currency is asked to pay in NGN (COURIER_NGN_ONLY). The shipped apps (X-Yard-Client: 1)
+ * keep a stand-in brand's own rates (`legacyApp`). Prices are held for YARD_COURIER_QUOTE_MINUTES
+ * (courier_quotes), so the price shown is the price charged.
  */
 
 /** `lat`/`lng`: the shopper's device location, when they filled the address from it ("Use my current location"). */
@@ -150,6 +153,9 @@ export async function parcelFor(settings: ParcelSettings, lines: ParcelLine[], p
   }
 }
 
+/** A parcel's weight in grams (every piece's weight times its quantity). */
+export const parcelGrams = (p: Parcel) => p.items.reduce((sum, i) => sum + Math.max(0, i.unitWeightGrams) * i.quantity, 0)
+
 /* ---------- Failures (Admin › Delivery) ---------- */
 
 /** One row per kind, brand and 10 minutes at most, so a provider outage doesn't flood the log. */
@@ -173,12 +179,15 @@ export type CourierQuoteResult = {
   options: QuoteOption[]
   atCheckout: boolean
   /**
-   * With an address: Yard's own courier price for it (courier-fallback.ts), offered when there's no
-   * live rate (courierDelivery) and honoured at Place order for a shopper who chose it.
+   * With an address the courier accepts: Yard's own courier price for it (courier-fallback.ts),
+   * offered when the courier can't be asked for a live rate (courierDelivery), and honoured at Place
+   * order for a shopper who chose it unless a live rate now costs more (checkoutOption).
    */
   fallback?: QuoteOption
-  /** Before the address: the "from" price (YARD_COURIER_FROM) a product page shows for a courier brand. */
+  /** Before the address: the "from" price (YARD_COURIER_FROM / _OTHER_STATE) a product page shows for a courier brand. */
   from?: QuoteOption
+  /** Why a courier brand has no parcel price for this address (store pickup only); absent: COURIER_UNPRICED. */
+  reason?: string
 }
 
 type StoredQuote = typeof courierQuotes.$inferSelect
@@ -192,8 +201,10 @@ export type ParcelSettings = Pick<SettingsRow, "parcelWeightGrams" | "parcelLeng
  * as the fallback (quote "fallback", courier "auto"), so booking re-quotes and books a courier then;
  * for a brand priced from a stand-in sender, also with `standIn`.
  */
-export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "handlingMinor" | "fallbackSameStateMinor" | "fallbackOtherStateMinor" | "quoteTtlMs">, pickup: PickupPlace, a: Pick<ShopperAddress, "city" | "region" | "lat" | "lng">, now: number, standIn: CourierStandIn | null = null): QuoteOption {
-  const fb = fallbackCourierQuote({ state: pickup.state, city: pickup.city }, { state: a.region, city: a.city }, cfg)
+type FallbackConfig = Pick<CourierConfig, "fallbackSameStateMinor" | "fallbackOtherStateMinor" | "fallbackIncludedGrams" | "fallbackPerKgSameStateMinor" | "fallbackPerKgOtherStateMinor">
+
+export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "handlingMinor" | "quoteTtlMs"> & FallbackConfig, pickup: PickupPlace, a: Pick<ShopperAddress, "city" | "region" | "lat" | "lng">, now: number, standIn: CourierStandIn | null = null, grams = 0): QuoteOption {
+  const fb = fallbackCourierQuote({ state: pickup.state, city: pickup.city }, { state: a.region, city: a.city }, cfg, grams)
   const split = fallbackAmounts(fb.priceMinor, cfg.handlingMinor)
   return {
     methodId: `courier:${COURIER_FALLBACK_QUOTE_ID}:${COURIER_FALLBACK_KEY}`,
@@ -225,11 +236,28 @@ export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfi
   }
 }
 
-/** A courier brand before the address: "Courier delivery from ₦2,600" (YARD_COURIER_FROM), with Yard's transit days for the shopper's city when it's known. */
-export function fromCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "fromMinor" | "fallbackSameStateMinor" | "fallbackOtherStateMinor">, pickup: PickupPlace, city: string | null | undefined): QuoteOption {
-  const transit = fallbackCourierQuote({ state: pickup.state, city: pickup.city }, city ? { city } : null, cfg).transit
-  return { methodId: "courier:from", key: "standard", service: "standard", label: "Courier delivery", available: true, price: { amount: cfg.fromMinor, currency: cfg.currency }, free: false, transit, providerId: `${COURIER_PROVIDER_PREFIX}${providerId}`, guaranteed: false as const, priceFrom: true }
+/**
+ * A courier brand before the address: "Courier delivery from ₦2,700", with Yard's transit days for
+ * the shopper's city when it's known. The price is the lowest the shopper's checkout can charge:
+ *  - quoted live (`live`, the brand has a verified point to quote from): YARD_COURIER_FROM when the
+ *    shopper is in the brand's state or Yard can't tell, YARD_COURIER_FROM_OTHER_STATE when Yard
+ *    knows they're in another state;
+ *  - not quoted live (Yard's own price is all checkout can offer): Yard's own price for this parcel
+ *    (`grams`) to the shopper's state, or the same-state price when Yard can't tell where they are.
+ */
+export function fromCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "fromMinor" | "fromOtherStateMinor"> & FallbackConfig, pickup: PickupPlace, city: string | null | undefined, how: { live: boolean; grams?: number } = { live: true }): QuoteOption {
+  const fb = fallbackCourierQuote({ state: pickup.state, city: pickup.city }, city ? { city } : null, cfg, how.grams ?? 0)
+  const otherState = fb.known && !fb.sameState
+  const amount = how.live ? (otherState ? cfg.fromOtherStateMinor : cfg.fromMinor) : fb.known ? fb.priceMinor : fallbackPrice(true, how.grams ?? 0, cfg)
+  return { methodId: "courier:from", key: "standard", service: "standard", label: "Courier delivery", available: true, price: { amount, currency: cfg.currency }, free: false, transit: fb.transit, providerId: `${COURIER_PROVIDER_PREFIX}${providerId}`, guaranteed: false as const, priceFrom: true }
 }
+
+/**
+ * The courier service refused the request itself (a 4xx: the shopper's address, or a route no
+ * courier serves), as opposed to not answering (down, slow, a 5xx, a rate limit). A refusal gets no
+ * Yard price: booking would be refused the same way.
+ */
+export const refusedByCourier = (e: unknown) => e instanceof CourierError && e.kind === "refused" && e.status !== 408 && e.status !== 429
 
 /* ---------- Who the courier is quoted from ---------- */
 
@@ -287,6 +315,21 @@ export async function quoteSenderFor(s: Pick<BrandShipping, "brand" | "profile">
   return { code: null, place: { state: state ?? "", city }, parcel, standIn: { kind: "state", state } }
 }
 
+/**
+ * Whether a shopper on the web is charged a courier price for this brand's delivery (live, from a
+ * stand-in, or Yard's own courier price) rather than its own zone rates: the same rule as
+ * quoteSenderFor. The machine-readable surfaces (structured data, the merchant feed) use it to
+ * leave the brand's flat rates out, since checkout never charges them.
+ */
+export async function shipsByCourier(s: Pick<BrandShipping, "brand" | "profile">): Promise<boolean> {
+  const provider = getCourier()
+  if (!provider) return false
+  const cfg = courierConfig()
+  const settings = await courierSettingsFor(s.brand.id)
+  const readiness = courierReadiness({ provider: provider.id, originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settings })
+  return shopperPricing(readiness, shipsFromCourierArea({ originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settingsCountry: settings?.country })) !== "own_rates"
+}
+
 /** A provider call that has used up the request's time budget: Yard's own price instead (the call carries on, and stores its quote for the next check). */
 async function beforeDeadline<T>(work: Promise<T>, deadline: number | undefined): Promise<T> {
   if (deadline === undefined) return work
@@ -308,29 +351,51 @@ async function beforeDeadline<T>(work: Promise<T>, deadline: number | undefined)
 /**
  * The courier options for a brand group: [] when couriers don't apply; `atCheckout` says the brand
  * ships with a courier. Without an address (the cart, a product page) there are no options yet and
- * `from` carries the "from" price; with one, the live Standard/Express picks, and `fallback`.
- * `deadline` (epoch ms): past it, the provider isn't waited for and Yard's own price is offered.
+ * `from` carries the "from" price (`estimateOnly`); with one, the live Standard/Express picks, and
+ * `fallback`. `deadline` (epoch ms): past it, the provider isn't waited for and Yard's own price is
+ * offered. `legacyApp`: the shipped apps (X-Yard-Client: 1) can't buy a courier price, so a brand
+ * only priced from a stand-in keeps its own rates for them, as it did before couriers reached it.
  */
-export async function courierOptionsFor(input: { s: BrandShipping; lines: ParcelLine[]; address: ShopperAddress | null | undefined; city?: string | null; currency: CurrencyCode; now: number; fallbackTransit: [number, number]; deadline?: number }): Promise<CourierQuoteResult> {
+export async function courierOptionsFor(input: { s: BrandShipping; lines: ParcelLine[]; address: ShopperAddress | null | undefined; city?: string | null; currency: CurrencyCode; now: number; fallbackTransit: [number, number]; deadline?: number; estimateOnly?: boolean; legacyApp?: boolean }): Promise<CourierQuoteResult> {
   const provider = getCourier()
   if (!provider) return { options: [], atCheckout: false }
   const cfg = courierConfig()
   const settings = await courierSettingsFor(input.s.brand.id)
   const sender = await quoteSenderFor(input.s, settings, provider, cfg)
   if (!sender) return { options: [], atCheckout: false }
+  if (input.legacyApp && sender.standIn) return { options: [], atCheckout: false }
   const a = input.address
   // Before the address a courier brand is a courier brand in every currency: the bag says "at
   // checkout" and a product page shows the "from" price, converted. Never the brand's own rates.
-  if (!a) return { options: [], atCheckout: true, from: fromCourierOption(provider.id, cfg, sender.place, input.city) }
+  if (!a) {
+    if (!input.estimateOnly) return { options: [], atCheckout: true }
+    const grams = sender.code ? 0 : parcelGrams(await parcelFor(sender.parcel, input.lines, cfg.currency))
+    return { options: [], atCheckout: true, from: fromCourierOption(provider.id, cfg, sender.place, input.city, { live: !!sender.code, grams }) }
+  }
   // A courier price is charged only in the provider's currency: the order's courier money must be
   // NGN for the ledger and the courier wallet (orders/checkout.ts getOrderForMoney). A checkout
-  // charging another currency keeps the brand's own rates, as before.
-  if (input.currency !== cfg.currency) return { options: [], atCheckout: false }
-  const fallback = fallbackCourierOption(provider.id, cfg, sender.place, a, input.now, sender.standIn)
-  // No verified point in the brand's state: Yard's own price by state, and no provider call.
-  if (!sender.code) return { options: [], atCheckout: true, fallback }
+  // charging another currency is asked to pay in NGN, never given the brand's own flat rates
+  // (the bag and product page already said this brand ships by courier).
+  if (input.currency !== cfg.currency) return { options: [], atCheckout: true, reason: COURIER_NGN_ONLY }
+  const parcel = await parcelFor(sender.parcel, input.lines, cfg.currency)
+  const fallback = fallbackCourierOption(provider.id, cfg, sender.place, a, input.now, sender.standIn, parcelGrams(parcel))
+  // No verified point in the brand's state: Yard's own price by state, once the courier service
+  // accepts the shopper's address (one validation, cached a day per address). Down or slow: the
+  // price is offered anyway (booking validates again).
+  if (!sender.code) {
+    try {
+      await beforeDeadline(checkReceiver(provider, a), input.deadline)
+    } catch (e) {
+      if (refusedByCourier(e)) {
+        log.warn(`[yard] couriers: the courier refused a shopper's address for ${input.s.brand.id}: ${e instanceof Error ? e.message : String(e)}`)
+        return { options: [], atCheckout: true }
+      }
+      await noteCourierFailure(provider.id, "quote_failed", e, { brandId: input.s.brand.id })
+    }
+    return { options: [], atCheckout: true, fallback }
+  }
   try {
-    const q = await beforeDeadline(quoteFor(provider, sender.parcel, input.s, input.lines, a, input.now, { senderCode: sender.code }), input.deadline)
+    const q = await beforeDeadline(quoteFor(provider, sender.parcel, input.s, input.lines, a, input.now, { senderCode: sender.code, parcel }), input.deadline)
     const rates = (q.options as CourierRate[]).filter((r) => r.currency === cfg.currency)
     const expiresAt = q.expiresAt.toISOString()
     // Yard picks the courier (docs/SHIPPING.md): at most Standard (the cheapest rate) and Express
@@ -339,8 +404,11 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
     // the same two options and booking books exactly the rate the shopper paid for.
     const picks = pickCourierTiers(rates, cfg.exclude)
     const tiers = (["standard", "express"] as const).flatMap((tier) => (picks[tier] ? [{ tier, r: picks[tier] }] : []))
-    // Rates, but no door-to-door courier Yard offers: Yard's own price (courierDelivery).
-    if (!tiers.length) log.warn(`[yard] couriers: no door-to-door rate for ${input.s.brand.id} (${rates.length} rates), offering Yard's own courier price`)
+    // Rates, but no door-to-door courier Yard offers: no parcel price (booking couldn't send a rider either).
+    if (!tiers.length) {
+      log.warn(`[yard] couriers: no door-to-door rate for ${input.s.brand.id} (${rates.length} rates), no parcel price for this address`)
+      return { options: [], atCheckout: true }
+    }
     const receiver = q.receiverLat !== null && q.receiverLng !== null ? { lat: q.receiverLat, lng: q.receiverLng } : null
     // The shopper sees one delivery price: the courier's price plus Yard's handling charge
     // (YARD_COURIER_HANDLING_MINOR). The courier's own price stays apart (courier.amountMinor), so
@@ -364,8 +432,12 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
       })),
     }
   } catch (e) {
-    log.warn(`[yard] couriers: no live rates for ${input.s.brand.id}, offering Yard's own courier price: ${e instanceof Error ? e.message : String(e)}`)
     await noteCourierFailure(provider.id, "quote_failed", e, { brandId: input.s.brand.id })
+    if (refusedByCourier(e)) {
+      log.warn(`[yard] couriers: the courier refused the quote for ${input.s.brand.id}, no parcel price for this address: ${e instanceof Error ? e.message : String(e)}`)
+      return { options: [], atCheckout: true }
+    }
+    log.warn(`[yard] couriers: no live rates for ${input.s.brand.id}, offering Yard's own courier price: ${e instanceof Error ? e.message : String(e)}`)
     return { options: [], atCheckout: true, fallback }
   }
 }
@@ -384,19 +456,24 @@ export async function mappedReceiver(a: ShopperAddress): Promise<CourierAddress>
   return found?.precise ? receiverOf({ ...a, lat: found.lat, lng: found.lng }) : receiverOf(a)
 }
 
+/** Whether the courier service accepts the shopper's address (validated once a day per address; throws its refusal). */
+export async function checkReceiver(provider: CourierProvider, a: ShopperAddress): Promise<void> {
+  await receiverCode(provider, await mappedReceiver(a))
+}
+
 /**
  * A fresh stored quote for the same request, else a new one from the provider (stored). The sender
  * is the brand's saved pickup address code, or `opts.senderCode` (a stand-in sender, courier-stand-in.ts:
  * Yard's verified point in the brand's state; it only prices, and is part of the stored quote's key).
  */
-export async function quoteFor(provider: CourierProvider, settings: ParcelSettings & { providerAddressCode?: string | null }, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean; senderCode?: string } = {}): Promise<StoredQuote> {
+export async function quoteFor(provider: CourierProvider, settings: ParcelSettings & { providerAddressCode?: string | null }, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean; senderCode?: string; parcel?: Parcel } = {}): Promise<StoredQuote> {
   const cfg = courierConfig()
   const senderCode = opts.senderCode ?? settings.providerAddressCode
   if (!senderCode) throw new CourierError("No pickup address code to quote from", "not_configured")
   const to = await mappedReceiver(a)
   let hit = await receiverCode(provider, to)
   let receiver = hit.code
-  const parcel = await parcelFor(settings, lines, cfg.currency)
+  const parcel = opts.parcel ?? (await parcelFor(settings, lines, cfg.currency))
   const pickupDate = pickupDateFor(now, s.profile.timeZone, s.profile.handlingMin)
   const keyFor = (r: string) => quoteCacheKey([provider.id, s.brand.id, senderCode, r, pickupDate, parcel])
   const cacheKey = keyFor(receiver)

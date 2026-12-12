@@ -173,7 +173,7 @@ export type GroupQuote = {
    * it for a shopper who chose it (courier-fallback.ts checkoutOption).
    */
   fallback?: { option: ShippingOption; courier: CourierChoice }
-  /** Information for the shopper about the courier price ("Courier price estimated; …"), never an error. */
+  /** Information for the shopper about the courier price ("Yard's courier price for this address. …"), never an error. */
   courierNote?: string
   /** Yard doesn't deliver to this destination (YARD_DELIVERY_COUNTRIES): the countries it does. `reason` says so. */
   outsideDelivery?: { countries: string[] }
@@ -184,10 +184,14 @@ const shippingOptionOf = (o: QuoteOptionDto): ShippingOption => ({ service: o.se
 /** What the order keeps about a courier option (never the provider's request token). */
 const choiceOf = (c: NonNullable<QuoteOption["courier"]>): CourierChoice => ({ provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta, tier: c.tier, ...(c.receiver ? { receiver: c.receiver } : {}), ...(c.standIn ? { standIn: c.standIn } : {}) })
 
-/** Quotes one brand group to a destination, prices in `currency`. A brand without shipping set up comes back unavailable. */
-export async function quoteGroup(group: BrandGroup, to: CountryCode, city: string | null | undefined, currency: CurrencyCode, now = Date.now(), address?: ShopperAddress | null): Promise<GroupQuote> {
+/**
+ * Quotes one brand group to a destination, prices in `currency`. A brand without shipping set up
+ * comes back unavailable. `legacyApp`: the request comes from a shipped app (X-Yard-Client: 1), see
+ * quoteBrand.
+ */
+export async function quoteGroup(group: BrandGroup, to: CountryCode, city: string | null | undefined, currency: CurrencyCode, now = Date.now(), address?: ShopperAddress | null, opts: { legacyApp?: boolean } = {}): Promise<GroupQuote> {
   try {
-    const q = await quoteBrand({ brandId: group.brandId, lines: group.lines.map(engineLine), to, city, currency, now, address })
+    const q = await quoteBrand({ brandId: group.brandId, lines: group.lines.map(engineLine), to, city, currency, now, address, legacyApp: opts.legacyApp })
     const courier: Record<string, CourierChoice> = {}
     for (const [key, c] of q.courier) courier[key] = choiceOf(c)
     return {

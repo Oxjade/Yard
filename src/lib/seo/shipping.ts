@@ -40,7 +40,7 @@ export function shippingOptions(zones: ShippingZoneRow[], priceMinor: number, cu
     if (!z.enabled) continue
     const countries = [...new Set(z.countries.filter((c) => /^[A-Z]{2}$/.test(c) && inArea.has(c)))].slice(0, MAX_COUNTRIES)
     if (!countries.length) continue
-    let pick: SeoShippingOption | null = null
+    let pick: (SeoShippingOption & { rateMinor: number }) | null = null
     for (const m of z.methods) {
       // Picking up in store isn't delivery: only shipped methods count.
       if (!m.enabled || m.service === "pickup") continue

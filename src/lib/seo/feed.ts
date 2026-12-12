@@ -134,17 +134,21 @@ export function feedItemsFor(base: string, p: SeoProductInput, now = new Date())
   const gender = apparel ? feedGender(facts) : null
   const ageGroup = apparel ? feedAgeGroup(facts) : null
   const nameColour = feedColourFromText(p.name)
-  const shipping: FeedShipping[] = (p.shipping ?? []).flatMap((o) =>
-    o.countries.map((country) => ({
+  // An option priced by courier at checkout (no one rate) is left out: g:shipping needs a price,
+  // and Merchant Center then reads the account's shipping settings instead.
+  const shipping: FeedShipping[] = (p.shipping ?? []).flatMap((o) => {
+    const rate = o.rateMinor
+    if (rate === null) return []
+    return o.countries.map((country) => ({
       country,
-      price: decimalPrice(o.rateMinor, o.currency),
+      price: decimalPrice(rate, o.currency),
       currency: o.currency,
       minHandlingDays: o.handling[0],
       maxHandlingDays: o.handling[1],
       minTransitDays: o.transit[0],
       maxTransitDays: o.transit[1],
-    })),
-  )
+    }))
+  })
   return p.variants.map((v) => {
     const availability = availabilityOf(p, v.available, now)
     const onSale = p.compareAtMinor != null && p.compareAtMinor > v.priceMinor

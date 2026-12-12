@@ -138,14 +138,14 @@ export type CartView = {
 }
 
 /** The cart priced from CATALOG in `currency`, with per-brand shipping options when a destination is given. */
-export async function viewCart(owner: CartOwner | null, opts: { currency: string; to?: string; city?: string }): Promise<CartView> {
+export async function viewCart(owner: CartOwner | null, opts: { currency: string; to?: string; city?: string }, client: { legacyApp?: boolean } = {}): Promise<CartView> {
   const currency = asCurrency(opts.currency)
   const to: CountryCode | null = opts.to ? asCountry(opts.to) : null
   const { cartId, lines: raw, removedSample } = owner ? await cartLinesOf(owner) : { cartId: null, lines: [], removedSample: 0 }
   const lines = await priceLines(raw, currency)
   const groups = groupByBrand(lines)
   const now = Date.now()
-  const quotes = to ? await Promise.all(groups.map((g) => quoteGroup(g, to, opts.city ?? null, currency, now))) : []
+  const quotes = to ? await Promise.all(groups.map((g) => quoteGroup(g, to, opts.city ?? null, currency, now, null, { legacyApp: client.legacyApp }))) : []
   const issues: string[] = removedSample ? [SAMPLE_LINES_REMOVED] : []
   for (const l of lines) {
     if (l.unavailableReason === "not_for_sale") issues.push(`${l.title ?? "A piece in your cart"}: ${notForSaleMessage(l.brandName)}`)

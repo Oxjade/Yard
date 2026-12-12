@@ -8,6 +8,8 @@ import path from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
 import { shipsFromCourierArea, shopperPricing, STAND_IN_STATES } from "../../lib/courier-readiness"
+import { LEGACY_COURIER_REFUSAL } from "../http/client-protocol"
+import { COURIER_ESTIMATED, COURIER_UNPRICED } from "./courier-core"
 import { COURIER_FALLBACK_KEY, stateOfAddress } from "./courier-fallback"
 import { brandCity, brandState, pointState, standInPointFor, type StandInPoint } from "./courier-stand-in"
 
@@ -19,9 +21,12 @@ import { brandCity, brandState, pointState, standInPointFor, type StandInPoint }
  * no pickup address, an unverified one, or no shipping settings at all is quoted live from Yard's
  * verified point in its state (the point's address code as the sender, nothing written to the
  * brand's settings, the choice marked `standIn`); with no verified point in its state, Yard's own
- * price by state and no Shipbubble call; a brand from outside the area and couriers off keep their
- * own rates; Studio's sentence; and a bag of several brands quoted at once, one slow courier
- * costing the bag at most the budget and one brand that isn't selling leaving the rest priced.
+ * price by state and no Shipbubble rates call, once Shipbubble accepts the shopper's address (a
+ * refused address gets no parcel price); the shipped apps (X-Yard-Client: 1) keeping a stand-in
+ * brand's own rates; a brand from outside the area and couriers off keep their own rates; Studio's
+ * sentence; and a bag of several brands quoted at once, one slow courier costing the bag at most
+ * the budget, one brand that isn't selling leaving the rest priced, and a courier brand whose
+ * price failed offered Retry.
  */
 
 const SELF = fileURLToPath(import.meta.url)
@@ -141,7 +146,22 @@ if (!CHILD) {
       assert.deepEqual(r.abuja.prices, { sameState: 350_000, otherState: 900_000 })
       assert.deepEqual(r.abuja.standIn, { kind: "state", state: "Federal Capital Territory" })
       assert.equal(r.abuja.atCheckout, true)
-      assert.equal(r.abuja.note, "Courier price estimated; the courier is confirmed when your order ships.")
+      assert.equal(r.abuja.note, COURIER_ESTIMATED)
+    })
+
+    it("no verified point in its state: the product page's 'from' price is Yard's own price to the shopper's state", () => {
+      assert.deepEqual(r.abujaPdp, { garki: 350_000, surulere: 900_000, unknown: 350_000, priceFrom: true })
+    })
+
+    it("no verified point in its state and an address Shipbubble refuses: no parcel price, never Yard's flat price", () => {
+      assert.deepEqual(r.abujaRefused, { keys: [], reason: COURIER_UNPRICED, fallback: false })
+    })
+
+    it("the shipped apps (X-Yard-Client: 1): a stand-in brand keeps its own rates and its order goes through; a brand with its own verified address still asks for the update", () => {
+      assert.deepEqual(r.legacy.standIn, { atCheckout: false, services: ["standard", "express"], courier: false, refusal: null, picked: "standard" })
+      assert.deepEqual(r.legacy.stateStandIn, { atCheckout: false, services: ["standard", "express"] })
+      assert.equal(r.legacy.ownAddressRefusal, LEGACY_COURIER_REFUSAL)
+      assert.deepEqual(r.legacy.website, { atCheckout: true, courier: true })
     })
 
     it("no shipping settings: the starter setup is made on the fly and the brand is quoted by courier", () => {
@@ -188,14 +208,18 @@ if (!CHILD) {
     it("one slow courier: that brand gets Yard's own price within the budget, the rest are live, and the late answer is held", () => {
       assert.ok(r.slow.ms < 2_800, `the bag took ${r.slow.ms} ms`)
       assert.deepEqual(r.slow.slowKeys, [COURIER_FALLBACK_KEY])
-      assert.equal(r.slow.slowNote, "Courier price estimated; the courier is confirmed when your order ships.")
+      assert.equal(r.slow.slowNote, COURIER_ESTIMATED)
       assert.deepEqual(r.slow.fastKeys, ["c:gigl:gigl", "c:kwik:kwik"])
       assert.deepEqual(r.slow.later, ["c:gigl:gigl", "c:kwik:kwik"], "the next check shows the courier's late answer")
     })
 
     it("one brand that isn't selling: unavailable with a reason, the rest of the bag priced", () => {
-      assert.deepEqual(r.slow.hidden, { unavailable: true, reason: "This brand isn't selling right now.", options: 1, available: 0, name: "Lagos Static", token: true })
+      assert.deepEqual(r.slow.hidden, { unavailable: true, reason: "This brand isn't selling right now.", options: 1, available: 0, name: "Lagos Static", token: true, courierAtCheckout: false })
       assert.deepEqual(r.reasons, ["This brand isn't selling right now.", "This brand hasn't set up delivery yet.", "We couldn't work out delivery for this brand right now. Try again in a moment."])
+    })
+
+    it("a courier brand whose price failed unexpectedly: 'ships by courier' with Retry, never 'doesn't ship to Nigeria'", () => {
+      assert.deepEqual(r.broken, { unavailable: true, courierAtCheckout: true, reason: "We couldn't work out delivery for this brand right now. Try again in a moment.", othersPriced: true })
     })
   })
 }
@@ -206,13 +230,17 @@ type FlowResult = {
   noPickup: { keys: string[]; senders: string[]; standIn: unknown; fallbackStandIn: unknown; fallbackPrice: number | null; cartChoice: unknown; settingsRow: boolean }
   unverified: { keys: string[]; senders: string[]; standIn: unknown; ownCode: string | null }
   abuja: { ratesCalls: number; keys: string[]; prices: { sameState: number; otherState: number }; standIn: unknown; atCheckout: boolean; note: string | null }
+  abujaRefused: { keys: string[]; reason: string | null; fallback: boolean }
+  abujaPdp: { garki: number; surulere: number; unknown: number; priceFrom: boolean }
+  legacy: { standIn: { atCheckout: boolean; services: string[]; courier: boolean; refusal: string | null; picked: string | null }; stateStandIn: { atCheckout: boolean; services: string[] }; ownAddressRefusal: string | null; website: { atCheckout: boolean; courier: boolean } }
+  broken: { unavailable: boolean; courierAtCheckout: boolean; reason: string | null; othersPriced: boolean }
   noProfile: { before: boolean; profile: { originCountry: string; originCity: string } | null; keys: string[]; standIn: unknown; foreign: number | null; foreignProfile: boolean }
   ghana: { atCheckout: boolean; services: string[]; anyCourier: boolean }
   off: { atCheckout: boolean; services: string[]; noProfile: number | null }
   studio: { noPickup: Studio; noProfile: Studio; unverified: Studio; ghana: Studio }
   removed: { keys: string[]; standIn: unknown }
   bag: { maxInFlight: number; keys: Record<string, string[]> }
-  slow: { ms: number; slowKeys: string[]; slowNote: string | null; fastKeys: string[]; later: string[]; hidden: { unavailable: boolean; reason: string | null; options: number; available: number; name: string; token: boolean } }
+  slow: { ms: number; slowKeys: string[]; slowNote: string | null; fastKeys: string[]; later: string[]; hidden: { unavailable: boolean; reason: string | null; options: number; available: number; name: string; token: boolean; courierAtCheckout: boolean } }
   reasons: string[]
 }
 
@@ -241,6 +269,8 @@ async function flow(): Promise<FlowResult> {
   const { groupFailureReason, quoteBrand, quoteGroups } = await import("./quote")
   const { quoteGroup } = await import("../cart/pricing")
   const { getCourier } = await import("./providers")
+  const { checkoutOption } = await import("./courier-fallback")
+  const { legacyCourierRefusal } = await import("../http/client-protocol")
   const { courierSettingsDtoFor } = await import("./courier-settings")
   const { invalidateStandInPoints } = await import("./courier-quote")
   type Quote = Awaited<ReturnType<typeof quoteBrand>>
@@ -309,6 +339,15 @@ async function flow(): Promise<FlowResult> {
   const abujaSame = await quote("b_si_abuja", garki)
   const abujaOther = await quote("b_si_abuja", surulere)
   const abujaCalls = rateSenders(n).length
+  const abujaNowhere = await quote("b_si_abuja", shopper("12 Nowhere Close, Garki", "Garki", "FCT"))
+  const pdp = (city: string | null) => quoteBrand({ brandId: "b_si_abuja", lines: [product("b_si_abuja")], to: "NG", city, currency: "NGN", now, estimateOnly: true })
+  const [pdpGarki, pdpSurulere, pdpUnknown] = [await pdp("Garki"), await pdp("Surulere"), await pdp(null)]
+
+  // The shipped apps (X-Yard-Client: 1): a stand-in brand on its own rates.
+  const legacyApp = { version: 1, legacyApp: true }
+  const legacyGroup = await quoteGroup(cartGroup, "NG", surulere.city, "NGN", now, surulere, { legacyApp: true })
+  const legacyPicked = checkoutOption(legacyGroup, { service: "standard" })
+  const legacyAbuja = await quoteBrand({ brandId: "b_si_abuja", lines: [product("b_si_abuja")], to: "NG", city: garki.city, currency: "NGN", now, address: garki, legacyApp: true })
 
   // No shipping settings at all.
   const [before] = await d.select({ id: shippingProfiles.brandId }).from(shippingProfiles).where(eq(shippingProfiles.brandId, "b_si_noprof"))
@@ -375,6 +414,9 @@ async function flow(): Promise<FlowResult> {
   const t0 = Date.now()
   const bag2 = await bagOf(["b_lagos_static", "b_oyin_atelier", "b_orun_studio"], ikoyi, 1_500)
   const ms = Date.now() - t0
+  // A brand with its own verified address stays a courier brand for the shipped apps.
+  const orunGroup = { ...cartGroup, brandId: "b_orun_studio", lines: cartGroup.lines.map((l) => ({ ...l, brandId: "b_orun_studio" })) }
+  const legacyOrun = await quoteGroup(orunGroup, "NG", ikoyi.city, "NGN", now, ikoyi, { legacyApp: true })
   const slowGroup = bag2.groups.find((y) => y.brandId === "b_oyin_atelier")
   const hidden = bag2.groups.find((y) => y.brandId === "b_lagos_static")!
   // The late answer lands and is held: the next check reuses it.
@@ -382,6 +424,14 @@ async function flow(): Promise<FlowResult> {
   delays.set(String(pt.code), 0)
   const bag3 = await bagOf(["b_oyin_atelier"], ikoyi, 1_500)
   sb.quote = orig
+
+  // A courier brand whose price fails unexpectedly (its settings name a currency Yard doesn't know).
+  await d.update(shippingProfiles).set({ currency: "XYZ" }).where(eq(shippingProfiles.brandId, "b_oyin_atelier"))
+  invalidateShippingCache()
+  const bag4 = await bagOf(["b_oyin_atelier", "b_orun_studio"], ikoyi)
+  const broken = bag4.groups.find((y) => y.brandId === "b_oyin_atelier")!
+  await d.update(shippingProfiles).set({ currency: "NGN" }).where(eq(shippingProfiles.brandId, "b_oyin_atelier"))
+  invalidateShippingCache()
 
   // Removing the Lagos point: its brands are priced by state at once.
   await d.delete(courierCityPoints).where(eq(courierCityPoints.id, "ccp_lagos"))
@@ -394,6 +444,15 @@ async function flow(): Promise<FlowResult> {
     pointCode: String(pt.code),
     noPickup: { keys: keys(noPick), senders: noPickSenders, standIn: standInOf(noPick), fallbackStandIn: fb?.courier.standIn ?? null, fallbackPrice: fb?.option.price.amount ?? null, cartChoice: Object.values(g.courier ?? {})[0]?.standIn ?? null, settingsRow: !!noPickSettings },
     unverified: { keys: keys(unver), senders: unverSenders, standIn: standInOf(unver), ownCode: unverRow?.code ?? null },
+    abujaPdp: { garki: pdpGarki.options[0]?.price.amount ?? 0, surulere: pdpSurulere.options[0]?.price.amount ?? 0, unknown: pdpUnknown.options[0]?.price.amount ?? 0, priceFrom: !!pdpGarki.options[0]?.priceFrom },
+    abujaRefused: { keys: keys(abujaNowhere), reason: abujaNowhere.reason ?? null, fallback: !!abujaNowhere.courierFallback },
+    legacy: {
+      standIn: { atCheckout: !!legacyGroup.courier || !!legacyGroup.courierPending, services: legacyGroup.options.filter((o) => o.available).map((o) => o.service), courier: !!legacyGroup.courier, refusal: legacyCourierRefusal(legacyApp, legacyGroup, { service: "standard" }), picked: legacyPicked?.option.key ?? null },
+      stateStandIn: { atCheckout: legacyAbuja.courierAtCheckout, services: legacyAbuja.options.filter((o) => o.available).map((o) => o.service) },
+      ownAddressRefusal: legacyCourierRefusal(legacyApp, legacyOrun, { service: "standard" }),
+      website: { atCheckout: noPick.courierAtCheckout, courier: noPick.courier.size > 0 },
+    },
+    broken: { unavailable: broken.unavailable, courierAtCheckout: !!broken.courierAtCheckout, reason: broken.reason ?? null, othersPriced: groupKeys(bag4, "b_orun_studio").length > 0 },
     abuja: { ratesCalls: abujaCalls, keys: keys(abujaSame), prices: { sameState: abujaSame.options[0]?.price.amount ?? 0, otherState: abujaOther.options[0]?.price.amount ?? 0 }, standIn: standInOf(abujaSame), atCheckout: abujaSame.courierAtCheckout, note: abujaSame.courierNote ?? null },
     noProfile: { before: !!before, profile: made ?? null, keys: keys(noProf), standIn: standInOf(noProf), foreign, foreignProfile: !!foreignProfile },
     ghana: { atCheckout: gh.courierAtCheckout, services: gh.options.filter((o) => o.available).map((o) => o.service), anyCourier: gh.courier.size > 0 },
@@ -407,7 +466,7 @@ async function flow(): Promise<FlowResult> {
       slowNote: slowGroup?.courierNote ?? null,
       fastKeys: groupKeys(bag2, "b_orun_studio"),
       later: groupKeys(bag3, "b_oyin_atelier"),
-      hidden: { unavailable: hidden.unavailable, reason: hidden.reason ?? null, options: hidden.options.length, available: hidden.options.filter((o) => o.available).length, name: hidden.brand.name, token: hidden.quoteToken.startsWith("q1.") },
+      hidden: { unavailable: hidden.unavailable, reason: hidden.reason ?? null, options: hidden.options.length, available: hidden.options.filter((o) => o.available).length, name: hidden.brand.name, token: hidden.quoteToken.startsWith("q1."), courierAtCheckout: !!hidden.courierAtCheckout },
     },
     reasons: [groupFailureReason(new HttpError(404, "not_found", "x")), groupFailureReason(new HttpError(503, "not_configured", "x")), groupFailureReason(new Error("boom"))],
   }

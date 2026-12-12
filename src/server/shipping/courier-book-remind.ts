@@ -1,5 +1,5 @@
 import "server-only"
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { dateIn, localHHMM } from "@/lib/shipping/calendar"
 import { formatDay } from "@/lib/shipping/format"
 import { db, withTx, type Executor, type Tx } from "../db"
@@ -65,15 +65,23 @@ export async function emailCourierOrdersPaid(tx: Tx, paid: CourierOrder[]): Prom
   }
 }
 
+/** The calendar date furthest ahead anywhere (UTC+14): an order whose ship-by date has come in its brand's time zone is never left out. */
+const LATEST_ZONE = "Pacific/Kiritimati"
+
 /**
  * checkLate's step: a paid courier order with no live courier shipment (none, failed, or cancelled
  * by the courier) on or after its ship-by date gets one reminder to book, during the day in the
- * brand's time zone (courier-book-core.ts bookNudgeDue). Returns how many brands were reminded.
+ * brand's time zone (courier-book-core.ts bookNudgeDue). The query itself leaves out orders already
+ * reminded and orders whose ship-by date hasn't come anywhere yet, newest first, so old orders a
+ * brand never books can't crowd new ones out of the 500 read per run. Returns how many brands were
+ * reminded.
  */
 export async function remindCourierBookings(now = Date.now()): Promise<number> {
   const d = await db()
+  // The order's ship-by date as promised when it was placed (its first estimate), as shipByOf reads it.
+  const firstShipBy = sql`(select ${deliveryEstimates.shipBy} from ${deliveryEstimates} where ${deliveryEstimates.orderRefId} = ${orderRefs.id} order by ${deliveryEstimates.computedAt} asc limit 1)`
   const due = await d
-    .select({ id: orderRefs.id, brandId: orderRefs.brandId, reference: orderRefs.reference, quoted: orderRefs.quoted, status: orderRefs.status, paid: orderRefs.paid, shipment: courierShipments.status })
+    .select({ id: orderRefs.id, brandId: orderRefs.brandId, reference: orderRefs.reference, quoted: orderRefs.quoted, status: orderRefs.status, paid: orderRefs.paid, shipment: courierShipments.status, shipBy: sql<string | null>`(${firstShipBy})::text` })
     .from(orderRefs)
     .leftJoin(courierShipments, eq(courierShipments.orderRefId, orderRefs.id))
     .where(
@@ -83,13 +91,15 @@ export async function remindCourierBookings(now = Date.now()): Promise<number> {
         eq(orderRefs.source, "browser"),
         sql`jsonb_typeof(${orderRefs.quoted}->'courier') = 'object'`,
         or(isNull(courierShipments.id), inArray(courierShipments.status, ["failed", "cancelled"])),
+        sql`${firstShipBy} <= ${dateIn(LATEST_ZONE, now)}::date`,
+        sql`not exists (select 1 from ${notifications} where ${notifications.recipientKind} = 'brand' and ${notifications.recipientId} = ${orderRefs.brandId} and ${notifications.eventKey} = 'courier-book-due:' || ${orderRefs.id})`,
       ),
     )
-    .orderBy(asc(orderRefs.placedAt))
+    .orderBy(desc(orderRefs.placedAt))
     .limit(500)
   let reminded = 0
   for (const o of due) {
-    const shipBy = await shipByOf(d, o.id)
+    const shipBy = o.shipBy
     if (!shipBy) continue
     const tz = (await loadBrandShipping(o.brandId))?.profile.timeZone ?? "Africa/Lagos"
     const hour = Number(localHHMM(now, tz).slice(0, 2))

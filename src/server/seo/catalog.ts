@@ -21,6 +21,7 @@ import { catalogCollections, catalogProducts, storefrontVersions } from "../db/s
 import { publicDropPages, upcomingReleases } from "../drops/service"
 import { log } from "../log"
 import { paymentsConfig } from "../payments/config"
+import { shipsByCourier } from "../shipping/courier-quote"
 import { deliveryCountries } from "../shipping/delivery-area"
 import { loadBrandShipping } from "../shipping/profile"
 
@@ -66,8 +67,11 @@ export type BrandDelivery = { shipsFrom: { city: string | null; country: string 
 /**
  * Where the brand ships from (its shipping profile's origin) and its delivery options for a piece at
  * this price (its zones, cheapest method each, the rate for the price), within Yard's delivery area
- * (YARD_DELIVERY_COUNTRIES: a zone outside it is left out). Empty on a failed read: the
- * pages that print it just leave the delivery line out.
+ * (YARD_DELIVERY_COUNTRIES: a zone outside it is left out). A brand shipping by courier
+ * (shipsByCourier) is charged per address at checkout, never its zones' flat rates or their free
+ * tier: its options keep the days but carry no rate (rateMinor null), so Product JSON-LD and the
+ * merchant feed leave the price out. Empty on a failed read: the pages that print it just leave the
+ * delivery line out.
  */
 export async function brandDelivery(brandId: string, priceMinor: number, currency: string, processingDays: [number, number] | null = null): Promise<BrandDelivery> {
   try {
@@ -75,7 +79,8 @@ export async function brandDelivery(brandId: string, priceMinor: number, currenc
     if (!s) return { shipsFrom: null, options: [] }
     const handling: [number, number] = processingDays ?? [s.profile.handlingMin, s.profile.handlingMax]
     const shipsFrom = s.profile.originCountry ? { city: s.profile.originCity || null, country: s.profile.originCountry } : null
-    return { shipsFrom, options: shippingOptions(s.zones, priceMinor, currency, handling, deliveryCountries()) }
+    const options = shippingOptions(s.zones, priceMinor, currency, handling, deliveryCountries())
+    return { shipsFrom, options: (await shipsByCourier(s)) ? options.map((o) => ({ ...o, rateMinor: null })) : options }
   } catch (e) {
     log.error(`[yard] seo: shipping read failed for a brand`, e)
     return { shipsFrom: null, options: [] }

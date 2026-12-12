@@ -114,6 +114,12 @@ describe("feed items", () => {
     assert.deepEqual(s.shipping, [{ country: "NG", price: "2500.00", currency: "NGN", minHandlingDays: 1, maxHandlingDays: 3, minTransitDays: 1, maxTransitDays: 4 }])
   })
 
+  it("a brand priced by courier at checkout (no one rate) has no g:shipping: Merchant Center uses the account's settings", () => {
+    const items = feedItemsFor(base, product({ shipping: [{ countries: ["NG"], rateMinor: null, currency: "NGN", handling: [1, 3], transit: [2, 5] }] }), now)
+    assert.ok(items.length)
+    for (const i of items) assert.deepEqual(i.shipping, [])
+  })
+
   it("a single piece has no item group; a compare-at price becomes price with sale_price", () => {
     const [item] = feedItemsFor(base, product({ compareAtMinor: 6_000_000, variants: [{ sku: "ONE", options: {}, priceMinor: 4_500_000, available: 1 }] }), now)
     assert.equal(item.itemGroupId, null)

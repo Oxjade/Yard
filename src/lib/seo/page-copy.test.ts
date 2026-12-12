@@ -40,6 +40,8 @@ describe("places and delivery", () => {
     assert.equal(deliveryLine([ng, abroad], "NG"), "Delivered across Nigeria in 3–7 business days, and to 2 other countries.")
     assert.equal(deliveryLine([abroad], "NG"), "Delivered to Ghana and the United Kingdom.")
     assert.equal(deliveryLine([], "NG"), null)
+    // Priced by courier at checkout: the days still read the same.
+    assert.equal(deliveryLine([{ ...ng, rateMinor: null }], "NG"), "Delivered across Nigeria in 3–7 business days.")
   })
 })
 

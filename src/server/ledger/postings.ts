@@ -244,19 +244,23 @@ export function splitRefund(om: RefundableOrderMoney, amountMinor: number, vatMi
 /**
  * Yard's courier wallet paid for a booked pickup (docs/SHIPPING.md): Dr shipping_spent, Cr
  * courier_wallet, in the provider's currency. Nothing touches the brand's accounts or the payment
- * provider's clearing account. Idempotent per shipment.
+ * provider's clearing account. Idempotent per booking: the shipment's first booking by its id, a
+ * booking again after the courier cancelled (`rebookAttempt`: the shipment's attempt number, which
+ * each claim raises) by its id and that attempt, so every pickup Yard paid for is in the ledger.
  */
-export async function postCourierBooked(tx: Tx, input: { shipmentId: string; orderId: string; brandId: string; currency: string; costMinor: number; actor?: { kind: "brand" | "admin" | "system"; id?: string | null } }): Promise<void> {
+export async function postCourierBooked(tx: Tx, input: { shipmentId: string; orderId: string; brandId: string; currency: string; costMinor: number; rebookAttempt?: number; actor?: { kind: "brand" | "admin" | "system"; id?: string | null } }): Promise<void> {
   assertCurrency(input.currency)
   if (!isMinor(input.costMinor) || input.costMinor < 0) throw new LedgerError("costMinor must be a non-negative integer")
+  if (input.rebookAttempt !== undefined && (!Number.isSafeInteger(input.rebookAttempt) || input.rebookAttempt < 1)) throw new LedgerError("rebookAttempt must be a positive integer")
   if (input.costMinor === 0) return
+  const rebook = input.rebookAttempt !== undefined
   await post(tx, {
     kind: "courier_booked",
-    idempotencyKey: `courier:${input.shipmentId}`,
+    idempotencyKey: rebook ? `courier:${input.shipmentId}:${input.rebookAttempt}` : `courier:${input.shipmentId}`,
     currency: input.currency,
     brandId: input.brandId,
     orderId: input.orderId,
-    memo: "Courier pickup booked",
+    memo: rebook ? `Courier pickup booked again (attempt ${input.rebookAttempt})` : "Courier pickup booked",
     actor: input.actor,
     legs: [
       { account: platformAccount("shipping_spent", input.currency), direction: "debit", amount: input.costMinor },
@@ -294,11 +298,35 @@ export async function postCourierTopup(tx: Tx, input: { topupId: string; shipmen
 }
 
 /**
+ * The courier money (the courier's price, without Yard's handling charge, less any of it refunded)
+ * still held for an order whose brand delivered the parcel itself: 0 when Yard paid a courier for
+ * it (a courier_booked posting), so the money is never both spent and passed on.
+ */
+async function courierMoneyLeft(tx: Tx, om: typeof ledgerOrderMoney.$inferSelect): Promise<number> {
+  const handling = Math.max(0, Math.min(om.courierHandlingMinor, om.courierShippingMinor))
+  const courierPart = om.courierShippingMinor - handling
+  const left = courierPart - Math.min(om.courierShippingRefundedMinor, courierPart)
+  if (left <= 0) return 0
+  const [booked] = await tx
+    .select({ id: ledgerTransactions.id })
+    .from(ledgerTransactions)
+    .where(and(eq(ledgerTransactions.orderId, om.orderId), eq(ledgerTransactions.kind, "courier_booked")))
+    .limit(1)
+  return booked ? 0 : left
+}
+
+/**
  * The order's return window has closed: its pending share becomes available, and its reserve (if
  * any) is scheduled for release after the tier's reserve period. No-op when the order was never
  * captured, is already completed, or was fully refunded.
+ * `courierShippedByHand`: the shopper paid a courier price but the brand delivered the parcel itself
+ * (it recorded the shipment, and no Yard courier pickup was booked or is under way): the courier
+ * money Yard holds for it (shipping_collected, less Yard's handling charge and anything refunded)
+ * goes to the brand's available balance as well, with no commission, in a second posting
+ * (`complete:{orderId}:courier_by_hand`). The order's courier shipping drops by that amount, so a
+ * later refund takes it back from the brand, not from shipping_collected.
  */
-export async function postOrderCompleted(tx: Tx, input: { orderId: string; brandId: string }): Promise<void> {
+export async function postOrderCompleted(tx: Tx, input: { orderId: string; brandId: string; courierShippedByHand?: boolean }): Promise<void> {
   const [om] = await tx.select().from(ledgerOrderMoney).where(eq(ledgerOrderMoney.orderId, input.orderId)).for("update")
   if (!om) {
     log.warn(`[yard] ledger: postOrderCompleted for ${input.orderId}, which has no captured payment; nothing to move`)
@@ -317,6 +345,19 @@ export async function postOrderCompleted(tx: Tx, input: { orderId: string; brand
     memo: "Return window closed",
     legs: move(brandAccount(om.brandId, "brand_pending", om.currency), brandAccount(om.brandId, "brand_available", om.currency), om.pendingMinor),
   })
+  const byHand = input.courierShippedByHand ? await courierMoneyLeft(tx, om) : 0
+  if (byHand > 0) {
+    await post(tx, {
+      kind: "order_completed",
+      idempotencyKey: `complete:${om.orderId}:courier_by_hand`,
+      currency: om.currency,
+      brandId: om.brandId,
+      orderId: om.orderId,
+      paymentId: om.paymentId,
+      memo: "Courier money for a parcel the brand delivered itself",
+      legs: move(platformAccount("shipping_collected", om.currency), brandAccount(om.brandId, "brand_available", om.currency), byHand),
+    })
+  }
   const days = ledgerConfig.reserves[om.tier as BrandTier]?.days ?? 0
   await tx
     .update(ledgerOrderMoney)
@@ -324,6 +365,7 @@ export async function postOrderCompleted(tx: Tx, input: { orderId: string; brand
       status: "completed",
       completedAt: now,
       pendingMinor: 0,
+      courierShippingMinor: om.courierShippingMinor - byHand,
       reserveReleaseAt: om.reserveMinor > 0 ? new Date(now.getTime() + days * 86_400_000) : null,
       reserveReleasedAt: om.reserveMinor > 0 ? null : now,
     })

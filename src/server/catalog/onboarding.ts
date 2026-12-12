@@ -399,13 +399,18 @@ export async function reviewOnboarding(actor: AdminActor, input: { onboardingId:
         const by = { applicantId: row.userId, onboardingId: row.id, approvedBy: actor.userId }
         const cityBy = { userId: actor.userId, audit: { kind: "admin" as const, id: actor.userId, name: actor.name, role: actor.role }, via: "approved" as const }
         // After commit, in the background (the courier check can take seconds; the approval never waits
-        // for it or fails on it, and neither step throws): the business address the brand typed in its
-        // application becomes its pickup address (verified by Shipbubble, or saved unverified), so it has
-        // no delivery setup to do. Then, only when it has no pickup address (no street line in its
-        // application), Yard's verified point for its city, with an email to share its exact spot
-        // (shipping/city-points.ts).
+        // for it or fails on it, and no step throws): the business address the brand typed in its
+        // application becomes its pickup address when Shipbubble verifies it, so it has no delivery
+        // setup to do. Otherwise (refused, Shipbubble down, no street line) Yard's verified point for
+        // its city, with an email to share its exact spot (shipping/city-points.ts): a rider can be
+        // booked from it at once. With no point for its city, the unverified application address is
+        // saved after all, for the brand to confirm in Studio.
         afterCommit(() => {
-          void savePickupFromApplication(pickupBrandId, application, by).then(() => autoApplyCityPoint(pickupBrandId, cityBy))
+          void (async () => {
+            const own = await savePickupFromApplication(pickupBrandId, application, by, { onlyVerified: true })
+            const point = await autoApplyCityPoint(pickupBrandId, cityBy)
+            if (own === "not_verified" && !point) await savePickupFromApplication(pickupBrandId, application, by)
+          })()
         })
       }
 

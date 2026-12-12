@@ -16,7 +16,7 @@ const cartQuery = z.object({
  */
 export const GET = route(
   { auth: "public", query: cartQuery, rate: { key: "cart.read", limit: 120, windowSec: 60, anonGlobal: 6000 } },
-  async ({ query }) => viewCart(await resolveOwner({ create: false }), query),
+  async ({ query, client }) => viewCart(await resolveOwner({ create: false }), query, client),
 )
 
 /** DELETE /api/cart: empties the cart. */

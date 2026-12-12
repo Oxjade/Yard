@@ -159,12 +159,13 @@ export async function studioShipping(actor: BrandActor): Promise<StudioShippingD
  * profile) open: origin and handling from the application, Domestic / Regional (when the market
  * has neighbours) / International zones with standard and express at the platform's rates in the
  * brand's currency (standard free over the platform threshold), the same shape the seeded brands
- * have. Only Domestic starts on: Yard delivers within Nigeria (by courier), so Regional and
- * International are created switched off (Studio doesn't let them be switched on while they reach
- * no country Yard delivers to). Domestic's flat rates are only a fallback: with a courier service
- * connected, a brand shipping from Nigeria is priced by the courier (live, from a stand-in sender,
- * or Yard's own courier price, courier-quote.ts), so these rates are used only when couriers are
- * off (or a checkout charges in a currency couriers don't price in). Nothing is written when the
+ * have. Only the zones that reach a country Yard delivers to (YARD_DELIVERY_COUNTRIES, Nigeria
+ * today) start on: Domestic for a Nigerian brand, Regional for a Ghanaian one, International for
+ * one in London. The others are created switched off (Studio doesn't let them be switched on
+ * while they reach no country Yard delivers to). For a brand shipping from Nigeria, Domestic's
+ * flat rates are only a fallback: with a courier service connected it is priced by the courier
+ * (live, from a stand-in sender, or Yard's own courier price, courier-quote.ts), so these rates
+ * are used only when couriers are off (or for a legacy app build). Nothing is written when the
  * brand already has a profile. Runs inside the caller's transaction.
  */
 export async function createStarterShipping(brand: { id: string; country: string; city: string; currency: string }, opts: { handling: [number, number] }) {
@@ -183,9 +184,14 @@ export async function createStarterShipping(brand: { id: string; country: string
     ...(regional.length ? [{ key: "regional" as const, name: "Regional", countries: regional }] : []),
     { key: "international", name: "International", countries: ["*"] },
   ]
-  // Domestic only, whatever an older sign-up draft ticked (see above). At least one zone ships:
-  // pickup alone needs a published store, which a new brand doesn't have.
-  const wanted = new Set<string>(["domestic"])
+  // On: the zone that serves each country Yard delivers to (the first zone listing it, else
+  // International's "*", the rule zoneFor and Studio's zoneDelivers use), whatever an older sign-up
+  // draft ticked. A Nigerian brand starts with Domestic, an Accra brand with Regional, a London
+  // brand with International. At least one zone ships: pickup alone needs a published store,
+  // which a new brand doesn't have.
+  const serving = (c: string) => zones.find((z) => z.countries.includes(c)) ?? zones.find((z) => z.countries.includes("*"))
+  const wanted = new Set<string>(deliveryCountries().flatMap((c) => serving(c)?.key ?? []))
+  if (!wanted.size) wanted.add("domestic")
   const threshold = round2(convert(freeShippingThresholdUsd, "USD", cur), cur)
   for (const [i, z] of zones.entries()) {
     const zoneId = newId("sz")

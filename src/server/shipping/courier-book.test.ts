@@ -210,7 +210,7 @@ if (!CHILD) {
       assert.equal(r.booksCalled, r.booksBeforeRefusals, "the courier was never asked")
     })
 
-    it("after the courier cancels, the brand books again on the same shipment; the ledger isn't posted twice", () => {
+    it("after the courier cancels, the brand books again on the same shipment; each pickup Yard paid for is in the ledger", () => {
       const c = r.rebook
       assert.equal(c.cancelled, "cancelled")
       assert.equal(c.orderAfterCancel, "shipped", "the order's status doesn't change")
@@ -220,9 +220,22 @@ if (!CHILD) {
       assert.equal(c.sameShipment, true)
       assert.equal(c.attempts, 2)
       assert.notEqual(c.newProviderOrder, c.firstProviderOrder)
-      assert.equal(c.courierBooked, 1)
+      assert.equal(c.courierBooked, 2, "one courier_booked per booking")
+      assert.equal(c.bookedMinor, c.firstCost + c.newCost, "the ledger holds both costs")
+      assert.deepEqual(c.keys, [`courier:${c.shipmentId}`, `courier:${c.shipmentId}:2`])
       assert.equal(c.auditRebook, true)
+      assert.equal(c.auditPreviousCost, c.firstCost, "the first booking's cost stays findable")
+      assert.equal(c.claimClearedProviderOrder, true, "booking again drops the cancelled booking's provider order")
+      assert.deepEqual(c.oldWebhookAgain, { matched: false, status: "booked" }, "a repeat of the old 'cancelled' webhook can't cancel the new pickup")
       assert.match(c.byHand ?? "", /already shipped/, "not once the brand recorded the shipment itself")
+    })
+
+    it("a courier that cancels after collecting the parcel: Yard checks with them, the brand can't book a second rider", () => {
+      assert.deepEqual(r.collected, { status: "needs_review", refusal: 409, books: 0 })
+    })
+
+    it("a courier-priced order the brand shipped itself with no Yard pickup passes its courier money on at completion; one Yard booked a courier for doesn't", () => {
+      assert.deepEqual(r.courierMoney, { neverBooked: true, notShipped: false, bookedThenCancelled: false })
     })
 
     it("a paid courier order tells the brand to book: push copy and one email per member who fulfils orders", () => {
@@ -266,7 +279,9 @@ type FlowResult = {
   unverified: { status: number; field: string | null; shipments: number }
   booksBeforeRefusals: number
   booksCalled: number
-  rebook: { cancelled: string; orderAfterCancel: string; studioRefusal: string | null; error: string | null; status: string; sameShipment: boolean; attempts: number; firstProviderOrder: string; newProviderOrder: string; courierBooked: number; auditRebook: boolean; byHand: string | null }
+  rebook: { cancelled: string; orderAfterCancel: string; studioRefusal: string | null; error: string | null; status: string; sameShipment: boolean; attempts: number; firstProviderOrder: string; newProviderOrder: string; courierBooked: number; bookedMinor: number; firstCost: number; newCost: number; keys: string[]; shipmentId: string; auditRebook: boolean; auditPreviousCost: unknown; claimClearedProviderOrder: boolean; oldWebhookAgain: { matched: boolean; status: string }; byHand: string | null }
+  collected: { status: string; refusal: number; books: number }
+  courierMoney: { neverBooked: boolean; notShipped: boolean; bookedThenCancelled: boolean }
   paid: { orderId: string; newlyPaid: number; emails: string[]; variant: string; url: string; pickup: string; again: number; subject: string; text: string }
   nudge: { orderId: string; atNight: number; checkLate: number; notifications: number; title: string; href: string | null; emails: number; again: number; notDue: number; emailPickup: string }
   balanced: boolean
@@ -304,7 +319,7 @@ async function flow(): Promise<FlowResult> {
   const { getCourier } = await import("./providers")
   const { quoteFor } = await import("./courier-quote")
   const { loadBrandShipping } = await import("./profile")
-  const { applyCourierUpdate, bookPickup, studioCourier } = await import("./courier-book")
+  const { applyCourierUpdate, bookPickup, courierShippedByHand, studioCourier } = await import("./courier-book")
   const { remindCourierBookings } = await import("./courier-book-remind")
   const { checkLate } = await import("./late")
   const { markCheckoutPaid } = await import("../orders/checkout")
@@ -469,9 +484,19 @@ async function flow(): Promise<FlowResult> {
   const afterCancel = (await shipmentOf(fo))!
   const [orderAfterCancel] = await d.select({ status: orderRefs.status }).from(orderRefs).where(eq(orderRefs.id, fo))
   const studioAfterCancel = await studioCourier(actor("b_bk_own"), fo)
+  // While the new booking is claimed, the cancelled booking's provider order is gone from the row.
+  let claimClearedProviderOrder = false
+  const origBook = provider.book.bind(provider)
+  provider.book = async (rate) => {
+    claimClearedProviderOrder = (await shipmentOf(fo))?.providerOrderId === null
+    return origBook(rate)
+  }
   const again = await book("b_bk_own", fo)
+  provider.book = origBook
   const rebooked = (await shipmentOf(fo))!
   const rebookAudit = (await auditOf(fo)).pop()
+  const oldAgain = await applyCourierUpdate(provider.id, { providerOrderId: first.providerOrderId!, status: "cancelled", providerStatus: "cancelled", trackingCode: first.trackingCode, trackingUrl: null, labelUrl: null, occurredAt: new Date().toISOString(), location: null }, "webhook")
+  const foBooked = await d.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, fo), eq(ledgerTransactions.kind, "courier_booked"))).orderBy(ledgerTransactions.createdAt)
   // The brand ships another order by hand after its pickup was cancelled: no second booking.
   const ho = await order("b_bk_own", await liveChoice("b_bk_own", 9))
   const hb = await book("b_bk_own", ho)
@@ -489,10 +514,35 @@ async function flow(): Promise<FlowResult> {
     attempts: rebooked.attempts,
     firstProviderOrder: first.providerOrderId ?? "",
     newProviderOrder: rebooked.providerOrderId ?? "",
-    courierBooked: (await d.select().from(ledgerTransactions).where(and(eq(ledgerTransactions.orderId, fo), eq(ledgerTransactions.kind, "courier_booked")))).length,
+    courierBooked: foBooked.length,
+    bookedMinor: Number((await d.execute(sql`select coalesce(sum(e.amount_minor), 0) as n from ledger_entries e join ledger_transactions t on t.id = e.transaction_id where t.order_id = ${fo} and t.kind = 'courier_booked' and e.direction = 'debit'`)).rows[0]?.n ?? 0),
+    firstCost: first.costMinor ?? 0,
+    newCost: rebooked.costMinor ?? 0,
+    keys: foBooked.map((t) => t.idempotencyKey).sort(),
+    shipmentId: first.id,
     auditRebook: rebookAudit?.rebook === true,
+    auditPreviousCost: rebookAudit?.previousCostMinor,
+    claimClearedProviderOrder,
+    oldWebhookAgain: { matched: oldAgain.matched, status: (await shipmentOf(fo))!.status },
     byHand: hb.error ? `first booking failed: ${hb.error}` : byHand.error,
   }
+
+  // 8b. The courier collects the parcel, then cancels: no second rider.
+  const io = await order("b_bk_own", await liveChoice("b_bk_own", 11))
+  await book("b_bk_own", io)
+  const is = (await shipmentOf(io))!
+  const upd = (status: "in_transit" | "cancelled") => applyCourierUpdate(provider.id, { providerOrderId: is.providerOrderId!, status, providerStatus: status, trackingCode: is.trackingCode, trackingUrl: null, labelUrl: null, occurredAt: new Date().toISOString(), location: null }, "webhook")
+  await upd("in_transit")
+  await upd("cancelled")
+  const labelsBefore = labels()
+  const ir = await book("b_bk_own", io)
+  const collected = { status: (await shipmentOf(io))!.status, refusal: ir.status, books: labels() - labelsBefore }
+
+  // 8c. Whose courier money it is at completion (orders/jobs.ts completeDue → ledger postOrderCompleted).
+  const jo = await order("b_bk_own", await liveChoice("b_bk_own", 12))
+  const handNoEvent = await courierShippedByHand(d, jo)
+  await d.insert(shipmentEvents).values({ id: "se_bk_hand2", orderRefId: jo, status: "shipped", occurredAt: new Date(), carrier: "Own rider", trackingNumber: null, locationText: null, source: "merchant" })
+  const courierMoney = { neverBooked: await courierShippedByHand(d, jo), notShipped: handNoEvent, bookedThenCancelled: await courierShippedByHand(d, ho) }
 
   // 9. A courier order is paid: the brand is told to book.
   const paidId = await order("b_bk_own", await liveChoice("b_bk_own", 10), { ref: "YRD-BK-P-1", status: "pending_payment", paid: false, checkoutId: "co_bk_1" })
@@ -536,7 +586,7 @@ async function flow(): Promise<FlowResult> {
   const sums = await d.execute(sql`select t.id, sum(case when e.direction = 'debit' then e.amount_minor else 0 end) as dr, sum(case when e.direction = 'credit' then e.amount_minor else 0 end) as cr from ledger_transactions t join ledger_entries e on e.transaction_id = t.id group by t.id`)
   const balanced = (sums.rows as { dr: string | number; cr: string | number }[]).every((x) => Number(x.dr) === Number(x.cr))
   await ship.close()
-  return { fallback, excluded, standIn, settingsChanged, unchanged, courierGone, cityPoint, noAddress, unverified, booksBeforeRefusals, booksCalled, rebook, paid, nudge, balanced }
+  return { fallback, excluded, standIn, settingsChanged, unchanged, courierGone, cityPoint, noAddress, unverified, booksBeforeRefusals, booksCalled, rebook, collected, courierMoney, paid, nudge, balanced }
 }
 
 if (CHILD) {

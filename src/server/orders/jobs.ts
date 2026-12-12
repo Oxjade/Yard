@@ -4,6 +4,7 @@ import { db, withTx, type Tx } from "../db"
 import { orderRefs } from "../db/schema"
 import { orderRefunds, orderReturns, orderStates } from "../db/schema/orders-v3"
 import { postOrderCompleted } from "../ledger"
+import { courierShippedByHand } from "../shipping/courier-book"
 import { log } from "../log"
 import { refundCancelledPaidOrder } from "./cancel"
 import { addEvent, announce, lockOrder, SYSTEM, syncFulfilment, updateState } from "./core"
@@ -62,7 +63,7 @@ async function hasOpenReturn(tx: Tx, orderRefId: string) {
 /**
  * Hourly: orders past their return window with nothing open (no return, no pending refund, no
  * open dispute) complete: LEDGER postOrderCompleted moves the brand's money from pending to
- * available. Cancelled orders close once their refunds have settled (paid ones through the ledger
+ * available (and the courier money of a courier-priced parcel the brand delivered itself). Cancelled orders close once their refunds have settled (paid ones through the ledger
  * too; unpaid ones have nothing to settle).
  */
 export async function completeDue(now = Date.now(), only?: string[]) {
@@ -99,7 +100,8 @@ export async function completeDue(now = Date.now(), only?: string[]) {
         const captured = ["paid", "partially_refunded", "refunded"].includes(state.paymentStatus)
         if (cancelled && captured && state.paymentStatus !== "refunded") return // the cancellation refund is still owed (sweep below)
         if (!cancelled && (!state.returnWindowEndsAt || state.returnWindowEndsAt.getTime() >= now)) return
-        if (captured) await postOrderCompleted(tx, { orderId: order.id, brandId: order.brandId })
+        // A courier-priced parcel the brand delivered itself: its courier money goes to the brand too.
+        if (captured) await postOrderCompleted(tx, { orderId: order.id, brandId: order.brandId, courierShippedByHand: !cancelled && (await courierShippedByHand(tx, order.id)) })
         await updateState(tx, order.id, { completedAt: new Date() })
         await addEvent(tx, order.id, "order.completed", SYSTEM, { settled: captured })
         await announce(order, "completed")

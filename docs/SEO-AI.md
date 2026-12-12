@@ -32,7 +32,7 @@ Each page has one `<script type="application/ld+json">` with a single `@graph`, 
     - `PreOrder` with `availabilityStarts` while the piece's drop hasn't opened yet.
     - `OutOfStock` while a founding brand isn't selling yet.
   - **Delivery and returns:**
-    - `shippingDetails` comes from the brand's own shipping zones and rates (the rate tier that applies to the price, and the cheapest method in each zone). Zones that don't name countries are left out.
+    - `shippingDetails` comes from the brand's own shipping zones and rates (the rate tier that applies to the price, and the cheapest method in each zone). Zones that don't name countries are left out. A brand checkout prices by courier (every Nigerian brand while couriers are on, docs/SHIPPING.md) has no `shippingDetails`: its flat rates and free-over tier are never charged, and the courier price depends on the address.
     - `hasMerchantReturnPolicy` states Yard's minimum policy from /legal/refunds: 7 days, Nigeria, return by mail, the customer pays return postage.
   - **BreadcrumbList:** Shop › Category › Brand › Product.
   - **No `aggregateRating`:** Yard has no reviews yet, and none are invented.
@@ -87,7 +87,7 @@ times until the seller agreement states them. /sell's title is "Sell your brand 
   - brand, `condition` new, `identifier_exists` no (independent brands' own goods have no GTIN), size, colour, material and pattern.
   - `product_type`: Yard's category path.
   - `google_product_category`: only where the mapping is safe (see `GOOGLE_PRODUCT_CATEGORY` in `src/lib/seo/feed.ts`).
-  - `shipping` per country from the brand's rates, and `custom_label_0` set to the brand's city and country.
+  - `shipping` per country from the brand's rates (none for a brand priced by courier at checkout: Merchant Center then uses the account's shipping settings), and `custom_label_0` set to the brand's city and country.
 - **What is included:** live, sellable products only. The SQL uses `productPublicWhere`, and each row is re-checked with the pure rule (`feedEligible` → `page-visibility.ts`). The product must be published or scheduled-and-due, not moderation-hidden, with a listed and launched brand, not restricted or suspended, never a refused sample, the brand must be selling, and the product needs at least one variant and one photo.
 - **Excluded:** opens-soon pieces of founding brands, drafts, hidden pieces and restricted brands.
 - **Paging:** pages of 5,000 items, with `?page=N` for the rest. The RSS gives an `atom:link rel="next"` and the JSON a `next` URL.
@@ -173,7 +173,7 @@ Each whole document is built once and kept in the server's memo (`src/server/cac
 2. In **Settings › Business information**, set Yard's address, customer support contact (support@yardstore.space) and the website.
 3. Turn on **free listings** (Growth › Manage programs › Free product listings).
 4. **Products › Data sources › Add product source › Add products from a file › Enter a link to your file**: `https://yardstore.space/feeds/google.xml`. Schedule a daily fetch. If a feed ever grows past 5,000 items, add `?page=2`, `?page=3` and so on as further sources.
-5. **Shipping and returns** (Settings › Shipping and returns): the feed already carries per-item `shipping` from each brand's own rates.
+5. **Shipping and returns** (Settings › Shipping and returns): the feed carries per-item `shipping` from each brand's own rates, except for brands priced by courier at checkout (every Nigerian brand while couriers are on), which carry none.
    - Add a Nigeria shipping service as a fallback for items without one, with the typical cost and transit time.
    - Add a return policy for Nigeria: 7 days, customer pays return postage, policy URL `https://yardstore.space/legal/refunds`. International orders are final sale, so add no return policy for other countries.
 6. Check **Diagnostics** after the first fetch. The usual first-run issues are photos Google can't fetch (robots.txt now allows `/api/media/`), and prices or availability that differ from the page.

@@ -9,5 +9,5 @@ import { productEstimate } from "@/server/shipping/quote"
  */
 export const GET = route(
   { auth: "public", query: estimateQuery, rate: { key: "shipping.estimate", limit: 120, windowSec: 60, anonGlobal: 6000 } },
-  async ({ query }) => productEstimate(query),
+  async ({ query, client }) => productEstimate(query, { legacyApp: client.legacyApp }),
 )

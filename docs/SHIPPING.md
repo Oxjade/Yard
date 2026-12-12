@@ -86,21 +86,26 @@ webhook) before the live key goes on production.
 In short, with couriers on (`YARD_SHIPPING_PROVIDER=shipbubble`), Yard delivering within Nigeria:
 
 - **Shoppers** always get a courier price for a Nigerian brand, never the brand's own flat rates:
-  "Courier delivery from ₦2,600" on product pages, "At checkout" in the bag, then at checkout the
-  courier's live Standard (and Express when it's really faster) plus Yard's ₦100 handling. When
-  Shipbubble can't price it (down, slow, refuses the address, no door-to-door courier), Yard's own
-  courier price instead: by default ₦3,500 in the same state, ₦9,000 to other states. Checkout never dead-ends
-  on the courier.
+  "Courier delivery from ₦2,700" on product pages (₦4,000 for a shopper in another state), "At
+  checkout" in the bag, then at checkout the courier's live Standard (and Express when it's really
+  faster) plus Yard's ₦100 handling. When Shipbubble is down or slow, Yard's own courier price
+  instead: by default ₦3,500 in the same state, ₦9,000 to other states, plus ₦500 / ₦1,500 a kg
+  over 2 kg. An address Shipbubble refuses, or a route with no door-to-door courier, gets no courier
+  price (no rider could be booked for it): the shopper is told to check the address, or to choose
+  the brand's store pickup if it has one.
 - **Brands** set nothing up for delivery. Sign-up has no delivery choices; at approval the business
   address from the application becomes the pickup address (checked with Shipbubble). Until a brand
   has a verified address of its own, its shoppers are priced from Yard's verified city point in its
   state, else Yard's own price, and Studio asks for the address, which booking a rider needs. A new
   address Shipbubble refuses never replaces a verified one. Brands are told to book each paid
   courier order (a push, an email, one reminder from the ship-by day), and a pickup the courier
-  cancelled can be booked again.
+  cancelled before collecting the parcel can be booked again. A brand that delivers a
+  courier-priced parcel itself (it records the shipment, and no Yard pickup was booked) gets the
+  courier money, less Yard's handling, when the order completes.
 - **A brand's own flat rates** (Studio › Shipping, Zones & rates) are used only if couriers are
-  unavailable: couriers off, a brand shipping from outside Nigeria, or a checkout charging in a
-  currency other than naira.
+  unavailable: couriers off, a brand shipping from outside Nigeria, or a store app build that
+  can't buy a courier price (`X-Yard-Client: 1`) on a brand priced from a stand-in. A checkout
+  charging in another currency is asked to pay in naira, never given the flat rates.
 
 In detail:
 
@@ -111,9 +116,12 @@ In detail:
   wizard reads it as courier delivery, and the server stores `payments.delivery` as `["domestic"]`
   whatever an older web draft or app build sends ([Sign-up and approval](#sign-up-and-approval)).
 - **Product page** (`GET /api/shipping/estimate`, `productEstimate` in `quote.ts`): a courier
-  brand shows **"Courier delivery from ₦2,600"** (`YARD_COURIER_FROM`, converted to the shopper's
+  brand shows **"Courier delivery from ₦2,700"** (`YARD_COURIER_FROM`; `YARD_COURIER_FROM_OTHER_STATE`,
+  ₦4,000, when the shopper's city is in another state than the brand's; converted to the shopper's
   currency) with Yard's arrival estimate for the shopper's city (1–3 business days in transit in the
-  brand's state, 2–5 elsewhere or when the city is unknown), plus its store pickup if it has one.
+  brand's state, 2–5 elsewhere or when the city is unknown), plus its store pickup if it has one. A
+  brand priced by Yard's own price (a `state` stand-in, below) shows that exact price for the
+  parcel's weight instead (the same-state one when the city is unknown).
   Never the brand's own Standard/Express prices or "free over". The estimate's one Standard option
   carries `priceFrom: true`; no Shipbubble call is made (cost stays flat with traffic). A brand that
   doesn't ship by courier shows its own rates as before.
@@ -166,8 +174,8 @@ In detail:
   and every API response are unchanged.
 - **Studio › Shipping & fulfilment › Zones & rates**: labelled **"Used only if couriers are
   unavailable"**: with couriers on, parcels from Nigeria to shoppers paying in naira are priced by
-  the courier, never by these flat rates; they apply only when couriers are off (or a checkout
-  charges in another currency). Yard delivers within Nigeria only (`YARD_DELIVERY_COUNTRIES`), so a
+  the courier, never by these flat rates; they apply only when couriers are off (or for a store app
+  build that can't buy a courier price). Yard delivers within Nigeria only (`YARD_DELIVERY_COUNTRIES`), so a
   zone can be switched on only when it prices a country Yard delivers to (`zoneDelivers` in
   `src/components/studio/shipping/model.ts`, the same first-zone-that-lists-it rule as checkout):
   for a brand shipping from Nigeria that's Domestic. Regional and International show "Yard delivers
@@ -236,10 +244,12 @@ In detail:
   "used for returns and pickups"); the account step holds the applicant's name. There is no state
   field and no delivery choice (above).
 - **When Yard approves the application**, in the same transaction: the starter shipping settings
-  (`createStarterShipping`): origin and handling time from the application, **Domestic on**,
-  Regional and International created **off**, Standard and Express at Yard's flat rates. Those flat
-  rates are only the fallback for when couriers are off (or a non-naira checkout): a brand shipping
-  from Nigeria is priced by courier.
+  (`createStarterShipping`): origin and handling time from the application, the zones that reach a
+  country Yard delivers to **on** (the first zone listing it, else International: Domestic for a
+  Nigerian brand, Regional for one in Accra, International for one in London), the others created
+  **off**, Standard and Express at Yard's flat rates. For a brand shipping from Nigeria those flat
+  rates are only the fallback for when couriers are off (or a store app build that can't buy a
+  courier price): it is priced by courier.
 - **Then, after the approval is committed, in the background** (the approval never waits for
   Shipbubble and never fails on it; neither step throws, failures are logged):
   1. **The application's business address becomes the pickup address**, as the brand's own
@@ -253,14 +263,17 @@ In detail:
      (`courierAddressLine`: street, city, state, country).
      - Verified: the brand is **ready** at once: live courier prices from its own address, and
        Book pickup works.
-     - Refused, or Shipbubble didn't answer: saved **unverified**. Nothing blocks; shoppers are
-       priced from a stand-in sender meanwhile, and Studio's banner asks the brand to check the
-       address (booking needs it verified).
+     - Refused, or Shipbubble didn't answer: **nothing is saved yet** (`onlyVerified`), so Yard's
+       city point can still apply (step 2): a rider can be booked from the point at once.
      - Skipped when the brand already has a pickup address (never overwritten), ships from outside
        the courier area, or left the street line empty (a city alone would send the rider to the
        middle of town); `invalid` (a phone the pickup form refuses) is logged and skipped.
-  2. **Yard's city pickup point**, only when the brand still has no pickup address (no street line
-     in its application): `autoApplyCityPoint`, as before ([City pickup points](#city-pickup-points)).
+  2. **Yard's city pickup point**, when the brand still has no pickup address (no street line in
+     its application, or an address Shipbubble didn't verify): `autoApplyCityPoint`
+     ([City pickup points](#city-pickup-points)).
+  3. **No point in its city**, and the application's address wasn't verified: the address is saved
+     **unverified** after all. Nothing blocks; shoppers are priced from a stand-in sender meanwhile,
+     and Studio's banner asks the brand to check the address (booking needs it verified).
 - **A new address never downgrades a verified one** (`savePickupFor`, for Studio, Admin, the
   location link and this): when the brand already has an address verified with the connected
   service (its own, or Yard's city point) and a new one is refused or can't be checked, the verified
@@ -278,16 +291,26 @@ In detail:
 ## When there's no live courier price
 
 `courier-fallback.ts` (pure), `courierOptionsFor` in `courier-quote.ts`, `courierDelivery` in
-`courier-core.ts`. A courier brand always has a delivery price for an address. When the shopper's
-address is in but there is no usable live rate (Shipbubble errors or times out, refuses the address,
-or returns rates of which `pickCourierTiers` keeps none, e.g. all drop-off or excluded), checkout
-offers **one Standard courier option at Yard's flat price**, plus the brand's store pickup if it has
-one:
+`courier-core.ts`. When the shopper's address is in but Shipbubble can't be asked (it errors, is
+unavailable or times out, or the request's courier budget ran out), checkout offers **one Standard
+courier option at Yard's own price**, plus the brand's store pickup if it has one:
 
 | Brand's pickup and shopper | Price (total, handling included) | Transit |
 | - | - | - |
-| Same state | `YARD_COURIER_FALLBACK_SAME_STATE`, default ₦3,500 | 1–3 business days |
-| Other states, or either state unknown | `YARD_COURIER_FALLBACK_OTHER_STATE`, default ₦9,000 | 2–5 business days |
+| Same state | `YARD_COURIER_FALLBACK_SAME_STATE`, default ₦3,500, plus `YARD_COURIER_FALLBACK_PER_KG_SAME_STATE` (₦500) a kg over `YARD_COURIER_FALLBACK_INCLUDED_GRAMS` (2 kg) | 1–3 business days |
+| Other states, or either state unknown | `YARD_COURIER_FALLBACK_OTHER_STATE`, default ₦9,000, plus `YARD_COURIER_FALLBACK_PER_KG_OTHER_STATE` (₦1,500) a kg over 2 kg | 2–5 business days |
+
+The parcel's weight is the one booking would send (the brand's per-item weights, else its parcel
+default); each started kg over the included weight adds the per-kg price (a 4.2 kg parcel to
+another state: ₦9,000 + 3 × ₦1,500 = ₦13,500).
+
+**No price at all** (never Yard's): Shipbubble **refused** the shopper's address (a 4xx answer other
+than a timeout or rate limit; for a brand priced by state, the address is validated first), or it
+answered with rates of which `pickCourierTiers` keeps none (no door-to-door courier: all drop-off,
+or excluded). No rider could be booked for either, so charging Yard's price would strand the order.
+The group's `reason` is `COURIER_UNPRICED` ("We couldn't get a courier price for this address
+right now. Check the address or try again in a moment.") and only its store pickup, if any, is
+offered.
 
 - **States** are compared by name: case, a "State" suffix and punctuation don't matter, and FCT,
   Abuja and Federal Capital Territory are one. A missing state is read from the city text: each
@@ -301,9 +324,10 @@ one:
   Standard was about ₦2,515 Lagos→Lagos and ₦7,266 Lagos→Abuja before the ₦100 handling charge, so
   the defaults sit above typical live prices. Never free, no "free over".
 - The option's key is `c:auto:fallback`; the DTO carries `courierFallback: true` and no `courier`
-  (no courier is named yet), and the group carries `courierNote`: "Courier price estimated; the
-  courier is confirmed when your order ships." (website: under the option; current apps ignore the
-  new fields and show a plain Standard option). `reason` stays empty: nothing blocks the brand.
+  (no courier is named yet), and the group carries `courierNote`: "Yard's courier price for this
+  address. We'll book the courier when your order ships." (website: under the option; current apps
+  ignore the new fields and show a plain Standard option). It is the price charged, not an
+  estimate. `reason` stays empty: nothing blocks the brand.
 - The order keeps a courier choice marked as the fallback (`quoteId` "fallback", courier "auto",
   service `fallback`, tier `standard`; the courier money is the price minus the handling charge). Its
   label reads "Standard courier". **Book pickup** always re-quotes it (there's no courier quote
@@ -313,17 +337,25 @@ one:
   above the cap), a cheaper one leaves the difference with Yard (no refund). Example: ₦3,500 paid
   (₦3,400 courier money + ₦100 handling) and GIG at ₦3,117.50 on the re-quote: ₦282.50 stays with
   Yard (`price_diff_minor` −28,250).
-- **Place order** (`startCheckout` re-quotes every brand): a shopper who chose Yard's price keeps
-  it even if Shipbubble answers again by then (the price is the same deterministic one). A shopper
-  who chose a live rate gets Yard's price in its place when the re-quote now has no live rate; the
+- **Place order** (`startCheckout` re-quotes every brand; `checkoutOption`): a shopper who chose
+  Yard's price keeps it when Shipbubble answers again by then only if no live rate is cheaper than
+  it (Yard's price at or above the cheapest live rate: Yard pays the courier from it). When a live
+  rate now costs more, the pick answers "A delivery option changed. Choose again." so the shopper
+  sees the live prices (a client can't keep paying Yard's lower price on a route Shipbubble prices
+  higher). A shopper who chose a live rate gets Yard's price in its place when the re-quote now has no live rate; the
   total check (`expectedTotalMinor`) then answers 409 "Prices or delivery changed" only if the price
   actually changed (without `expectedTotalMinor`, such a swap answers "A delivery option changed.
   Choose again."). A live rate that's gone while other live rates are offered still answers "A
   delivery option changed. Choose again.", as before.
-- Not covered: a checkout charging a currency other than NGN (the brand's own rates, above), and
-  the shipped protocol-1 apps, which are refused on every courier brand (`legacyCourierRefusal`)
-  with or without this price. Every Nigerian brand is a courier brand now, so those apps are
-  refused on all of them.
+- **A checkout charging a currency other than NGN** (with an address): no courier option and no
+  flat rates; the group's `reason` is "This brand's courier delivery is charged in naira. Pay in
+  NGN (₦) to order it." (`COURIER_NGN_ONLY`), with its store pickup if it has one. The courier
+  money must be naira for the ledger and the courier wallet.
+- **Store app builds that send `X-Yard-Client: 1`** can't buy a courier price
+  (`legacyCourierRefusal`). A brand priced from a stand-in (no verified address of its own) keeps
+  its own rates for them on the cart, quote, product page and Place order, as it did before
+  couriers reached it; a brand with its own verified address (or Yard's point) is still refused for
+  them, as before.
 
 ## Brands without a verified pickup address
 
@@ -360,7 +392,9 @@ prices it from a **stand-in sender**, with nothing for the brand to do first:
   "Delivery estimates aren't set up for this brand yet." Couriers off, or a brand from outside the
   area: no setup is made and the 503 stays.
 - **Stays on its own rates**: couriers off (`couriers_off`), a brand whose shipping origin (or saved
-  pickup country) is outside the courier area, and a checkout charging another currency.
+  pickup country) is outside the courier area, and a store app build that sends `X-Yard-Client: 1`
+  (it can't buy a courier price). A checkout charging another currency is asked to pay in naira
+  ([above](#when-theres-no-live-courier-price)).
 - **A bag of several brands** (`POST /api/shipping/quote`, `quoteGroups` in `quote.ts`) prices every
   brand at once, within `COURIER_QUOTE_BUDGET_MS` (8 s) overall for the courier: a brand whose live
   rates haven't come back by then gets Yard's own price (the late answer is still held, so the
@@ -368,7 +402,9 @@ prices it from a **stand-in sender**, with nothing for the brand to do first:
   selling right now."; no delivery set up: "This brand hasn't set up delivery yet."; an error: "We
   couldn't work out delivery for this brand right now. Try again in a moment.") comes back
   unavailable with that reason while the rest of the bag is priced; only a request where every
-  brand failed unexpectedly fails. The shopper's address is validated once for the whole bag
+  brand failed unexpectedly fails. A brand that failed with an error and ships by courier (couriers
+  on, its origin in the courier area) also carries `courierAtCheckout: true`, so the bag reads it as
+  a courier brand to retry, never as "doesn't ship to Nigeria". The shopper's address is validated once for the whole bag
   (in-flight validations are shared). Place order (`startCheckout`) already quotes brands at once
   and has no budget: it reuses the held quotes.
 - Cost: no new Shipbubble calls per brand beyond today's (one rates call per brand, address and
@@ -414,17 +450,33 @@ strands an order, and never changes who pays.
 - **Money**: who pays doesn't change. The shopper paid the delivery price at checkout; nothing is
   charged or refunded at booking. A dearer re-quote is absorbed by Yard (Admin alert above
   `YARD_COURIER_ABSORB_CAP`); a cheaper one leaves the difference with Yard
-  (`price_diff_minor` < 0). The ledger posts the booked cost once per shipment (Dr shipping_spent,
+  (`price_diff_minor` < 0). The ledger posts the booked cost once per booking (Dr shipping_spent,
   Cr courier_wallet), balanced.
-- **Booking again**: a pickup the courier cancelled, or one that failed, can be booked again from
-  the order (`bookRefusal` with the shipment). It reuses the same `courier_shipments` row
-  (`attempts` + 1, the parcel's last place cleared), books a new Shipbubble order and records a new
-  `shipped` event with the new tracking; the order stays **shipped** throughout (its status
-  rules are unchanged) and the shopper gets no second "shipped" email. Not once the brand recorded
-  a shipment itself (a `merchant` shipped, in transit, out for delivery or delivered event). The
-  ledger isn't posted again: the shipment's one courier posting stands (audit `meta.rebook`,
-  `meta.ledger` "unchanged"; whether Shipbubble credits the wallet back for a cancelled pickup isn't
-  documented, so the wallet balance Admin reads from Shipbubble is the real figure).
+- **Booking again**: a pickup the courier cancelled before collecting it, or one that failed, can
+  be booked again from the order (`bookRefusal` with the shipment). It reuses the same
+  `courier_shipments` row (`attempts` + 1, the parcel's last place, provider order id, tracking,
+  label and courier status cleared when it is claimed, so a repeat of the old booking's webhook
+  matches nothing), books a new Shipbubble order and records a new `shipped` event with the new
+  tracking; the order stays **shipped** throughout (its status rules are unchanged) and the shopper
+  gets no second "shipped" email. Not once the brand recorded a shipment itself (a `merchant`
+  shipped, in transit, out for delivery or delivered event). **Each booking is posted**: the new
+  pickup's cost as its own courier_booked transaction (key `courier:{shipmentId}:{attempt}`, memo
+  "Courier pickup booked again (attempt N)"), so the ledger holds every pickup Yard paid for. The
+  audit row carries `meta.rebook`, `meta.attempt` and `meta.previousCostMinor` (the cancelled
+  booking's cost), and a re-quote above `YARD_COURIER_ABSORB_CAP` alerts Admin again for the new
+  attempt. Whether Shipbubble credits the wallet back for a cancelled pickup isn't documented, so
+  nothing is reversed: the wallet balance Admin reads from Shipbubble is the real figure.
+- **Cancelled after collecting the parcel**: a courier `cancelled` update on a shipment already
+  in transit marks it **needs_review**, not cancelled: the parcel is with the courier, so a second
+  rider is never booked (booking answers 409). The brand is told Yard is checking with the courier,
+  and Admin gets "courier cancelled after collecting the parcel".
+- **Delivered by the brand itself**: when a courier-priced order completes (`completeDue`) and the
+  brand recorded the shipment itself with no Yard pickup ever booked or under way
+  (`courierShippedByHand`: no courier shipment, or one that failed or was cancelled before it was
+  booked), the courier money Yard holds for it (less Yard's handling and anything refunded) goes to
+  the brand's available balance with no commission (`postOrderCompleted`, a second
+  `order_completed` posting keyed `complete:{orderId}:courier_by_hand`: Dr shipping_collected, Cr
+  brand_available). Never when Yard paid a courier for the order (any courier_booked posting).
 - **Telling the brand to book**:
   - When a courier order is paid, its "New order" Studio push ends "Book the courier pickup when
     it's packed." and opens the order, and `brand_courier_book` ("paid") goes to the members who
@@ -436,7 +488,9 @@ strands an order, and never changes who pays.
     (the order's first estimate), between 08:00 and 21:00 in the brand's time zone: a Studio
     notification "Order {ref}: book the courier pickup" (`delivery.courier_book_due`, key
     `courier-book-due:{orderId}`, the marker that it was sent), a Studio push, and
-    `brand_courier_book` ("due"). At most 500 orders a run, one indexed query.
+    `brand_courier_book` ("due"). The query itself leaves out orders already reminded (that
+    notification exists) and orders whose ship-by day hasn't come anywhere yet, newest first, at most
+    500 a run, so old unbooked orders can't hold back new ones.
 - Cost: no new Shipbubble calls beyond today's (a re-quote is the one rates call a stale token
   already needed); one email per fulfilling member per courier order, and at most one reminder per
   order.
@@ -705,9 +759,10 @@ still follows every payout.
 | - | - |
 | Payment captured, order with a courier rate S | Dr provider_clearing gross; Cr **shipping_collected** S; Cr platform_commission c; Cr brand_pending / brand_reserve (gross − S − c). Commission is taken on the brand's part only (gross − S). |
 | Payment captured, courier price S with handling charge H (shopper paid S + H) | Cr **shipping_collected** S (courier money); Cr **platform_courier_handling** H (Yard revenue). The rest as above. |
-| Pickup booked, cost C | Dr **shipping_spent** C; Cr **courier_wallet** C. No brand account and no provider_clearing entry. Idempotent per shipment: booking again after the courier cancelled posts nothing more. |
+| Pickup booked, cost C | Dr **shipping_spent** C; Cr **courier_wallet** C. No brand account and no provider_clearing entry. Idempotent per booking: the first by shipment (`courier:{shipmentId}`), each booking again after the courier cancelled by shipment and attempt (`courier:{shipmentId}:{attempt}`). |
 | Wallet top-up paid out, amount A, Bachs fee F (₦50) | Dr **courier_wallet** A; Dr **courier_transfer_fees** F (Yard expense, paid by the handling charge); Cr **provider_clearing** A + F (Yard's Bachs balance). Idempotent per top-up. |
 | Refund R | The brand's part first (commission back pro rata); only what is left above the brand's part comes out of **shipping_collected** (then **platform_courier_handling**), so a full refund returns the courier shipping and the handling charge too. |
+| Order completed, courier-priced parcel the brand delivered itself (no courier_booked posting) | Besides pending → available: Dr **shipping_collected** S (less any of it refunded); Cr **brand_available** the same, no commission (key `complete:{orderId}:courier_by_hand`). The order's `courier_shipping_minor` drops to H, so a later refund takes S back from the brand. |
 
 `ledger_order_money.courier_shipping_minor` records the delivery paid (S + H) per order and
 `courier_handling_minor` the H part of it. A brand's owed balance (pending +
@@ -732,9 +787,13 @@ unchanged: their shipping is the brand's, as before.
 | `YARD_COURIER_HANDLING_MINOR` | `10000` (₦100) | Kobo, 0–10,000,000. Yard's handling charge added to every live courier price (one delivery price). `0` turns it off. |
 | `YARD_COURIER_EXCLUDE` | | Couriers Yard never offers: comma-separated courier ids or names, case-insensitive (`gigl, DHL Express`). Up to 50; letters, digits, spaces and `. _ & ' ( ) -` only (anything else is refused at boot). Applied before Standard/Express are picked. |
 | `YARD_COURIER_TOPUP_DAILY_MAX_MINOR` | `10000000` (₦100,000) | Kobo. The most the automatic wallet top-ups send from Bachs per Lagos day. The on/off switch itself is in Admin (default off). |
-| `YARD_COURIER_FALLBACK_SAME_STATE` | `350000` (₦3,500) | Kobo, 1–100,000,000, at least `YARD_COURIER_HANDLING_MINOR`. [Yard's own courier price](#when-theres-no-live-courier-price) when there's no live rate, pickup and shopper in the same state: the total the shopper pays, handling included. 1–3 days. |
+| `YARD_COURIER_FALLBACK_SAME_STATE` | `350000` (₦3,500) | Kobo, 1–100,000,000, at least `YARD_COURIER_HANDLING_MINOR`. [Yard's own courier price](#when-theres-no-live-courier-price) when Shipbubble can't be asked, pickup and shopper in the same state: the total the shopper pays, handling included, for a parcel up to the included weight. 1–3 days. |
 | `YARD_COURIER_FALLBACK_OTHER_STATE` | `900000` (₦9,000) | Kobo, 1–100,000,000, at least the same-state price. The same for other states, or a state Yard can't tell. 2–5 days. |
-| `YARD_COURIER_FROM` | `260000` (₦2,600) | Kobo, 1–100,000,000. The "from" price a courier brand's product page shows before the address is known (converted to the shopper's currency). |
+| `YARD_COURIER_FALLBACK_INCLUDED_GRAMS` | `2000` (2 kg) | Grams, 0–1,000,000. The parcel weight the two prices above cover. |
+| `YARD_COURIER_FALLBACK_PER_KG_SAME_STATE` | `50000` (₦500) | Kobo, 0–100,000,000. Added to the same-state price per started kg above the included weight. |
+| `YARD_COURIER_FALLBACK_PER_KG_OTHER_STATE` | `150000` (₦1,500) | Kobo, 0–100,000,000. The same for the other-state price. |
+| `YARD_COURIER_FROM` | `270000` (₦2,700) | Kobo, 1–100,000,000. The "from" price a courier brand's product page shows before the address is known, for a shopper in the brand's state or a city Yard can't place (converted to the shopper's currency). |
+| `YARD_COURIER_FROM_OTHER_STATE` | `400000` (₦4,000) | Kobo, 1–100,000,000, at least `YARD_COURIER_FROM`. The same for a shopper in another state. |
 
 Keys are read from the environment only, checked at boot (`src/server/shipping/providers/courier-config.ts`,
 called from `src/server/env.ts`), never logged, never sent to the browser, and only the provider in

@@ -118,7 +118,7 @@ export type BrandQuote = {
    * when the live rate they chose is gone with no live rate left (payments/checkout.ts).
    */
   courierFallback?: { option: QuoteOptionDto; courier: NonNullable<QuoteOption["courier"]> }
-  /** Information for the shopper about the courier price ("Courier price estimated; …"), never an error. */
+  /** Information for the shopper about the courier price ("Yard's courier price for this address. …"), never an error. */
   courierNote?: string
   /**
    * Yard doesn't deliver to this destination at all (YARD_DELIVERY_COUNTRIES, delivery-area.ts):
@@ -160,8 +160,10 @@ async function shippingFor(brandId: string): Promise<BrandShipping | null> {
  * Prices and estimates one brand's lines to a destination: the provider's options (brand
  * currency), converted to the shopper's currency, each with an estimate from the engine.
  * `courierDeadline` (epoch ms): past it, the courier isn't waited for (COURIER_QUOTE_BUDGET_MS).
+ * `legacyApp`: the request comes from a shipped app (X-Yard-Client: 1, client-protocol.ts), which
+ * can't buy a courier price: a brand only priced from a stand-in keeps its own rates for it.
  */
-export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null; estimateOnly?: boolean; courierDeadline?: number }): Promise<BrandQuote> {
+export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null; estimateOnly?: boolean; courierDeadline?: number; legacyApp?: boolean }): Promise<BrandQuote> {
   const s = await shippingFor(input.brandId)
   if (!s) throw notConfigured("Delivery estimates aren't set up for this brand yet.")
   if (!brandListed(s.brand)) throw notFound()
@@ -216,6 +218,8 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
         now: input.now,
         fallbackTransit: std ? [std.transitMin, Math.max(std.transitMin, std.transitMax)] : [1, 3],
         deadline: input.courierDeadline,
+        estimateOnly: input.estimateOnly,
+        legacyApp: input.legacyApp,
       })
     : { options: [], atCheckout: false }
   const pickup = manual.filter((o) => o.service === "pickup" && o.available)
@@ -311,7 +315,7 @@ async function liveProduct(slugOrId: string): Promise<Product | null> {
   return { id: l.id, brandId: l.brandId, price: l.priceMinor, currency: l.currency, processingDays: l.processingDays ?? undefined, dropId: l.dropId ?? undefined, status: "published", variants: l.variants.map((v) => ({ id: v.id })) } as unknown as Product
 }
 
-export async function productEstimate(q: { product: string; to: string; city?: string; qty?: number; cur?: string; release?: string }): Promise<EstimateResponse> {
+export async function productEstimate(q: { product: string; to: string; city?: string; qty?: number; cur?: string; release?: string }, opts: { legacyApp?: boolean } = {}): Promise<EstimateResponse> {
   // Production: a sample piece has no delivery estimate (404, never the 503 "not set up").
   refuseSampleProduct(q.product)
   const p = staticProduct(q.product) ?? (await liveProduct(q.product))
@@ -325,7 +329,7 @@ export async function productEstimate(q: { product: string; to: string; city?: s
     const r = Date.parse(q.release)
     if (Number.isFinite(r) && r > now && r < now + 90 * 86_400_000) releaseAtMs = r
   }
-  const quote = await quoteBrand({ brandId: p.brandId, lines: [{ product: p, variantId: p.variants[0]?.id ?? "", qty: q.qty ?? 1 }], to: q.to, city: q.city, currency, now, releaseAtMs, estimateOnly: true })
+  const quote = await quoteBrand({ brandId: p.brandId, lines: [{ product: p, variantId: p.variants[0]?.id ?? "", qty: q.qty ?? 1 }], to: q.to, city: q.city, currency, now, releaseAtMs, estimateOnly: true, legacyApp: opts.legacyApp })
   return {
     brand: brandDto(quote.s),
     handling: quote.handling,
@@ -400,9 +404,11 @@ async function plainBrandDto(brandId: string) {
  * COURIER_QUOTE_BUDGET_MS (that brand gets Yard's own courier price), and one brand that can't be
  * priced at all (not selling, no delivery set up, an error) comes back unavailable with a reason
  * while the rest of the bag is priced. Only a request where every group failed unexpectedly fails.
- * `courierBudgetMs`: tests only.
+ * A group that failed unexpectedly from a brand that ships by courier says so (`courierAtCheckout`),
+ * so the shopper is offered Retry rather than told the brand doesn't deliver. `legacyApp`: see
+ * quoteBrand. `courierBudgetMs`: tests only.
  */
-export async function quoteGroups(body: { to: string; city?: string; currency: string; groups: { brandId: string; lines: { productId: string; variantId: string; qty: number }[] }[]; address?: Omit<ShopperAddress, "country"> | null }, opts: { courierBudgetMs?: number } = {}) {
+export async function quoteGroups(body: { to: string; city?: string; currency: string; groups: { brandId: string; lines: { productId: string; variantId: string; qty: number }[] }[]; address?: Omit<ShopperAddress, "country"> | null }, opts: { courierBudgetMs?: number; legacyApp?: boolean } = {}) {
   if (!isCountry(body.to)) throw badRequest({ to: "Choose one of Yard's markets." })
   if (!isCurrency(body.currency)) throw badRequest({ currency: "Choose one of Yard's currencies." })
   const to = body.to
@@ -430,7 +436,7 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
   const address = body.address ? { ...body.address, country: to } : null
   const tokenFor = (r: (typeof resolved)[number], sub: number, o: TokenPayload["o"]) =>
     signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o, exp })
-  const settled = await Promise.allSettled(resolved.map((r) => quoteBrand({ brandId: r.brandId, lines: r.lines, to, city: body.city, currency, now, address, courierDeadline })))
+  const settled = await Promise.allSettled(resolved.map((r) => quoteBrand({ brandId: r.brandId, lines: r.lines, to, city: body.city, currency, now, address, courierDeadline, legacyApp: opts.legacyApp })))
   const unexpected = settled.filter((x) => x.status === "rejected" && !(x.reason instanceof HttpError && (x.reason.status === 404 || x.reason.status === 503)))
   if (unexpected.length && unexpected.length === settled.length) throw (unexpected[0] as PromiseRejectedResult).reason
   const groups: QuoteGroupDto[] = await Promise.all(
@@ -440,7 +446,10 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
         const reason = groupFailureReason(res.reason)
         if (!(res.reason instanceof HttpError)) log.warn(`[yard] shipping: couldn't price ${r.brandId}, the rest of the bag is priced: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`)
         const subtotal = { amount: subtotalIn(r.lines, currency), currency }
-        return { brandId: r.brandId, brand: await plainBrandDto(r.brandId), handling: [0, 0], subtotal, options: [noOption(reason, currency)], unavailable: true, reason, quoteToken: tokenFor(r, subtotal.amount, {}) }
+        const brand = await plainBrandDto(r.brandId)
+        // Not "doesn't ship to Nigeria": a courier brand whose price failed is one Retry away.
+        const courierBrand = !(res.reason instanceof HttpError) && !!getCourier() && courierConfig().originCountries.includes(brand.originCountry)
+        return { brandId: r.brandId, brand, handling: [0, 0], subtotal, options: [noOption(reason, currency)], unavailable: true, reason, ...(courierBrand ? { courierAtCheckout: true } : {}), quoteToken: tokenFor(r, subtotal.amount, {}) }
       }
       const q = res.value
       const prices: TokenPayload["o"] = {}

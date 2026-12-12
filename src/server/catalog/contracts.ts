@@ -312,7 +312,8 @@ export const onboardingStepSchemas = {
     /**
      * Courier delivery within Nigeria is the only delivery (docs/SHIPPING.md): stored as ["domestic"]
      * whatever is sent, so an older web draft or app build (regional, international, pickup, or none)
-     * still saves and submits. Not used at approval (createStarterShipping enables Domestic only).
+     * still saves and submits. Not used at approval (createStarterShipping switches on the zones that
+     * reach where Yard delivers).
      */
     delivery: z
       .array(z.enum(["domestic", "regional", "international", "pickup"]))

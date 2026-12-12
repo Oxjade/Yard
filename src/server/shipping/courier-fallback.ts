@@ -6,17 +6,40 @@ import { courierOptionKey } from "./courier-core"
  * Yard's own courier price (docs/SHIPPING.md › When there's no live courier price): pure, no I/O
  * and no server-only, so tests run it as it is.
  *
- * A brand that ships by courier always has a delivery price for an address. When the courier
- * service gives no usable rate (down, slow, refuses the address, or has no door-to-door courier),
- * checkout offers ONE Standard courier option at a flat Yard price: YARD_COURIER_FALLBACK_SAME_STATE
- * when the brand's pickup and the shopper are in the same state, YARD_COURIER_FALLBACK_OTHER_STATE
- * otherwise (and whenever Yard can't tell either state: the safer, higher price). It is the TOTAL
- * the shopper pays, Yard's handling charge included, never free, and never the brand's own flat
- * rates (commit 201f61af took those away from courier brands on purpose). The order keeps a
- * courier choice marked as this fallback, so "Book pickup" re-quotes it and books a courier then.
+ * A brand that ships by courier has a delivery price for an address the courier service accepts,
+ * even when Yard can't ask the service for a live rate (it is down or slow, or the request's time
+ * budget ran out) or the brand has no verified point in its state to quote from: checkout then
+ * offers ONE Standard courier option at a flat Yard price, YARD_COURIER_FALLBACK_SAME_STATE when the
+ * brand's pickup and the shopper are in the same state, YARD_COURIER_FALLBACK_OTHER_STATE otherwise
+ * (and whenever Yard can't tell either state: the safer, higher price), for a parcel up to
+ * YARD_COURIER_FALLBACK_INCLUDED_GRAMS, plus the per-kg price for each started kilogram above it.
+ * It is the TOTAL the shopper pays, Yard's handling charge included, never free, and never the
+ * brand's own flat rates (commit 201f61af took those away from courier brands on purpose). An
+ * address the courier refuses, or one no door-to-door courier serves, gets no Yard price: booking
+ * could never send a rider there (courier-quote.ts). The order keeps a courier choice marked as this
+ * fallback, so "Book pickup" re-quotes it and books a courier then.
  */
 
-export type CourierFallbackConfig = { fallbackSameStateMinor: number; fallbackOtherStateMinor: number }
+export type CourierFallbackConfig = {
+  fallbackSameStateMinor: number
+  fallbackOtherStateMinor: number
+  /** The parcel weight the two prices cover (grams); absent: any weight (no per-kg price). */
+  fallbackIncludedGrams?: number
+  fallbackPerKgSameStateMinor?: number
+  fallbackPerKgOtherStateMinor?: number
+}
+
+/**
+ * Yard's own courier price for a parcel: the flat same-state or other-state price, plus the per-kg
+ * price for each started kilogram above the weight it covers (a 2.1 kg parcel over 2 kg pays one).
+ * `grams` unknown (0): the flat price.
+ */
+export function fallbackPrice(sameState: boolean, grams: number, cfg: CourierFallbackConfig): number {
+  const flat = sameState ? cfg.fallbackSameStateMinor : cfg.fallbackOtherStateMinor
+  const perKg = (sameState ? cfg.fallbackPerKgSameStateMinor : cfg.fallbackPerKgOtherStateMinor) ?? 0
+  const over = cfg.fallbackIncludedGrams === undefined || !Number.isFinite(grams) ? 0 : Math.max(0, grams - cfg.fallbackIncludedGrams)
+  return flat + Math.ceil(over / 1000) * perKg
+}
 
 /** Business days in transit Yard promises with its own price. */
 export const FALLBACK_TRANSIT = { sameState: [1, 3] as [number, number], otherState: [2, 5] as [number, number] }
@@ -151,16 +174,18 @@ type Place = { state?: string | null; city?: string | null } | string | null | u
 const stateOfPlace = (p: Place) => (p == null ? null : typeof p === "string" ? stateOfAddress({ state: p, city: p }) : stateOfAddress(p))
 
 /**
- * Yard's own courier price between the brand's pickup (`sender`) and the shopper (`receiver`):
- * same state → YARD_COURIER_FALLBACK_SAME_STATE, 1–3 days; other states, or either state unknown →
- * YARD_COURIER_FALLBACK_OTHER_STATE, 2–5 days. A side is a state, or `{ state, city }` (the state
- * is then read from the city when it's missing).
+ * Yard's own courier price between the brand's pickup (`sender`) and the shopper (`receiver`) for a
+ * parcel of `grams` (fallbackPrice): same state → YARD_COURIER_FALLBACK_SAME_STATE, 1–3 days; other
+ * states, or either state unknown → YARD_COURIER_FALLBACK_OTHER_STATE, 2–5 days. A side is a state,
+ * or `{ state, city }` (the state is then read from the city when it's missing). `known`: both
+ * states could be read.
  */
-export function fallbackCourierQuote(sender: Place, receiver: Place, cfg: CourierFallbackConfig): { priceMinor: number; transit: [number, number]; sameState: boolean } {
+export function fallbackCourierQuote(sender: Place, receiver: Place, cfg: CourierFallbackConfig, grams = 0): { priceMinor: number; transit: [number, number]; sameState: boolean; known: boolean } {
   const a = stateOfPlace(sender)
   const b = stateOfPlace(receiver)
   const sameState = !!a && a === b
-  return sameState ? { priceMinor: cfg.fallbackSameStateMinor, transit: [...FALLBACK_TRANSIT.sameState], sameState } : { priceMinor: cfg.fallbackOtherStateMinor, transit: [...FALLBACK_TRANSIT.otherState], sameState }
+  const known = !!a && !!b
+  return { priceMinor: fallbackPrice(sameState, grams, cfg), transit: [...(sameState ? FALLBACK_TRANSIT.sameState : FALLBACK_TRANSIT.otherState)] as [number, number], sameState, known }
 }
 
 /** Yard's fallback total split like a live price: the courier money and Yard's handling charge (never more than the total). */
@@ -172,22 +197,30 @@ export function fallbackAmounts(totalMinor: number, handlingMinor: number): { am
 /**
  * The option Place order charges for a brand, from the fresh quote (payments/checkout.ts):
  *  - the option the shopper chose, by key (or by service without one), when it is still offered;
- *  - Yard's own courier price when they chose it, even if the courier answers again now: the price
- *    is the same deterministic one they saw, so the order goes through;
+ *  - Yard's own courier price when they chose it (a bag priced while the courier was down or slow)
+ *    and the courier gives no live rate now, or its cheapest live rate (the Standard that booking
+ *    books for Yard's price) costs no more than it: the courier is then booked for no more than the
+ *    shopper paid. When even the cheapest live rate costs more (a heavy parcel, a far state) it is
+ *    never honoured, so a client can't pick Yard's flat price over a dearer live one;
  *  - Yard's own courier price in place of a live courier rate they chose when the courier gives no
  *    live rate now (`substituted`: the caller's total check refuses a price change);
  *  - null otherwise ("A delivery option changed. Choose again.").
  */
-export function checkoutOption<O extends { available: boolean; key: string; service: string }, C>(
+export function checkoutOption<O extends { available: boolean; key: string; service: string; priceMinor: number }, C>(
   q: { options: O[]; courier?: Record<string, C>; fallback?: { option: O; courier: C } },
   chosen: { service: string; option?: string },
 ): { option: O; courier: C | undefined; substituted: boolean } | null {
+  const fb = q.fallback
+  const liveRates = q.options.filter((o) => o.available && o.key.startsWith("c:") && o.key !== COURIER_FALLBACK_KEY)
+  if (chosen.option === COURIER_FALLBACK_KEY) {
+    if (!fb) return null
+    // Live rates now: Yard's price only when it covers the cheapest of them (booking books Standard).
+    if (liveRates.length && Math.min(...liveRates.map((o) => o.priceMinor)) > fb.option.priceMinor) return null
+    return { option: fb.option, courier: fb.courier, substituted: false }
+  }
   const option = q.options.find((o) => o.available && (chosen.option ? o.key === chosen.option : o.service === chosen.service))
   if (option) return { option, courier: q.courier?.[option.key], substituted: false }
-  const fb = q.fallback
   if (!fb || !chosen.option) return null
-  if (chosen.option === COURIER_FALLBACK_KEY) return { option: fb.option, courier: fb.courier, substituted: false }
-  const liveRates = q.options.some((o) => o.available && o.key.startsWith("c:") && o.key !== COURIER_FALLBACK_KEY)
-  if (chosen.option.startsWith("c:") && !liveRates) return { option: fb.option, courier: fb.courier, substituted: true }
+  if (chosen.option.startsWith("c:") && !liveRates.length) return { option: fb.option, courier: fb.courier, substituted: true }
   return null
 }

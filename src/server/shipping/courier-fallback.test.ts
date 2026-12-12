@@ -7,18 +7,18 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
-import { COURIER_ESTIMATED, courierDelivery } from "./courier-core"
-import { checkoutOption, COURIER_FALLBACK_KEY, fallbackAmounts, fallbackCourierQuote, nigerianState, stateOfAddress } from "./courier-fallback"
+import { COURIER_ESTIMATED, COURIER_NGN_ONLY, COURIER_UNPRICED, courierDelivery } from "./courier-core"
+import { checkoutOption, COURIER_FALLBACK_KEY, fallbackAmounts, fallbackCourierQuote, fallbackPrice, nigerianState, stateOfAddress } from "./courier-fallback"
 import { readCourierConfig } from "./providers/courier-config"
 
 /*
  * Yard always has a courier price (docs/SHIPPING.md › When there's no live courier price): the pure
  * rules (states, the same-state / other-state price, Place order's choice), and on a real throwaway
  * database against the LOCAL Shipbubble mock, in a child under the react-server condition because
- * the quoting code is server-only: live rates, the provider down, a refused address and no
- * door-to-door courier each give one Standard option at Yard's price (never the brand's own rates,
- * never pickup only), the bag before the address in any currency, and the product page's "from"
- * price.
+ * the quoting code is server-only: live rates, and the provider down giving one Standard option at
+ * Yard's price (never the brand's own rates); a refused address and no door-to-door courier giving
+ * no parcel price (no rider could be booked there); the bag before the address in any currency, a
+ * checkout in another currency, and the product page's "from" price by state.
  */
 
 const SELF = fileURLToPath(import.meta.url)
@@ -63,26 +63,38 @@ if (!CHILD) {
 
   describe("Yard's own courier price", () => {
     it("same state: the same-state price and 1-3 days; FCT and Abuja match", () => {
-      assert.deepEqual(fallbackCourierQuote({ state: "Lagos", city: "Ikeja" }, { city: "Yaba, Lagos" }, cfg), { priceMinor: 350_000, transit: [1, 3], sameState: true })
-      assert.deepEqual(fallbackCourierQuote("FCT", { city: "Wuse 2, Abuja" }, cfg), { priceMinor: 350_000, transit: [1, 3], sameState: true })
+      assert.deepEqual(fallbackCourierQuote({ state: "Lagos", city: "Ikeja" }, { city: "Yaba, Lagos" }, cfg), { priceMinor: 350_000, transit: [1, 3], sameState: true, known: true })
+      assert.deepEqual(fallbackCourierQuote("FCT", { city: "Wuse 2, Abuja" }, cfg), { priceMinor: 350_000, transit: [1, 3], sameState: true, known: true })
       assert.deepEqual(fallbackCourierQuote({ state: "", city: "Ikeja" }, { state: "Lagos State", city: "Surulere" }, cfg).sameState, true)
     })
     it("other states, or either state unknown: the other-state price and 2-5 days (the safer, higher price)", () => {
-      assert.deepEqual(fallbackCourierQuote({ state: "Lagos" }, { city: "Wuse 2, Abuja" }, cfg), { priceMinor: 900_000, transit: [2, 5], sameState: false })
+      assert.deepEqual(fallbackCourierQuote({ state: "Lagos" }, { city: "Wuse 2, Abuja" }, cfg), { priceMinor: 900_000, transit: [2, 5], sameState: false, known: true })
+      assert.equal(fallbackCourierQuote({ state: "Lagos" }, { city: "Springfield" }, cfg).known, false)
       assert.equal(fallbackCourierQuote({ state: "Lagos" }, { city: "Springfield" }, cfg).priceMinor, 900_000)
       assert.equal(fallbackCourierQuote(null, { city: "Ikeja, Lagos" }, cfg).priceMinor, 900_000)
       assert.equal(fallbackCourierQuote({ city: "Springfield" }, { city: "Springfield" }, cfg).priceMinor, 900_000, "two unknowns are not the same state")
       assert.equal(fallbackCourierQuote({ state: "Lagos" }, undefined, cfg).priceMinor, 900_000)
+    })
+    it("heavier parcels pay the per-kg price for each started kilogram over the weight the flat price covers", () => {
+      const w = { ...cfg, fallbackIncludedGrams: 2_000, fallbackPerKgSameStateMinor: 50_000, fallbackPerKgOtherStateMinor: 150_000 }
+      assert.equal(fallbackPrice(true, 500, w), 350_000)
+      assert.equal(fallbackPrice(true, 2_000, w), 350_000, "up to the covered weight: the flat price")
+      assert.equal(fallbackPrice(true, 2_001, w), 400_000, "a started kilogram counts")
+      assert.equal(fallbackPrice(true, 4_000, w), 450_000, "Lagos → Lagos, 4 kg: ₦4,500")
+      assert.equal(fallbackPrice(false, 12_000, w), 900_000 + 10 * 150_000, "Enugu → Lagos, 12 kg: ₦24,000")
+      assert.equal(fallbackCourierQuote({ state: "Lagos" }, { city: "Yaba" }, w, 4_000).priceMinor, 450_000)
+      assert.equal(fallbackPrice(true, 9_000, cfg), 350_000, "no per-kg settings: the flat price")
     })
     it("the total splits into courier money and Yard's handling charge, never below zero", () => {
       assert.deepEqual(fallbackAmounts(350_000, 10_000), { amountMinor: 340_000, handlingMinor: 10_000 })
       assert.deepEqual(fallbackAmounts(350_000, 0), { amountMinor: 350_000, handlingMinor: 0 })
       assert.deepEqual(fallbackAmounts(5_000, 10_000), { amountMinor: 0, handlingMinor: 5_000 })
     })
-    it("configuration: defaults ₦3,500 / ₦9,000 and from ₦2,600; checked at boot", () => {
+    it("configuration: defaults ₦3,500 / ₦9,000 up to 2 kg, ₦500 / ₦1,500 per kg above, from ₦2,700 / ₦4,000; checked at boot", () => {
       const dev = { dev: false }
       const d = readCourierConfig({}, dev)
-      assert.deepEqual([d.config.fallbackSameStateMinor, d.config.fallbackOtherStateMinor, d.config.fromMinor], [350_000, 900_000, 260_000])
+      assert.deepEqual([d.config.fallbackSameStateMinor, d.config.fallbackOtherStateMinor, d.config.fromMinor, d.config.fromOtherStateMinor], [350_000, 900_000, 270_000, 400_000])
+      assert.deepEqual([d.config.fallbackIncludedGrams, d.config.fallbackPerKgSameStateMinor, d.config.fallbackPerKgOtherStateMinor], [2_000, 50_000, 150_000])
       assert.deepEqual(d.problems, [])
       const set = readCourierConfig({ YARD_COURIER_FALLBACK_SAME_STATE: "300000", YARD_COURIER_FALLBACK_OTHER_STATE: "800000", YARD_COURIER_FROM: "250000" }, dev)
       assert.deepEqual([set.config.fallbackSameStateMinor, set.config.fallbackOtherStateMinor, set.config.fromMinor], [300_000, 800_000, 250_000])
@@ -90,6 +102,8 @@ if (!CHILD) {
       assert.match(readCourierConfig({ YARD_COURIER_FROM: "abc" }, dev).problems.join(" "), /YARD_COURIER_FROM/)
       assert.match(readCourierConfig({ YARD_COURIER_FALLBACK_SAME_STATE: "5000" }, dev).problems.join(" "), /at least YARD_COURIER_HANDLING_MINOR/)
       assert.match(readCourierConfig({ YARD_COURIER_FALLBACK_SAME_STATE: "950000" }, dev).problems.join(" "), /OTHER_STATE must be at least/)
+      assert.match(readCourierConfig({ YARD_COURIER_FROM_OTHER_STATE: "100000" }, dev).problems.join(" "), /YARD_COURIER_FROM_OTHER_STATE must be at least YARD_COURIER_FROM/)
+      assert.match(readCourierConfig({ YARD_COURIER_FALLBACK_PER_KG_SAME_STATE: "-1" }, dev).problems.join(" "), /PER_KG_SAME_STATE/)
     })
   })
 
@@ -108,6 +122,10 @@ if (!CHILD) {
       assert.equal(r.note, COURIER_ESTIMATED)
       const noPickup = courierDelivery(manual.slice(0, 2), { options: [], atCheckout: true, fallback }, true)
       assert.deepEqual(noPickup.options.map((o) => o.key), [COURIER_FALLBACK_KEY], "a brand without store pickup still sells")
+    })
+    it("no fallback (a refused address, no door-to-door courier, another currency): store pickup and the reason", () => {
+      assert.deepEqual(courierDelivery(manual, { options: [], atCheckout: true }, true), { options: [manual[2]], pending: false, reason: COURIER_UNPRICED })
+      assert.equal(courierDelivery(manual, { options: [], atCheckout: true, reason: COURIER_NGN_ONLY }, true).reason, COURIER_NGN_ONLY)
     })
     it("live rates win over the fallback; the cart (no address) stays priced at checkout", () => {
       const live = [{ service: "standard", available: true, key: "c:gigl:gigl" }]
@@ -130,8 +148,16 @@ if (!CHILD) {
       assert.deepEqual(checkoutOption(downQuote, { service: "standard", option: COURIER_FALLBACK_KEY }), { option: fb, courier: choice("fallback"), substituted: false })
       assert.equal(checkoutOption(liveQuote, { service: "pickup" })?.option, pickup)
     })
-    it("Yard's price, chosen while the courier was down, is honoured after the courier recovers", () => {
+    it("Yard's price, chosen while the courier was down, is honoured after the courier recovers when it covers the cheapest live rate", () => {
       assert.deepEqual(checkoutOption(liveQuote, { service: "standard", option: COURIER_FALLBACK_KEY }), { option: fb, courier: choice("fallback"), substituted: false })
+      const level = { ...gig, priceMinor: fb.priceMinor }
+      assert.equal(checkoutOption({ ...liveQuote, options: [level, pickup] }, { service: "standard", option: COURIER_FALLBACK_KEY })?.option, fb, "a live rate at the same price")
+    })
+    it("never when even the cheapest live rate costs more: a client can't pick Yard's flat price over a dearer live one", () => {
+      // A 4 kg Lagos parcel: live Standard ₦6,100 and Express ₦9,600, Yard's price ₦3,500.
+      const heavy = { ...liveQuote, options: [{ ...gig, priceMinor: 610_000 }, { ...kwik, priceMinor: 960_000 }, pickup] }
+      assert.equal(checkoutOption(heavy, { service: "standard", option: COURIER_FALLBACK_KEY }), null)
+      assert.equal(checkoutOption({ ...downQuote, fallback: undefined }, { service: "standard", option: COURIER_FALLBACK_KEY }), null, "no fallback offered at all (a refused address)")
     })
     it("a live rate chosen, and the courier now gives none: Yard's price instead, marked so the total is checked", () => {
       assert.deepEqual(checkoutOption(downQuote, { service: "standard", option: gig.key }), { option: fb, courier: choice("fallback"), substituted: true })
@@ -167,26 +193,35 @@ if (!CHILD) {
       assert.deepEqual(r.live.fallback, { key: COURIER_FALLBACK_KEY, price: 350_000, quoteId: "fallback" })
     })
 
+    it("the courier service is down: one Standard option at Yard's price, the brand still sells, never its own ₦9,100 rate", () => {
+      const c = r.down
+      assert.equal(c.unavailable, false)
+      assert.equal(c.pending, false)
+      assert.equal(c.reason, null)
+      assert.equal(c.note, COURIER_ESTIMATED)
+      assert.equal(c.options.length, 1)
+      assert.deepEqual(c.options[0], { key: COURIER_FALLBACK_KEY, service: "standard", label: "Standard", free: false, courierFallback: true, courierDto: false, hasEstimate: true, price: c.expect.price, transit: c.expect.transit })
+      assert.deepEqual(c.choice, { quoteId: "fallback", courierId: "auto", tier: "standard", amountMinor: c.expect.price - 10_000, handlingMinor: 10_000, currency: "NGN" })
+      assert.deepEqual(c.expect, { price: 900_000, transit: [2, 5] }, "Lagos → Abuja: the other-state price, 2-5 days")
+    })
+
     for (const [name, label] of [
-      ["down", "the courier service is down"],
       ["refused", "the courier refuses the address"],
       ["noDoorToDoor", "no door-to-door courier is left (all excluded)"],
     ] as const) {
-      it(`${label}: one Standard option at Yard's price, the brand still sells, never its own ₦9,100 rate`, () => {
+      it(`${label}: no parcel price at all (no rider could ever be booked there), and the shopper can fix the address`, () => {
         const c = r[name]
-        assert.equal(c.unavailable, false)
-        assert.equal(c.pending, false)
-        assert.equal(c.reason, null)
-        assert.equal(c.note, COURIER_ESTIMATED)
-        assert.equal(c.options.length, 1)
-        assert.deepEqual(c.options[0], { key: COURIER_FALLBACK_KEY, service: "standard", label: "Standard", free: false, courierFallback: true, courierDto: false, hasEstimate: true, price: c.expect.price, transit: c.expect.transit })
-        assert.deepEqual(c.choice, { quoteId: "fallback", courierId: "auto", tier: "standard", amountMinor: c.expect.price - 10_000, handlingMinor: 10_000, currency: "NGN" })
+        assert.equal(c.reason, COURIER_UNPRICED)
+        assert.equal(c.note, null)
+        assert.deepEqual(c.options.filter((o) => o.service !== "pickup"), [])
+        assert.equal(c.choice, null)
+        assert.equal(c.fallback, false, "Yard's price isn't kept aside for Place order either")
       })
     }
 
-    it("the fallback price follows the states: Lagos → Lagos ₦3,500 (1-3 days), Lagos → Abuja ₦9,000 (2-5 days)", () => {
-      assert.deepEqual(r.refused.expect, { price: 350_000, transit: [1, 3] })
-      assert.deepEqual(r.down.expect, { price: 900_000, transit: [2, 5] })
+    it("a checkout charging another currency: asked to pay in NGN, never the brand's own rates", () => {
+      assert.equal(r.usdCheckout.reason, COURIER_NGN_ONLY)
+      assert.deepEqual(r.usdCheckout.options.filter((o) => o.service !== "pickup"), [])
     })
 
     it("the bag before the address: priced at checkout in every currency, never the brand's own rates", () => {
@@ -194,19 +229,30 @@ if (!CHILD) {
       assert.deepEqual(r.bag.USD, { pending: true, atCheckout: true, unavailable: false, options: [] })
     })
 
-    it("a product page: courier delivery from ₦2,600 (converted), no Express and no 'free over'", () => {
-      assert.deepEqual(r.pdp.NGN, { options: [{ service: "standard", label: "Courier delivery", priceFrom: true, price: 260_000, currency: "NGN", freeOver: false, transit: [1, 3] }], unavailable: false })
+    it("a product page: courier delivery from ₦2,700 in the brand's state (converted), no Express and no 'free over'", () => {
+      assert.deepEqual(r.pdp.NGN, { options: [{ service: "standard", label: "Courier delivery", priceFrom: true, price: 270_000, currency: "NGN", freeOver: false, transit: [1, 3] }], unavailable: false })
       assert.equal(r.pdp.USD.options.length, 1)
       assert.equal(r.pdp.USD.options[0].currency, "USD")
       assert.equal(r.pdp.USD.options[0].price, r.pdp.usdExpected)
       assert.equal(r.pdp.USD.options[0].priceFrom, true)
-      assert.deepEqual(r.pdp.abuja, [2, 5], "the shopper's city sets the days")
+    })
+
+    it("a product page for a shopper in another state: the other-state 'from' price and days", () => {
+      assert.deepEqual(r.pdp.abuja, { price: 400_000, transit: [2, 5] })
+      assert.deepEqual(r.pdp.unknownCity, { price: 270_000, transit: [2, 5] }, "a city Yard can't place: the lowest price, the longer days")
     })
 
     it("a brand shipping from outside the courier area keeps its own rates (product page and checkout)", () => {
       assert.deepEqual(r.manual.pdpServices, ["standard", "express"])
       assert.equal(r.manual.pdpFreeOver, true)
       assert.equal(r.manual.checkoutCourier, false)
+    })
+
+    it("Product JSON-LD and the merchant feed: a courier brand states no flat rate and no free delivery; a brand on its own rates keeps its rate", () => {
+      assert.deepEqual(r.seo.courier, [{ countries: ["NG"], rate: null }])
+      assert.equal(r.seo.manual.length, 1)
+      assert.deepEqual(r.seo.manual[0].countries, ["NG"])
+      assert.ok((r.seo.manual[0].rate ?? 0) > 0)
     })
 
     it("Place order's quote: Yard's price stays on offer for a shopper who chose it after the courier recovers", () => {
@@ -218,7 +264,7 @@ if (!CHILD) {
 }
 
 type Opt = { key: string; service: string; label: string; free: boolean; courierFallback: boolean; courierDto: boolean; hasEstimate: boolean; price: number; transit: number[] }
-type Case = { unavailable: boolean; pending: boolean; reason: string | null; note: string | null; options: Opt[]; choice: Record<string, unknown> | null; expect: { price: number; transit: number[] } }
+type Case = { unavailable: boolean; pending: boolean; reason: string | null; note: string | null; options: Opt[]; choice: Record<string, unknown> | null; fallback: boolean; expect: { price: number; transit: number[] } }
 type Bag = { pending: boolean; atCheckout: boolean; unavailable: boolean; options: string[] }
 type Pdp = { options: { service: string; label: string; priceFrom: boolean; price: number; currency: string; freeOver: boolean; transit: number[] }[]; unavailable: boolean }
 type Placed = { key: string; price: number; substituted: boolean; quoteId: string } | null
@@ -228,9 +274,11 @@ type FlowResult = {
   refused: Case
   noDoorToDoor: Case
   bag: { NGN: Bag; USD: Bag }
-  pdp: { NGN: Pdp; USD: Pdp; usdExpected: number; abuja: number[] }
+  pdp: { NGN: Pdp; USD: Pdp; usdExpected: number; abuja: { price: number; transit: number[] }; unknownCity: { price: number; transit: number[] } }
+  usdCheckout: { reason: string | null; options: { service: string }[] }
   manual: { pdpServices: string[]; pdpFreeOver: boolean; checkoutCourier: boolean }
   place: { whileDown: Placed; afterRecovery: Placed; liveOffered: boolean }
+  seo: { courier: { countries: string[]; rate: number | null }[]; manual: { countries: string[]; rate: number | null }[] }
 }
 
 const freePort = () =>
@@ -286,6 +334,7 @@ async function flow(): Promise<FlowResult> {
       note: q.courierNote ?? null,
       options: q.options.map((o) => ({ key: o.key ?? o.service, service: o.service, label: o.label, free: o.free, courierFallback: !!o.courierFallback, courierDto: !!o.courier, hasEstimate: !!o.estimate?.arrivalFrom, price: o.price.amount, transit: o.transit })),
       choice: c ? { quoteId: c.quoteId, courierId: c.courierId, tier: c.tier, amountMinor: c.amountMinor, handlingMinor: c.handlingMinor, currency: c.currency } : null,
+      fallback: !!q.courierFallback,
       expect,
     }
   }
@@ -313,6 +362,8 @@ async function flow(): Promise<FlowResult> {
   const pdpNgn = await quote(null, { city: "Lagos", estimateOnly: true })
   const pdpUsd = await quote(null, { city: "Lagos", estimateOnly: true, currency: "USD" })
   const pdpAbuja = await quote(null, { city: "Abuja", estimateOnly: true })
+  const pdpNowhere = await quote(null, { city: "Springfield", estimateOnly: true })
+  const usd = await quote(shopper("4 Herbert Macaulay Way, Yaba", "Yaba, Lagos"), { currency: "USD" })
   const manualPdp = await quote(null, { city: "Lagos", estimateOnly: true, brandId: "b_fb_manual" })
   const manualCheckout = await quote(shopper("4 Herbert Macaulay Way, Yaba", "Yaba, Lagos"), { brandId: "b_fb_manual" })
 
@@ -329,6 +380,12 @@ async function flow(): Promise<FlowResult> {
   const gUp = await quoteGroup(group, "NG", abuja.city, "NGN", now, abuja)
   ship.close()
 
+  // Product JSON-LD and the merchant feed (seo/catalog.ts brandDelivery), for a ₦350,000 piece:
+  // over the starter profile's free-delivery threshold.
+  const { brandDelivery } = await import("../seo/catalog")
+  const seoOf = async (brandId: string, price: number, currency: string) => (await brandDelivery(brandId, price, currency)).options.map((o) => ({ countries: o.countries, rate: o.rateMinor }))
+  const seo = { courier: await seoOf("b_fb_courier", 35_000_000, "NGN"), manual: await seoOf("b_fb_manual", 10_000, "GHS") }
+
   const fb = live.courierFallback
   return {
     live: { keys: live.options.map((o) => o.key ?? o.service), note: live.courierNote ?? null, fallback: fb ? { key: fb.option.key ?? "", price: fb.option.price.amount, quoteId: fb.courier.quoteId } : null },
@@ -336,9 +393,17 @@ async function flow(): Promise<FlowResult> {
     refused: caseOf(refused, { price: 350_000, transit: [1, 3] }),
     noDoorToDoor: caseOf(noDoor, { price: 350_000, transit: [1, 3] }),
     bag: { NGN: bagOf(bagNgn), USD: bagOf(bagUsd) },
-    pdp: { NGN: pdpOf(pdpNgn), USD: pdpOf(pdpUsd), usdExpected: convert(260_000, "NGN", "USD"), abuja: pdpAbuja.options[0]?.transit ?? [] },
+    pdp: {
+      NGN: pdpOf(pdpNgn),
+      USD: pdpOf(pdpUsd),
+      usdExpected: convert(270_000, "NGN", "USD"),
+      abuja: { price: pdpAbuja.options[0]?.price.amount ?? 0, transit: pdpAbuja.options[0]?.transit ?? [] },
+      unknownCity: { price: pdpNowhere.options[0]?.price.amount ?? 0, transit: pdpNowhere.options[0]?.transit ?? [] },
+    },
+    usdCheckout: { reason: usd.reason ?? null, options: usd.options.filter((o) => o.available).map((o) => ({ service: o.service })) },
     manual: { pdpServices: manualPdp.options.filter((o) => o.available).map((o) => o.service), pdpFreeOver: manualPdp.options.some((o) => !!o.freeOver), checkoutCourier: manualCheckout.courierAtCheckout },
     place: { whileDown: placed(gDown, COURIER_FALLBACK_KEY), afterRecovery: placed(gUp, COURIER_FALLBACK_KEY), liveOffered: gUp.options.some((o) => o.key.startsWith("c:gigl")) },
+    seo,
   }
 }
 

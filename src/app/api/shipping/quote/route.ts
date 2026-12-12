@@ -14,8 +14,8 @@ import { quoteGroups } from "@/server/shipping/quote"
  */
 export const POST = route(
   { auth: "public", body: quoteBody, rate: { key: "shipping.quote", limit: 60, windowSec: 60, anonGlobal: 3000 } },
-  async ({ body }) => {
+  async ({ body, client }) => {
     const shopper = body.address ? await requireShopper().catch(() => null) : null
-    return quoteGroups({ ...body, address: shopper && body.address ? { ...body.address, email: shopper.email } : null })
+    return quoteGroups({ ...body, address: shopper && body.address ? { ...body.address, email: shopper.email } : null }, { legacyApp: client.legacyApp })
   },
 )
