@@ -328,7 +328,9 @@ fun FollowingView() {
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
         YardTopBar("Following")
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!session.isSignedIn) {
+            // The invite only once the server said nobody is signed in; while the first read is
+            // still being retried ("connecting"), the loading look.
+            if (!session.isSignedIn && session.hasLoaded) {
                 SavedSignInInvite(
                     title = "Following",
                     message = "Follow brands and their new pieces, collections, drop announcements and stories arrive here, in the order they happen. Sign in to start.",
@@ -336,7 +338,7 @@ fun FollowingView() {
                     bottomPadding = bottom,
                 ) { router.present(Route.SignIn) }
             } else {
-                when (val phase = model.phase) {
+                when (val phase = if (session.isSignedIn) model.phase else FollowingViewModel.Phase.Loading) {
                     FollowingViewModel.Phase.Idle, FollowingViewModel.Phase.Loading -> Column(
                         Modifier
                             .fillMaxSize()

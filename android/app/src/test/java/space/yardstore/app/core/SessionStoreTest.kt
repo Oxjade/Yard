@@ -25,6 +25,7 @@ import space.yardstore.app.core.networking.PersistentCookieJar
 import space.yardstore.app.core.stores.SessionRetry
 import space.yardstore.app.core.stores.SessionStore
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 // SessionStore.refresh (core/stores/SessionStore.kt): only a 2xx with `shopper: null` is "signed
@@ -198,6 +199,23 @@ class SessionStoreTest {
         advanceTimeBy(120_000)
         runCurrent()
         assertEquals("the scheduled retry never ran", 2, sessionReads.get())
+    }
+
+    @Test fun aRetryStillOutWhenTheShopperSignsInCannotUndoIt() = runTest(dispatcher) {
+        answers += status(502)
+        // The retry's read goes out with the old cookie and answers late, after the sign-in.
+        answers += ok(signedOut).setHeadersDelay(400, TimeUnit.MILLISECONDS)
+        answers += ok(signedIn)
+        val s = store(delays = listOf(10L))
+        s.refresh()
+        waitFor { sessionReads.get() == 2 }
+        s.didSignIn()
+        assertTrue(s.isSignedIn)
+        val end = System.currentTimeMillis() + 1_200
+        waitFor { System.currentTimeMillis() > end }
+        assertEquals(3, sessionReads.get())
+        assertTrue("the late answer about the old cookie is dropped", s.isSignedIn)
+        assertEquals("usr_1", s.shopper?.id)
     }
 
     @Test fun signingOutStopsTheRetriesAndIsSignedOut() = runTest(dispatcher) {

@@ -541,5 +541,23 @@ class CheckoutModelTest {
         assertTrue("nothing was posted", bodiesFor("/api/checkout").isEmpty())
     }
 
+    @Test fun anEmptyPhoneWithACompleteAddressIsNotAnAddressProblem() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        m.name = "Ada Obi"
+        m.fillNigeria()
+        m.phone = ""
+        assertEquals(setOf("phone"), m.localErrors.keys)
+        assertEquals("no phone, no courier request", CheckoutShippingBlock.CourierNeedsAddress("Acme Studio"), m.shippingBlockReason)
+        assertEquals(PayBarState.Locked(PayBarState.CONTACT_MISSING_MESSAGE, canReveal = true), m.payBarState)
+        assertEquals(CheckoutPart.Contact, m.firstPayProblemPart)
+
+        m.phone = "0803 123 4567"
+        m.line1 = ""
+        assertEquals(PayBarState.Locked("Add your delivery address to see the total", canReveal = true), m.payBarState)
+    }
+
     // endregion
 }

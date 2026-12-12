@@ -546,6 +546,7 @@ class StudioSlideAndQuickAddTest {
     // Opt-in options (checkout's "Slide to pay"): the idle hint, and completing without celebrating.
     @Test fun slideIdleHintNudgesAndLightsTheChevronsInTurn() {
         assertEquals(2_700, SlideToCompleteMath.HINT_CYCLE_MS)
+        assertEquals("the checkout label shrinks like iOS's minimumScaleFactor(0.8)", 0.8f, SlideToCompleteMath.HINT_LABEL_MIN_SCALE)
         // The nudge: still outside 300-1100 ms, out and back inside, at most 4 dp.
         assertEquals(0f, SlideToCompleteMath.hintNudge(0f))
         assertEquals(0f, SlideToCompleteMath.hintNudge(300f))

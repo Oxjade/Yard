@@ -16,7 +16,8 @@ class PayBarStateTest {
         optionsReady: Boolean = true,
         block: CheckoutShippingBlock? = null,
         total: Int? = 3_041_250,
-    ): PayBarState = PayBarState.make(phase, closed, optionsReady, block, total, "NGN")
+        missing: Set<String> = emptySet(),
+    ): PayBarState = PayBarState.make(phase, closed, optionsReady, block, total, "NGN", missing)
 
     private val amount = Formatters.price(3_041_250, "NGN")
 
@@ -43,7 +44,7 @@ class PayBarStateTest {
     @Test fun aShippingBlockSaysWhatIsMissing() {
         assertEquals(
             PayBarState.Locked("Add your delivery address to see the total", canReveal = true),
-            state(block = CheckoutShippingBlock.CourierNeedsAddress("Acme Studio"), total = null),
+            state(block = CheckoutShippingBlock.CourierNeedsAddress("Acme Studio"), total = null, missing = setOf("line1", "city")),
         )
         assertEquals(
             PayBarState.Locked("Getting delivery prices…", canReveal = true),
@@ -51,6 +52,23 @@ class PayBarStateTest {
         )
         // A block wins over a total (a piece went unavailable after pricing).
         assertEquals(PayBarState.Locked("Remove unavailable pieces to pay", canReveal = true), state(block = CheckoutShippingBlock.UnavailablePieces))
+    }
+
+    @Test fun theCourierLabelNamesWhatIsMissing() {
+        val courier = CheckoutShippingBlock.CourierNeedsAddress("Acme Studio")
+        val address = "Add your delivery address to see the total"
+        assertEquals(address, state(block = courier, total = null, missing = setOf("line1", "city", "phone")).title)
+        assertEquals(address, state(block = courier, total = null, missing = setOf("region")).title)
+        // The address is complete: the courier still waits for contact, so don't point at the address.
+        assertEquals(
+            PayBarState.Locked(PayBarState.CONTACT_MISSING_MESSAGE, canReveal = true),
+            state(block = courier, total = null, missing = setOf("phone")),
+        )
+        assertEquals(PayBarState.CONTACT_MISSING_MESSAGE, state(block = courier, total = null, missing = setOf("name")).title)
+        assertEquals("nothing missing locally: not an address problem", PayBarState.TOTAL_MISSING_MESSAGE, state(block = courier, total = null).title)
+        // Other blocks keep their own label whatever is missing.
+        assertEquals("Getting delivery prices…", state(block = CheckoutShippingBlock.CourierLoading("Acme Studio"), total = null, missing = setOf("phone")).title)
+        assertTrue(PayBarState.CONTACT_MISSING_MESSAGE.length <= 44)
     }
 
     @Test fun optionsStillLoading() {

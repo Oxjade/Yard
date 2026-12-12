@@ -392,6 +392,7 @@ class CheckoutModel(
             shippingBlock = shippingBlockReason,
             totalMinor = totalMinor,
             currency = cart?.currency ?: chargeCurrency,
+            missingFields = localErrors.keys,
         )
 
     fun brandName(group: CartGroup): String {

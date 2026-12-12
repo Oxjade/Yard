@@ -52,7 +52,16 @@ sealed interface PayBarState {
         const val PAUSED_MESSAGE = "Payments are paused right now"
         const val OPTIONS_LOADING_MESSAGE = "Getting delivery prices…"
         const val TOTAL_MISSING_MESSAGE = "Delivery isn't priced yet"
+        const val CONTACT_MISSING_MESSAGE = "Add your name and phone to see the total"
 
+        /** The address fields of [CheckoutModel.localErrors] (the rest, name and phone, are Contact). */
+        val ADDRESS_FIELDS: Set<String> = setOf("line1", "city", "region", "postcode")
+
+        /**
+         * [missingFields]: the keys of [CheckoutModel.localErrors] (what the local rules still miss,
+         * shown or not). The courier is asked only once contact and address both pass, so its
+         * locked label names the part that is still missing.
+         */
         fun make(
             phase: CheckoutModel.Phase,
             paymentsClosed: Boolean,
@@ -60,6 +69,7 @@ sealed interface PayBarState {
             shippingBlock: CheckoutShippingBlock?,
             totalMinor: Int?,
             currency: String,
+            missingFields: Set<String> = emptySet(),
         ): PayBarState {
             val amount = totalMinor?.let { Formatters.price(it, currency) }
             when (phase) {
@@ -69,9 +79,21 @@ sealed interface PayBarState {
             }
             if (paymentsClosed) return Locked(PAUSED_MESSAGE, canReveal = false)
             if (!optionsReady) return Locked(OPTIONS_LOADING_MESSAGE, canReveal = true)
-            if (shippingBlock != null) return Locked(shippingBlock.lockLabel, canReveal = true)
+            if (shippingBlock != null) return Locked(lockMessage(shippingBlock, missingFields), canReveal = true)
             if (amount == null) return Locked(TOTAL_MISSING_MESSAGE, canReveal = true)
             return Ready(amount)
+        }
+
+        /**
+         * The locked label for a shipping block: its `lockLabel`, except while the courier waits for
+         * the delivery details, where it says which part is missing (the address, else name and phone).
+         */
+        fun lockMessage(block: CheckoutShippingBlock, missingFields: Set<String>): String {
+            if (block !is CheckoutShippingBlock.CourierNeedsAddress) return block.lockLabel
+            if (missingFields.any { it in ADDRESS_FIELDS }) return block.lockLabel
+            if (missingFields.isNotEmpty()) return CONTACT_MISSING_MESSAGE
+            // Contact and address pass, the courier just hasn't been asked yet.
+            return TOTAL_MISSING_MESSAGE
         }
     }
 }

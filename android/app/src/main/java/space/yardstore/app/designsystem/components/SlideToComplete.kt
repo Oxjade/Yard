@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -70,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import space.yardstore.app.designsystem.Motion
@@ -118,6 +121,8 @@ object SlideToCompleteMath {
     const val HINT_NUDGE_DP = 4f
     /** How lit a knob chevron is between its glows (0…1). */
     const val HINT_CHEVRON_REST = 0.35f
+    /** How far the label may shrink to fit on one line ("Slide to pay · ₦1,250,000"), like iOS's minimumScaleFactor. */
+    const val HINT_LABEL_MIN_SCALE = 0.8f
 
     /** The knob's nudge (dp, 0…[HINT_NUDGE_DP]) at [tMs] into the loop: out and back between 300 and 1100 ms. */
     fun hintNudge(tMs: Float): Float {
@@ -219,6 +224,7 @@ private fun Modifier.slideLabelShimmer(active: Boolean, highlight: Color, period
  *   (it refused, e.g. a form error) the knob springs back with a warning.
  * - `idleHint = true`: the knob carries a double chevron that lights up in turn while the knob
  *   nudges right and back (a 2.7 s loop, with the label's sheen); nothing moves under reduced motion.
+ *   The label shrinks (down to 0.8×) before it would cut off its end (the amount).
  * - `accessibilityLabel`: what TalkBack reads instead of [label] ("Pay ₦18,500").
  * - `longPressCompletes = false`: a long-press on the pill doesn't complete.
  * - `locksWhenDisabled = true`: disabled reads as locked: a lock on a dimmed knob, no motion, and
@@ -416,22 +422,38 @@ fun SlideToComplete(
                 Modifier.fillMaxWidth().fillMaxHeight().padding(start = thumbSize + inset * 2, end = if (idleHint) Spacing.l else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    if (isLoading) "Working…" else label,
-                    style = if (locked) YardFonts.callout.copy(fontWeight = FontWeight.SemiBold) else YardFonts.bodyEmphasis,
-                    color = fg,
-                    maxLines = if (locked) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { alpha = if (isLoading) 1f else (1f - progress * 1.4f).coerceIn(0f, 1f) }
-                        .slideLabelShimmer(
-                            active = enabled && !isLoading && !done && progress == 0f && !reduce,
-                            highlight = light,
-                            periodMs = if (idleHint) SlideToCompleteMath.HINT_CYCLE_MS else 2600,
-                        ),
-                )
+                val labelText = if (isLoading) "Working…" else label
+                val labelStyle = if (locked) YardFonts.callout.copy(fontWeight = FontWeight.SemiBold) else YardFonts.bodyEmphasis
+                val labelModifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { alpha = if (isLoading) 1f else (1f - progress * 1.4f).coerceIn(0f, 1f) }
+                    .slideLabelShimmer(
+                        active = enabled && !isLoading && !done && progress == 0f && !reduce,
+                        highlight = light,
+                        periodMs = if (idleHint) SlideToCompleteMath.HINT_CYCLE_MS else 2600,
+                    )
+                if (idleHint && !locked) {
+                    // "Slide to pay · ₦1,250,000" at a large font size: shrink (like iOS) rather than cut off the amount.
+                    val size = labelStyle.fontSize
+                    BasicText(
+                        labelText,
+                        modifier = labelModifier,
+                        style = labelStyle.copy(color = fg, textAlign = TextAlign.Center),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = size * SlideToCompleteMath.HINT_LABEL_MIN_SCALE, maxFontSize = size, stepSize = 1.sp),
+                    )
+                } else {
+                    Text(
+                        labelText,
+                        style = labelStyle,
+                        color = fg,
+                        maxLines = if (locked) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = labelModifier,
+                    )
+                }
                 if (!idleHint) {
                     // Faint chevrons pointing the way; they fade as the knob moves.
                     val fade = (1f - progress * 2.2f).coerceIn(0f, 1f)

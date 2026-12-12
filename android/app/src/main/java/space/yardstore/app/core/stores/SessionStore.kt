@@ -109,6 +109,11 @@ class SessionStore(
     /** The next try while the first answer is missing (see [SessionRetry]). */
     private var retryJob: Job? = null
     private var retriesSoFar: Int = 0
+    /**
+     * Bumped by a sign-in or sign-out: a read that started before it (a "connecting" retry, a
+     * resume) carries the old cookie, so its late answer or failure is dropped.
+     */
+    private var generation: Int = 0
 
     /** A shopper is signed in. */
     val isSignedIn: Boolean get() = shopper != null
@@ -128,9 +133,12 @@ class SessionStore(
      * stays "connecting" ([hasLoaded] false) and tries again ([SessionRetry]).
      */
     suspend fun refresh() {
+        val started = generation
         isLoading = true
         try {
             val raw = api.data(HTTPMethod.GET, "/api/session")
+            // A sign-in or sign-out happened while this read was out: its answer is about the old cookie.
+            if (started != generation) return
             val s = SessionRetry.answer(raw) ?: throw APIError.decoding(IllegalStateException("GET /api/session: no shopper key"))
             session = s
             shopper = s.shopper
@@ -142,10 +150,12 @@ class SessionStore(
         } catch (e: APIError) {
             // The caller went away (not a failed read): nothing to retry.
             currentCoroutineContext().ensureActive()
+            if (started != generation) return
             if (!e.isCancelled) lastError = e
             readFailed()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
+            if (started != generation) return
             lastError = APIError.network(e)
             readFailed()
         } finally {
@@ -182,6 +192,7 @@ class SessionStore(
      * session. Ends any "connecting" retries: if this read fails too, the app shows what it has.
      */
     suspend fun didSignIn() {
+        generation += 1
         stopRetrying()
         retriesSoFar = retryDelaysMs.size
         refresh()
@@ -206,6 +217,7 @@ class SessionStore(
         } catch (_: Exception) {
             // The server always succeeds; a network failure still signs out locally.
         }
+        generation += 1
         stopRetrying()
         shopper = null
         session = Session.signedOut

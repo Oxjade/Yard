@@ -66,6 +66,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -297,12 +299,12 @@ private fun CheckoutForm(
         focus.clearFocus()
         model.revealPayProblems()
         haptics.reject()
-        model.firstPayProblemPart?.let { part -> scope.launch { anchors.getValue(part).bringIntoView() } }
+        model.firstPayProblemPart?.let { part -> scope.launch { anchors.getValue(part).bringTopIntoView() } }
         Unit
     }
     val changeMethod = {
         focus.clearFocus()
-        scope.launch { anchors.getValue(CheckoutPart.Payment).bringIntoView() }
+        scope.launch { anchors.getValue(CheckoutPart.Payment).bringTopIntoView() }
         Unit
     }
     val window = LocalYardWindow.current
@@ -360,6 +362,16 @@ private fun CheckoutForm(
 
 /** The side column's width on Expanded windows. */
 internal fun checkoutSideWidth(width: Dp): Dp = if (width >= 1100.dp) 400.dp else 360.dp
+
+/**
+ * Scrolls a section into view with its top edge showing. A plain bringIntoView() lines up the
+ * nearer edge, so a section taller than the screen and above it (Delivery address) would show only
+ * its bottom; the second, 1 px request at its top then brings the start (its first fields) in.
+ */
+private suspend fun BringIntoViewRequester.bringTopIntoView() {
+    bringIntoView()
+    bringIntoView(Rect(Offset.Zero, Size(1f, 1f)))
+}
 
 @Composable
 private fun ColumnScope.CheckoutFormSections(

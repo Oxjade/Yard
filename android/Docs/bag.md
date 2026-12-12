@@ -101,7 +101,8 @@ shared `SlideToComplete` at full width, in its Dark style (dark track, white kno
 "no yellow" sliders of 2026-12-05) with the checkout's opt-ins:
 
 - **Label** "Slide to pay · ₦30,412" (`Formatters.price` of `totalMinor`); the separate Total row is gone because
-  the amount is in the label. TalkBack reads one element, "Pay ₦30,412", a button whose double-tap pays through
+  the amount is in the label, which shrinks to fit one line (down to 0.8×, like iOS's `minimumScaleFactor(0.8)`)
+  rather than cut off the amount at large font sizes. TalkBack reads one element, "Pay ₦30,412", a button whose double-tap pays through
   the same `model.pay()`. 64dp tall (touch target well over 48dp).
 - **Idle hint** (`idleHint`): the knob carries "»", whose two chevrons light up in turn while the knob nudges 4dp
   right and back and the label's sheen sweeps, on one 2.7 s loop. Off under reduced motion (a still label).
@@ -113,16 +114,19 @@ shared `SlideToComplete` at full width, in its Dark style (dark track, white kno
 - **No long-press shortcut** (`longPressCompletes = false`) for a payment.
 - **Locked** (`PayBarState.Locked`, `locksWhenDisabled`): until the total is known, while a shipping block stands or
   the options load, the slider is dimmed with a lock on the knob, can't be dragged and says what is missing
-  ("Add your delivery address to see the total", "Getting delivery prices…", the block's short `lockLabel`). A
+  ("Add your delivery address to see the total", "Getting delivery prices…", the block's short `lockLabel`). The
+  courier is asked only once contact and address both pass, so while it waits the label names the part still
+  missing (`PayBarState.lockMessage`, with `localErrors.keys`): the address if any address field fails, else "Add
+  your name and phone to see the total", else "Delivery isn't priced yet". A
   tap or TalkBack's action runs `CheckoutModel.revealPayProblems()`: Pay's checks without paying (every field's
   error shows, the same message Pay would show), a `reject()` haptic, and the first part with a problem
-  (`firstPayProblemPart`) is brought into view (`BringIntoViewRequester` on the Contact, Address, Shipping and
-  Payment sections). Payments paused: "Payments are paused right now", no action. Once the total is known the
+  (`firstPayProblemPart`) is brought into view, top edge first (`BringIntoViewRequester` on the Contact, Address,
+  Shipping and Payment sections; a section taller than the screen shows its start, not its end). Payments paused: "Payments are paused right now", no action. Once the total is known the
   slider is enabled even with field errors; sliding runs `pay()`, whose checks show them (and the knob springs back).
 - **"Paying with Card · Change"** above the slider when the market offers more than one method (`methods.size > 1`,
   idle, payments open); it brings the Payment section into view.
-- The decision is `PayBarState.make(phase, paymentsClosed, optionsReady, shippingBlock, totalMinor, currency)`
-  (pure). The "left without paying" note now says "Slide to pay to go back to it."
+- The decision is `PayBarState.make(phase, paymentsClosed, optionsReady, shippingBlock, totalMinor, currency,
+  missingFields)` (pure). The "left without paying" note now says "Slide to pay to go back to it."
 
 ## Premium pass, round 2
 - Checkout stages are numbered (1 Contact, 2 Delivery address, 3 Shipping, 4 Payment); a stage's number turns into
