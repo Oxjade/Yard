@@ -30,7 +30,8 @@ export const STEPS: { id: StepId; label: string; title: string; description: str
 
 export type ImageRef = { src: string; alt: string; source: "library" | "upload"; mediaId?: string }
 export type SizeSystem = "apparel" | "shoes" | "one" | "custom"
-export type DeliveryId = "domestic" | "regional" | "international" | "pickup"
+/** Courier delivery within Nigeria, the only delivery a brand has (older drafts' other choices are read as it, remote.ts). */
+export type DeliveryId = "domestic"
 export type PayoutMethodId = "bank" | "mobile"
 
 export type OnboardingData = {

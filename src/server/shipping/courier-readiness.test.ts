@@ -130,9 +130,11 @@ if (!CHILD) {
       assert.equal(r.save.after, "ready", "the list reads it at once")
     })
 
-    it("a refused address is a field error and nothing is saved", () => {
-      assert.equal(r.refused.status, 400)
-      assert.ok(r.refused.addressError)
+    it("a refused address over a verified one: the verified address stays, and a notice says the new one isn't confirmed", () => {
+      assert.equal(r.refused.status, 200, "never an error over a working address")
+      assert.equal(r.refused.verified, true, "still verified: riders still collect there")
+      assert.match(r.refused.notice ?? "", /^The new address isn't confirmed yet, so couriers still collect from the brand's verified address/)
+      assert.match(r.refused.notice ?? "", /couldn't confirm this address yet \(We could not validate this address\)/)
       assert.equal(r.refused.kept, true)
     })
 
@@ -168,7 +170,7 @@ type FlowResult = {
   unlistedShown: boolean
   studioBlocker: string | null
   save: { verified: boolean; readiness: string | undefined; updatedBy: string | null; hasPoint: boolean; audit: { actorKind: string; action: string } | null; after: string | undefined }
-  refused: { status: number; addressError: boolean; kept?: boolean }
+  refused: { status: number; notice: string | null; verified: boolean; kept?: boolean }
   owned: { read: number; readiness: string | undefined; notified: number; href: string | null; foundingNotified: number }
   noProfile: { readiness: string | undefined; profile: { originCountry: string; originCity: string } | null; listed: string | undefined }
   foundingRemind: number
@@ -253,11 +255,12 @@ async function flow(): Promise<FlowResult> {
   const [audit] = await d.select().from(auditLog).where(and(eq(auditLog.subjectId, "b_rd_found"), eq(auditLog.action, "shipping.courier_pickup_set_by_yard")))
   const after = (await adminCourierReadiness()).brands.find((b) => b.id === "b_rd_found")?.status
 
-  let refused: FlowResult["refused"] = { status: 0, addressError: false }
+  let refused: FlowResult["refused"] = { status: 0, notice: null, verified: false }
   try {
-    await adminSavePickup(actor, "b_rd_found", { ...body, address: "Somewhere nowhere road" }, null)
+    const out = await adminSavePickup(actor, "b_rd_found", { ...body, address: "Somewhere nowhere road" }, null)
+    refused = { status: 200, notice: out.notice ?? null, verified: !!out.settings?.verified }
   } catch (e) {
-    if (e instanceof HttpError) refused = { status: e.status, addressError: !!(e as unknown as { fields?: Record<string, string> }).fields?.address }
+    if (e instanceof HttpError) refused = { status: e.status, notice: e.message, verified: false }
   }
   const [kept] = await d.select({ address: courierSettings.address }).from(courierSettings).where(eq(courierSettings.brandId, "b_rd_found"))
   refused = { ...refused, kept: kept.address === body.address }

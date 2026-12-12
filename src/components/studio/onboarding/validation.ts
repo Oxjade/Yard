@@ -149,12 +149,16 @@ export function validatePayoutAccount(format: PayoutFormat, country: CountryCode
   return e
 }
 
+/**
+ * Processing time only: delivery has nothing to choose (courier delivery within Nigeria, priced at
+ * checkout), so `payments.delivery` is never checked and an older draft holding regional,
+ * worldwide or pickup-only choices still passes (remote.ts reads it as courier delivery).
+ */
 export function validateShipping(p: OnboardingData["payments"]): Errors {
   const min = Number(p.processingMin)
   const max = Number(p.processingMax)
   const wholeInRange = (s: string) => isWhole(s) && Number(s) >= 1 && Number(s) <= 30
   return {
-    delivery: p.delivery.some((d) => d !== "pickup") ? undefined : "Choose at least one delivery option besides pickup.",
     processing: !wholeInRange(p.processingMin) || !wholeInRange(p.processingMax) ? "Use whole days between 1 and 30." : min > max ? "The first number can't be bigger than the second." : undefined,
   }
 }

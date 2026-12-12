@@ -249,7 +249,7 @@ export async function createFoundingBrand(actor: AdminActor, body: FoundingCreat
           creationKey: body.idempotencyKey,
         })
         .returning()
-      await createStarterShipping(b, { handling: [1, 3], delivery: ["domestic"] })
+      await createStarterShipping(b, { handling: [1, 3] })
       const config = { ...DEFAULT_STOREFRONT, intro: introFrom(b.story), mark: { text: b.name.replace(/[^A-Za-z0-9&]/g, "").slice(0, 2).toUpperCase() || "YD", style: "condensed" } }
       await tx.insert(storefrontDrafts).values({ brandId: id, config, revision: 1, baseVersion: 0, updatedBy: actor.userId })
       await writeAudit({ actor: adminAudit(actor), action: "founding.created", target: b.name, subjectType: "brand", subjectId: id, brandId: id, ipHash, meta: { handle: b.handle, country: b.country, currency: b.currency, category: body.category } })

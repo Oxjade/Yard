@@ -176,8 +176,14 @@ export function CourierPickupForm({
     setSaving(true)
     try {
       const r = await onSave(body)
+      // A notice over a verified address: the courier service didn't confirm the new one, so the
+      // verified address still stands (server savePickupFor). The fields keep what was typed, so it
+      // can be corrected and saved again.
+      const kept = !!r.notice && !!r.settings?.verified
+      if (kept) setLoadedFor(r.settings?.updatedAt ?? "none")
       onSaved(r)
-      if (r.notice) toast.warning("Pickup address saved, not verified yet", { description: r.notice })
+      if (kept) toast.warning("New address not confirmed yet", { description: r.notice })
+      else if (r.notice) toast.warning("Pickup address saved, not verified yet", { description: r.notice })
       else toast.success(r.settings?.verified ? `Pickup address verified with ${r.provider?.label ?? "the courier service"}` : "Pickup address saved")
     } catch (e) {
       const f = fieldErrors(e)

@@ -309,7 +309,16 @@ export const onboardingStepSchemas = {
     bankName: safeLine({ max: 120 }).default(""),
     /** Only the last four digits: full account details go to LEDGER's encrypted bank-account flow. */
     accountLast4: z.string().regex(/^\d{4}$/).optional(),
-    delivery: z.array(z.enum(["domestic", "regional", "international", "pickup"])).min(1),
+    /**
+     * Courier delivery within Nigeria is the only delivery (docs/SHIPPING.md): stored as ["domestic"]
+     * whatever is sent, so an older web draft or app build (regional, international, pickup, or none)
+     * still saves and submits. Not used at approval (createStarterShipping enables Domestic only).
+     */
+    delivery: z
+      .array(z.enum(["domestic", "regional", "international", "pickup"]))
+      .max(8)
+      .optional()
+      .transform((): "domestic"[] => ["domestic"]),
     processingMin: z.number().int().min(0).max(60),
     processingMax: z.number().int().min(0).max(60),
     returnsDays: z.union([z.literal(14), z.literal(30)]),

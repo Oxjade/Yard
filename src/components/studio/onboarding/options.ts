@@ -1,10 +1,9 @@
-import { countries, currencies, shippingRatesUsd, type CountryCode, type CurrencyCode } from "@/config/markets"
+import { countries, currencies, type CountryCode, type CurrencyCode } from "@/config/markets"
 import { site } from "@/config/site"
 import { brandByHandle } from "@/lib/data/brands"
 import { img } from "@/lib/data/media"
-import { convert } from "@/lib/money"
 import type { CategorySlug, StorefrontTemplate, StorefrontTypePreset } from "@/lib/data/types"
-import type { DeliveryId, ImageRef, PayoutMethodId, SizeSystem } from "./store"
+import type { ImageRef, PayoutMethodId, SizeSystem } from "./store"
 
 /* ---------- Storefront look ----------
  * Accents, headline type and templates come from @/components/storefront/theme, the same
@@ -154,20 +153,6 @@ export function payoutMethodsFor(country: CountryCode): PayoutMethod[] {
     list.push({ id: "mobile", label: "Mobile money", description: `Payouts in ${cur} to your mobile money wallet. Request one any time.`, format: "mobile" })
   }
   return list
-}
-
-/* ---------- Delivery ---------- */
-
-export function deliveryOptions(country: CountryCode | null, city: string, currency: CurrencyCode) {
-  const rate = (zone: keyof typeof shippingRatesUsd) => ({ amount: convert(shippingRatesUsd[zone].standard, "USD", currency), days: shippingRatesUsd[zone].days })
-  const place = country ? countries[country] : null
-  const options: { id: DeliveryId; label: string; description: string; rate?: { amount: number; days: [number, number] } }[] = [
-    { id: "domestic", label: place ? `Within ${place.name}` : "Within your country", description: "Tracked standard delivery.", rate: rate("domestic") },
-    { id: "regional", label: place ? `Across ${place.region}` : "Your region", description: "Neighbouring countries, tracked.", rate: rate("regional") },
-    { id: "international", label: "Worldwide", description: "Every other market we serve.", rate: rate("international") },
-    { id: "pickup", label: city.trim() ? `Pickup in ${city.trim()}` : "Local pickup", description: "Free. Shoppers collect from you, and you share the address after the order." },
-  ]
-  return options
 }
 
 export const dialCodes: Record<CountryCode, string> = { NG: "+234", GH: "+233", KE: "+254", ZA: "+27", GB: "+44", FR: "+33", DE: "+49", US: "+1", MX: "+52", JP: "+81", KR: "+82" }

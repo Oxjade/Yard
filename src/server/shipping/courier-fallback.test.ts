@@ -264,8 +264,8 @@ async function flow(): Promise<FlowResult> {
   // address): the brand on its own rates ships from Ghana, every zone on so it ships to Nigeria.
   const accra = { city: "Accra", country: "GH", currency: "GHS" }
   await d.insert(brands).values([brand("b_fb_courier", "Courier Co"), brand("b_fb_manual", "Manual Co", accra)])
-  await createStarterShipping({ id: "b_fb_courier", country: "NG", city: "Lagos", currency: "NGN" }, { handling: [1, 2], delivery: ["domestic"] })
-  await createStarterShipping({ id: "b_fb_manual", ...accra }, { handling: [1, 2], delivery: ["domestic"] })
+  await createStarterShipping({ id: "b_fb_courier", country: "NG", city: "Lagos", currency: "NGN" }, { handling: [1, 2] })
+  await createStarterShipping({ id: "b_fb_manual", ...accra }, { handling: [1, 2] })
   await d.update(shippingZones).set({ enabled: true }).where(eq(shippingZones.brandId, "b_fb_manual"))
   const sb = getCourier()!
   const code = await sb.validateAddress({ name: "Courier Co", email: "c@example.test", phone: "+2348000000000", address: "1 Allen Ave, Ikeja", city: "Ikeja", state: "Lagos", country: "NG" })

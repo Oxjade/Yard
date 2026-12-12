@@ -119,7 +119,9 @@ export function onboardingDataFromServer(raw: Record<string, unknown>, user: { n
       bankName: text(payments.bankName),
       accountLast4: text(payments.accountLast4),
       accountSaved: !!payments.accountLast4,
-      delivery: Array.isArray(payments.delivery) ? payments.delivery.filter((value): value is OnboardingData["payments"]["delivery"][number] => ["domestic", "regional", "international", "pickup"].includes(String(value))) : [],
+      // Courier delivery within Nigeria is the only delivery: an older draft's choices (regional,
+      // worldwide, pickup, or none) are read as that, so it passes the step without a field to fix.
+      delivery: ["domestic"],
       processingMin: payments.processingMin === undefined ? "1" : String(number(payments.processingMin)),
       processingMax: payments.processingMax === undefined ? "3" : String(number(payments.processingMax)),
       returnsDays: payments.returnsDays === 30 ? "30" : "14",

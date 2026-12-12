@@ -15,6 +15,7 @@ import { brandLocations, brands, holidays, shippingClosures, shippingMethods, sh
 import { round2 } from "../db/seed/shipping"
 import { badRequest, notFound } from "../http/errors"
 import { newId } from "../ids"
+import { deliveryCountries } from "./delivery-area"
 import { carrierProviders, getProvider, type PickupPoint, type ZoneWithMethods } from "./providers"
 
 export type BrandRow = typeof brands.$inferSelect
@@ -146,6 +147,7 @@ export async function studioShipping(actor: BrandActor): Promise<StudioShippingD
     pickupOptions: places.map((p) => ({ id: p.id, name: p.name, kind: p.kind, area: p.neighbourhood ? `${p.neighbourhood}, ${p.city}` : p.city, citySlug: p.citySlug })),
     provider: { id: provider.id, label: provider.label, kind: provider.kind },
     carriers: carrierProviders().map((c) => ({ id: c.id, label: c.label, configured: c.isConfigured() })),
+    deliveryCountries: deliveryCountries(),
   }
 }
 
@@ -157,10 +159,15 @@ export async function studioShipping(actor: BrandActor): Promise<StudioShippingD
  * profile) open: origin and handling from the application, Domestic / Regional (when the market
  * has neighbours) / International zones with standard and express at the platform's rates in the
  * brand's currency (standard free over the platform threshold), the same shape the seeded brands
- * have. The zones the applicant chose to deliver to start on; the rest start off. Nothing is
- * written when the brand already has a profile. Runs inside the caller's transaction.
+ * have. Only Domestic starts on: Yard delivers within Nigeria (by courier), so Regional and
+ * International are created switched off (Studio doesn't let them be switched on while they reach
+ * no country Yard delivers to). Domestic's flat rates are only a fallback: with a courier service
+ * connected, a brand shipping from Nigeria is priced by the courier (live, from a stand-in sender,
+ * or Yard's own courier price, courier-quote.ts), so these rates are used only when couriers are
+ * off (or a checkout charges in a currency couriers don't price in). Nothing is written when the
+ * brand already has a profile. Runs inside the caller's transaction.
  */
-export async function createStarterShipping(brand: { id: string; country: string; city: string; currency: string }, opts: { handling: [number, number]; delivery: string[] }) {
+export async function createStarterShipping(brand: { id: string; country: string; city: string; currency: string }, opts: { handling: [number, number] }) {
   const d = await db()
   const origin = (isCountry(brand.country) ? brand.country : "NG") as CountryCode
   const cur = brand.currency as CurrencyCode
@@ -176,9 +183,9 @@ export async function createStarterShipping(brand: { id: string; country: string
     ...(regional.length ? [{ key: "regional" as const, name: "Regional", countries: regional }] : []),
     { key: "international", name: "International", countries: ["*"] },
   ]
-  // At least one zone ships (pickup alone needs a published store, which a new brand doesn't have).
-  const wanted = new Set(opts.delivery.filter((z) => zones.some((x) => x.key === z)))
-  if (!wanted.size) wanted.add("domestic")
+  // Domestic only, whatever an older sign-up draft ticked (see above). At least one zone ships:
+  // pickup alone needs a published store, which a new brand doesn't have.
+  const wanted = new Set<string>(["domestic"])
   const threshold = round2(convert(freeShippingThresholdUsd, "USD", cur), cur)
   for (const [i, z] of zones.entries()) {
     const zoneId = newId("sz")

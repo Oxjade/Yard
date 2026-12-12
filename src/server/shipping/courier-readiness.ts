@@ -133,15 +133,16 @@ export async function adminSavePickup(actor: AdminActor, brandId: string, body: 
   const b = await brandOf(brandId)
   const d = await db()
   const [profile] = await d.select({ brandId: shippingProfiles.brandId }).from(shippingProfiles).where(eq(shippingProfiles.brandId, b.id)).limit(1)
-  if (!profile) await createStarterShipping({ id: b.id, country: body.country, city: body.city, currency: b.currency }, { handling: [1, 3], delivery: ["domestic"] })
-  const { notice, verified } = await savePickupFor({ id: b.id, name: b.name }, body, ipHash, {
+  if (!profile) await createStarterShipping({ id: b.id, country: body.country, city: body.city, currency: b.currency }, { handling: [1, 3] })
+  const { notice, verified, kept } = await savePickupFor({ id: b.id, name: b.name }, body, ipHash, {
     userId: actor.userId,
     audit: { kind: "admin", id: actor.userId, name: actor.name, role: actor.role },
     action: PICKUP_SET_ACTION,
     via: "admin",
     ...(profile ? {} : { meta: { createdShipping: true } }),
   })
-  if (!yardRunsBrand(b)) {
+  // Kept: the new address wasn't confirmed and the brand's verified one still stands, so there's nothing new to tell it.
+  if (!yardRunsBrand(b) && !kept) {
     try {
       await notify({ kind: "brand", id: b.id }, { key: `courier-pickup-yard:${b.id}`, template: "delivery.courier_pickup_set_by_yard", vars: { city: body.city, ready: verified ? 1 : 0 }, href: COURIER_PICKUP_PATH })
     } catch (e) {

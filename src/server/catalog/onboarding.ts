@@ -15,6 +15,7 @@ import { brandLogoSrc, publicLogoIdSql } from "../media/brand-logo"
 import { notify } from "../notify"
 import { sendStudioPush } from "../push/studio"
 import { createStarterShipping } from "../shipping/profile"
+import { savePickupFromApplication } from "../shipping/courier-settings"
 import { autoApplyCityPoint } from "../shipping/city-points"
 import { onboardingStepSchemas, type OnboardingStep } from "./contracts"
 import { assertMayApply } from "./applicant-guard"
@@ -388,14 +389,24 @@ export async function reviewOnboarding(actor: AdminActor, input: { onboardingId:
           .set({ ownerKind: "brand", ownerId: row.brandId, brandId: row.brandId })
           .where(and(inArray(mediaAssets.id, mediaIds), eq(mediaAssets.ownerKind, "user"), eq(mediaAssets.ownerId, row.userId), eq(mediaAssets.purpose, "onboarding_image")))
       }
-      // Approved brands can sell at once: they start with shipping from their application (editable in Studio).
-      const payments = (row.data as { payments?: { processingMin?: number; processingMax?: number; delivery?: string[] } }).payments
-      if (brand) await createStarterShipping(brand, { handling: [payments?.processingMin ?? 1, payments?.processingMax ?? 3], delivery: payments?.delivery ?? ["domestic"] })
-      // And, when its city has Yard's verified pickup point and it has no pickup address, live courier prices
-      // from that point at once, with an email to share its exact spot (shipping/city-points.ts; never throws).
+      // Approved brands can sell at once: they start with shipping from their application (editable in Studio):
+      // its handling time, and Domestic only (courier delivery within Nigeria; the sign-up has no zones to pick).
+      const payments = (row.data as { payments?: { processingMin?: number; processingMax?: number } }).payments
+      if (brand) await createStarterShipping(brand, { handling: [payments?.processingMin ?? 1, payments?.processingMax ?? 3] })
       if (brand) {
-        const cityBrandId = brand.id
-        afterCommit(() => autoApplyCityPoint(cityBrandId, { userId: actor.userId, audit: { kind: "admin", id: actor.userId, name: actor.name, role: actor.role }, via: "approved" }))
+        const pickupBrandId = brand.id
+        const application = row.data
+        const by = { applicantId: row.userId, onboardingId: row.id, approvedBy: actor.userId }
+        const cityBy = { userId: actor.userId, audit: { kind: "admin" as const, id: actor.userId, name: actor.name, role: actor.role }, via: "approved" as const }
+        // After commit, in the background (the courier check can take seconds; the approval never waits
+        // for it or fails on it, and neither step throws): the business address the brand typed in its
+        // application becomes its pickup address (verified by Shipbubble, or saved unverified), so it has
+        // no delivery setup to do. Then, only when it has no pickup address (no street line in its
+        // application), Yard's verified point for its city, with an email to share its exact spot
+        // (shipping/city-points.ts).
+        afterCommit(() => {
+          void savePickupFromApplication(pickupBrandId, application, by).then(() => autoApplyCityPoint(pickupBrandId, cityBy))
+        })
       }
 
       // Tell the applicant: an email (sent from the outbox after commit) and a Studio notification.

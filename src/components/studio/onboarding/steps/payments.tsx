@@ -1,19 +1,17 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { BankIcon as Landmark, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone } from "@phosphor-icons/react"
+import { BankIcon as Landmark, ShieldCheckIcon as ShieldCheck, DeviceMobileIcon as Smartphone, TruckIcon as Truck } from "@phosphor-icons/react"
 import { BankLogo } from "@/components/media/bank-logo"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { countries } from "@/config/markets"
-import { formatMoney } from "@/lib/money"
 import { cn } from "@/lib/utils"
 import { ChoiceCard, ChoiceGroup, control, Field, FieldMessage, inputClass, Panel, selectClass } from "@/components/studio/growth/form"
-import { deliveryOptions, payoutMethodsFor, type PayoutFormat } from "../options"
+import { payoutMethodsFor, type PayoutFormat } from "../options"
 import { StepForm, useStepForm, type StepProps } from "../step-form"
-import { useOnboarding, type DeliveryId } from "../store"
+import { useOnboarding } from "../store"
 import { validatePayoutAccount, validatePayments, validateShipping, type PayoutInput } from "../validation"
 
 const accountCopy: Record<Exclude<PayoutFormat, "mobile">, { account: string; routing?: string; placeholder?: string }> = {
@@ -64,9 +62,6 @@ export function PaymentsStep({ onNext }: StepProps) {
     onNext()
   })
   const e = form.errors
-
-  const options = deliveryOptions(business.country, business.city, currency)
-  const toggleDelivery = (id: DeliveryId, on: boolean) => set({ delivery: on ? [...payments.delivery, id] : payments.delivery.filter((d) => d !== id) })
 
   return (
     <StepForm formRef={form.formRef} onSubmit={form.onSubmit} errors={e}>
@@ -162,31 +157,13 @@ export function PaymentsStep({ onNext }: StepProps) {
         </div>
       </Panel>
 
-      <Panel title="Delivery" description="Set your zones, rates and handling time in Shipping & fulfilment after you publish.">
-        <div className="grid gap-2" role="group" aria-labelledby="ob-delivery-label" data-invalid={e.delivery ? true : undefined} aria-describedby={e.delivery ? "ob-delivery-error" : undefined}>
-          <span id="ob-delivery-label" className="sr-only">Delivery options</span>
-          {options.map((o) => {
-            const on = payments.delivery.includes(o.id)
-            return (
-              <label key={o.id} htmlFor={`ob-delivery-${o.id}`} className={cn("flex cursor-pointer items-start gap-3 rounded-md border p-3 transition-colors", on ? "border-violet/40 bg-purple/8" : "border-line hover:bg-white/[0.02]")}>
-                <Checkbox id={`ob-delivery-${o.id}`} checked={on} onCheckedChange={(c) => toggleDelivery(o.id, c === true)} className="mt-0.5" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-ink">{o.label}</span>
-                  <span className="mt-0.5 block text-xs text-ink-3">{o.description}</span>
-                </span>
-                {o.rate ? (
-                  <span className="shrink-0 text-right">
-                    <span className="block text-sm text-ink tabular">{formatMoney(o.rate.amount, currency)}</span>
-                    <span className="block text-[11px] text-ink-3 tabular">{o.rate.days[0]}–{o.rate.days[1]} days</span>
-                  </span>
-                ) : (
-                  <span className="shrink-0 text-sm text-ink-2">Free</span>
-                )}
-              </label>
-            )
-          })}
-        </div>
-        <div className="mt-2"><FieldMessage id="ob-delivery" error={e.delivery} /></div>
+      {/* Nothing to choose: Yard delivers within Nigeria by courier, priced live at checkout, and the
+          business address becomes the pickup address when the brand is approved (docs/SHIPPING.md). */}
+      <Panel title="Delivery">
+        <p className="flex items-start gap-3 rounded-md border border-line-soft bg-surface/50 p-3 text-sm text-ink">
+          <Truck className="mt-0.5 size-4 shrink-0 text-violet" aria-hidden />
+          <span>Courier delivery — shoppers pay the courier&apos;s price at checkout. Couriers collect from your address.</span>
+        </p>
       </Panel>
 
       <Panel title="Processing and returns" description="Shown on every product page, so shoppers know when to expect their order.">

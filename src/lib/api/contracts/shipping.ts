@@ -451,6 +451,11 @@ export const studioShippingDto = z.object({
   pickupOptions: z.array(pickupOptionDto),
   provider: z.object({ id: z.string(), label: z.string(), kind: z.enum(["manual", "carrier"]) }),
   carriers: z.array(z.object({ id: z.string(), label: z.string(), configured: z.boolean() })),
+  /**
+   * Where Yard delivers (YARD_DELIVERY_COUNTRIES, default ["NG"], src/lib/delivery-area.ts): Studio
+   * lets a zone be switched on only when it prices one of these. Missing (an older server): ["NG"].
+   */
+  deliveryCountries: z.array(z.string()).optional(),
 })
 export type StudioShippingDto = z.infer<typeof studioShippingDto>
 

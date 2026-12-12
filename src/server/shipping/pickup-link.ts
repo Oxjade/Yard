@@ -37,8 +37,9 @@ import { getCourier } from "./providers"
  *    stored, bound to one brand (brand_id), created by an admin (user_id), 7 days, single use. A new
  *    link (sent or copied) expires the brand's earlier one.
  *  - It is used up only by a save the courier service verified (or any save while no courier
- *    service is connected). A refused address is a field error and the link keeps working; so does
- *    a save the service couldn't answer (saved unverified, "try again in a few minutes").
+ *    service is connected). An address the service refused or couldn't check is saved unverified
+ *    (or, over an already verified address, the verified one is kept) with a notice, and the link
+ *    keeps working.
  *  - The page and its two POSTs (reverse geocode, save) are rate limited per link and per IP, and
  *    answer for the link's own brand only: nothing else is read or shown.
  *
@@ -342,8 +343,9 @@ export async function pickupLinkReverse(token: string, lat: number, lng: number)
  * The brand saves its pickup address from the link: Studio's save, audited as
  * shipping.courier_pickup_set_by_link. The link is used up once the courier service verified the
  * address (or no service is connected); then the brand's members are told in Studio and the admins
- * who see Delivery are told too. A refused address throws the field error and leaves the link
- * working; a save the service couldn't answer is kept unverified and the link keeps working.
+ * who see Delivery are told too. An address the service refused or couldn't check is saved
+ * unverified (or, over an already verified address, the verified one is kept) with a notice, and the
+ * link keeps working so they can try again.
  */
 export async function savePickupByLink(body: PickupLinkSaveBody, ipHash: string | null): Promise<PickupLinkSavedDto> {
   const { token, ...address } = body
@@ -362,7 +364,7 @@ export async function savePickupByLink(body: PickupLinkSaveBody, ipHash: string 
   })
   const provider = getCourier()
   if (provider && !verified) {
-    // The service didn't answer: saved unverified, and the link keeps working so they can try again.
+    // Not verified (refused, or the service didn't answer): the link keeps working so they can try again.
     return { brand: b.name, done: false, verified: false, ready: false, notice: notice ?? `${provider.label} couldn't check the address just now. Try again in a few minutes with this same link.` }
   }
   // Compare-and-set: a second tab saving at the same moment saved the same brand; only one uses the link up.

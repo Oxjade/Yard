@@ -145,7 +145,7 @@ async function shippingFor(brandId: string): Promise<BrandShipping | null> {
     .limit(1)
   if (!b || b.closedAt || !brandListed(b) || !courierConfig().originCountries.includes(b.country)) return null
   try {
-    await withTx(() => createStarterShipping(b, { handling: [1, 3], delivery: ["domestic"] }))
+    await withTx(() => createStarterShipping(b, { handling: [1, 3] }))
   } catch (e) {
     // Not set up, as before (503), rather than an error for the shopper; the next price check tries again.
     log.warn(`[yard] shipping: couldn't give ${brandId} the starter setup: ${e instanceof Error ? e.message : String(e)}`)

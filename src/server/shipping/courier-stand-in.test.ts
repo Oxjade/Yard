@@ -268,7 +268,7 @@ async function flow(): Promise<FlowResult> {
     brand("b_si_gh", "Accra", "GH", "GHS"),
   ])
   for (const [id, city, country, currency] of [["b_si_nopick", "Yaba", "NG", "NGN"], ["b_si_unver", "Lagos", "NG", "NGN"], ["b_si_abuja", "Gwarinpa", "NG", "NGN"], ["b_si_gh", "Accra", "GH", "GHS"]] as const)
-    await createStarterShipping({ id, country, city, currency }, { handling: [1, 2], delivery: ["domestic"] })
+    await createStarterShipping({ id, country, city, currency }, { handling: [1, 2] })
   // The Ghana brand ships everywhere on its own rates.
   await d.update(shippingZones).set({ enabled: true }).where(eq(shippingZones.brandId, "b_si_gh"))
   // Saved, but Shipbubble never verified it (it was down).

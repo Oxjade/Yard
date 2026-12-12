@@ -211,6 +211,21 @@ export function freeCountries(zones: ZoneForm[], self: number) {
   return countryCodes.filter((c) => !taken.has(c))
 }
 
+/**
+ * Whether a zone prices a country Yard delivers to (`area`, the DTO's deliveryCountries): it's the
+ * zone zoneFor picks for one of them, as checkout does. Yard delivers within Nigeria for now, so for a
+ * brand shipping from Nigeria only Domestic does; Studio doesn't let the others be switched on (or a
+ * custom zone be added) while they can't serve anyone, and keeps their rows as they are.
+ */
+export function zoneDelivers(zones: ZoneForm[], i: number, area: readonly string[]) {
+  return area.some((c) => zoneFor(zones, c) === zones[i])
+}
+
+/** Whether a new custom zone could reach a country Yard delivers to: one that no zone lists yet. */
+export function customZoneDelivers(zones: ZoneForm[], area: readonly string[]) {
+  return freeCountries(zones, -1).some((c) => area.includes(c))
+}
+
 export function countriesLabel(list: string[]) {
   if (list.includes("*")) return "Everywhere no other zone covers"
   const names = list.map((c) => countries[c as CountryCode]?.name ?? c)

@@ -21,6 +21,7 @@ import type { StudioShippingDto } from "@/lib/api/contracts/shipping"
 import { errorMessage, fieldErrors } from "@/lib/api/errors"
 import { getStudioShipping, saveStudioShipping, STUDIO_SHIPPING_KEY } from "@/lib/api/shipping"
 import { useApi } from "@/lib/api/use-api"
+import { deliveryAreaNames, deliveryAreaReason, deliveryCountriesFrom } from "@/lib/delivery-area"
 import { spring } from "@/lib/motion"
 import { roleCantSentence } from "@/lib/permissions"
 import { useServerSession } from "@/lib/session/use-server-session"
@@ -28,7 +29,7 @@ import { formatDay, formatRange } from "@/lib/shipping/format"
 import { cn } from "@/lib/utils"
 import { CourierPickup } from "./courier-pickup"
 import { CourierReadyBanner } from "./courier-ready-banner"
-import { countriesLabel, DAYS, freeCountries, fromDto, newKey, previewEstimate, serviceName, toBody, validate, type MethodForm, type ShippingForm, type ZoneForm } from "./model"
+import { countriesLabel, customZoneDelivers, DAYS, freeCountries, fromDto, newKey, previewEstimate, serviceName, toBody, validate, zoneDelivers, type MethodForm, type ShippingForm, type ZoneForm } from "./model"
 
 const sections = [
   { id: "dispatch", label: "Dispatch" },
@@ -120,6 +121,8 @@ function ShippingForm({ data, onSaved }: { data: StudioShippingDto; onSaved: (d:
   const cur = data.profile.currency as CurrencyCode
   const symbol = currencies[cur].symbol
   const initial = useMemo(() => fromDto(data), [data])
+  // Where Yard delivers (Nigeria for now): only a zone that prices one of these can be switched on.
+  const area = useMemo(() => deliveryCountriesFrom(data.deliveryCountries), [data.deliveryCountries])
   const [form, setForm] = useState<ShippingForm>(initial)
   const [submitted, setSubmitted] = useState(false)
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({})
@@ -338,17 +341,23 @@ function ShippingForm({ data, onSaved }: { data: StudioShippingDto; onSaved: (d:
           </fieldset>
         </Panel>
 
-        <Panel id="zones" title="Zones & rates" description={`Prices per order to your brand, in ${cur}. The first zone that lists a country prices it; International covers every market no other zone does.`}>
+        <Panel id="zones" title="Zones & rates" description={`Prices per order to your brand, in ${cur}. ${deliveryAreaReason(area)} Only a zone covering ${deliveryAreaNames(area)} can be switched on.`}>
           <fieldset disabled={disabled} className="grid gap-3">
+            <p className="flex items-start gap-2 rounded-md border border-line-soft bg-surface px-3 py-2 text-xs text-ink-2">
+              <TruckIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>
+                <span className="text-ink">Used only if couriers are unavailable.</span> With a courier service connected, parcels sent from Nigeria to shoppers paying in naira are priced by the courier at checkout, not by these rates.
+              </span>
+            </p>
             {err("zones") ? (
               <p id="f-zones" tabIndex={-1} role="alert" className="text-xs text-danger outline-none">
                 {err("zones")}
               </p>
             ) : null}
             {form.zones.map((z, i) => (
-              <ZoneEditor key={z.key} zone={z} index={i} zones={form.zones} symbol={symbol} disabled={disabled} err={err} pickup={{ on: form.localPickup, point: data.pickupOptions.find((p) => p.id === form.pickupLocationId) ?? null }} onZone={(p) => updateZone(i, p)} onMethod={(k, p) => updateMethod(i, k, p)} onRemove={z.kind === "custom" ? () => update({ zones: form.zones.filter((_, j) => j !== i) }) : undefined} />
+              <ZoneEditor key={z.key} zone={z} index={i} zones={form.zones} symbol={symbol} disabled={disabled} err={err} delivers={zoneDelivers(form.zones, i, area)} areaReason={deliveryAreaReason(area)} pickup={{ on: form.localPickup, point: data.pickupOptions.find((p) => p.id === form.pickupLocationId) ?? null }} onZone={(p) => updateZone(i, p)} onMethod={(k, p) => updateMethod(i, k, p)} onRemove={z.kind === "custom" ? () => update({ zones: form.zones.filter((_, j) => j !== i) }) : undefined} />
             ))}
-            {canManage && freeCountries(form.zones, -1).length ? (
+            {canManage && customZoneDelivers(form.zones, area) ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -484,6 +493,8 @@ function ZoneEditor({
   onMethod,
   onRemove,
   pickup,
+  delivers,
+  areaReason,
 }: {
   zone: ZoneForm
   index: number
@@ -491,6 +502,10 @@ function ZoneEditor({
   symbol: string
   disabled: boolean
   err: (path: string) => string | undefined
+  /** It prices a country Yard delivers to (model.ts zoneDelivers). Otherwise it can't be switched on; one already on can be switched off. */
+  delivers: boolean
+  /** "Yard delivers within Nigeria only for now." */
+  areaReason: string
   /** Pickup is set in one place, Dispatch's "Free pickup from your store"; zones only show it. */
   pickup: { on: boolean; point: { name: string; area: string } | null }
   onZone: (p: Partial<ZoneForm>) => void
@@ -502,7 +517,7 @@ function ZoneEditor({
     <div className={cn("grid gap-3 rounded-md border p-3 transition-colors", z.enabled ? "border-line-soft bg-surface/40" : "border-line-soft/60")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <Switch id={`f-zones.${i}.enabled`} checked={z.enabled} onCheckedChange={(v) => onZone({ enabled: v })} disabled={disabled} className="mt-0.5" aria-label={`Ship to ${z.name}`} />
+          <Switch id={`f-zones.${i}.enabled`} checked={z.enabled} onCheckedChange={(v) => onZone({ enabled: v })} disabled={disabled || (!delivers && !z.enabled)} className="mt-0.5" aria-label={`Ship to ${z.name}`} />
           <div className="grid min-w-0 gap-0.5">
             {z.kind === "custom" ? (
               <Input {...control(`f-zones.${i}.name`, err(`zones.${i}.name`))} aria-label="Zone name" value={z.name} maxLength={40} onChange={(e) => onZone({ name: e.target.value })} className="h-9 w-56 max-w-full" />
@@ -536,6 +551,11 @@ function ZoneEditor({
           </div>
           <FieldMessage id={`f-zones.${i}.countries`} error={err(`zones.${i}.countries`)} />
         </div>
+      ) : null}
+      {!delivers && z.enabled ? (
+        <p role="status" className="text-xs text-ink-2">
+          {areaReason} Shoppers here can&apos;t check out, so switch this zone off. It can&apos;t be switched back on.
+        </p>
       ) : null}
       {err(`zones.${i}.methods`) ? (
         <p role="alert" className="text-xs text-danger">
@@ -596,7 +616,7 @@ function ZoneEditor({
           })}
         </ul>
       ) : (
-        <p className="text-xs text-ink-3">Shoppers here see &ldquo;Doesn&apos;t ship to {z.kind === "international" ? "their country" : countriesLabel(z.countries)}&rdquo;.</p>
+        <p className="text-xs text-ink-3">{delivers ? <>Shoppers here see &ldquo;Doesn&apos;t ship to {z.kind === "international" ? "their country" : countriesLabel(z.countries)}&rdquo;.</> : `${areaReason} This zone stays off.`}</p>
       )}
     </div>
   )

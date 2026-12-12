@@ -12,6 +12,8 @@ import { forwardGeocode } from "../geo/forward"
 import { courierAddressLine } from "./address-line"
 import { BRAND_LEAD_ROLES } from "../orders/brand-email"
 import { badRequest } from "../http/errors"
+import { log } from "../log"
+import { applicationPickup } from "./application-pickup"
 import { courierBlocker, invalidateCourierSettings, noteCourierFailure } from "./courier-quote"
 import { loadBrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
@@ -79,14 +81,21 @@ export async function studioCourierSettings(actor: BrandActor): Promise<CourierS
   return courierSettingsDtoFor(actor.brandId)
 }
 
-/** Who saved a pickup address, for courier_settings.updated_by and the audit row. Studio saves as the brand, Admin as Yard, the link as the link. */
-export type PickupSaver = { userId: string | null; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" | "link"; meta?: Record<string, unknown> }
+/**
+ * Who saved a pickup address, for courier_settings.updated_by and the audit row. Studio saves as the
+ * brand, Admin as Yard, the link as the link; "signup" is the business address the brand typed in its
+ * application, saved when Yard approves it (catalog/onboarding.ts), so it counts as the brand's own.
+ */
+export type PickupSaver = { userId: string | null; audit: Parameters<typeof writeAudit>[0]["actor"]; action: string; via: "studio" | "admin" | "link" | "signup"; meta?: Record<string, unknown> }
+
+const SOURCE_OF: Record<PickupSaver["via"], PickupSource> = { studio: "brand", signup: "brand", admin: "yard", link: "link" }
 
 /**
- * Saves the pickup address and parcel. With a provider connected the address is validated there
- * first: a refusal is shown on the address field and nothing is saved; the provider being down
- * saves it unverified (shoppers keep getting courier prices from a stand-in sender until it's
- * verified, courier-stand-in.ts).
+ * Saves the pickup address and parcel (savePickupFor). With a provider connected the address is
+ * validated there first. A refusal or the provider being down saves it unverified with a notice
+ * (shoppers keep getting courier prices from a stand-in sender until it's verified,
+ * courier-stand-in.ts); over an address that's already verified, that one is kept and the notice
+ * says so.
  */
 export async function saveCourierSettings(actor: BrandActor, body: CourierSettingsBody, ipHash: string | null): Promise<CourierSettingsDto> {
   const { notice } = await savePickupFor({ id: actor.brandId, name: actor.brand.name }, body, ipHash, {
@@ -200,11 +209,19 @@ export async function validatePickupAddress(p: CourierProvider | null, body: Pic
 
 /**
  * The one save path, for Studio (the brand), Admin (Yard, for a founding brand nobody has claimed
- * yet) and the brand's location link (/pickup/{token}, no sign-in; `userId` null): the same provider
- * validation, coordinates and unverified fallback, one audit row.
+ * yet), the brand's location link (/pickup/{token}, no sign-in; `userId` null) and the application's
+ * business address at approval ("signup"): the same provider validation, coordinates and unverified
+ * fallback, one audit row.
+ *
+ * - The courier service accepts it: saved, verified.
+ * - It refuses it, or can't be reached, and the brand has no verified address yet: saved anyway,
+ *   unverified, with a notice saying why (nothing blocks the brand).
+ * - It refuses it, or can't be reached, and the brand already has a verified address (its own, or
+ *   Yard's city point): that verified address and its code are kept, so riders still collect there;
+ *   only the parcel defaults are saved, and the notice says the new address isn't confirmed yet and
+ *   the old one is still used (`kept`).
  */
-export async function savePickupFor(brand: { id: string; name: string }, input: CourierSettingsBody, ipHash: string | null, by: PickupSaver): Promise<{ notice: string | null; verified: boolean }> {
-  // Email is optional on the form: the brand's account email (its owner's) is used when it's left empty.
+export async function savePickupFor(brand: { id: string; name: string }, input: CourierSettingsBody, ipHash: string | null, by: PickupSaver): Promise<{ notice: string | null; verified: boolean; kept: boolean }> {
   // Contact name and email are optional on the form: the brand's own (its owner's) fill the gaps.
   const fill = !input.email?.trim() || !input.contactName?.trim() ? await brandContact(brand.id) : null
   const body = { ...input, email: input.email?.trim() || fill!.email, contactName: input.contactName?.trim() || fill!.name }
@@ -212,11 +229,36 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
   if (!cfg.originCountries.includes(body.country)) throw badRequest({ country: `Couriers collect in ${cfg.originCountries.join(", ")} only for now.` })
   const p = getCourier()
   const before = await read(brand.id)
-  // Saved first, checked second: a refusal still stores the address (not verified), then the form
-  // shows why. Except over a verified address: that one keeps couriers working, so it stays.
-  const keep = !!before?.verifiedAt && !!before.providerAddressCode
-  const { verified, unverifiedReason, refusal, point: found } = await validatePickupAddress(p, body, { brandId: brand.id }, { keepRefusal: !keep })
+  // A refusal, or the provider not answering, still stores the address (not verified) and the form
+  // says why. Except over an address verified with this provider: that one keeps couriers working.
+  const keep = !!(p && before?.verifiedAt && before.providerAddressCode && before.provider === p.id)
+  const { verified, unverifiedReason, refusal, point: found } = await validatePickupAddress(p, body, { brandId: brand.id }, { keepRefusal: true })
   const now = new Date()
+  const d = await db()
+  const parcel = { parcelWeightGrams: body.parcelWeightGrams, parcelLengthCm: body.parcelLengthCm, parcelWidthCm: body.parcelWidthCm, parcelHeightCm: body.parcelHeightCm }
+  const auditBase = { actor: by.audit, action: by.action, target: brand.name, subjectType: "brand", subjectId: brand.id, brandId: brand.id, ipHash }
+  const via = by.via !== "studio" ? { via: by.via } : {}
+
+  if (keep && before && !verified) {
+    // The new address isn't confirmed: the verified one (and its code) stays, the parcel is saved.
+    const parcelChanged = (Object.keys(parcel) as (keyof typeof parcel)[]).some((k) => before[k] !== parcel[k])
+    if (parcelChanged) {
+      await d
+        .update(courierSettings)
+        .set({ ...parcel, updatedBy: by.userId, updatedAt: now })
+        .where(eq(courierSettings.brandId, brand.id))
+      invalidateCourierSettings(brand.id)
+    }
+    await writeAudit({
+      ...auditBase,
+      meta: { provider: p!.id, verified: false, kept: true, ...(refusal ? { refused: Object.keys(refusal) } : { unreachable: true }), parcelSaved: parcelChanged, city: body.city, country: body.country, ...via, ...by.meta },
+    })
+    const cityPoint = await cityPointOf(before)
+    const where = cityPoint ? `Yard's ${cityPoint.city} pickup point` : `${by.via === "admin" ? "the brand's" : "your"} verified address${before.formattedAddress ? ` (${before.formattedAddress})` : ""}`
+    const why = refusal ? Object.values(refusal)[0] : `${p!.label} couldn't be reached to confirm it. Save again in a few minutes.`
+    return { notice: `The new address isn't confirmed yet, so couriers still collect from ${where}. ${why}`, verified: false, kept: true }
+  }
+
   // The pickup point: where the provider geocoded it, else the device location it was filled from.
   const point = verified && verified.lat !== null && verified.lng !== null ? { lat: verified.lat, lng: verified.lng } : found
   const values = {
@@ -234,34 +276,63 @@ export async function savePickupFor(brand: { id: string; name: string }, input: 
     // The order page's "about 12 km away" measures from here.
     pickupLat: point?.lat ?? null,
     pickupLng: point?.lng ?? null,
-    parcelWeightGrams: body.parcelWeightGrams,
-    parcelLengthCm: body.parcelLengthCm,
-    parcelWidthCm: body.parcelWidthCm,
-    parcelHeightCm: body.parcelHeightCm,
+    ...parcel,
     updatedBy: by.userId,
     updatedAt: now,
     // The brand's (or Yard's) own address replaces a city point for good.
-    source: (by.via === "studio" ? "brand" : by.via === "admin" ? "yard" : "link") satisfies PickupSource,
+    source: SOURCE_OF[by.via],
     cityPointId: null,
   }
-  const d = await db()
   await d
     .insert(courierSettings)
     .values({ brandId: brand.id, ...values })
     .onConflictDoUpdate({ target: courierSettings.brandId, set: values })
   invalidateCourierSettings(brand.id)
   await writeAudit({
-    actor: by.audit,
-    action: by.action,
-    target: brand.name,
-    subjectType: "brand",
-    subjectId: brand.id,
-    brandId: brand.id,
-    ipHash,
-    meta: { provider: verified ? p!.id : null, verified: !!verified, ...(refusal ? { refused: Object.keys(refusal) } : {}), mapped: !!found && body.lat === undefined, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...(by.via !== "studio" ? { via: by.via } : {}), ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
+    ...auditBase,
+    meta: { provider: verified ? p!.id : null, verified: !!verified, ...(refusal ? { refused: Object.keys(refusal) } : {}), mapped: !!found && body.lat === undefined, city: body.city, country: body.country, fromDeviceLocation: body.lat !== undefined, ...via, ...(before?.source === "city_default" ? { replacedCityPoint: before.cityPointId } : {}), ...by.meta },
   })
   // A refusal isn't an error for the person saving: the address is saved, and a note says what the
   // courier service wanted. Couriers start once it verifies (a later save, or Yard from Admin).
-  if (refusal) return { notice: `Saved. ${Object.values(refusal)[0]} Couriers start once it's confirmed.`, verified: false }
-  return { notice: unverifiedReason, verified: !!verified }
+  if (refusal) return { notice: `Saved. ${Object.values(refusal)[0]} Couriers start once it's confirmed.`, verified: false, kept: false }
+  return { notice: unverifiedReason, verified: !!verified, kept: false }
+}
+
+/** Audit action of the application's business address saved as the pickup address at approval. */
+export const PICKUP_FROM_APPLICATION_ACTION = "shipping.courier_pickup_from_application"
+
+/**
+ * At approval (catalog/onboarding.ts, after commit, in the background): the business address the
+ * brand typed in its application becomes its courier pickup address, as the brand's own (source
+ * "brand"), so it has no delivery setup to do. Through savePickupFor: Shipbubble verifies it, or a
+ * refusal (or Shipbubble not answering) leaves it saved unverified with nothing blocked (shoppers
+ * are priced from a stand-in sender meanwhile, courier-stand-in.ts). Only when the brand has no
+ * pickup address yet, ships from the courier area and typed a street line (application-pickup.ts).
+ * Never throws: the approval has already happened. Answers what it did, for the log and tests.
+ */
+export async function savePickupFromApplication(brandId: string, data: unknown, by: { applicantId: string | null; onboardingId: string; approvedBy: string }): Promise<"verified" | "unverified" | "has_address" | "no_address" | "outside_area" | "invalid" | "failed"> {
+  try {
+    const d = await db()
+    const [b] = await d.select({ id: brands.id, name: brands.name }).from(brands).where(eq(brands.id, brandId)).limit(1)
+    if (!b) return "failed"
+    // Never over an address the brand (or Yard) already has.
+    if (await read(b.id)) return "has_address"
+    const plan = applicationPickup(data, courierConfig().originCountries)
+    if ("skip" in plan) {
+      if (plan.skip === "invalid") log.warn(`[yard] couriers: ${b.name}'s application address can't be a pickup address (${plan.issues?.join(", ") ?? "invalid"})`)
+      return plan.skip
+    }
+    const r = await savePickupFor(b, plan.body, null, {
+      userId: by.applicantId,
+      audit: { kind: "system", id: null, name: `${b.name} (application)` },
+      action: PICKUP_FROM_APPLICATION_ACTION,
+      via: "signup",
+      meta: { onboardingId: by.onboardingId, approvedBy: by.approvedBy },
+    })
+    log.info(`[yard] couriers: ${b.name}'s application address saved as its pickup address (${r.verified ? "verified" : "not verified yet"})`)
+    return r.verified ? "verified" : "unverified"
+  } catch (e) {
+    log.warn(`[yard] couriers: couldn't save ${brandId}'s application address as its pickup address`, e)
+    return "failed"
+  }
 }

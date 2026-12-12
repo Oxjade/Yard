@@ -69,17 +69,47 @@ wallet short, Bachs sends ₦3,000 to the wallet and charges ₦50 on top; Yard 
 6. **Switch it on**: `YARD_SHIPPING_PROVIDER=shipbubble` (step 4), then restart. To turn couriers off
    again, set it to `off` (or remove it) and restart: checkout goes back to the brands' own rates;
    shipments already booked keep their tracking.
-7. Tell brands to open **Studio › Shipping & fulfilment › Delivery providers** and save their
-   **pickup address** (it's verified with Shipbubble on save) and default parcel weight and box.
-   Their shoppers don't wait for it: a Nigerian brand without a verified address is priced from a
-   stand-in sender ([Brands without a verified pickup address](#brands-without-a-verified-pickup-address)).
-   The address is where a rider collects, and booking a pickup needs it.
+7. **Brands have no delivery setup to do.** Sign-up asks nothing about delivery, and when Yard
+   approves a brand the business address from its application becomes its **pickup address**,
+   checked with Shipbubble ([Sign-up and approval](#sign-up-and-approval)). A brand only acts when
+   that address isn't verified (it left the street line empty, or Shipbubble refused it): Studio's
+   banner asks for it, in **Studio › Shipping & fulfilment › Delivery providers** (or the location
+   link). Its shoppers never wait for it: a Nigerian brand without a verified address is priced from
+   a stand-in sender ([Brands without a verified pickup address](#brands-without-a-verified-pickup-address)).
+   The address is where a rider collects, and booking a pickup needs it verified.
 
 Production rule: staging first. Test with the sandbox key on staging (an order, Book pickup, the
 webhook) before the live key goes on production.
 
 ## What shoppers, brands and Admin see
 
+In short, with couriers on (`YARD_SHIPPING_PROVIDER=shipbubble`), Yard delivering within Nigeria:
+
+- **Shoppers** always get a courier price for a Nigerian brand, never the brand's own flat rates:
+  "Courier delivery from ₦2,600" on product pages, "At checkout" in the bag, then at checkout the
+  courier's live Standard (and Express when it's really faster) plus Yard's ₦100 handling. When
+  Shipbubble can't price it (down, slow, refuses the address, no door-to-door courier), Yard's own
+  courier price instead: by default ₦3,500 in the same state, ₦9,000 to other states. Checkout never dead-ends
+  on the courier.
+- **Brands** set nothing up for delivery. Sign-up has no delivery choices; at approval the business
+  address from the application becomes the pickup address (checked with Shipbubble). Until a brand
+  has a verified address of its own, its shoppers are priced from Yard's verified city point in its
+  state, else Yard's own price, and Studio asks for the address, which booking a rider needs. A new
+  address Shipbubble refuses never replaces a verified one. Brands are told to book each paid
+  courier order (a push, an email, one reminder from the ship-by day), and a pickup the courier
+  cancelled can be booked again.
+- **A brand's own flat rates** (Studio › Shipping, Zones & rates) are used only if couriers are
+  unavailable: couriers off, a brand shipping from outside Nigeria, or a checkout charging in a
+  currency other than naira.
+
+In detail:
+
+- **Sign-up** (Studio onboarding › Payments and shipping): no delivery choices. The Delivery panel
+  is one line: "Courier delivery — shoppers pay the courier's price at checkout. Couriers collect
+  from your address." No zones, rates or pickup option to tick. A draft saved before this (Within
+  Nigeria / Across West Africa / Worldwide / Pickup, or nothing ticked) passes the step as it is: the
+  wizard reads it as courier delivery, and the server stores `payments.delivery` as `["domestic"]`
+  whatever an older web draft or app build sends ([Sign-up and approval](#sign-up-and-approval)).
 - **Product page** (`GET /api/shipping/estimate`, `productEstimate` in `quote.ts`): a courier
   brand shows **"Courier delivery from ₦2,600"** (`YARD_COURIER_FROM`, converted to the shopper's
   currency) with Yard's arrival estimate for the shopper's city (1–3 business days in transit in the
@@ -134,6 +164,18 @@ webhook) before the live key goes on production.
   shopper (can't ship here, courier unpriced, pickup only) always shows its own card. Single-brand
   carts are unchanged. Client-side only: the keys sent to `POST /api/checkout`, the prices charged
   and every API response are unchanged.
+- **Studio › Shipping & fulfilment › Zones & rates**: labelled **"Used only if couriers are
+  unavailable"**: with couriers on, parcels from Nigeria to shoppers paying in naira are priced by
+  the courier, never by these flat rates; they apply only when couriers are off (or a checkout
+  charges in another currency). Yard delivers within Nigeria only (`YARD_DELIVERY_COUNTRIES`), so a
+  zone can be switched on only when it prices a country Yard delivers to (`zoneDelivers` in
+  `src/components/studio/shipping/model.ts`, the same first-zone-that-lists-it rule as checkout):
+  for a brand shipping from Nigeria that's Domestic. Regional and International show "Yard delivers
+  within Nigeria only for now. This zone stays off." with the switch disabled; one already on (a brand
+  approved before this, or a seeded one) can be switched off, not back on. **Add a custom zone** is
+  hidden while no free country is in the delivery area. Nothing is deleted: the rows stay, and the
+  server's save is unchanged (checkout refuses addresses outside Nigeria anyway). The
+  `deliveryCountries` list comes with `GET /api/studio/shipping`.
 - **Studio › Orders › an order paid with a courier rate**: a **Courier** panel and a **Book pickup**
   button (Fulfilment, Admin or Owner role). Booking pays the courier from Yard's wallet, saves the
   tracking code (and the courier's waybill when Shipbubble returns one), and moves the order to
@@ -182,6 +224,56 @@ webhook) before the live key goes on production.
 - **Admin › Finance** shows "Courier shipping collected / spent" per currency (and "Courier
   handling" / "Courier top-up fees" once there are any), and the Bachs reconciliation counts
   collected courier shipping as money held at Bachs.
+
+## Sign-up and approval
+
+`src/components/studio/onboarding/steps/payments.tsx`, `reviewOnboarding` in
+`src/server/catalog/onboarding.ts`, `savePickupFromApplication` in `courier-settings.ts`,
+`application-pickup.ts` (pure). A new brand needs no delivery setup, at sign-up or after.
+
+- **Sign-up** collects, in Business info: the country, the **city** (required), the **phone**
+  (required), the contact email and an optional **"Studio or warehouse address"** (one street line,
+  "used for returns and pickups"); the account step holds the applicant's name. There is no state
+  field and no delivery choice (above).
+- **When Yard approves the application**, in the same transaction: the starter shipping settings
+  (`createStarterShipping`): origin and handling time from the application, **Domestic on**,
+  Regional and International created **off**, Standard and Express at Yard's flat rates. Those flat
+  rates are only the fallback for when couriers are off (or a non-naira checkout): a brand shipping
+  from Nigeria is priced by courier.
+- **Then, after the approval is committed, in the background** (the approval never waits for
+  Shipbubble and never fails on it; neither step throws, failures are logged):
+  1. **The application's business address becomes the pickup address**, as the brand's own
+     (`source` `brand`, `updated_by` the applicant; audited `shipping.courier_pickup_from_application`
+     as "{Brand} (application)", `meta.via` `signup`, `onboardingId`, `approvedBy`). It goes through
+     the one save path (`savePickupFor`): the street line as typed, the city, the state read from
+     the city (else the street line) with the same rules as Yard's own courier price ("Yaba" or
+     "Ikeja, Lagos" → Lagos; never guessed), the phone, the contact email and the applicant's name
+     (either left out when the pickup form would refuse it: the owner's fill the gap), Yard's
+     default parcel (0.5 kg, 30 × 25 × 10 cm). Shipbubble checks the usual one-line address
+     (`courierAddressLine`: street, city, state, country).
+     - Verified: the brand is **ready** at once: live courier prices from its own address, and
+       Book pickup works.
+     - Refused, or Shipbubble didn't answer: saved **unverified**. Nothing blocks; shoppers are
+       priced from a stand-in sender meanwhile, and Studio's banner asks the brand to check the
+       address (booking needs it verified).
+     - Skipped when the brand already has a pickup address (never overwritten), ships from outside
+       the courier area, or left the street line empty (a city alone would send the rider to the
+       middle of town); `invalid` (a phone the pickup form refuses) is logged and skipped.
+  2. **Yard's city pickup point**, only when the brand still has no pickup address (no street line
+     in its application): `autoApplyCityPoint`, as before ([City pickup points](#city-pickup-points)).
+- **A new address never downgrades a verified one** (`savePickupFor`, for Studio, Admin, the
+  location link and this): when the brand already has an address verified with the connected
+  service (its own, or Yard's city point) and a new one is refused or can't be checked, the verified
+  address and its Shipbubble code stay, so riders still collect there. Only the parcel defaults are
+  saved. The notice says so: "The new address isn't confirmed yet, so couriers still collect from
+  your verified address (…). {why}" (or "…from Yard's Lagos pickup point."), where {why} is the
+  courier's refusal or "Shipbubble couldn't be reached to confirm it. Save again in a few minutes."
+  Studio shows it as "New address not confirmed yet" and keeps what was typed in the form; the
+  audit row carries `meta.kept`. With no verified address yet, a refused or unchecked address is
+  saved unverified with a notice, as before.
+- Cost: one Shipbubble address validation per approved brand with a street line (no per-call fee
+  documented) and, when no coordinates were given, one geocoder lookup (OpenStreetMap, free,
+  cached). It scales with approvals, not with traffic.
 
 ## When there's no live courier price
 
@@ -379,7 +471,8 @@ Standard/Express prices (`shopperPricing`). One rule decides it, shared by check
   - **Set pickup address**, for any brand (no brand approval needed): `brands.founding`
     (the Owner role). Opens the brand's tray with Studio's own pickup form, "Use my current location"
     included (`POST /api/geo/reverse?as=admin`), and saves through Studio's save (`savePickupFor` in
-    `courier-settings.ts`): the same Shipbubble validation, coordinates and saved-unverified fallback.
+    `courier-settings.ts`): the same Shipbubble validation, coordinates and saved-unverified fallback;
+    over a verified address, a refused or unchecked one keeps the verified one (and the owner isn't notified).
     Audited as `shipping.courier_pickup_set_by_yard` (Studio's own save stays `shipping.courier_pickup_saved`).
     A brand with no shipping settings (`no_profile`) gets the starter setup first (`createStarterShipping`,
     origin from this address), so checkout quotes couriers at once. A brand with an owner gets a Studio
@@ -479,9 +572,11 @@ another site):
      "Pickup address added" in Studio and admins with `shipping.view` get "{Brand} added its pickup
      address — live courier prices are on". The page says "Done — shoppers now get live courier
      prices for {Brand}."
-   - Shipbubble refused the address: a field error on the street address; the link keeps working.
-   - Shipbubble didn't answer: saved unverified, "try again in a few minutes with this same link";
-     the link keeps working.
+   - Shipbubble refused the address: saved unverified with a note naming what it wanted; the link
+     keeps working. Over an address already verified (or Yard's city point), that one is kept and the
+     note says the new one isn't confirmed yet ([Sign-up and approval](#sign-up-and-approval)).
+   - Shipbubble didn't answer: saved unverified (or, over a verified address, the verified one is
+     kept), "try again in a few minutes with this same link"; the link keeps working.
    - Used, expired, replaced or unknown link (410 / 404 with `fields.link`): a plain message and
      **Ask Yard for a new link** (mailto support).
 4. The page reads only the link's own brand: its name and its saved pickup settings. The save body
@@ -532,8 +627,10 @@ the last verified point in a state moves those brands to Yard's own courier pric
   - **Use {City} pickup point** on one brand in the readiness tray:
     `POST /api/admin/delivery/couriers/readiness/{brandId}/city-point {}` (409 when it has an address).
   - **Automatically** (`autoApplyCityPoint`, never fails the action that triggered it): when an
-    application is approved (after commit), when Yard creates a founding brand, and when a founding
-    brand is claimed (a brand already on a point since Yard ran it: the new owner gets the email).
+    application is approved (after commit, after the application's business address was saved as
+    the brand's pickup address, so only for a brand whose application had no street line), when
+    Yard creates a founding brand, and when a founding brand is claimed (a brand already on a point
+    since Yard ran it: the new owner gets the email).
 - **The email** (`brand_pickup_city_default`, "Shoppers can now order from {Brand} with live delivery
   prices", docs/BRAND-EMAILS.md) goes to the location link's recipients (active owners and admins; an
   unclaimed founding brand's claim-link address; never the point's own contact, which is Yard's)
@@ -546,7 +643,8 @@ the last verified point in a state moves those brands to Yard's own courier pric
   admin can Copy link.
 - **The brand's exact spot replaces it**: saving from the link, Studio › Shipping, or (unclaimed
   founding) Admin's form sets `source` to `link`, `brand` or `yard` and clears `city_point_id` for
-  good (audited with `meta.replacedCityPoint`). The link page and Studio's form start from empty
+  good (audited with `meta.replacedCityPoint`), once Shipbubble verifies it: an address it refuses or
+  can't check leaves the point in place, with a notice. The link page and Studio's form start from empty
   fields, never Yard's office details, and say where riders collect now.
 - **Booking safety**: `GET /api/studio/orders/{id}/courier` returns `pickupFrom { city, address,
   version }` while the brand ships from a city point. The Courier panel shows "The courier collects
@@ -702,7 +800,8 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Provider interface, config, adapter | `src/server/shipping/providers/courier-types.ts`, `courier-config.ts`, `courier.ts`, `shipbubble-core.ts` (pure), `shipbubble.ts` (HTTP) |
 | Rules (pure) | `src/server/shipping/courier-core.ts` (incl. `pickCourierTiers`, `parseCourierExclude`), `order-distance.ts` (the order page's distance) |
 | Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts` (`quoteSenderFor`, `courierOptionsFor`), `quote.ts` (`quoteBrand`, `quoteGroups`), `courier-fallback.ts` (Yard's own courier price, states, Place order's choice; pure), `courier-stand-in.ts` (the stand-in sender for a brand without a verified address; pure), `startCheckout` in `src/server/payments/checkout.ts` |
-| Pickup address | `src/server/shipping/courier-settings.ts`, `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
+| Pickup address | `src/server/shipping/courier-settings.ts` (`savePickupFor`, `savePickupFromApplication`), `application-pickup.ts` (the application's address, pure), `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
+| Sign-up and approval | `src/components/studio/onboarding/steps/payments.tsx` (the Delivery line), `remote.ts` / `validation.ts` (older drafts), `onboardingStepSchemas.payments` in `src/server/catalog/contracts.ts`, `reviewOnboarding` in `src/server/catalog/onboarding.ts`, `createStarterShipping` in `src/server/shipping/profile.ts`, Studio's zones in `src/components/studio/shipping/shipping-view.tsx` and `model.ts` (`zoneDelivers`) |
 | Book pickup, tracking, label | `src/server/shipping/courier-book-core.ts` (pure booking rules: pickup, re-quote, rate, reminder), `courier-book.ts`, `courier-book-remind.ts` (telling the brand to book), `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
 | Admin | `GET /api/admin/delivery/couriers`, `src/server/shipping/courier-admin.ts`, `src/components/admin/trust/couriers-panel.tsx` |
@@ -715,7 +814,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
 | Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-stand-in.test.ts` (the stand-in rules, and brands with no address, unverified or no shipping settings, outside the area, couriers off, and a bag of several brands against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `courier-book.test.ts` (booking rules, and a fallback-priced order booked by re-quote, stand-in, changed settings, city point, courier gone, no address, booking again and the brand's reminders against the mock), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Tests and mock | `src/server/shipping/signup-pickup.test.ts` (the application's address, older drafts, Studio's zones, and approval, a refused or unchecked address over a verified one and Shipbubble down against the mock), `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-stand-in.test.ts` (the stand-in rules, and brands with no address, unverified or no shipping settings, outside the area, couriers off, and a bag of several brands against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `courier-book.test.ts` (booking rules, and a fallback-priced order booked by re-quote, stand-in, changed settings, city point, courier gone, no address, booking again and the brand's reminders against the mock), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 
@@ -725,7 +824,9 @@ shopper has already paid. Yard's own courier price and the product page's "from"
 locally (no call). An order placed at Yard's price can cost Yard the gap when the courier booked
 later is dearer (absorbed like any re-quote); the defaults sit above the measured live prices. Yard calls Shipbubble only from checkout for signed-in shoppers with a
 full address (cached: one rates call per brand, address and parcel per hold period), on Book
-pickup, on webhooks, and from the hourly job (at most 25 tracking reads and one wallet read).
+pickup, on webhooks, from the hourly job (at most 25 tracking reads and one wallet read), on a
+pickup address save, and once per approved brand whose application has a street line (one address
+validation, [Sign-up and approval](#sign-up-and-approval)).
 
 Wallet top-ups: each costs Bachs' ₦50 payout fee, which the ₦100 handling charge pays for. The
 3-minute job is two indexed database queries when nothing is in flight; it calls Bachs and
