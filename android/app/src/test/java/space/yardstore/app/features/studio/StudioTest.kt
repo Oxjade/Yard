@@ -543,6 +543,41 @@ class StudioSlideAndQuickAddTest {
         assertEquals(0, SlideToCompleteMath.ticksCrossed(0.8f, 0.2f))
     }
 
+    // Opt-in options (checkout's "Slide to pay"): the idle hint, and completing without celebrating.
+    @Test fun slideIdleHintNudgesAndLightsTheChevronsInTurn() {
+        assertEquals(2_700, SlideToCompleteMath.HINT_CYCLE_MS)
+        // The nudge: still outside 300-1100 ms, out and back inside, at most 4 dp.
+        assertEquals(0f, SlideToCompleteMath.hintNudge(0f))
+        assertEquals(0f, SlideToCompleteMath.hintNudge(300f))
+        assertEquals(0f, SlideToCompleteMath.hintNudge(1_100f))
+        assertEquals(0f, SlideToCompleteMath.hintNudge(2_000f))
+        assertEquals(4f, SlideToCompleteMath.hintNudge(700f), 0.001f)
+        assertTrue(SlideToCompleteMath.hintNudge(500f) in 0.1f..3.99f)
+        for (t in 0..2_700 step 25) assertTrue(SlideToCompleteMath.hintNudge(t.toFloat()) in 0f..SlideToCompleteMath.HINT_NUDGE_DP)
+        // The chevrons: the left one peaks first, the right one 200 ms later; both rest between glows.
+        val rest = SlideToCompleteMath.HINT_CHEVRON_REST
+        assertEquals(1f, SlideToCompleteMath.hintChevron(0, 350f), 0.001f)
+        assertEquals(1f, SlideToCompleteMath.hintChevron(1, 550f), 0.001f)
+        assertTrue(SlideToCompleteMath.hintChevron(0, 350f) > SlideToCompleteMath.hintChevron(1, 350f))
+        assertTrue(SlideToCompleteMath.hintChevron(1, 550f) > SlideToCompleteMath.hintChevron(0, 550f))
+        assertEquals(rest, SlideToCompleteMath.hintChevron(0, 2_000f), 0.001f)
+        assertEquals(rest, SlideToCompleteMath.hintChevron(1, 0f), 0.001f)
+        for (t in 0..2_700 step 25) {
+            for (i in 0..1) assertTrue(SlideToCompleteMath.hintChevron(i, t.toFloat()) in rest..1f)
+        }
+    }
+
+    @Test fun slideWithoutCelebratingWaitsForTheResult() {
+        // Default: the confirm haptic at the end (unchanged for Studio and the seller application).
+        assertEquals(space.yardstore.app.designsystem.YardHaptic.Confirm, SlideToCompleteMath.completionHaptic(celebrate = true))
+        // Pay: one firm tap, no "done" before the payment's answer.
+        assertEquals(space.yardstore.app.designsystem.YardHaptic.Impact, SlideToCompleteMath.completionHaptic(celebrate = false))
+        assertTrue("Pay refused (a form error): the knob springs back", SlideToCompleteMath.springsBackUnstarted(celebrate = false, loadingStarted = false))
+        assertFalse("the payment started: the knob holds at the end", SlideToCompleteMath.springsBackUnstarted(celebrate = false, loadingStarted = true))
+        assertFalse("default sliders keep their old behaviour", SlideToCompleteMath.springsBackUnstarted(celebrate = true, loadingStarted = false))
+        assertEquals(400L, SlideToCompleteMath.START_GRACE_MS)
+    }
+
     @Test fun variantsAndSkus() {
         val opts = listOf(QuickAddOption("Size", listOf("S", "L")), QuickAddOption("Scent", listOf("Cedar", "Fig")))
         val combos = QuickAddRules.combinations(opts)

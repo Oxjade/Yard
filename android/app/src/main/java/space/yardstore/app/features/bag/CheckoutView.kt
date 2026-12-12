@@ -9,6 +9,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.Dp
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.AttachMoney
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -114,6 +114,8 @@ import space.yardstore.app.designsystem.components.PriceText
 import space.yardstore.app.designsystem.components.RemoteImage
 import space.yardstore.app.designsystem.components.Skeleton
 import space.yardstore.app.designsystem.components.SkeletonShape
+import space.yardstore.app.designsystem.components.SlideToComplete
+import space.yardstore.app.designsystem.components.SlideToCompleteStyle
 import space.yardstore.app.designsystem.components.Toast
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonSize
@@ -124,6 +126,7 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardCard
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.monospacedDigits
+import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -133,9 +136,9 @@ private val bagAppScope = MainScope()
 /**
  * Checkout (website: /checkout, src/components/market/checkout/checkout-flow.tsx + steps.tsx +
  * order-summary.tsx). Mirrors `CheckoutView.swift`. One scrolling page: contact, delivery address,
- * shipping per brand (from the server's quote), payment method, order summary, and a bottom "Pay"
- * pill. Payment happens on the provider's hosted page (Paystack / Bachs) opened in a Custom Tab;
- * see [CheckoutModel].
+ * shipping per brand (from the server's quote), payment method, order summary, and a bottom
+ * "Slide to pay · total" slider ([PayBarState]). Payment happens on the provider's hosted page
+ * (Paystack / Bachs) opened in a Custom Tab; see [CheckoutModel].
  */
 @Composable
 fun CheckoutView() {
@@ -156,7 +159,8 @@ fun CheckoutView(model: CheckoutModel) {
     LaunchedEffect(Unit) {
         model.displayCurrency = cartStore.currency
         if (model.name.isEmpty()) session.shopper?.let { model.name = it.name }
-        if (session.hasLoaded && !session.isSignedIn) router.present(Route.SignIn)
+        // Only when the server said nobody is signed in, never after a failed read.
+        if (session.isConfirmedSignedOut) router.present(Route.SignIn)
         model.loadOptions()
     }
 
@@ -235,10 +239,9 @@ fun CheckoutView(model: CheckoutModel) {
                     modifier = Modifier.fillMaxSize(),
                 ) { router.pop() }
             } else {
-                CheckoutForm(model, cart, onPay = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    model.pay()
-                }, onViewStatus = { pending ->
+                // The slider gives the haptics (one tap at the end, a warning if Pay refuses); the
+                // success haptic stays on completedCheckoutId above.
+                CheckoutForm(model, cart, onPay = { model.pay() }, onViewStatus = { pending ->
                     cartStore.reset()
                     bagAppScope.launch { cartStore.load() }
                     router.pop()
@@ -280,9 +283,27 @@ private fun CheckoutForm(
     onRemoveBrand: (CartGroup) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val haptics = rememberYardHaptics()
+    val scope = rememberCoroutineScope()
+    // The pay bar scrolls the page: to the first problem (locked slider) or to Payment ("Change").
+    val anchors = remember { CheckoutPart.entries.associateWith { BringIntoViewRequester() } }
     val pay = {
         focus.clearFocus()
         onPay()
+    }
+    // The locked slider was tapped: Pay's checks without paying (field errors and the message
+    // show), a warning, and the first problem scrolled into view.
+    val reveal = {
+        focus.clearFocus()
+        model.revealPayProblems()
+        haptics.reject()
+        model.firstPayProblemPart?.let { part -> scope.launch { anchors.getValue(part).bringIntoView() } }
+        Unit
+    }
+    val changeMethod = {
+        focus.clearFocus()
+        scope.launch { anchors.getValue(CheckoutPart.Payment).bringIntoView() }
+        Unit
     }
     val window = LocalYardWindow.current
     if (window.isExpanded) {
@@ -299,7 +320,7 @@ private fun CheckoutForm(
                         .padding(bottom = Spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xl),
                 ) {
-                    CheckoutFormSections(model, cart, onRemoveBrand, includeSummary = false)
+                    CheckoutFormSections(model, cart, onRemoveBrand, includeSummary = false, anchors = anchors)
                 }
                 Column(
                     Modifier
@@ -313,7 +334,7 @@ private fun CheckoutForm(
                 ) {
                     CheckoutSummarySection(model, cart)
                     CheckoutPayStatus(model, onViewStatus)
-                    CheckoutPayButton(model, fullWidth = true, onPay = pay)
+                    CheckoutPaySlider(model, onPay = pay, onReveal = reveal, onChangeMethod = changeMethod)
                 }
             }
         }
@@ -329,10 +350,10 @@ private fun CheckoutForm(
                         .padding(bottom = Spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(Spacing.xl),
                 ) {
-                    CheckoutFormSections(model, cart, onRemoveBrand, includeSummary = true)
+                    CheckoutFormSections(model, cart, onRemoveBrand, includeSummary = true, anchors = anchors)
                 }
             }
-            CheckoutPayBar(model, cart, onPay = pay, onViewStatus = onViewStatus)
+            CheckoutPayBar(model, onPay = pay, onReveal = reveal, onChangeMethod = changeMethod, onViewStatus = onViewStatus)
         }
     }
 }
@@ -346,6 +367,7 @@ private fun ColumnScope.CheckoutFormSections(
     cart: Cart,
     onRemoveBrand: (CartGroup) -> Unit,
     includeSummary: Boolean,
+    anchors: Map<CheckoutPart, BringIntoViewRequester>,
 ) {
     YardDisplayText("Checkout", size = 44.sp, color = Color.yard.ink, modifier = Modifier.padding(top = Spacing.s))
 
@@ -356,10 +378,10 @@ private fun ColumnScope.CheckoutFormSections(
     }
     model.currencyNotice?.let { BagNotice(icon = Icons.Outlined.AttachMoney, text = it) }
 
-    CheckoutContactSection(model)
-    CheckoutAddressSection(model)
-    CheckoutShippingSection(model, cart, onRemoveBrand)
-    CheckoutPaymentSection(model)
+    Box(Modifier.bringIntoViewRequester(anchors.getValue(CheckoutPart.Contact))) { CheckoutContactSection(model) }
+    Box(Modifier.bringIntoViewRequester(anchors.getValue(CheckoutPart.Address))) { CheckoutAddressSection(model) }
+    Box(Modifier.bringIntoViewRequester(anchors.getValue(CheckoutPart.Shipping))) { CheckoutShippingSection(model, cart, onRemoveBrand) }
+    Box(Modifier.bringIntoViewRequester(anchors.getValue(CheckoutPart.Payment))) { CheckoutPaymentSection(model) }
     if (includeSummary) CheckoutSummarySection(model, cart)
 
     Text(
@@ -739,7 +761,13 @@ private fun CheckoutSummaryLine(line: CartLine, currency: String) {
 }
 
 @Composable
-private fun CheckoutPayBar(model: CheckoutModel, cart: Cart, onPay: () -> Unit, onViewStatus: (String) -> Unit) {
+private fun CheckoutPayBar(
+    model: CheckoutModel,
+    onPay: () -> Unit,
+    onReveal: () -> Unit,
+    onChangeMethod: () -> Unit,
+    onViewStatus: (String) -> Unit,
+) {
     val line = Color.yard.line
     Column(
         Modifier
@@ -753,17 +781,12 @@ private fun CheckoutPayBar(model: CheckoutModel, cart: Cart, onPay: () -> Unit, 
         verticalArrangement = Arrangement.spacedBy(Spacing.s),
     ) {
         CheckoutPayStatus(model, onViewStatus)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (model.totalMinor == null) "Subtotal" else "Total", style = YardFonts.caption, color = Color.yard.ink2)
-                BagAnimatedPrice(minor = model.totalMinor ?: cart.subtotalMinor, currency = cart.currency)
-            }
-            CheckoutPayButton(model, fullWidth = false, onPay = onPay)
-        }
+        // The amount is in the slider's label: no separate total row.
+        CheckoutPaySlider(model, onPay = onPay, onReveal = onReveal, onChangeMethod = onChangeMethod)
     }
 }
 
-/** Progress, the last error or notice, and "View order status" (above the Pay pill). */
+/** Progress, the last error or notice, and "View order status" (above the Pay slider). */
 @Composable
 private fun ColumnScope.CheckoutPayStatus(model: CheckoutModel, onViewStatus: (String) -> Unit) {
     val phase = model.phase
@@ -791,19 +814,60 @@ private fun ColumnScope.CheckoutPayStatus(model: CheckoutModel, onViewStatus: (S
     }
 }
 
+/**
+ * "Slide to pay · ₦18,500", full width (the bottom bar, and the tablet's side column). Locked with
+ * what is missing until the total is known ([PayBarState]); a tap then shows the problems. No
+ * success from the slider itself: the knob waits for the payment's answer.
+ */
 @Composable
-private fun CheckoutPayButton(model: CheckoutModel, fullWidth: Boolean, onPay: () -> Unit) {
-    val phase = model.phase
-    val working = phase == CheckoutModel.Phase.Starting || phase == CheckoutModel.Phase.Confirming || phase == CheckoutModel.Phase.Paying
-    YardButton(
-        "Pay",
-        icon = Icons.Filled.Lock,
-        isLoading = working,
-        fullWidth = fullWidth,
-        enabled = !model.paymentsClosed && phase != CheckoutModel.Phase.Done && model.optionsReady,
-        modifier = if (fullWidth) Modifier else Modifier.widthIn(min = 150.dp),
-        onClick = onPay,
-    )
+private fun CheckoutPaySlider(model: CheckoutModel, onPay: () -> Unit, onReveal: () -> Unit, onChangeMethod: () -> Unit) {
+    val state = model.payBarState
+    Column {
+        if (model.methods.size > 1 && model.phase == CheckoutModel.Phase.Idle && !model.paymentsClosed) {
+            CheckoutPayingWithRow(model, onChangeMethod)
+        }
+        SlideToComplete(
+            label = state.title,
+            enabled = !state.isLocked,
+            isLoading = state.isWorking,
+            style = SlideToCompleteStyle.Dark,
+            celebrate = false,
+            idleHint = true,
+            accessibilityLabel = state.accessibilityLabel,
+            longPressCompletes = false,
+            locksWhenDisabled = state.isLocked,
+            onLockedClick = if (state.canReveal) onReveal else null,
+            onComplete = onPay,
+        )
+    }
+}
+
+/** "Paying with Card · Change" above the slider when there is a real choice of method: jumps to the Payment section. */
+@Composable
+private fun CheckoutPayingWithRow(model: CheckoutModel, onChange: () -> Unit) {
+    val method = model.effectiveMethod
+    val name = method.title(model.country)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .semantics(mergeDescendants = true) { contentDescription = "Paying with $name" }
+            .pressableClick(onClickLabel = "change how you pay", onClick = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Icon(method.icon, contentDescription = null, tint = Color.yard.ink2, modifier = Modifier.size(16.dp))
+        Text(
+            "Paying with $name",
+            style = YardFonts.callout,
+            color = Color.yard.ink2,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text("·", style = YardFonts.callout, color = Color.yard.ink3)
+        Text("Change", style = YardFonts.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.yard.ink)
+    }
 }
 
 // region Pieces

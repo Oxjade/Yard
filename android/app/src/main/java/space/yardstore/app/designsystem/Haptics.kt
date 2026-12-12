@@ -18,10 +18,11 @@ import androidx.compose.ui.platform.LocalView
  *   haptics.click()       // a button
  *   haptics.slideTick()   // rising ticks while a slide-to-complete moves
  *   haptics.confirm()     // a slide reached its end, a step completed
+ *   haptics.impact()      // one firm tap: a slide handed off to work whose result comes later (Pay)
  *   haptics.success()     // a submit worked (two pulses)
  *   haptics.reject()      // an error
  */
-enum class YardHaptic { Tick, Click, SlideTick, Threshold, Confirm, Reject }
+enum class YardHaptic { Tick, Click, SlideTick, Threshold, Confirm, Reject, Impact }
 
 object YardHapticConstants {
     /** The `HapticFeedbackConstants` value for [kind] on API [sdk] (newer constants fall back gracefully). */
@@ -36,6 +37,8 @@ object YardHapticConstants {
         }
         YardHaptic.Confirm -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
         YardHaptic.Reject -> if (sdk >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+        // A plain medium click (iOS impact .medium): no "done" meaning, unlike CONFIRM.
+        YardHaptic.Impact -> HapticFeedbackConstants.VIRTUAL_KEY
     }
 }
 
@@ -52,6 +55,7 @@ class YardHaptics(private val view: View?) {
     fun threshold() = perform(YardHaptic.Threshold)
     fun confirm() = perform(YardHaptic.Confirm)
     fun reject() = perform(YardHaptic.Reject)
+    fun impact() = perform(YardHaptic.Impact)
 
     /** The success pattern: a confirm, then a lighter second pulse 110 ms later. */
     fun success() {

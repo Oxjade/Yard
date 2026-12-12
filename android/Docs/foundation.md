@@ -149,3 +149,19 @@ encoding, body encoding, error envelope, decoding errors, cookie persistence).
 - `YardCrossfade` is now wired on Home, Product, Brand profile, Inbox, Notifications, Orders list and Order detail
   (skeleton → content / error / empty), keyed on the screen's phase so live updates inside a loaded screen never fade.
 - `Shopper.photoSrc` (`/api/session`) and `SessionStore.preview(signedIn, photoSrc)` for the profile photo (you.md).
+
+## Session at launch (Dec 2026)
+
+- `SessionStore.refresh()` treats only a 2xx answer that carries `shopper` as an answer: `shopper: null` is signed
+  out (`isConfirmedSignedOut`). A failed read (timeout, offline, 5xx, a proxy's 502, an empty or foreign 2xx body)
+  keeps an earlier answer; with none yet (a cold launch while the server restarts) `hasLoaded` stays false, so
+  screens show their loading state, never "signed out", and the store tries again after 1, 2, 4, 8 and 15 s
+  (`SessionRetry`, pure). The retries stop on an answer, a sign-in (`didSignIn`) or a sign-out; after the last try
+  `hasLoaded` turns true as before. Checkout opens sign-in by itself only on `isConfirmedSignedOut`.
+- `RootView` loads the shopper's data (bag, follows, saved) only once the first answer is in: its key is "pending"
+  until `hasLoaded`, then the shopper id or "signed-out". At launch the session is read first, then the bag, so
+  no bag request is cancelled by the session's answer (a cancelled request could drop the server's renewed
+  session cookie). Tests: `core/SessionStoreTest.kt`.
+- `SlideToComplete` opt-ins (defaults unchanged for Studio and the seller application): `celebrate`, `idleHint`,
+  `accessibilityLabel`, `longPressCompletes`, `locksWhenDisabled` + `onLockedClick` (bag.md › Slide to pay).
+  `YardHaptics.impact()` is a plain medium click (`VIRTUAL_KEY`) for a slide that hands off to work.
