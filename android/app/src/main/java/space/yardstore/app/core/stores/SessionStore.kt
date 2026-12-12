@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -82,8 +81,12 @@ object SessionRetry {
 class SessionStore(
     private val api: APIClient = APIClient.shared,
     private val retryDelaysMs: List<Long> = SessionRetry.DELAYS_MS,
-    /** Where the "connecting" retries wait (the main thread; tests pass their own). */
-    private val retryScope: CoroutineScope = MainScope(),
+    /**
+     * Where the "connecting" retries wait: the app's main-thread scope ([space.yardstore.app.app.AppContainer]).
+     * null: no retries, a failed first read shows what there is at once, as before (previews, and
+     * tests that don't exercise the retries, so no timer outlives them).
+     */
+    private val retryScope: CoroutineScope? = null,
 ) {
     /** The signed-in shopper, or null. */
     var shopper: Shopper? by mutableStateOf(null)
@@ -169,8 +172,12 @@ class SessionStore(
             SessionRetry.Step.KeepState -> hasLoaded = true
             SessionRetry.Step.WaitForRetry -> Unit
             is SessionRetry.Step.Retry -> {
+                val scope = retryScope ?: run {
+                    hasLoaded = true
+                    return
+                }
                 retriesSoFar += 1
-                retryJob = retryScope.launch {
+                retryJob = scope.launch {
                     delay(step.afterMs)
                     retryJob = null
                     refresh()

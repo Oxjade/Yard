@@ -127,6 +127,19 @@ class SessionStoreTest {
         assertNull(s.lastError)
     }
 
+    @Test fun withoutARetryScopeAFailedReadShowsWhatThereIsAtOnce() = runTest(dispatcher) {
+        // Previews and tests that don't exercise the retries: no timer may outlive them.
+        answers += status(502)
+        val s = SessionStore(api)
+        s.refresh()
+        assertTrue("no retries: shows what there is, as before", s.hasLoaded)
+        assertFalse(s.isRetrying)
+        assertNull(s.shopper)
+        assertFalse("still not a confirmed sign-out", s.isConfirmedSignedOut)
+        assertEquals(502, s.lastError?.status)
+        assertEquals(1, sessionReads.get())
+    }
+
     @Test fun errorWithNoAnswerYetStaysConnectingAndRetries() = runTest(dispatcher) {
         answers += status(502)
         answers += ok(signedIn)
