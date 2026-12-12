@@ -65,6 +65,15 @@ final class PayBarStateTests: XCTestCase {
         XCTAssertLessThanOrEqual(PayBarState.contactMissingMessage.count, 44)
     }
 
+    func testDeliveryNotPricedYetNamesAnIncompleteAddress() {
+        // A new shopper, nothing filled in yet: prices wait for the address, so say so.
+        XCTAssertEqual(state(block: .notReady, total: nil, missing: ["line1", "city", "phone"]), .locked(message: PayBarState.addressMissingMessage, canReveal: true))
+        XCTAssertEqual(PayBarState.addressMissingMessage, CheckoutShippingBlock.courierNeedsAddress(brand: "Acme Studio").lockLabel)
+        // The address is complete (only contact missing): contact doesn't price delivery.
+        XCTAssertEqual(state(block: .notReady, total: nil, missing: ["phone"]).title, "Delivery isn't priced yet")
+        XCTAssertEqual(state(block: .notReady, total: nil).title, "Delivery isn't priced yet")
+    }
+
     func testOptionsStillLoading() {
         XCTAssertEqual(state(optionsReady: false), .locked(message: "Getting delivery prices…", canReveal: true))
     }

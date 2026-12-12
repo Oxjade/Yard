@@ -19,6 +19,7 @@ enum PayBarState: Equatable, Sendable {
     static let optionsLoadingMessage = "Getting delivery prices…"
     static let totalMissingMessage = "Delivery isn't priced yet"
     static let contactMissingMessage = "Add your name and phone to see the total"
+    static let addressMissingMessage = "Add your delivery address to see the total"
 
     /// The address fields of `CheckoutModel.localErrors` (the rest, name and phone, are Contact).
     static let addressFields: Set<String> = ["line1", "city", "region", "postcode"]
@@ -51,14 +52,23 @@ enum PayBarState: Equatable, Sendable {
         return .ready(amount: amount)
     }
 
-    /// The locked label for a shipping block: its `lockLabel`, except while the courier waits for
-    /// the delivery details, where it says which part is missing (the address, else name and phone).
+    /// The locked label for a shipping block: its `lockLabel`, except where the price waits for the
+    /// shopper's details, where it says which part is missing: the courier waits for the address,
+    /// else name and phone; delivery prices not ready yet (`notReady`) wait for the address.
     static func lockMessage(for block: CheckoutShippingBlock, missingFields: Set<String>) -> String {
-        guard case .courierNeedsAddress = block else { return block.lockLabel }
-        if !missingFields.isDisjoint(with: addressFields) { return block.lockLabel }
-        if !missingFields.isEmpty { return contactMissingMessage }
-        // Contact and address pass, the courier just hasn't been asked yet.
-        return totalMissingMessage
+        let addressMissing = !missingFields.isDisjoint(with: addressFields)
+        switch block {
+        case .courierNeedsAddress:
+            if addressMissing { return block.lockLabel }
+            if !missingFields.isEmpty { return contactMissingMessage }
+            // Contact and address pass, the courier just hasn't been asked yet.
+            return totalMissingMessage
+        case .notReady:
+            // Delivery is quoted for the address: name it while it is incomplete.
+            return addressMissing ? addressMissingMessage : block.lockLabel
+        default:
+            return block.lockLabel
+        }
     }
 
     /// The slider's label: the amount while it can pay, else what is missing.
