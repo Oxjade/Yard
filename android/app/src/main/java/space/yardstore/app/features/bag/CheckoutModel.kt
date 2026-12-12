@@ -130,7 +130,7 @@ class CheckoutModel(
 
     var phase by mutableStateOf(Phase.Idle)
         private set
-    /** Why the last Pay didn't go through (shown above the Pay pill). */
+    /** Why the last Pay didn't go through (shown above the Pay slider). */
     var placeError by mutableStateOf<String?>(null)
     /** A neutral note ("You left the payment page…", "Still waiting for…"). */
     var notice by mutableStateOf<String?>(null)
@@ -357,28 +357,43 @@ class CheckoutModel(
         }
 
     /** Why Pay can't go yet because of shipping or the cart (the website's shippingBlock). */
-    val shippingBlock: String?
+    val shippingBlock: String? get() = shippingBlockReason?.message
+
+    /** The same, as a reason: its full message (above the Pay slider after a try) and the short line the locked slider carries. */
+    val shippingBlockReason: CheckoutShippingBlock?
         get() {
-            val cart = cart ?: return if (quotes.error != null) "Couldn't calculate shipping. Retry to continue." else "Shipping is still being calculated."
+            val cart = cart ?: return if (quotes.error != null) CheckoutShippingBlock.QuoteFailed else CheckoutShippingBlock.Calculating
             if (cart.lines.any { it.isUnavailable }) {
-                return "Some pieces in your bag aren't available any more. Remove them to continue."
+                return CheckoutShippingBlock.UnavailablePieces
             }
             for (g in cart.groups) {
                 val brand = brandName(g)
                 when (courierState(g.brandId)) {
-                    BagCourierState.WaitingForAddress -> return "$brand ships by courier, priced once your address is in."
-                    BagCourierState.Loading -> return "Getting courier prices for $brand…"
-                    is BagCourierState.Failed -> return "Couldn't get courier prices for $brand. Retry to continue."
+                    BagCourierState.WaitingForAddress -> return CheckoutShippingBlock.CourierNeedsAddress(brand)
+                    BagCourierState.Loading -> return CheckoutShippingBlock.CourierLoading(brand)
+                    is BagCourierState.Failed -> return CheckoutShippingBlock.CourierFailed(brand)
                     BagCourierState.NotCourier, BagCourierState.Ready -> Unit
                 }
-                val q = quote(g.brandId) ?: return "Shipping isn't ready for every brand yet."
+                val q = quote(g.brandId) ?: return CheckoutShippingBlock.NotReady
                 if (q.unavailable || q.option(choiceKey(g.brandId)) == null) {
-                    if (q.shipsByCourier) return "$brand ships by courier. ${q.reason ?: "Its courier price isn't ready yet."}"
-                    return brandGapMessage(brand)
+                    if (q.shipsByCourier) return CheckoutShippingBlock.CourierNotPriced(brand, q.reason)
+                    return CheckoutShippingBlock.BrandGap(brand, brandGapMessage(brand))
                 }
             }
             return null
         }
+
+    /** What the pay bar shows now ([PayBarState], pure): the slider with the total, locked with what's missing, working, or done. */
+    val payBarState: PayBarState
+        get() = PayBarState.make(
+            phase = phase,
+            paymentsClosed = paymentsClosed,
+            optionsReady = optionsReady,
+            shippingBlock = shippingBlockReason,
+            totalMinor = totalMinor,
+            currency = cart?.currency ?: chargeCurrency,
+            missingFields = localErrors.keys,
+        )
 
     fun brandName(group: CartGroup): String {
         cart?.lines(group)?.firstOrNull { !it.brandName.isNullOrEmpty() }?.brandName?.let { return it }
@@ -630,6 +645,38 @@ class CheckoutModel(
         viewModelScope.launch { payNow() }
     }
 
+    /** Pay's checks, in order: what to show when a payment can't start yet, or null. */
+    private val payProblem: String?
+        get() {
+            if (localErrors.isNotEmpty()) return "Check the highlighted details."
+            if (paymentsClosed) return BagCheckoutOptions.OFF_MESSAGE
+            if (!optionsReady) return "Still loading payment options. Try again in a moment."
+            shippingBlock?.let { return it }
+            if (cart == null || totalMinor == null) return "Shipping isn't ready for every brand yet."
+            return null
+        }
+
+    /**
+     * The locked Pay slider was tapped: run Pay's checks without starting a payment. Every field's
+     * error shows from now on and the message is the one Pay would show.
+     */
+    fun revealPayProblems() {
+        if (isBusy) return
+        notice = null
+        attempted = true
+        placeError = payProblem
+    }
+
+    /** The part of the page holding the first thing to fix (after [revealPayProblems]), or null. */
+    val firstPayProblemPart: CheckoutPart?
+        get() {
+            val errors = localErrors
+            if ("name" in errors || "phone" in errors) return CheckoutPart.Contact
+            if (errors.isNotEmpty()) return CheckoutPart.Address
+            if (shippingBlockReason != null) return CheckoutPart.Shipping
+            return null
+        }
+
     private suspend fun payNow() {
         if (isBusy) return
         placeError = null
@@ -637,19 +684,7 @@ class CheckoutModel(
         pendingCheckoutId = null
         attempted = true
         serverFieldErrors = emptyMap()
-        if (localErrors.isNotEmpty()) {
-            placeError = "Check the highlighted details."
-            return
-        }
-        if (paymentsClosed) {
-            placeError = BagCheckoutOptions.OFF_MESSAGE
-            return
-        }
-        if (!optionsReady) {
-            placeError = "Still loading payment options. Try again in a moment."
-            return
-        }
-        shippingBlock?.let {
+        payProblem?.let {
             placeError = it
             return
         }
@@ -828,7 +863,7 @@ class CheckoutModel(
                 }
                 if (!whilePaying && checkout.payment?.providerStatus == "abandoned") {
                     phase = Phase.Idle
-                    notice = "You left the payment page before paying. Nothing was charged. Tap Pay to go back to it."
+                    notice = "You left the payment page before paying. Nothing was charged. Slide to pay to go back to it."
                     return
                 }
             }
@@ -899,3 +934,44 @@ data class CheckoutDraft(
         }
     }
 }
+
+/** Why Pay can't go yet because of shipping or the cart ([CheckoutModel.shippingBlockReason]). Mirrors `CheckoutShippingBlock` (iOS). */
+sealed interface CheckoutShippingBlock {
+    data object Calculating : CheckoutShippingBlock
+    data object QuoteFailed : CheckoutShippingBlock
+    data object UnavailablePieces : CheckoutShippingBlock
+    data class CourierNeedsAddress(val brand: String) : CheckoutShippingBlock
+    data class CourierLoading(val brand: String) : CheckoutShippingBlock
+    data class CourierFailed(val brand: String) : CheckoutShippingBlock
+    data object NotReady : CheckoutShippingBlock
+    data class CourierNotPriced(val brand: String, val reason: String?) : CheckoutShippingBlock
+    data class BrandGap(val brand: String, val text: String) : CheckoutShippingBlock
+
+    /** The full message Pay shows (unchanged wording). */
+    val message: String
+        get() = when (this) {
+            Calculating -> "Shipping is still being calculated."
+            QuoteFailed -> "Couldn't calculate shipping. Retry to continue."
+            UnavailablePieces -> "Some pieces in your bag aren't available any more. Remove them to continue."
+            is CourierNeedsAddress -> "$brand ships by courier, priced once your address is in."
+            is CourierLoading -> "Getting courier prices for $brand…"
+            is CourierFailed -> "Couldn't get courier prices for $brand. Retry to continue."
+            NotReady -> "Shipping isn't ready for every brand yet."
+            is CourierNotPriced -> "$brand ships by courier. ${reason ?: "Its courier price isn't ready yet."}"
+            is BrandGap -> text
+        }
+
+    /** The short line on the locked Pay slider. */
+    val lockLabel: String
+        get() = when (this) {
+            Calculating, is CourierLoading -> "Getting delivery prices…"
+            QuoteFailed, is CourierFailed -> "Couldn't get delivery prices"
+            UnavailablePieces -> "Remove unavailable pieces to pay"
+            is CourierNeedsAddress -> "Add your delivery address to see the total"
+            NotReady, is CourierNotPriced -> "Delivery isn't priced yet"
+            is BrandGap -> "$brand doesn't ship here"
+        }
+}
+
+/** A part of the checkout page (scroll targets: the first problem, the pay bar's "Change"). */
+enum class CheckoutPart { Contact, Address, Shipping, Payment }

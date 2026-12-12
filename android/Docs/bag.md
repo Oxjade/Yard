@@ -8,7 +8,8 @@ Mirrors `ios/Yard/Features/Bag/` (see `ios/Docs/bag.md`) type for type.
 |---|---|
 | BagView.swift | BagView.kt (`BagView()`, `BagView(quotes)`, `BagViewModel`, `BagLineRow`, `BagGroupHeader`, `BagGroupFooter`, `BagNotice`, `BagSkeleton`, shared `BagOptionsMenu`/`BagCountryMenu`, `BagAnimatedPrice`) |
 | CheckoutView.swift | CheckoutView.kt (`CheckoutView()`, `CheckoutView(model)`, `CheckoutSection`, `CheckoutTextField`, `CheckoutMenuField`, `CheckoutOptionRow`, `CheckoutBrandShipping`, `CheckoutSummaryRow`, `CheckoutSkeleton`) |
-| CheckoutModel.swift | CheckoutModel.kt (`CheckoutModel : ViewModel`, `CheckoutDraft`) |
+| CheckoutModel.swift | CheckoutModel.kt (`CheckoutModel : ViewModel`, `CheckoutDraft`, `CheckoutShippingBlock`, `CheckoutPart`) |
+| PayBarState.swift | PayBarState.kt (`PayBarState`: what the pay bar shows, pure) |
 | BagAPI.swift | BagAPI.kt (`BagEstimate`, `BagQuoteOption`, `BagGroupQuote`, `BagQuoteLoader`, `BagCheckoutOptions`, `BagCheckout`, `BagStartCheckoutBody`) |
 | BagMarkets.swift | BagMarkets.kt (`BagCountry`, `BagMarkets`, `BagPaymentMethod`) |
 | BagPaymentSafariView.swift | BagPaymentTab.kt (`BagPaymentTabEffect`, `BagPaymentTab`, `BagPaymentPage`) |
@@ -17,7 +18,8 @@ Tests: `app/src/test/java/space/yardstore/app/features/bag/` — `BagMarketsTest
 charge currency, methods, arrival ranges), `BagAPITest` (DTO decoding from realistic route JSON, option fallback,
 body encoding), `CheckoutModelTest` (MockWebServer: validation, quotes/totals, pay → hosted page → verify → paid,
 poll settles while open, abandoned, still pending, stub, failed, 409, 400 field mapping, 401, idempotency key reuse,
-payments off), `BagQuoteLoaderTest` (MockWebServer: GET /api/cart query + decoding, city cap, keeps last answer on
+payments off, the pay bar's state and the locked slider's reveal), `PayBarStateTest` (ready / locked / working / done,
+lock labels, unchanged messages), `BagQuoteLoaderTest` (MockWebServer: GET /api/cart query + decoding, city cap, keeps last answer on
 error; shipping total across brands; tablet column widths).
 
 ## Endpoints
@@ -86,10 +88,45 @@ as raw JSON so an odd value never fails the cart). Screenshots: `CheckoutDeliver
   unavailable-pieces warning and a full-width Checkout. The bottom bar is not shown on Expanded.
 - **Checkout**: Compact = phone. Medium = one column capped at `contentMaxWidth`, pay bar content capped.
   Expanded = the form (contact, address, shipping, payment, notes) at reading width on the left and a side
-  column (360–400dp, own scroll) with the order summary, payment status/errors/"View order status" and a
-  full-width Pay; no bottom pay bar.
+  column (360–400dp, own scroll) with the order summary, payment status/errors/"View order status" and the
+  same full-width "Slide to pay" slider (below); no bottom pay bar.
 - Skeletons and the empty bag header follow `adaptiveContentWidth()`. `@YardTabletPreviews` on both screens.
 - The bag's "Delivering to" pill stays 32dp tall but has a 48dp touch target.
+
+## Slide to pay (the pay bar; as iOS, see `ios/Docs/bag.md`)
+
+The Pay pill is gone. The pay bar (phones and Medium: the bottom bar; Expanded: the side column) keeps
+`CheckoutPayStatus` (progress, the error or notice, "View order status") exactly as before, and under it the
+shared `SlideToComplete` at full width, in its Dark style (dark track, white knob, dark chevrons: the owner's
+"no yellow" sliders of 2026-12-05) with the checkout's opt-ins:
+
+- **Label** "Slide to pay · ₦30,412" (`Formatters.price` of `totalMinor`); the separate Total row is gone because
+  the amount is in the label, which shrinks to fit one line (down to 0.8×, like iOS's `minimumScaleFactor(0.8)`)
+  rather than cut off the amount at large font sizes. TalkBack reads one element, "Pay ₦30,412", a button whose double-tap pays through
+  the same `model.pay()`. 64dp tall (touch target well over 48dp).
+- **Idle hint** (`idleHint`): the knob carries "»", whose two chevrons light up in turn while the knob nudges 4dp
+  right and back and the label's sheen sweeps, on one 2.7 s loop. Off under reduced motion (a still label).
+- **Drag**: the fill grows behind the knob, the label fades, rising `slideTick`s, an early release springs back.
+- **Completion without celebrating** (`celebrate = false`): one `YardHaptics.impact()` at the end and the knob holds
+  there with a spinner while the model is starting / paying / confirming. If `pay()` starts nothing (form errors,
+  a shipping block) the knob springs back after 400 ms with `reject()` and the error shows above as before. No
+  check mark; the success haptic stays on `completedCheckoutId`. The old Pay tap haptic is gone.
+- **No long-press shortcut** (`longPressCompletes = false`) for a payment.
+- **Locked** (`PayBarState.Locked`, `locksWhenDisabled`): until the total is known, while a shipping block stands or
+  the options load, the slider is dimmed with a lock on the knob, can't be dragged and says what is missing
+  ("Add your delivery address to see the total", "Getting delivery prices…", the block's short `lockLabel`). The
+  courier is asked only once contact and address both pass, so while it waits the label names the part still
+  missing (`PayBarState.lockMessage`, with `localErrors.keys`): the address if any address field fails, else "Add
+  your name and phone to see the total", else "Delivery isn't priced yet". A
+  tap or TalkBack's action runs `CheckoutModel.revealPayProblems()`: Pay's checks without paying (every field's
+  error shows, the same message Pay would show), a `reject()` haptic, and the first part with a problem
+  (`firstPayProblemPart`) is brought into view, top edge first (`BringIntoViewRequester` on the Contact, Address,
+  Shipping and Payment sections; a section taller than the screen shows its start, not its end). Payments paused: "Payments are paused right now", no action. Once the total is known the
+  slider is enabled even with field errors; sliding runs `pay()`, whose checks show them (and the knob springs back).
+- **"Paying with Card · Change"** above the slider when the market offers more than one method (`methods.size > 1`,
+  idle, payments open); it brings the Payment section into view.
+- The decision is `PayBarState.make(phase, paymentsClosed, optionsReady, shippingBlock, totalMinor, currency,
+  missingFields)` (pure). The "left without paying" note now says "Slide to pay to go back to it."
 
 ## Premium pass, round 2
 - Checkout stages are numbered (1 Contact, 2 Delivery address, 3 Shipping, 4 Payment); a stage's number turns into

@@ -27,15 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,19 +67,27 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import space.yardstore.app.designsystem.Motion
+import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardHaptic
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * The pure rules behind [SlideToComplete] (unit-tested): how far the thumb is, which haptic
@@ -100,6 +112,48 @@ object SlideToCompleteMath {
 
     /** True when releasing at [progress] completes the action. */
     fun completes(progress: Float): Boolean = progress >= COMPLETE_AT
+
+    // Opt-in idle hint (`idleHint`, checkout's "Slide to pay"; iOS SlideToConfirmMath.hint*).
+
+    /** One loop of the idle hint (ms): the knob's two chevrons light up in turn, the knob nudges right and back, then it rests. */
+    const val HINT_CYCLE_MS = 2_700
+    /** How far the knob nudges to the right (dp). */
+    const val HINT_NUDGE_DP = 4f
+    /** How lit a knob chevron is between its glows (0…1). */
+    const val HINT_CHEVRON_REST = 0.35f
+    /** How far the label may shrink to fit on one line ("Slide to pay · ₦1,250,000"), like iOS's minimumScaleFactor. */
+    const val HINT_LABEL_MIN_SCALE = 0.8f
+
+    /** The knob's nudge (dp, 0…[HINT_NUDGE_DP]) at [tMs] into the loop: out and back between 300 and 1100 ms. */
+    fun hintNudge(tMs: Float): Float {
+        val start = 300f
+        val length = 800f
+        if (tMs <= start || tMs >= start + length) return 0f
+        return HINT_NUDGE_DP * sin(PI * (tMs - start) / length).toFloat()
+    }
+
+    /**
+     * How lit knob chevron [index] (0 = the left one) is at [tMs] ([HINT_CHEVRON_REST]…1): each
+     * glows in turn, the left one peaking at 350 ms and the right one 200 ms later.
+     */
+    fun hintChevron(index: Int, tMs: Float): Float {
+        val peak = 350f + 200f * index.coerceAtLeast(0)
+        val halfWidth = 250f
+        val distance = abs(tMs - peak)
+        if (distance >= halfWidth) return HINT_CHEVRON_REST
+        return HINT_CHEVRON_REST + (1f - HINT_CHEVRON_REST) * (1f - distance / halfWidth)
+    }
+
+    // Opt-in completion without celebrating (`celebrate = false`, a payment).
+
+    /** How long the knob waits at the end for the action's work to start (`isLoading`). */
+    const val START_GRACE_MS = 400L
+
+    /** The haptic when a slide completes: a confirm when it celebrates, else one firm tap (the result comes later). */
+    fun completionHaptic(celebrate: Boolean): YardHaptic = if (celebrate) YardHaptic.Confirm else YardHaptic.Impact
+
+    /** A slide that doesn't celebrate springs back, with a warning, when its action started nothing. */
+    fun springsBackUnstarted(celebrate: Boolean, loadingStarted: Boolean): Boolean = !celebrate && !loadingStarted
 }
 
 /** How a [SlideToComplete] looks. */
@@ -124,13 +178,13 @@ private val SlideDarkTrackDarkTheme = Color(0xFF161616)
  * A soft highlight sweeping across a light label (on a dark track), then a rest. Off under
  * reduced motion. Drawn only where the text is (SrcAtop).
  */
-private fun Modifier.slideLabelShimmer(active: Boolean, highlight: Color): Modifier = composed {
+private fun Modifier.slideLabelShimmer(active: Boolean, highlight: Color, periodMs: Int = 2600): Modifier = composed {
     if (!active) return@composed this
     val transition = rememberInfiniteTransition(label = "slide-shimmer")
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(periodMs, easing = LinearEasing), RepeatMode.Restart),
         label = "slide-shimmer-phase",
     )
     this
@@ -163,6 +217,22 @@ private fun Modifier.slideLabelShimmer(active: Boolean, highlight: Color): Modif
  *
  *   SlideToComplete("Slide to publish", isLoading = publishing) { publish() }
  *   SlideToComplete("Slide to apply", style = SlideToCompleteStyle.Dark) { submit() }   // on a black screen
+ *
+ * Opt-in (checkout's Pay; every default stays as it is):
+ * - `celebrate = false`: no confirm haptic or check before the result. One firm tap at the end and
+ *   the knob holds there; the caller's [isLoading] shows the spinner. If the action starts nothing
+ *   (it refused, e.g. a form error) the knob springs back with a warning.
+ * - `idleHint = true`: the knob carries a double chevron that lights up in turn while the knob
+ *   nudges right and back (a 2.7 s loop, with the label's sheen); nothing moves under reduced motion.
+ *   The label shrinks (down to 0.8×) before it would cut off its end (the amount).
+ * - `accessibilityLabel`: what TalkBack reads instead of [label] ("Pay ₦18,500").
+ * - `longPressCompletes = false`: a long-press on the pill doesn't complete.
+ * - `locksWhenDisabled = true`: disabled reads as locked: a lock on a dimmed knob, no motion, and
+ *   the label stays readable (it says what is missing, on up to two lines). [onLockedClick] runs
+ *   on a tap or TalkBack's action.
+ *
+ *   SlideToComplete("Slide to pay · ₦18,500", style = SlideToCompleteStyle.Dark, celebrate = false, idleHint = true,
+ *       accessibilityLabel = "Pay ₦18,500", longPressCompletes = false, isLoading = paying) { pay() }
  */
 @Composable
 fun SlideToComplete(
@@ -177,6 +247,18 @@ fun SlideToComplete(
     thumbIconColor: Color = Color.yard.acid,
     /** [SlideToCompleteStyle.Dark] ignores the four colours above. */
     style: SlideToCompleteStyle = SlideToCompleteStyle.Acid,
+    /** false: nothing celebrates before the result (see above). */
+    celebrate: Boolean = true,
+    /** true: the knob's chevrons and nudge invite a slide (see above). */
+    idleHint: Boolean = false,
+    /** What TalkBack reads (and its action is called) instead of [label]. */
+    accessibilityLabel: String? = null,
+    /** false: a long-press on the pill doesn't complete (a payment). */
+    longPressCompletes: Boolean = true,
+    /** true: disabled shows as locked, saying what is missing (see above). */
+    locksWhenDisabled: Boolean = false,
+    /** Locked only: what a tap (or TalkBack's action) does; null: nothing. */
+    onLockedClick: (() -> Unit)? = null,
     onComplete: () -> Unit,
 ) {
     val haptics = rememberYardHaptics()
@@ -184,25 +266,46 @@ fun SlideToComplete(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val complete by rememberUpdatedState(onComplete)
+    val loadingNow by rememberUpdatedState(isLoading)
     val thumbSize = 56.dp
     val inset = 4.dp
     var travel by remember { mutableFloatStateOf(0f) }
     val offset = remember { Animatable(0f) }
     var done by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf(false) }
+    /** `celebrate = false`: loading started after the last completion. */
+    var loadingStarted by remember { mutableStateOf(false) }
+    val locked = !enabled && locksWhenDisabled
+    val lockedTap = if (locked && !isLoading) onLockedClick else null
+    /** `celebrate = false`: the knob waits at the end while the work runs. */
+    val holdAtEnd = !celebrate && isLoading
 
     fun finish() {
-        if (done || !enabled) return
+        if (done || !enabled || holdAtEnd) return
         done = true
-        haptics.confirm()
+        haptics.perform(SlideToCompleteMath.completionHaptic(celebrate))
         scope.launch {
             if (travel > 0f) offset.animateTo(travel, Motion.or(reduce) { Motion.snappy() })
+        }
+        if (!celebrate) {
+            loadingStarted = false
+            scope.launch {
+                delay(SlideToCompleteMath.START_GRACE_MS)
+                // The action started nothing (it refused): back to the start, with a warning.
+                if (done && SlideToCompleteMath.springsBackUnstarted(celebrate, loadingStarted || loadingNow)) {
+                    haptics.reject()
+                    done = false
+                    armed = false
+                    offset.animateTo(0f, Motion.or(reduce) { spring(dampingRatio = 0.6f, stiffness = 380f) })
+                }
+            }
         }
         complete()
     }
 
     // Loading finished and we're still here (an error, a retry): spring back to the start.
     LaunchedEffect(isLoading) {
+        if (isLoading) loadingStarted = true
         if (!isLoading && done) {
             done = false
             armed = false
@@ -211,6 +314,18 @@ fun SlideToComplete(
     }
 
     val progress = SlideToCompleteMath.progress(offset.value, travel)
+    // The idle hint's clock (ms into the loop), read only while drawing: nothing recomposes per frame.
+    val hinting = idleHint && enabled && !isLoading && !done && progress == 0f && !reduce
+    val hintClock: State<Float>? = if (hinting) {
+        rememberInfiniteTransition(label = "slide-hint").animateFloat(
+            initialValue = 0f,
+            targetValue = SlideToCompleteMath.HINT_CYCLE_MS.toFloat(),
+            animationSpec = infiniteRepeatable(tween(SlideToCompleteMath.HINT_CYCLE_MS, easing = LinearEasing), RepeatMode.Restart),
+            label = "slide-hint-t",
+        )
+    } else {
+        null
+    }
     val dragState = rememberDraggableState { delta ->
         if (done || !enabled) return@rememberDraggableState
         val before = SlideToCompleteMath.progress(offset.value, travel)
@@ -238,30 +353,48 @@ fun SlideToComplete(
         modifier
             .fillMaxWidth()
             .height(thumbSize + inset * 2)
-            .graphicsLayer { if (dark && !enabled) alpha = 0.4f }
+            .graphicsLayer { if (dark && !enabled && !locked) alpha = 0.4f }
             .clip(YardShapes.pill)
             .background(track, YardShapes.pill)
             .border(1.dp, if (dark) light.copy(alpha = 0.10f) else Color.yard.line, YardShapes.pill)
             .clearAndSetSemantics {
-                role = Role.Button
-                contentDescription = label
+                val spoken = accessibilityLabel ?: label
+                contentDescription = spoken
                 if (isLoading) stateDescription = "Working"
-                if (!enabled) disabled()
-                onClick(label) { finish(); true }
-                customActions = listOf(CustomAccessibilityAction(label) { finish(); true })
+                if (locked) {
+                    // Locked: a tap says what is missing (or nothing to do: not a button).
+                    val tap = lockedTap
+                    if (tap != null) {
+                        role = Role.Button
+                        onClick("see what's missing") { tap(); true }
+                    } else {
+                        disabled()
+                    }
+                } else {
+                    role = Role.Button
+                    if (!enabled) disabled()
+                    onClick(spoken) { finish(); true }
+                    customActions = listOf(CustomAccessibilityAction(spoken) { finish(); true })
+                }
             }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                enabled = enabled && !done,
-                onClick = { haptics.tick() },
-                onLongClick = { finish() },
+                enabled = (enabled && !done) || lockedTap != null,
+                onClick = {
+                    val tap = lockedTap
+                    if (tap != null) tap() else haptics.tick()
+                },
+                onLongClick = if (longPressCompletes) ({ finish() }) else null,
             ),
     ) {
         val full = with(density) { maxWidth.toPx() }
         val thumbPx = with(density) { (thumbSize + inset * 2).toPx() }
         travel = (full - thumbPx).coerceAtLeast(0f)
+        // Where the knob is drawn: at the end while the work runs (`celebrate = false`).
+        val shown = if (holdAtEnd) travel else offset.value
         val fg = when {
+            dark && locked -> light.copy(alpha = 0.65f)
             dark -> light.copy(alpha = 0.8f)
             enabled -> contentColor
             else -> Color.yard.ink3
@@ -271,7 +404,7 @@ fun SlideToComplete(
         Box(
             Modifier
                 .fillMaxHeight()
-                .width(with(density) { (offset.value + thumbPx).toDp() })
+                .width(with(density) { (shown + thumbPx).toDp() })
                 .padding(inset)
                 .clip(YardShapes.pill)
                 .background(
@@ -285,31 +418,54 @@ fun SlideToComplete(
         )
         if (dark) {
             Row(
-                Modifier.fillMaxWidth().fillMaxHeight().padding(start = thumbSize + inset * 2, end = 18.dp),
+                // With the idle hint the knob carries the chevrons: the label centres in the rest.
+                Modifier.fillMaxWidth().fillMaxHeight().padding(start = thumbSize + inset * 2, end = if (idleHint) Spacing.l else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    if (isLoading) "Working…" else label,
-                    style = YardFonts.bodyEmphasis,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer { alpha = if (isLoading) 1f else (1f - progress * 1.4f).coerceIn(0f, 1f) }
-                        .slideLabelShimmer(active = enabled && !isLoading && !done && progress == 0f && !reduce, highlight = light),
-                )
-                // Faint chevrons pointing the way; they fade as the knob moves.
-                val fade = (1f - progress * 2.2f).coerceIn(0f, 1f)
-                Row(horizontalArrangement = Arrangement.spacedBy((-11).dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(0.14f, 0.26f, 0.42f).forEach { a ->
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = light.copy(alpha = a * fade),
-                            modifier = Modifier.size(22.dp),
-                        )
+                val labelText = if (isLoading) "Working…" else label
+                val labelStyle = if (locked) YardFonts.callout.copy(fontWeight = FontWeight.SemiBold) else YardFonts.bodyEmphasis
+                val labelModifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { alpha = if (isLoading) 1f else (1f - progress * 1.4f).coerceIn(0f, 1f) }
+                    .slideLabelShimmer(
+                        active = enabled && !isLoading && !done && progress == 0f && !reduce,
+                        highlight = light,
+                        periodMs = if (idleHint) SlideToCompleteMath.HINT_CYCLE_MS else 2600,
+                    )
+                if (idleHint && !locked) {
+                    // "Slide to pay · ₦1,250,000" at a large font size: shrink (like iOS) rather than cut off the amount.
+                    val size = labelStyle.fontSize
+                    BasicText(
+                        labelText,
+                        modifier = labelModifier,
+                        style = labelStyle.copy(color = fg, textAlign = TextAlign.Center),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = size * SlideToCompleteMath.HINT_LABEL_MIN_SCALE, maxFontSize = size, stepSize = 1.sp),
+                    )
+                } else {
+                    Text(
+                        labelText,
+                        style = labelStyle,
+                        color = fg,
+                        maxLines = if (locked) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = labelModifier,
+                    )
+                }
+                if (!idleHint) {
+                    // Faint chevrons pointing the way; they fade as the knob moves.
+                    val fade = (1f - progress * 2.2f).coerceIn(0f, 1f)
+                    Row(horizontalArrangement = Arrangement.spacedBy((-11).dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(0.14f, 0.26f, 0.42f).forEach { a ->
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = light.copy(alpha = a * fade),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -333,19 +489,24 @@ fun SlideToComplete(
         }
         Box(
             Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .offset {
+                    // The idle hint's nudge (read here, while placing: no recomposition per frame).
+                    val nudge = hintClock?.let { SlideToCompleteMath.hintNudge(it.value).dp.toPx() } ?: 0f
+                    IntOffset((shown + nudge).roundToInt(), 0)
+                }
                 .padding(inset)
                 .size(thumbSize)
                 .graphicsLayer {
                     val s = if (armed && !done) 1.06f else 1f
                     scaleX = s
                     scaleY = s
+                    if (locked) alpha = 0.5f
                 }
                 .background(knob, CircleShape)
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
-                    enabled = enabled && !done,
+                    enabled = enabled && !done && !holdAtEnd,
                     onDragStopped = {
                         if (done) return@draggable
                         val p = SlideToCompleteMath.progress(offset.value, travel)
@@ -359,10 +520,25 @@ fun SlideToComplete(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            val iconTint = if (enabled || dark) knobIcon else Color.yard.surface2
             when {
                 isLoading -> CircularProgressIndicator(color = knobIcon, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                done -> Icon(Icons.Filled.Check, contentDescription = null, tint = knobIcon, modifier = Modifier.size(24.dp))
-                else -> Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = if (enabled || dark) knobIcon else Color.yard.surface2, modifier = Modifier.size(24.dp))
+                locked -> Icon(Icons.Filled.Lock, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                done && celebrate -> Icon(Icons.Filled.Check, contentDescription = null, tint = knobIcon, modifier = Modifier.size(24.dp))
+                idleHint -> Row(horizontalArrangement = Arrangement.spacedBy((-13).dp), verticalAlignment = Alignment.CenterVertically) {
+                    // "»": dark chevrons on the white knob, lighting up in turn with the hint.
+                    repeat(2) { index ->
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = iconTint,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { alpha = hintClock?.let { SlideToCompleteMath.hintChevron(index, it.value) } ?: 1f },
+                        )
+                    }
+                }
+                else -> Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
             }
         }
     }

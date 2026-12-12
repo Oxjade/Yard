@@ -317,7 +317,9 @@ fun SavedView() {
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
         YardTopBar("Wishlist")
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (!session.isSignedIn) {
+            // The invite only once the server said nobody is signed in; while the first read is
+            // still being retried ("connecting"), the loading look.
+            if (!session.isSignedIn && session.hasLoaded) {
                 SavedSignInInvite(
                     title = "Wishlist",
                     message = "Sign in to save pieces from any brand and keep them in one place until you're ready.",
@@ -325,7 +327,7 @@ fun SavedView() {
                     bottomPadding = bottom,
                 ) { router.present(Route.SignIn) }
             } else {
-                when (val phase = model.phase) {
+                when (val phase = if (session.isSignedIn) model.phase else SavedViewModel.Phase.Loading) {
                     SavedViewModel.Phase.Idle, SavedViewModel.Phase.Loading -> Column(
                         Modifier.fillMaxSize().padding(top = Spacing.l),
                         verticalArrangement = Arrangement.spacedBy(Spacing.xl),

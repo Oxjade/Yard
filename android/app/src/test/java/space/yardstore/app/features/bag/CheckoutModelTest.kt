@@ -21,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import space.yardstore.app.core.Formatters
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.PersistentCookieJar
 import java.util.Collections
@@ -225,7 +226,7 @@ class CheckoutModelTest {
         verify = MockResponse().setBody(BagFixtures.checkout("pending_payment", null, providerStatus = "abandoned"))
         m.paymentPageClosed()
         waitFor { m.phase == CheckoutModel.Phase.Idle }
-        assertEquals("You left the payment page before paying. Nothing was charged. Tap Pay to go back to it.", m.notice)
+        assertEquals("You left the payment page before paying. Nothing was charged. Slide to pay to go back to it.", m.notice)
         assertNull(m.completedCheckoutId)
     }
 
@@ -482,6 +483,80 @@ class CheckoutModelTest {
         assertEquals(LocateFill.Refused("Your location is in Ghana, not Nigeria. Yard delivers within Nigeria only for now. Type the delivery address in Nigeria instead."), r)
         assertEquals("", m.line1)
         assertNull(m.lat)
+    }
+
+    // endregion
+
+    // region The pay bar (PayBarState) and the locked slider's reveal
+
+    @Test fun payBarCarriesTheTotalOnceKnown() = runTest(dispatcher) {
+        val m = ready()
+        val total = m.totalMinor!!
+        val amount = Formatters.price(total, "NGN")
+        assertEquals(PayBarState.Ready(amount), m.payBarState)
+        assertEquals("Slide to pay · $amount", m.payBarState.title)
+        assertEquals("Pay $amount", m.payBarState.accessibilityLabel)
+    }
+
+    @Test fun payBarLocksUntilTheCourierCanPrice() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        assertNull(m.totalMinor)
+        assertEquals(CheckoutShippingBlock.CourierNeedsAddress("Acme Studio"), m.shippingBlockReason)
+        assertEquals("Acme Studio ships by courier, priced once your address is in.", m.shippingBlock)
+        assertEquals(PayBarState.Locked("Add your delivery address to see the total", canReveal = true), m.payBarState)
+    }
+
+    @Test fun payBarWaitsForOptionsAndSaysWhenPaymentsArePaused() = runTest(dispatcher) {
+        val m = newModel()
+        m.loadQuotes()
+        assertEquals(PayBarState.Locked(PayBarState.OPTIONS_LOADING_MESSAGE, canReveal = true), m.payBarState)
+        options = MockResponse().setBody("""{"mode":"off","provider":"off","currencies":[]}""")
+        m.loadOptions()
+        assertEquals(PayBarState.Locked(PayBarState.PAUSED_MESSAGE, canReveal = false), m.payBarState)
+    }
+
+    @Test fun revealShowsTheProblemsWithoutPaying() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        assertNull("no errors before a try", m.error("name"))
+        m.revealPayProblems()
+        assertTrue(m.attempted)
+        assertEquals("the message Pay would show", "Check the highlighted details.", m.placeError)
+        assertEquals("Enter your full name.", m.error("name"))
+        assertEquals("no payment started", CheckoutModel.Phase.Idle, m.phase)
+        assertEquals(CheckoutPart.Contact, m.firstPayProblemPart)
+        m.name = "Ada Obi"
+        m.phone = "0803 123 4567"
+        assertEquals(CheckoutPart.Address, m.firstPayProblemPart)
+        m.fillNigeria()
+        m.revealPayProblems()
+        assertEquals("the shipping block, as Pay says it", m.shippingBlock, m.placeError)
+        assertEquals(CheckoutPart.Shipping, m.firstPayProblemPart)
+        advanceUntilIdle()
+        assertTrue("nothing was posted", bodiesFor("/api/checkout").isEmpty())
+    }
+
+    @Test fun anEmptyPhoneWithACompleteAddressIsNotAnAddressProblem() = runTest(dispatcher) {
+        cart = MockResponse().setBody(BagFixtures.CART_COURIER)
+        val m = newModel()
+        m.loadOptions()
+        m.loadQuotes()
+        m.name = "Ada Obi"
+        m.fillNigeria()
+        m.phone = ""
+        assertEquals(setOf("phone"), m.localErrors.keys)
+        assertEquals("no phone, no courier request", CheckoutShippingBlock.CourierNeedsAddress("Acme Studio"), m.shippingBlockReason)
+        assertEquals(PayBarState.Locked(PayBarState.CONTACT_MISSING_MESSAGE, canReveal = true), m.payBarState)
+        assertEquals(CheckoutPart.Contact, m.firstPayProblemPart)
+
+        m.phone = "0803 123 4567"
+        m.line1 = ""
+        assertEquals(PayBarState.Locked("Add your delivery address to see the total", canReveal = true), m.payBarState)
     }
 
     // endregion

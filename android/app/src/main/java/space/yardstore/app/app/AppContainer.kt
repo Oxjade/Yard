@@ -43,7 +43,11 @@ class AppContainer(context: Context) {
         }
     }
 
-    val session = SessionStore(api)
+    /** App-lifetime work that must not die with the activity (e.g. consuming a one-time sign-in link). */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Retries a failed first session read on [appScope] ("connecting", never a false "signed out"). */
+    val session = SessionStore(api, retryScope = appScope)
     /** Studio mode: the brand session, the active brand, the remembered mode (features/studio). */
     val studio = StudioStore(api, session)
     /** Admin mode inside Studio: the admin session (cookie yard_a) and its permissions (features/admin). */
@@ -57,8 +61,6 @@ class AppContainer(context: Context) {
     val appearance = AppearanceStore(context)
     /** The route on top of each tab's stack, kept by `RootView` (for app-level link handling). */
     val tabTops = TabTopRoutes()
-    /** App-lifetime work that must not die with the activity (e.g. consuming a one-time sign-in link). */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 }
 
 /**

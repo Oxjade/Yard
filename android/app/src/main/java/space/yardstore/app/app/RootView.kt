@@ -265,6 +265,7 @@ fun RootView(container: AppContainer) {
         }
     }
 
+    // Who is signed in first; the shopper's data (bag, follows, saved) loads after it below.
     LaunchedEffect(Unit) { session.refresh() }
     // Studio: apply the remembered mode for this account, the brand list's changes, and any Studio
     // link that arrived before the session was known (a cold start from a push).
@@ -278,8 +279,14 @@ fun RootView(container: AppContainer) {
     LaunchedEffect(session.shopper?.id ?: "signed-out", session.hasLoaded) {
         admin.sessionChanged()
     }
-    // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out).
-    LaunchedEffect(session.shopper?.id ?: "signed-out") {
+    // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out),
+    // only once the first session answer is in: a bag request started under "signed-out" was
+    // cancelled when the shopper id arrived, and if it carried the server's cookie renewal the new
+    // cookie was lost (signed out 15 s later). So at launch: the session, then the bag, one after
+    // the other (like the resume path below). Nothing loads while "pending" (still connecting).
+    val shopperDataKey = if (session.hasLoaded) (session.shopper?.id ?: "signed-out") else "pending"
+    LaunchedEffect(shopperDataKey) {
+        if (shopperDataKey == "pending") return@LaunchedEffect
         cart.load()
         if (session.isSignedIn) {
             launch { follows.load() }
