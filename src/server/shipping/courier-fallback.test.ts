@@ -55,7 +55,7 @@ if (!CHILD) {
       assert.equal(stateOfAddress({ state: "Oyo State", city: "Ikeja" }), "Oyo", "the address's own state wins")
     })
     it("what Yard can't place stays unknown", () => {
-      assert.equal(stateOfAddress({ city: "Ajah" }), null)
+      assert.equal(stateOfAddress({ city: "Springfield" }), null)
       assert.equal(stateOfAddress({ city: "Niger Delta" }), null, "two states named: no guess")
       assert.equal(stateOfAddress({}), null)
     })
@@ -69,9 +69,9 @@ if (!CHILD) {
     })
     it("other states, or either state unknown: the other-state price and 2-5 days (the safer, higher price)", () => {
       assert.deepEqual(fallbackCourierQuote({ state: "Lagos" }, { city: "Wuse 2, Abuja" }, cfg), { priceMinor: 900_000, transit: [2, 5], sameState: false })
-      assert.equal(fallbackCourierQuote({ state: "Lagos" }, { city: "Ajah" }, cfg).priceMinor, 900_000)
+      assert.equal(fallbackCourierQuote({ state: "Lagos" }, { city: "Springfield" }, cfg).priceMinor, 900_000)
       assert.equal(fallbackCourierQuote(null, { city: "Ikeja, Lagos" }, cfg).priceMinor, 900_000)
-      assert.equal(fallbackCourierQuote({ city: "Ajah" }, { city: "Ajah" }, cfg).priceMinor, 900_000, "two unknowns are not the same state")
+      assert.equal(fallbackCourierQuote({ city: "Springfield" }, { city: "Springfield" }, cfg).priceMinor, 900_000, "two unknowns are not the same state")
       assert.equal(fallbackCourierQuote({ state: "Lagos" }, undefined, cfg).priceMinor, 900_000)
     })
     it("the total splits into courier money and Yard's handling charge, never below zero", () => {
@@ -203,7 +203,7 @@ if (!CHILD) {
       assert.deepEqual(r.pdp.abuja, [2, 5], "the shopper's city sets the days")
     })
 
-    it("a brand that doesn't ship by courier keeps its own rates (product page and checkout)", () => {
+    it("a brand shipping from outside the courier area keeps its own rates (product page and checkout)", () => {
       assert.deepEqual(r.manual.pdpServices, ["standard", "express"])
       assert.equal(r.manual.pdpFreeOver, true)
       assert.equal(r.manual.checkoutCourier, false)
@@ -249,6 +249,8 @@ async function flow(): Promise<FlowResult> {
   const { db } = await import("../db")
   const { brands } = await import("../db/schema/brands")
   const { courierSettings } = await import("../db/schema/courier")
+  const { shippingZones } = await import("../db/schema/shipping")
+  const { eq } = await import("drizzle-orm")
   const { createStarterShipping } = await import("./profile")
   const { quoteBrand } = await import("./quote")
   const { quoteGroup } = await import("../cart/pricing")
@@ -257,9 +259,14 @@ async function flow(): Promise<FlowResult> {
   const { checkoutOption: choose } = await import("./courier-fallback")
 
   const d = await db()
-  const brand = (id: string, name: string) => ({ id, handle: id.replace(/_/g, "-"), name, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["streetwear"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
-  await d.insert(brands).values([brand("b_fb_courier", "Courier Co"), brand("b_fb_manual", "Manual Co")])
-  for (const id of ["b_fb_courier", "b_fb_manual"]) await createStarterShipping({ id, country: "NG", city: "Lagos", currency: "NGN" }, { handling: [1, 2], delivery: ["domestic"] })
+  const brand = (id: string, name: string, at = { city: "Lagos", country: "NG", currency: "NGN" }) => ({ id, handle: id.replace(/_/g, "-"), name, city: at.city, citySlug: at.city.toLowerCase(), country: at.country, currency: at.currency, categories: ["streetwear"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+  // Every Nigerian brand ships by courier (docs/SHIPPING.md › Brands without a verified pickup
+  // address): the brand on its own rates ships from Ghana, every zone on so it ships to Nigeria.
+  const accra = { city: "Accra", country: "GH", currency: "GHS" }
+  await d.insert(brands).values([brand("b_fb_courier", "Courier Co"), brand("b_fb_manual", "Manual Co", accra)])
+  await createStarterShipping({ id: "b_fb_courier", country: "NG", city: "Lagos", currency: "NGN" }, { handling: [1, 2], delivery: ["domestic"] })
+  await createStarterShipping({ id: "b_fb_manual", ...accra }, { handling: [1, 2], delivery: ["domestic"] })
+  await d.update(shippingZones).set({ enabled: true }).where(eq(shippingZones.brandId, "b_fb_manual"))
   const sb = getCourier()!
   const code = await sb.validateAddress({ name: "Courier Co", email: "c@example.test", phone: "+2348000000000", address: "1 Allen Ave, Ikeja", city: "Ikeja", state: "Lagos", country: "NG" })
   await d.insert(courierSettings).values({ brandId: "b_fb_courier", contactName: "Courier Co", phone: "+2348000000000", email: "c@example.test", address: "1 Allen Ave, Ikeja", city: "Ikeja", state: "Lagos", country: "NG", provider: "shipbubble", providerAddressCode: code.code, verifiedAt: new Date() })

@@ -104,7 +104,7 @@ export function LiveOverview({ member }: { member: BrandProfile }) {
 
       {/* Earnings waiting and no payout account: the payouts summary above (finance roles only). */}
       <PayoutNeededBanner summary={payouts.data} role={member.role} className="mt-6" />
-      {/* Couriers on and no verified pickup address: shoppers see the brand's own delivery prices. */}
+      {/* Couriers on and no verified pickup address: shoppers already get courier prices, a rider needs the address. */}
       <CourierReadyBanner className="mt-6" />
       {/* Server-backed setup guidance; nothing when dismissed or all done. */}
       <SetupCard className="mt-6" />

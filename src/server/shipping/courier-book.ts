@@ -194,7 +194,9 @@ async function rateToBook(provider: CourierProvider, order: OrderRow, choice: Co
   const s = await loadBrandShipping(order.brandId, { fresh: true })
   if (!s) throw rule("This brand's shipping isn't set up.")
   const now = Date.now()
-  const stored = opts.requote ? null : await storedQuote(choice.quoteId)
+  // A price quoted from a stand-in sender (choice.standIn, courier-stand-in.ts) was quoted from
+  // Yard's city point, not the brand's spot: its token would send the rider there. Re-quote.
+  const stored = opts.requote || choice.standIn ? null : await storedQuote(choice.quoteId)
   if (stored && stored.provider === provider.id && tokenUsable(stored, now, s.profile.timeZone)) {
     const r = (stored.options as CourierRate[]).find((x) => x.courierId === choice.courierId && x.serviceCode === choice.serviceCode)
     if (r) return { requestToken: stored.requestToken, rate: r, requoted: false }

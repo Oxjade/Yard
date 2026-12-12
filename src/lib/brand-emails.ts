@@ -229,20 +229,21 @@ export const COURIER_PICKUP_PATH = "/studio/shipping#courier-pickup"
 /**
  * "Add your pickup address" (`brand_courier_pickup`, server/shipping/courier-readiness.ts): Yard
  * reminds a brand's owners and admins from Admin › Delivery › Courier readiness, at most once a day
- * per brand. Couriers are on, but the brand has no verified pickup address, so its shoppers see the
- * brand's own fixed delivery prices instead of live courier prices.
+ * per brand. Couriers are on, but the brand has no verified pickup address: its shoppers already
+ * get courier prices (worked out from its area, docs/SHIPPING.md › Brands without a verified pickup
+ * address), and a rider needs the address to collect.
  */
 export function courierPickupCopy(x: { brand: string; provider?: string }): BrandEmailCopy {
   const courier = x.provider?.trim() || "our courier partner"
   return {
-    subject: `${x.brand}, add your pickup address for live delivery prices`,
-    preheader: "Shoppers get live courier prices at checkout once couriers know where to collect.",
+    subject: `${x.brand}, add your pickup address so riders can collect`,
+    preheader: "Shoppers already get courier prices. Add your pickup address so a rider knows where to collect.",
     eyebrow: "Yard Studio",
     heading: "Where should couriers collect?",
     greeting: `Hey ${x.brand},`,
     paragraphs: [
-      `Yard now books couriers through ${courier}. Once your pickup address is verified, shoppers see live courier prices at checkout, and you book the pickup from the order.`,
-      "Until then, checkout shows your own fixed delivery prices. Add your pickup address in Studio › Shipping; it takes a minute, and shoppers never see it.",
+      `Yard books couriers through ${courier}, and your shoppers already get courier prices at checkout, worked out from your area.`,
+      "A rider is booked from your own pickup address, so add it in Studio › Shipping before your first order ships. It takes a minute, and shoppers never see it.",
       SUPPORT_LINE,
     ],
     action: { label: "Add my pickup address", url: COURIER_PICKUP_PATH },

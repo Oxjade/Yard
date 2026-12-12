@@ -88,7 +88,7 @@ export const templates = {
   "delivery.delivered": { category: "delivery_update", build: (v) => ({ title: `Your order from ${s(v.brand, "the brand")} was delivered`, body: `${s(v.courier, "The courier")} marked it delivered. Something wrong? Tell the brand from your order.` }) },
   "delivery.courier_wallet_low": { category: "shipping_issue", build: (v) => ({ title: `Courier wallet low: ${s(v.amount)}`, body: `Top up ${s(v.provider, "the courier wallet")} so brands can keep booking pickups.` }) },
   // Admin › Delivery › Courier readiness "Remind owner": the brand has no verified courier pickup address.
-  "delivery.courier_pickup_needed": { category: "delivery_update", build: () => ({ title: "Add your pickup address", body: "Shoppers get live courier prices at checkout once couriers know where to collect. Until then they see your own delivery prices." }) },
+  "delivery.courier_pickup_needed": { category: "delivery_update", build: () => ({ title: "Add your pickup address", body: "Shoppers already get courier prices. Add your pickup address so a rider knows where to collect." }) },
   // Yard put the brand on its city's pickup point (shipping/city-points.ts). `city`: the point's city.
   "delivery.courier_city_default": {
     category: "delivery_update",
@@ -97,7 +97,7 @@ export const templates = {
   // Yard set the brand's pickup address in Admin › Delivery › Courier readiness. `ready` 1: verified, live courier prices are on.
   "delivery.courier_pickup_set_by_yard": {
     category: "delivery_update",
-    build: (v) => ({ title: "Yard added your pickup address", body: `${v.city ? `Riders collect in ${s(v.city)}. ` : ""}${v.ready === 1 || v.ready === "1" ? "Shoppers now get live courier prices at checkout." : "It isn't verified yet, so shoppers still see your own delivery prices."} Check or change it in Studio › Shipping.` }),
+    build: (v) => ({ title: "Yard added your pickup address", body: `${v.city ? `Riders collect in ${s(v.city)}. ` : ""}${v.ready === 1 || v.ready === "1" ? "Riders collect from it, and shoppers' courier prices are worked out from it." : "It isn't verified yet, so shoppers' courier prices are worked out from your area until it is."} Check or change it in Studio › Shipping.` }),
   },
   // The brand saved its pickup address from Yard's location link (shipping/pickup-link.ts). `ready` 1: live courier prices are on.
   "delivery.courier_pickup_set_by_link": {

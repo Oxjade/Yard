@@ -1,11 +1,11 @@
 import { canAdmin, needsRole, type AdminPermission, type AdminRole } from "./permissions"
 
 /**
- * Courier readiness (docs/SHIPPING.md › Courier readiness): whether a brand's shoppers get live
- * courier prices at checkout, or the brand's own fixed Standard/Express rates. One rule, used by
- * checkout (server/shipping/courier-quote.ts courierBlocker), Studio's banner and Admin › Delivery ›
- * Courier readiness, so the three can't disagree. No I/O and no server-only: the UI and the tests
- * import it.
+ * Courier readiness (docs/SHIPPING.md › Courier readiness): whether a brand's courier pickup address
+ * is ready (its own verified address, or Yard's city point), and so how checkout prices its
+ * shoppers (`shopperPricing`). One rule, used by checkout (server/shipping/courier-quote.ts),
+ * Studio's banner and Admin › Delivery › Courier readiness, so the three can't disagree. No I/O and
+ * no server-only: the UI and the tests import it.
  */
 
 /**
@@ -40,6 +40,34 @@ export function courierReadiness(x: ReadinessInput): CourierReadiness {
 
 /** Shoppers get live courier prices at checkout: the brand's own verified address, or Yard's city point. */
 export const quotesLive = (s: CourierReadiness) => s === "ready" || s === "city_default"
+
+/** The states a pickup address fixes: no shipping settings yet, no pickup address, or one not verified. */
+export const STAND_IN_STATES: readonly CourierReadiness[] = ["no_profile", "no_pickup", "unverified"]
+
+/** How checkout prices a brand's shoppers (shopperPricing). */
+export type ShopperPricing = "live" | "stand_in" | "own_rates"
+
+/**
+ * How checkout prices a brand's shoppers (docs/SHIPPING.md › Courier readiness):
+ *  - "live": courier prices from the brand's verified pickup address, or Yard's city point (ready, city_default);
+ *  - "stand_in": a brand shipping from the courier area with no verified address of its own
+ *    (no_profile, no_pickup, unverified) still gets courier prices, from Yard's verified city point
+ *    in its state, else Yard's own courier price by state; nothing for the brand to do first;
+ *  - "own_rates": the brand's own Standard/Express rates (couriers off, or it ships from outside the
+ *    courier area, which no address fixes).
+ * `shipsFromArea`: the brand's shipping origin (and its saved pickup country, if any) is a country
+ * the courier collects in. Readiness checks the address before the area, so an outside-area brand
+ * with no address reads `no_pickup`; this keeps it on its own rates.
+ */
+export function shopperPricing(s: CourierReadiness, shipsFromArea: boolean): ShopperPricing {
+  if (quotesLive(s)) return "live"
+  if (STAND_IN_STATES.includes(s) && shipsFromArea) return "stand_in"
+  return "own_rates"
+}
+
+/** Whether a brand ships from the courier area: its shipping origin (no profile yet: its own country) and any saved pickup country. */
+export const shipsFromCourierArea = (x: { originCountries: readonly string[]; originCountry: string | null; settingsCountry?: string | null }) =>
+  !!x.originCountry && x.originCountries.includes(x.originCountry) && (!x.settingsCountry || x.originCountries.includes(x.settingsCountry))
 
 /** How Admin lists each state. */
 export const courierReadinessLabels: Record<CourierReadiness, string> = {

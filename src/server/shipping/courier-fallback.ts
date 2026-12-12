@@ -55,12 +55,55 @@ export function nigerianState(raw: string | null | undefined): string | null {
   return q ? (STATES.get(q) ?? null) : null
 }
 
-/** The state a city or area name is in, from Yard's gazetteer: "Ibadan" → Oyo, "Yaba" or "Lekki Phase 1" → Lagos, "PH" → Rivers. */
+/**
+ * Places people type as their city that Yard's gazetteer doesn't list (it has six Lagos and three
+ * Abuja areas, and one city per state at most): common Lagos and Abuja areas, the Ogun towns next
+ * to Lagos, other well-known towns and the state capitals the gazetteer lacks. Only names that sit
+ * in one state: one shared with a place in another state (Dutse, Karu, Egbeda, Ejigbo, Ogba,
+ * Ilupeju, Isheri) or an everyday word (Marina, Chevron) is left out, so it is never guessed.
+ */
+const NG_PLACES: Record<string, readonly string[]> = {
+  Lagos: [
+    "Ajah", "Ikorodu", "Gbagada", "Festac", "Festac Town", "Magodo", "Lagos Island", "Lagos Mainland", "Maryland", "Agege", "Alimosho", "Sangotedo", "Ojota", "Oshodi", "Mushin",
+    "Apapa", "Isolo", "Ikotun", "Igando", "Ojo", "Badagry", "Epe", "Ogudu", "Ketu", "Ojodu", "Ojodu Berger", "Berger", "Oniru", "Ebute Metta", "Opebi", "Obalende", "Idumota",
+    "Akoka", "Bariga", "Shomolu", "Somolu", "Palmgrove", "Onipanu", "Ajegunle", "Amuwo Odofin", "Satellite Town", "VGC", "Victoria Garden City", "Ibeju Lekki", "Lakowe", "Abijo",
+    "Ikota", "Osapa", "Osapa London", "Jakande", "Agungi", "Ipaja", "Ayobo", "Iyana Ipaja", "Abule Egba", "Omole", "Alausa", "Oregun", "Ikosi", "Ilasamaja", "Okota", "Iganmu",
+    "Obanikoro", "Ikate", "Ikoyi", "Lekki",
+  ],
+  "Federal Capital Territory": [
+    "Wuse", "Wuse 2", "Wuse II", "Garki", "Garki 2", "Maitama", "Asokoro", "Gwarinpa", "Gwarimpa", "Kubwa", "Lugbe", "Jabi", "Utako", "Wuye", "Katampe", "Lokogoma", "Apo", "Gudu",
+    "Durumi", "Kado", "Life Camp", "Lifecamp", "Dawaki", "Nyanya", "Mpape", "Galadimawa", "Jahi", "Kuje", "Bwari", "Gwagwalada", "Mabushi", "Guzape", "Jikwoyi", "Karimo", "Dei Dei",
+    "Abuja CBD",
+  ],
+  Ogun: ["Ota", "Sango Ota", "Mowe", "Ibafo", "Arepo", "Sagamu", "Shagamu", "Ijebu Ode", "Ifo", "Ilaro", "Akute", "Agbara"],
+  Oyo: ["Ogbomosho", "Ogbomoso", "Iseyin", "Saki"],
+  Osun: ["Ile Ife", "Ife", "Ilesa", "Ilesha", "Ede", "Iwo"],
+  Enugu: ["Nsukka"],
+  Niger: ["Minna", "Suleja", "Bida"],
+  Nasarawa: ["Lafia", "Keffi", "Mararaba", "Masaka"],
+  Abia: ["Umuahia"],
+  Bayelsa: ["Yenagoa"],
+  Ebonyi: ["Abakaliki"],
+  Kebbi: ["Birnin Kebbi"],
+  Taraba: ["Jalingo"],
+  Yobe: ["Damaturu"],
+  Zamfara: ["Gusau"],
+  Delta: ["Sapele", "Ughelli", "Agbor"],
+  Edo: ["Auchi", "Ekpoma"],
+  Anambra: ["Nnewi"],
+  Kogi: ["Okene"],
+  Rivers: ["Trans Amadi", "Rumuokoro"],
+}
+const PLACES = new Map<string, string>(Object.entries(NG_PLACES).flatMap(([state, names]) => names.map((n) => [fold(n), state] as [string, string])))
+
+/** The state a city or area name is in: "Ibadan" → Oyo, "Yaba", "Lekki Phase 1" or "Ajah" → Lagos, "PH" → Rivers, "Gwarinpa" → FCT. */
 function stateOfPlaceName(raw: string): string | null {
   const direct = stateForCity(raw, "NG")
   if (direct) return direct
   const q = fold(raw)
   if (!q) return null
+  const listed = PLACES.get(q)
+  if (listed) return listed
   for (const c of cities) {
     if (c.country !== "NG") continue
     const hit = [c.name, ...c.aliases].some((n) => fold(n) === q) || c.neighbourhoods.some((h) => [h.name, ...h.aliases].some((n) => fold(n) === q))
@@ -72,7 +115,9 @@ function stateOfPlaceName(raw: string): string | null {
 /**
  * The Nigerian state of an address, compared by name: its state when it says one Yard knows, else
  * the state its city text names ("Ikeja, Lagos" and "Lagos State" → Lagos; "Wuse 2, Abuja" → FCT;
- * "Ibadan" → Oyo, through stateForCity and the gazetteer). Null when Yard can't tell.
+ * "Ibadan" → Oyo, "Ajah" → Lagos, through stateForCity, the gazetteer and NG_PLACES), else the one
+ * state the words name ("Yaba Lagos", "Ikeja GRA"). Null when Yard can't tell, or the words name
+ * places in two states.
  */
 export function stateOfAddress(a: { state?: string | null; city?: string | null }): string | null {
   const own = nigerianState(a.state)
@@ -87,12 +132,15 @@ export function stateOfAddress(a: { state?: string | null; city?: string | null 
       if (s) return s
     }
   }
-  // Last: a state named inside the words ("Lagos Island", "Ikeja Lagos"), when only one is.
+  // Last: a state or a place named inside the words ("Lagos Island", "Yaba Lagos", "Ikeja GRA"),
+  // when they all point at one state. Two-letter words ("VI", "PH") count only on their own above:
+  // inside other words they are too often something else ("Phase VI").
   const named = new Set<string>()
   for (const text of texts) {
     const words = fold(text).split(" ").filter(Boolean)
     for (let n = 1; n <= 3; n++) for (let i = 0; i + n <= words.length; i++) {
-      const s = nigerianState(words.slice(i, i + n).join(" "))
+      const w = words.slice(i, i + n).join(" ")
+      const s = nigerianState(w) ?? (w.length > 2 ? stateOfPlaceName(w) : null)
       if (s) named.add(s)
     }
   }

@@ -71,7 +71,9 @@ wallet short, Bachs sends ₦3,000 to the wallet and charges ₦50 on top; Yard 
    shipments already booked keep their tracking.
 7. Tell brands to open **Studio › Shipping & fulfilment › Delivery providers** and save their
    **pickup address** (it's verified with Shipbubble on save) and default parcel weight and box.
-   A brand's shoppers see courier prices only once its pickup address is verified.
+   Their shoppers don't wait for it: a Nigerian brand without a verified address is priced from a
+   stand-in sender ([Brands without a verified pickup address](#brands-without-a-verified-pickup-address)).
+   The address is where a rider collects, and booking a pickup needs it.
 
 Production rule: staging first. Test with the sandbox key on staging (an order, Book pickup, the
 webhook) before the live key goes on production.
@@ -103,8 +105,10 @@ webhook) before the live key goes on production.
   the option disappears, checkout answers "A delivery option changed. Choose again."
   If Shipbubble is down or slow, refuses the address, or answers with no door-to-door courier,
   the shopper gets **Yard's own courier price** instead (below); checkout never dead-ends on the
-  courier and never falls back to the brand's own rates. A brand that isn't courier-ready keeps its
-  own rates. Courier prices are charged only when the checkout charges in NGN (Shipbubble prices and
+  courier and never falls back to the brand's own rates. A brand shipping from Nigeria without a
+  verified pickup address of its own is a courier brand too, priced from a stand-in sender
+  ([below](#brands-without-a-verified-pickup-address)); only couriers off and brands shipping from
+  outside the courier area keep their own rates. Courier prices are charged only when the checkout charges in NGN (Shipbubble prices and
   charges in naira, and the order's courier money must be naira for the ledger): a checkout charging
   another currency gets the brand's own rates.
 - **Checkout › Shipping, two or more brands** (website; pure logic in
@@ -190,9 +194,13 @@ one:
 | Other states, or either state unknown | `YARD_COURIER_FALLBACK_OTHER_STATE`, default ₦9,000 | 2–5 business days |
 
 - **States** are compared by name: case, a "State" suffix and punctuation don't matter, and FCT,
-  Abuja and Federal Capital Territory are one. A missing state is read from the city text ("Ikeja,
-  Lagos", "Wuse 2, Abuja", a gazetteer city, area or alias via `stateForCity`). What Yard can't place
-  ("Ajah" with no state) counts as another state: the safer, higher price.
+  Abuja and Federal Capital Territory are one. A missing state is read from the city text: each
+  comma-separated part, a gazetteer city, area or alias via `stateForCity`, Yard's list of common
+  Lagos, Abuja and other towns and areas in `courier-fallback.ts` ("Ajah", "Gwarinpa", "Sangotedo",
+  "Nsukka"), and finally any state or place named inside the words ("12 Herbert Macaulay Way,
+  Yaba Lagos"; only when they name exactly one state). Names shared by places in several states
+  ("Karu", "Dutse", "Egbeda") are left out. What Yard still can't place ("Springfield" with no
+  state) counts as another state: the safer, higher price.
 - Measured on prod from a verified Yaba pickup, Shipbubble's cheapest door-to-door
   Standard was about ₦2,515 Lagos→Lagos and ₦7,266 Lagos→Abuja before the ₦100 handling charge, so
   the defaults sit above typical live prices. Never free, no "free over".
@@ -203,7 +211,7 @@ one:
 - The order keeps a courier choice marked as the fallback (`quoteId` "fallback", courier "auto",
   service `fallback`, tier `standard`; the courier money is the price minus the handling charge). Its
   label reads "Standard courier". **Book pickup** finds no stored quote for it, so it re-quotes from
-  the brand's pickup address and books the cheapest rate; a dearer courier is absorbed by Yard as
+  the brand's own verified pickup address and books the cheapest rate; a dearer courier is absorbed by Yard as
   for any re-quote (`YARD_COURIER_ABSORB_CAP` alerts Admin above the cap), a cheaper one leaves the
   difference with Yard.
 - **Place order** (`startCheckout` re-quotes every brand): a shopper who chose Yard's price keeps
@@ -215,13 +223,68 @@ one:
   delivery option changed. Choose again.", as before.
 - Not covered: a checkout charging a currency other than NGN (the brand's own rates, above), and
   the shipped protocol-1 apps, which are refused on every courier brand (`legacyCourierRefusal`)
-  with or without this price.
+  with or without this price. Every Nigerian brand is a courier brand now, so those apps are
+  refused on all of them.
+
+## Brands without a verified pickup address
+
+`courier-stand-in.ts` (pure), `quoteSenderFor` and `courierOptionsFor` in `courier-quote.ts`,
+`shopperPricing` in `src/lib/courier-readiness.ts`. A brand shipping from Nigeria never waits for its
+own pickup address before its shoppers get courier prices. While it has no verified address of its
+own (readiness `no_profile`, `no_pickup` or `unverified`; `shopperPricing` "stand_in"), checkout
+prices it from a **stand-in sender**, with nothing for the brand to do first:
+
+1. **Yard's verified city pickup point in the brand's state** (a verified point: Shipbubble address
+   code and verified date, for the connected provider). Checkout quotes Shipbubble **live** from
+   that point as the sender, exactly as for a ready brand (Standard and Express, Yard's own price
+   when Shipbubble has no usable rate). The point's address code is passed to the quote as a sender
+   override: nothing is written to the brand's `courier_settings`, and its readiness doesn't change.
+   Several points in the state: the one for the brand's own city (by `cityKey`), else the first by
+   city name. Points are read once a minute (memo dropped when a point is saved or removed).
+2. **No verified point in the state** (or Yard can't tell the brand's state): **Yard's own courier
+   price** ([above](#when-theres-no-live-courier-price)) with the brand's state as the sender's
+   state, and no Shipbubble call.
+
+- **The brand's state** comes from the first of its places that names one: its saved pickup
+  address (even unverified), its shipping profile's origin city, its brand profile's city, its city
+  slug; each read with the same state rules as Yard's own price (comma parts, state names, the
+  gazetteer, common Lagos and Abuja areas).
+- **Marked on the order**: each option's courier choice carries `standIn` (`{ kind: "city_point",
+  cityPointId, state }` or `{ kind: "state", state }`), which `startCheckout` keeps on the order
+  (`order_refs.quoted.courier`). **Book pickup** never reuses a stand-in quote's Shipbubble token
+  (its sender is Yard's point, so it would send the rider there): it re-quotes from the brand's own
+  verified address, and until the brand has one it answers "Add and verify your pickup address in
+  Studio › Shipping first." Booking from a stand-in is the next slice.
+- **No shipping settings** (`no_profile`): the first price check (product page, bag or checkout)
+  gives a listed brand from the courier area the starter setup an approved application gets
+  (`createStarterShipping`, origin from its brand profile's country and city), instead of answering
+  "Delivery estimates aren't set up for this brand yet." Couriers off, or a brand from outside the
+  area: no setup is made and the 503 stays.
+- **Stays on its own rates**: couriers off (`couriers_off`), a brand whose shipping origin (or saved
+  pickup country) is outside the courier area, and a checkout charging another currency.
+- **A bag of several brands** (`POST /api/shipping/quote`, `quoteGroups` in `quote.ts`) prices every
+  brand at once, within `COURIER_QUOTE_BUDGET_MS` (8 s) overall for the courier: a brand whose live
+  rates haven't come back by then gets Yard's own price (the late answer is still held, so the
+  next check shows it). One brand that can't be priced at all (not selling: "This brand isn't
+  selling right now."; no delivery set up: "This brand hasn't set up delivery yet."; an error: "We
+  couldn't work out delivery for this brand right now. Try again in a moment.") comes back
+  unavailable with that reason while the rest of the bag is priced; only a request where every
+  brand failed unexpectedly fails. The shopper's address is validated once for the whole bag
+  (in-flight validations are shared). Place order (`startCheckout`) already quotes brands at once
+  and has no budget: it reuses the held quotes.
+- Cost: no new Shipbubble calls per brand beyond today's (one rates call per brand, address and
+  parcel per hold period); a brand priced from a point shares the point's address code, and a brand
+  priced by state makes none. Reading the points is one database read a minute per server.
 
 ## Courier readiness
 
-A brand's shoppers get live courier prices only when the brand is **courier-ready**; otherwise
-checkout offers the brand's own fixed Standard/Express prices. One rule decides it, shared by
-checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readiness.ts`
+A brand is **courier-ready** when couriers collect from its own verified pickup address (or Yard's
+city point it was put on): its shoppers get live courier prices from there. A brand shipping from
+Nigeria that isn't ready yet (`no_profile`, `no_pickup`, `unverified`) still gets courier prices,
+from a stand-in sender ([Brands without a verified pickup address](#brands-without-a-verified-pickup-address));
+only couriers off and a brand shipping from outside the courier area get the brand's own fixed
+Standard/Express prices (`shopperPricing`). One rule decides it, shared by checkout
+(`quoteSenderFor`, `courierBlocker`), Studio's banner and Admin (`src/lib/courier-readiness.ts`
 `courierReadiness`), checked in this order:
 
 | State | Admin label | When |
@@ -263,12 +326,18 @@ checkout (`courierBlocker`), Studio's banner and Admin (`src/lib/courier-readine
   - A brand on a city point keeps **Send location link** / **Copy link** (its exact spot is still
     wanted); the tray says "Ships from Yard's Lagos pickup point (address)".
   - Nothing to do for Ready, Couriers off and outside-area brands (no address fixes those).
-- **Studio banner** (Overview and the top of Shipping, members with `shipping.manage`): "Add your
-  pickup address so shoppers get live courier prices at checkout." with **Add pickup address**
+- **Studio banner** (Overview and the top of Shipping, members with `shipping.manage`): "Shoppers
+  already get courier prices. Add your pickup address so a rider knows where to collect." (for
+  `unverified`: "…Your pickup address isn't verified with Shipbubble yet: save it again so a rider
+  knows where to collect.") and "Prices are worked out from your area for now. A rider is booked
+  from your own address, so add it before your first order ships.", with **Add pickup address**
   (`/studio/shipping#courier-pickup`), while couriers are on and the brand is `no_pickup`,
-  `unverified` or `no_profile`. Dismissible for the browser session (sessionStorage); gone once ready.
-  It reads `GET /api/studio/shipping/courier` (`readiness` on the DTO), the request Shipping's pickup
-  form already makes.
+  `unverified` or `no_profile` and ships from the courier area. Dismissible for the browser session
+  (sessionStorage); gone once ready. It reads `GET /api/studio/shipping/courier` (`readiness`,
+  `blocker` and `pricing` on the DTO), the request Shipping's pickup form already makes; the same
+  sentence shows above Shipping's pickup form. The Admin reminder (`delivery.courier_pickup_needed`,
+  `brand_courier_pickup`) says the same: shoppers already get courier prices, the address is for
+  the rider.
 - On a city point the banner is softer: "Your deliveries start from Yard's {City} pickup point. Set
   your exact pickup spot so riders collect from you." with **Set my pickup spot**, and Studio's
   pickup form starts from empty fields (the saved details are Yard's office) under a note naming the
@@ -353,7 +422,10 @@ Shipbubble address validation per save and one geocoder lookup per tap (cached),
 Brands shouldn't have to set a location before their shoppers see live delivery prices. Yard keeps
 **one pickup point per city** (a postal or courier office an admin types in; none is built in), and a
 brand with **no pickup address** in that city ships from it until it shares its own spot
-(`src/lib/city-points.ts` rules, `src/server/shipping/city-points.ts`).
+(`src/lib/city-points.ts` rules, `src/server/shipping/city-points.ts`). A verified point also prices
+every brand in its state that has no verified address of its own, without being applied to it
+([Brands without a verified pickup address](#brands-without-a-verified-pickup-address)): removing
+the last verified point in a state moves those brands to Yard's own courier price.
 
 - **Admin › Delivery › City pickup points** (read: `shipping.view`; add, edit, remove, apply:
   `brands.founding`, the Owner role). Least privilege: applying writes another brand's courier
@@ -556,7 +628,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | - | - |
 | Provider interface, config, adapter | `src/server/shipping/providers/courier-types.ts`, `courier-config.ts`, `courier.ts`, `shipbubble-core.ts` (pure), `shipbubble.ts` (HTTP) |
 | Rules (pure) | `src/server/shipping/courier-core.ts` (incl. `pickCourierTiers`, `parseCourierExclude`), `order-distance.ts` (the order page's distance) |
-| Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts`, `quote.ts` (`quoteBrand`), `courier-fallback.ts` (Yard's own courier price, states, Place order's choice; pure), `startCheckout` in `src/server/payments/checkout.ts` |
+| Live rates, price hold, fallback | `src/server/shipping/courier-quote.ts` (`quoteSenderFor`, `courierOptionsFor`), `quote.ts` (`quoteBrand`, `quoteGroups`), `courier-fallback.ts` (Yard's own courier price, states, Place order's choice; pure), `courier-stand-in.ts` (the stand-in sender for a brand without a verified address; pure), `startCheckout` in `src/server/payments/checkout.ts` |
 | Pickup address | `src/server/shipping/courier-settings.ts`, `PUT /api/studio/shipping/courier`, `src/components/studio/shipping/courier-pickup.tsx` |
 | Book pickup, tracking, label | `src/server/shipping/courier-book.ts`, `courier-label.ts`, `POST /api/studio/orders/{id}/courier/book`, `GET …/courier`, `GET …/courier/label`, `src/components/studio/shipping/order-courier-panel.tsx` |
 | Webhook | `POST /api/webhooks/shipbubble`, `src/server/shipping/courier-webhook.ts` |
@@ -570,7 +642,7 @@ and `courier-config.ts` (`TOPSHIP_API_KEY`), and add a mock like `scripts/checks
 | Data (top-ups) | `drizzle/0040_courier_topups.sql`: `courier_topup_settings`, `courier_topups`, shipment state `funding`, ledger kinds `platform_courier_handling`, `courier_transfer_fees`, `courier_topup`, `ledger_order_money.courier_handling_minor` |
 | Data (distance) | `drizzle/0041_courier_distance.sql`: `courier_settings.pickup_lat/lng`, `courier_quotes.receiver_lat/lng`, `courier_shipments.parcel_location/lat/lng/precise/seen_at` |
 | Jobs | `shipping.courierHourly` (tracking poll, wallet alert, old quotes purge), `shipping.courierTopups` (every 3 minutes: payouts in flight, pickups waiting for the wallet) |
-| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
+| Tests and mock | `src/server/shipping/courier.test.ts`, `courier-fallback.test.ts` (Yard's own price: the rules, and live / down / refused / no door-to-door, the bag and the product page against the mock), `courier-stand-in.test.ts` (the stand-in rules, and brands with no address, unverified or no shipping settings, outside the area, couriers off, and a bag of several brands against the mock), `courier-readiness.test.ts` (the rule, permissions, and the admin save and reminder against the mock), `courier-topup.test.ts` (rules, and the whole top-up flow against local Shipbubble and Bachs payout mocks), `scripts/checks/shipbubble-mock.mjs`, `scripts/checks/shipping-e2e.mjs` |
 
 ## Costs
 

@@ -6,23 +6,34 @@ import { productById } from "@/lib/data/products"
 import { refuseSampleProduct, sampleOff } from "../catalog/sample-guard"
 import type { Product } from "@/lib/data/types"
 import { countryTimeZone, zonedTimeToUtc } from "@/lib/data/zones"
+import { eq } from "drizzle-orm"
 import { convert } from "@/lib/money"
 import { dateIn, isBusinessDay, localHHMM, makeCalendar, WEEKDAYS } from "@/lib/shipping/calendar"
 import { estimateDelivery, groupHandling } from "@/lib/shipping/estimate"
 import type { Calendar } from "@/lib/shipping/types"
 import { brandListed } from "../auth/dal"
 import { publicProduct } from "../catalog/public"
-import { badRequest, notConfigured, notFound } from "../http/errors"
+import { db, withTx } from "../db"
+import { brands } from "../db/schema/brands"
+import { badRequest, HttpError, notConfigured, notFound } from "../http/errors"
+import { log } from "../log"
 import { hmacB64url, safeEqual } from "../security/crypto"
 import { keys } from "../security/keys"
-import { holidaysFor, loadBrandShipping, toRef, type BrandShipping } from "./profile"
+import { createStarterShipping, holidaysFor, invalidateShippingCache, loadBrandShipping, toRef, type BrandShipping } from "./profile"
 import { courierDelivery } from "./courier-core"
 import { isCourierFallback } from "./courier-fallback"
 import { courierOptionsFor, type CourierQuoteResult, type ShopperAddress } from "./courier-quote"
 import { deliveryCountries, outsideDeliveryReason } from "./delivery-area"
-import { getProvider, zoneFor, type QuoteOption } from "./providers"
+import { courierConfig, getCourier, getProvider, zoneFor, type QuoteOption } from "./providers"
 
 export const QUOTE_TTL_MS = 30 * 60_000
+
+/**
+ * How long a bag's delivery prices wait for the courier (POST /api/shipping/quote): every brand is
+ * quoted at once, and a brand whose live rates haven't come back by then gets Yard's own courier
+ * price (courier-fallback.ts). The courier's answer still lands and is held for the next check.
+ */
+export const COURIER_QUOTE_BUDGET_MS = 8_000
 
 export const isCountry = (c: string): c is CountryCode => (countryCodes as string[]).includes(c)
 export const isCurrency = (c: string): c is CurrencyCode => c in currencies
@@ -117,11 +128,41 @@ export type BrandQuote = {
 }
 
 /**
+ * A brand's shipping setup. A listed brand from the courier area (Nigeria) with no shipping
+ * settings yet gets Yard's starter setup here, the one an approved application gets (profile.ts
+ * createStarterShipping: origin from its brand profile's country and city), so its shoppers get
+ * courier prices with nothing for the brand to do first (docs/SHIPPING.md › Brands without a
+ * verified pickup address). Null (503) for any other brand without one, and with couriers off.
+ */
+async function shippingFor(brandId: string): Promise<BrandShipping | null> {
+  const s = await loadBrandShipping(brandId)
+  if (s || !getCourier()) return s
+  const d = await db()
+  const [b] = await d
+    .select({ id: brands.id, country: brands.country, city: brands.city, currency: brands.currency, reviewStatus: brands.reviewStatus, founding: brands.founding, launchedAt: brands.launchedAt, unpublishedAt: brands.unpublishedAt, closedAt: brands.closedAt })
+    .from(brands)
+    .where(eq(brands.id, brandId))
+    .limit(1)
+  if (!b || b.closedAt || !brandListed(b) || !courierConfig().originCountries.includes(b.country)) return null
+  try {
+    await withTx(() => createStarterShipping(b, { handling: [1, 3], delivery: ["domestic"] }))
+  } catch (e) {
+    // Not set up, as before (503), rather than an error for the shopper; the next price check tries again.
+    log.warn(`[yard] shipping: couldn't give ${brandId} the starter setup: ${e instanceof Error ? e.message : String(e)}`)
+    return null
+  }
+  log.info(`[yard] shipping: ${brandId} had no shipping settings, gave it the starter setup so its shoppers get courier prices`)
+  invalidateShippingCache(brandId)
+  return loadBrandShipping(brandId, { fresh: true })
+}
+
+/**
  * Prices and estimates one brand's lines to a destination: the provider's options (brand
  * currency), converted to the shopper's currency, each with an estimate from the engine.
+ * `courierDeadline` (epoch ms): past it, the courier isn't waited for (COURIER_QUOTE_BUDGET_MS).
  */
-export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null; estimateOnly?: boolean }): Promise<BrandQuote> {
-  const s = await loadBrandShipping(input.brandId)
+export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; to: CountryCode; city?: string | null; currency: CurrencyCode; now: number; releaseAtMs?: number; address?: ShopperAddress | null; estimateOnly?: boolean; courierDeadline?: number }): Promise<BrandQuote> {
+  const s = await shippingFor(input.brandId)
   if (!s) throw notConfigured("Delivery estimates aren't set up for this brand yet.")
   if (!brandListed(s.brand)) throw notFound()
   const handling = groupHandling([s.profile.handlingMin, s.profile.handlingMax], input.lines.map((l) => ({ processingDays: l.product.processingDays })))
@@ -131,7 +172,7 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
     return {
       s,
       handling,
-      options: [{ methodId: "none", service: "standard", label: "Standard", available: false, reason: outside, price: { amount: 0, currency: input.currency }, free: false, transit: [0, 0], providerId: "manual", guaranteed: false, key: "standard" }],
+      options: [noOption(outside, input.currency)],
       unavailable: true,
       reason: outside,
       subtotal: { amount: subtotalIn(input.lines, input.currency), currency: input.currency },
@@ -158,8 +199,10 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
   // A brand that ships by courier (docs/SHIPPING.md) is priced by the courier, never by its own
   // parcel rates: live rates replace them and its store pickup stays; before the address is known
   // the parcel is priced at checkout; no live rate for an address gets Yard's own courier price
-  // (courier-fallback.ts) and its store pickup. Couriers off, or a brand not courier-ready: its own
-  // rates. A product page's estimate (`estimateOnly`, nothing is charged from it) shows a courier
+  // (courier-fallback.ts) and its store pickup. A Nigerian brand without a verified pickup address
+  // of its own is still a courier brand, priced from a stand-in sender (courier-stand-in.ts).
+  // Couriers off, or a brand shipping from outside the courier area: its own rates. A product
+  // page's estimate (`estimateOnly`, nothing is charged from it) shows a courier
   // brand's "from" price (YARD_COURIER_FROM) until there's an address, never its own rates.
   const zone = zoneFor(s.zones, input.to)
   const std = zone?.methods.find((m) => m.service === "standard")
@@ -172,6 +215,7 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
         currency: input.currency,
         now: input.now,
         fallbackTransit: std ? [std.transitMin, Math.max(std.transitMin, std.transitMax)] : [1, 3],
+        deadline: input.courierDeadline,
       })
     : { options: [], atCheckout: false }
   const pickup = manual.filter((o) => o.service === "pickup" && o.available)
@@ -239,6 +283,9 @@ export async function quoteBrand(input: { brandId: string; lines: PricedLine[]; 
     ...(delivery.note ? { courierNote: delivery.note } : {}),
   }
 }
+
+/** The one option of a group nothing can be bought from: unavailable, with the reason. */
+const noOption = (reason: string, currency: CurrencyCode): QuoteOptionDto => ({ methodId: "none", service: "standard", label: "Standard", available: false, reason, price: { amount: 0, currency }, free: false, transit: [0, 0], providerId: "manual", guaranteed: false, key: "standard" })
 
 const brandDto = (s: BrandShipping) => ({
   id: s.brand.id,
@@ -333,7 +380,29 @@ export function verifyQuote(token: string): TokenPayload | null {
 
 /* ---------- POST /api/shipping/quote ---------- */
 
-export async function quoteGroups(body: { to: string; city?: string; currency: string; groups: { brandId: string; lines: { productId: string; variantId: string; qty: number }[] }[]; address?: Omit<ShopperAddress, "country"> | null }) {
+/** What a shopper reads for a brand whose delivery couldn't be priced (the rest of the bag still is). */
+export function groupFailureReason(e: unknown): string {
+  if (e instanceof HttpError && e.status === 404) return "This brand isn't selling right now."
+  if (e instanceof HttpError && e.status === 503) return "This brand hasn't set up delivery yet."
+  return "We couldn't work out delivery for this brand right now. Try again in a moment."
+}
+
+/** Who ships a group that couldn't be priced, from the brand row alone (no shipping settings needed). */
+async function plainBrandDto(brandId: string) {
+  const d = await db()
+  const [b] = await d.select({ name: brands.name, city: brands.city, country: brands.country }).from(brands).where(eq(brands.id, brandId)).limit(1)
+  const country = b?.country ?? ""
+  return { id: brandId, name: b?.name ?? "", originCity: b?.city ?? "", originCountry: country, timeZone: isCountry(country) ? countryTimeZone[country] : "UTC", cutoffLocal: "14:00", workdays: 31 }
+}
+
+/**
+ * Every group of a bag priced at once: one brand's courier taking its time costs the bag at most
+ * COURIER_QUOTE_BUDGET_MS (that brand gets Yard's own courier price), and one brand that can't be
+ * priced at all (not selling, no delivery set up, an error) comes back unavailable with a reason
+ * while the rest of the bag is priced. Only a request where every group failed unexpectedly fails.
+ * `courierBudgetMs`: tests only.
+ */
+export async function quoteGroups(body: { to: string; city?: string; currency: string; groups: { brandId: string; lines: { productId: string; variantId: string; qty: number }[] }[]; address?: Omit<ShopperAddress, "country"> | null }, opts: { courierBudgetMs?: number } = {}) {
   if (!isCountry(body.to)) throw badRequest({ to: "Choose one of Yard's markets." })
   if (!isCurrency(body.currency)) throw badRequest({ currency: "Choose one of Yard's currencies." })
   const to = body.to
@@ -343,10 +412,12 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
   const seen = new Set<string>()
   // Pieces only the live catalogue knows (made in Studio) are read from it, so their bag and checkout get quotes too.
   const live = new Map<string, Product>()
-  for (const id of [...new Set(body.groups.flatMap((g) => g.lines.map((l) => l.productId)).filter((id) => !staticProduct(id)))].slice(0, 100)) {
-    const p = await liveProduct(id)
+  const liveIds = [...new Set(body.groups.flatMap((g) => g.lines.map((l) => l.productId)).filter((id) => !staticProduct(id)))].slice(0, 100)
+  const found = await Promise.all(liveIds.map((id) => liveProduct(id)))
+  liveIds.forEach((id, i) => {
+    const p = found[i]
     if (p) live.set(id, p)
-  }
+  })
   const resolved = body.groups.map((g, i) => {
     const r = resolveLines(g.lines, `groups.${i}.lines`, live)
     // The brand comes from the lines; a brandId that disagrees is refused, not trusted.
@@ -355,29 +426,44 @@ export async function quoteGroups(body: { to: string; city?: string; currency: s
     seen.add(r.brandId)
     return r
   })
-  const groups: QuoteGroupDto[] = []
-  for (const r of resolved) {
-    const q = await quoteBrand({ brandId: r.brandId, lines: r.lines, to, city: body.city, currency, now, address: body.address ? { ...body.address, country: to } : null })
-    const prices: TokenPayload["o"] = {}
-    // The first available option per service is what a service-only choice gets.
-    for (const o of q.options) if (o.available) {
-      prices[o.service] ??= o.price.amount
-      if (o.key && o.key !== o.service) prices[o.key] = o.price.amount
-    }
-    groups.push({
-      brandId: r.brandId,
-      brand: brandDto(q.s),
-      handling: q.handling,
-      subtotal: q.subtotal,
-      options: q.options,
-      unavailable: q.unavailable,
-      reason: q.reason,
-      ...(q.outsideDelivery ? { outsideDelivery: q.outsideDelivery } : {}),
-      ...(q.courierAtCheckout ? { courierAtCheckout: true } : {}),
-      ...(q.courierPending ? { courierPending: true } : {}),
-      ...(q.courierNote ? { courierNote: q.courierNote } : {}),
-      quoteToken: signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub: q.subtotal.amount, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o: prices, exp }),
-    })
-  }
+  const courierDeadline = now + (opts.courierBudgetMs ?? COURIER_QUOTE_BUDGET_MS)
+  const address = body.address ? { ...body.address, country: to } : null
+  const tokenFor = (r: (typeof resolved)[number], sub: number, o: TokenPayload["o"]) =>
+    signQuote({ b: r.brandId, to, c: citySlugFor(body.city, to), cur: currency, sub, l: lineKey(r.lines.map((l) => ({ productId: l.product.id, variantId: l.variantId, qty: l.qty }))), o, exp })
+  const settled = await Promise.allSettled(resolved.map((r) => quoteBrand({ brandId: r.brandId, lines: r.lines, to, city: body.city, currency, now, address, courierDeadline })))
+  const unexpected = settled.filter((x) => x.status === "rejected" && !(x.reason instanceof HttpError && (x.reason.status === 404 || x.reason.status === 503)))
+  if (unexpected.length && unexpected.length === settled.length) throw (unexpected[0] as PromiseRejectedResult).reason
+  const groups: QuoteGroupDto[] = await Promise.all(
+    resolved.map(async (r, i): Promise<QuoteGroupDto> => {
+      const res = settled[i]
+      if (res.status === "rejected") {
+        const reason = groupFailureReason(res.reason)
+        if (!(res.reason instanceof HttpError)) log.warn(`[yard] shipping: couldn't price ${r.brandId}, the rest of the bag is priced: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`)
+        const subtotal = { amount: subtotalIn(r.lines, currency), currency }
+        return { brandId: r.brandId, brand: await plainBrandDto(r.brandId), handling: [0, 0], subtotal, options: [noOption(reason, currency)], unavailable: true, reason, quoteToken: tokenFor(r, subtotal.amount, {}) }
+      }
+      const q = res.value
+      const prices: TokenPayload["o"] = {}
+      // The first available option per service is what a service-only choice gets.
+      for (const o of q.options) if (o.available) {
+        prices[o.service] ??= o.price.amount
+        if (o.key && o.key !== o.service) prices[o.key] = o.price.amount
+      }
+      return {
+        brandId: r.brandId,
+        brand: brandDto(q.s),
+        handling: q.handling,
+        subtotal: q.subtotal,
+        options: q.options,
+        unavailable: q.unavailable,
+        reason: q.reason,
+        ...(q.outsideDelivery ? { outsideDelivery: q.outsideDelivery } : {}),
+        ...(q.courierAtCheckout ? { courierAtCheckout: true } : {}),
+        ...(q.courierPending ? { courierPending: true } : {}),
+        ...(q.courierNote ? { courierNote: q.courierNote } : {}),
+        quoteToken: tokenFor(r, q.subtotal.amount, prices),
+      }
+    }),
+  )
   return { groups, computedAt: new Date(now).toISOString(), expiresAt: new Date(exp).toISOString() }
 }

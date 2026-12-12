@@ -9,7 +9,7 @@ import type { AdminActor } from "../auth/dal"
 import { issueBrandToken } from "../auth/tokens"
 import { isSampleBrand } from "@/lib/data/sample-ids"
 import { brandListedSql } from "../catalog/sellable"
-import { db, withTx, type Executor } from "../db"
+import { afterCommit, db, withTx, type Executor } from "../db"
 import { brands } from "../db/schema"
 import { courierCityPoints, courierSettings } from "../db/schema/courier"
 import { shippingProfiles } from "../db/schema/shipping"
@@ -18,7 +18,7 @@ import { badRequest, forbidden, HttpError, notFound } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { notify } from "../notify"
-import { invalidateCourierSettings } from "./courier-quote"
+import { invalidateCourierSettings, invalidateStandInPoints } from "./courier-quote"
 import { validatePickupAddress, YARD_CONTACT_EMAIL } from "./courier-settings"
 import { PICKUP_CITY_DEFAULT_ACTION, pickupLinkContacts, pickupLinkUrl } from "./pickup-link"
 import { courierConfig, getCourier } from "./providers"
@@ -261,6 +261,8 @@ export async function saveCityPoint(actor: AdminActor, id: string | null, body: 
     return { row, moved: moved.map((m) => m.brandId) }
   })
   for (const b of out.moved) invalidateCourierSettings(b)
+  // Brands without a verified address of their own are priced from the verified point in their state.
+  invalidateStandInPoints()
   const [n] = await d.select({ n: sql<number>`count(*)::int` }).from(courierSettings).where(and(eq(courierSettings.cityPointId, out.row.id), eq(courierSettings.source, "city_default")))
   log.info(`[yard] couriers: ${actor.name} saved the ${out.row.city} pickup point (${verified ? "verified" : "not verified"}, ${out.moved.length} brands moved)`)
   const notice = unverifiedReason ? (Number(n?.n) ? `${unverifiedReason} Brands on this point keep its last verified address until then.` : unverifiedReason) : null
@@ -276,6 +278,7 @@ export async function deleteCityPoint(actor: AdminActor, id: string, ipHash: str
     if (Number(n?.n)) throw new HttpError(409, "conflict", `${Number(n.n) === 1 ? "1 brand ships" : `${n.n} brands ship`} from the ${p.city} pickup point. Edit its address instead, or wait until they've shared their own spot.`)
     await tx.delete(courierCityPoints).where(eq(courierCityPoints.id, id))
     await writeAudit({ actor: adminAudit(actor), action: CITY_POINT_DELETED_ACTION, target: `${p.city} pickup point`, subjectType: "courier_city_point", subjectId: id, ipHash, meta: { city: p.city } })
+    afterCommit(invalidateStandInPoints)
     return { deleted: true as const }
   })
 }

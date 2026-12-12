@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import type { CourierStandIn } from "./courier-stand-in"
 import type { CourierStatus } from "./providers/courier-types"
 
 /**
@@ -35,6 +36,14 @@ export type CourierChoice = {
    * away is your order"). Never shown as such; absent when the provider gave no coordinates.
    */
   receiver?: { lat: number; lng: number }
+  /**
+   * The price was quoted from a STAND-IN sender, not the brand's own verified pickup address
+   * (courier-stand-in.ts): Yard's verified city point in the brand's state (`city_point`), or no
+   * point, Yard's own courier price by the brand's state (`state`). Booking must never reuse that
+   * quote's request token (its sender is Yard's point, not the brand): it re-quotes from the brand's
+   * own verified address. Absent when the brand's own address, or its city_default point, priced it.
+   */
+  standIn?: CourierStandIn
 }
 
 export type CourierTier = "standard" | "express"
@@ -172,8 +181,9 @@ export const COURIER_ESTIMATED = "Courier price estimated; the courier is confir
  * rate (the provider failed, refused the address or had no door-to-door courier), Yard's own
  * courier price (`live.fallback`, courier-fallback.ts) and its store pickup, with `note` saying the
  * price is estimated. Only a caller with no fallback to give gets store pickup alone and `reason`.
- * A brand that doesn't ship by courier (couriers off, not courier-ready) keeps its own options,
- * unchanged.
+ * A brand that doesn't ship by courier (couriers off, ships from outside the courier area, or a
+ * checkout charging another currency) keeps its own options, unchanged. Every brand shipping from
+ * Nigeria ships by courier, with or without its own verified pickup address (courier-stand-in.ts).
  */
 export function courierDelivery<T extends { service: string; available: boolean }>(manual: T[], live: { options: T[]; atCheckout: boolean; fallback?: T }, hasAddress: boolean): { options: T[]; pending: boolean; reason?: string; note?: string } {
   if (!live.atCheckout || live.options.length) return { options: mergeCourierOptions(manual, live.options), pending: false }

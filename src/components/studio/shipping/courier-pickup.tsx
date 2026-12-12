@@ -207,7 +207,7 @@ export function CourierPickupForm({
             <p className="text-xs text-ink-2">
               {audience === "admin"
                 ? d.available
-                  ? `Where couriers collect for this brand. Once ${d.provider?.label ?? "the courier service"} verifies it, shoppers paying in ${d.currency} see live courier prices at checkout. Saved as Yard; the owner can change it after claiming.`
+                  ? `Where couriers collect for this brand. Shoppers paying in ${d.currency} already get courier prices at checkout; once ${d.provider?.label ?? "the courier service"} verifies this address, they're priced from it and riders collect here. Saved as Yard; the owner can change it after claiming.`
                   : "No courier service is connected on Yard yet. Save the pickup address now and it's checked when one is."
                 : d.available
                   ? `Shoppers paying in ${d.currency} see live courier prices at checkout. You book the pickup from the order; Yard pays the courier, and the shipping the shopper paid never counts toward your earnings.`

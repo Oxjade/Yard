@@ -3,16 +3,17 @@ import { forwardGeocode } from "../geo/forward"
 import { courierAddressLine } from "./address-line"
 import { and, desc, eq, gt, inArray, lt } from "drizzle-orm"
 import type { CurrencyCode } from "@/config/markets"
-import { courierReadiness, type CourierReadiness } from "@/lib/courier-readiness"
+import { courierReadiness, shipsFromCourierArea, shopperPricing, STAND_IN_STATES, type CourierReadiness } from "@/lib/courier-readiness"
 import { convert } from "@/lib/money"
 import { memo, invalidateMemo } from "../cache"
 import { db } from "../db"
 import { catalogProducts } from "../db/schema/catalog"
-import { courierEvents, courierQuotes, courierSettings } from "../db/schema/courier"
+import { courierCityPoints, courierEvents, courierQuotes, courierSettings } from "../db/schema/courier"
 import { newId } from "../ids"
 import { log } from "../log"
 import { COURIER_PROVIDER_PREFIX, COURIER_TIER_LABEL, courierOptionKey, pickCourierTiers, pickupDateFor, quoteCacheKey } from "./courier-core"
 import { COURIER_FALLBACK_COURIER_ID, COURIER_FALLBACK_KEY, COURIER_FALLBACK_NAME, COURIER_FALLBACK_QUOTE_ID, COURIER_FALLBACK_SERVICE_CODE, fallbackAmounts, fallbackCourierQuote } from "./courier-fallback"
+import { brandCity, brandState, standInPointFor, type CourierStandIn, type StandInPoint } from "./courier-stand-in"
 import type { BrandShipping } from "./profile"
 import { courierConfig, getCourier } from "./providers"
 import type { CourierConfig } from "./providers/courier-config"
@@ -20,15 +21,18 @@ import { CourierError, type CourierAddress, type CourierProvider, type CourierRa
 import type { QuoteOption } from "./providers/types"
 
 /**
- * Live courier rates for one brand group (docs/SHIPPING.md). Offered only when a courier
- * aggregator is connected, the brand has a verified pickup address, it ships from a country the
- * provider serves, the checkout charges in the provider's currency (NGN) and the shopper's full
- * address is known. Anything going wrong (the provider down or slow, the address refused, no
- * door-to-door courier) leaves no live options, and Yard's own courier price for the address is
- * offered instead (`fallback`, courier-fallback.ts); the brand's fixed parcel rates never are.
- * Before the address, a courier brand ships by courier whatever the shopper's currency, with a
- * "from" price for product pages (`from`, YARD_COURIER_FROM). Prices are held for
- * YARD_COURIER_QUOTE_MINUTES (courier_quotes), so the price shown is the price charged.
+ * Live courier rates for one brand group (docs/SHIPPING.md). Every brand shipping from a country the
+ * provider serves (Nigeria) ships by courier once a courier aggregator is connected: from its own
+ * verified pickup address or Yard's city point when it has one, else from a stand-in sender
+ * (courier-stand-in.ts: Yard's verified point in its state, else Yard's own courier price by state),
+ * with nothing for the brand to do first. Live rates need the checkout to charge in the provider's
+ * currency (NGN) and the shopper's full address. Anything going wrong (the provider down or slow,
+ * the address refused, no door-to-door courier, past the request's time budget) leaves no live
+ * options, and Yard's own courier price for the address is offered instead (`fallback`,
+ * courier-fallback.ts); the brand's fixed parcel rates never are. Before the address, a courier
+ * brand ships by courier whatever the shopper's currency, with a "from" price for product pages
+ * (`from`, YARD_COURIER_FROM). Prices are held for YARD_COURIER_QUOTE_MINUTES (courier_quotes), so
+ * the price shown is the price charged.
  */
 
 /** `lat`/`lng`: the shopper's device location, when they filled the address from it ("Use my current location"). */
@@ -48,14 +52,23 @@ export function courierSettingsFor(brandId: string): Promise<SettingsRow | null>
   })
 }
 
-/** Why this brand's shoppers get no courier rates (null when they can, given an address). One rule: src/lib/courier-readiness.ts. */
-export function courierBlocker(s: Pick<BrandShipping, "profile">, settings: SettingsRow | null, provider: CourierProvider | null): string | null {
+/**
+ * What stands between this brand and a rider collecting from its own spot (null when nothing does).
+ * One rule: src/lib/courier-readiness.ts. A brand shipping from outside the courier area reads as
+ * outside the area even before it has an address (no address fixes that).
+ */
+export function courierBlocker(s: { profile: { originCountry: string | null } }, settings: SettingsRow | null, provider: CourierProvider | null): string | null {
   const cfg = courierConfig()
   const state = courierReadiness({ provider: provider?.id ?? null, originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settings })
-  return courierBlockerText(state, provider?.label ?? "", cfg.originCountries)
+  const area = shipsFromCourierArea({ originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settingsCountry: settings?.country })
+  return courierBlockerText(STAND_IN_STATES.includes(state) && !area ? "outside_area" : state, provider?.label ?? "", cfg.originCountries)
 }
 
-/** The sentence Studio shows for a readiness state (null when ready). */
+/**
+ * The sentence Studio shows for a readiness state (null when ready). Without a verified address of
+ * its own a brand's shoppers already get courier prices (courier-stand-in.ts); the address is for
+ * the rider.
+ */
 export function courierBlockerText(state: CourierReadiness, providerLabel: string, originCountries: readonly string[]): string | null {
   switch (state) {
     case "ready":
@@ -65,11 +78,10 @@ export function courierBlockerText(state: CourierReadiness, providerLabel: strin
     case "couriers_off":
       return "No courier service is connected on Yard yet."
     case "no_profile":
-      return "Set up your shipping profile first."
     case "no_pickup":
-      return "Add your pickup address so couriers can collect."
+      return "Shoppers already get courier prices. Add your pickup address so a rider knows where to collect."
     case "unverified":
-      return `Your pickup address isn't verified with ${providerLabel} yet. Save it again to verify it.`
+      return `Shoppers already get courier prices. Your pickup address isn't verified with ${providerLabel} yet: save it again so a rider knows where to collect.`
     case "outside_area":
       return `${providerLabel} collects in ${originCountries.join(", ")} only.`
   }
@@ -79,6 +91,8 @@ export function courierBlockerText(state: CourierReadiness, providerLabel: strin
 
 type ReceiverHit = { code: string; lat: number | null; lng: number | null }
 const receiverCodes = new Map<string, ReceiverHit & { at: number }>()
+/** Validations in flight: a bag of several brands quoted at once validates the shopper's address once. */
+const receiverPending = new Map<string, Promise<ReceiverHit>>()
 const RECEIVER_TTL = 24 * 3600_000
 
 export const oneLineAddress = (a: { line1: string; city: string; region?: string | null; postcode?: string | null }) => [a.line1, a.city, a.region, a.postcode].map((x) => x?.trim()).filter(Boolean).join(", ")
@@ -90,13 +104,22 @@ async function receiverCode(p: CourierProvider, a: CourierAddress, fresh = false
   const key = quoteCacheKey([p.id, a.name.toLowerCase(), a.email.toLowerCase(), a.phone.replace(/\D/g, ""), a.address.toLowerCase().replace(/\s+/g, " "), at])
   const hit = receiverCodes.get(key)
   if (hit && !fresh && Date.now() - hit.at < RECEIVER_TTL) return hit
-  const v = await p.validateAddress(a)
-  if (receiverCodes.size > 5000) receiverCodes.clear()
-  // Where the provider geocoded it, else where the shopper's device said they are.
-  const geo = v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : { lat: null, lng: null }
-  const next = { code: v.code, ...geo, at: Date.now() }
-  receiverCodes.set(key, next)
-  return next
+  const pending = fresh ? undefined : receiverPending.get(key)
+  if (pending) return pending
+  const run = (async () => {
+    const v = await p.validateAddress(a)
+    if (receiverCodes.size > 5000) receiverCodes.clear()
+    // Where the provider geocoded it, else where the shopper's device said they are.
+    const geo = v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : { lat: null, lng: null }
+    const next = { code: v.code, ...geo, at: Date.now() }
+    receiverCodes.set(key, next)
+    return next
+  })()
+  receiverPending.set(key, run)
+  // A refused or failed validation isn't remembered: the next price check asks again.
+  return run.finally(() => {
+    if (receiverPending.get(key) === run) receiverPending.delete(key)
+  })
 }
 
 /* ---------- Parcels ---------- */
@@ -104,7 +127,7 @@ async function receiverCode(p: CourierProvider, a: CourierAddress, fresh = false
 export type ParcelLine = { productId: string; qty: number; unitMinor: number; currency: string }
 
 /** The parcel: each product's own packed weight when it has one, else the brand's default weight per piece; the brand's box size. */
-export async function parcelFor(settings: SettingsRow, lines: ParcelLine[], providerCurrency: CurrencyCode): Promise<Parcel> {
+export async function parcelFor(settings: ParcelSettings, lines: ParcelLine[], providerCurrency: CurrencyCode): Promise<Parcel> {
   const ids = [...new Set(lines.map((l) => l.productId))]
   const d = await db()
   const rows = ids.length ? await d.select({ id: catalogProducts.id, title: catalogProducts.title, weight: catalogProducts.weightGrams }).from(catalogProducts).where(inArray(catalogProducts.id, ids)) : []
@@ -160,13 +183,16 @@ export type CourierQuoteResult = {
 
 type StoredQuote = typeof courierQuotes.$inferSelect
 type PickupPlace = Pick<SettingsRow, "state" | "city">
+/** What a quote reads from the brand's courier settings besides the sender: the parcel used when a product has no weight, and the box. */
+export type ParcelSettings = Pick<SettingsRow, "parcelWeightGrams" | "parcelLengthCm" | "parcelWidthCm" | "parcelHeightCm">
 
 /**
  * Yard's own courier price for an address (YARD_COURIER_FALLBACK_SAME_STATE / _OTHER_STATE by the
  * pickup's and the shopper's states), as one Standard courier option. Its courier choice is marked
- * as the fallback (quote "fallback", courier "auto"), so booking re-quotes and books a courier then.
+ * as the fallback (quote "fallback", courier "auto"), so booking re-quotes and books a courier then;
+ * for a brand priced from a stand-in sender, also with `standIn`.
  */
-export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "handlingMinor" | "fallbackSameStateMinor" | "fallbackOtherStateMinor" | "quoteTtlMs">, pickup: PickupPlace, a: Pick<ShopperAddress, "city" | "region" | "lat" | "lng">, now: number): QuoteOption {
+export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfig, "currency" | "handlingMinor" | "fallbackSameStateMinor" | "fallbackOtherStateMinor" | "quoteTtlMs">, pickup: PickupPlace, a: Pick<ShopperAddress, "city" | "region" | "lat" | "lng">, now: number, standIn: CourierStandIn | null = null): QuoteOption {
   const fb = fallbackCourierQuote({ state: pickup.state, city: pickup.city }, { state: a.region, city: a.city }, cfg)
   const split = fallbackAmounts(fb.priceMinor, cfg.handlingMinor)
   return {
@@ -194,6 +220,7 @@ export function fallbackCourierOption(providerId: string, cfg: Pick<CourierConfi
       currency: cfg.currency,
       tier: "standard",
       receiver: a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null,
+      ...(standIn ? { standIn } : {}),
     },
   }
 }
@@ -204,28 +231,106 @@ export function fromCourierOption(providerId: string, cfg: Pick<CourierConfig, "
   return { methodId: "courier:from", key: "standard", service: "standard", label: "Courier delivery", available: true, price: { amount: cfg.fromMinor, currency: cfg.currency }, free: false, transit, providerId: `${COURIER_PROVIDER_PREFIX}${providerId}`, guaranteed: false as const, priceFrom: true }
 }
 
+/* ---------- Who the courier is quoted from ---------- */
+
+/** Studio's parcel defaults (city-points.ts uses the same): for a brand with no courier settings yet. */
+const DEFAULT_PARCEL: ParcelSettings = { parcelWeightGrams: 500, parcelLengthCm: 30, parcelWidthCm: 25, parcelHeightCm: 10 }
+
+const STAND_IN_POINTS_TTL = 60_000
+
+/** Drops the verified-points memo (a city point was saved or removed). Other server instances catch up within a minute. */
+export function invalidateStandInPoints() {
+  invalidateMemo("courier:stand-in-points:")
+}
+
+/** Yard's city pickup points the connected provider has verified (memoised a minute: a hot read, rarely changed). */
+function verifiedCityPoints(providerId: string): Promise<StandInPoint[]> {
+  return memo(`courier:stand-in-points:${providerId}`, STAND_IN_POINTS_TTL, async () => {
+    const d = await db()
+    const rows = await d.select().from(courierCityPoints).orderBy(courierCityPoints.city)
+    return rows
+      .filter((p) => p.provider === providerId && !!p.providerAddressCode && !!p.verifiedAt)
+      .map((p) => ({ id: p.id, city: p.city, citySlug: p.citySlug, state: p.state, country: p.country, providerAddressCode: p.providerAddressCode! }))
+  })
+}
+
+/**
+ * Where a brand's courier prices are quoted from:
+ *  - its own verified pickup address, or Yard's city point it was put on (readiness ready /
+ *    city_default): `code` is that address code, no `standIn`;
+ *  - a brand shipping from Nigeria with no verified address of its own (no_profile, no_pickup,
+ *    unverified): a STAND-IN (courier-stand-in.ts), Yard's verified point in the brand's state, else
+ *    no code at all (Yard's own courier price by the brand's state). Never written to the brand's
+ *    courier settings;
+ *  - null: the brand doesn't ship by courier (couriers off, or it ships from outside the area).
+ * `place` is the state and city Yard's own price and the product page's days are read from.
+ */
+export type QuoteSender = { code: string | null; place: PickupPlace; parcel: ParcelSettings; standIn: CourierStandIn | null }
+
+export async function quoteSenderFor(s: Pick<BrandShipping, "brand" | "profile">, settings: SettingsRow | null, provider: CourierProvider, cfg: Pick<CourierConfig, "originCountries">): Promise<QuoteSender | null> {
+  const readiness = courierReadiness({ provider: provider.id, originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settings })
+  const pricing = shopperPricing(readiness, shipsFromCourierArea({ originCountries: cfg.originCountries, originCountry: s.profile.originCountry, settingsCountry: settings?.country }))
+  if (pricing === "own_rates") return null
+  if (pricing === "live" && settings?.providerAddressCode) return { code: settings.providerAddressCode, place: { state: settings.state, city: settings.city }, parcel: settings, standIn: null }
+  const places = { settings: settings ? { state: settings.state, city: settings.city } : null, originCity: s.profile.originCity, city: s.brand.city, citySlug: s.brand.citySlug }
+  const city = brandCity(places)
+  const parcel = settings ?? DEFAULT_PARCEL
+  let match: ReturnType<typeof standInPointFor<StandInPoint>> = null
+  try {
+    match = standInPointFor(places, await verifiedCityPoints(provider.id))
+  } catch (e) {
+    // The points couldn't be read: Yard's own price by state, never an error for the shopper.
+    log.warn(`[yard] couriers: couldn't read the city pickup points for ${s.brand.id}, pricing by state: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  if (match) return { code: match.point.providerAddressCode, place: { state: match.state, city }, parcel, standIn: { kind: "city_point", cityPointId: match.point.id, state: match.state } }
+  const state = brandState(places)
+  return { code: null, place: { state: state ?? "", city }, parcel, standIn: { kind: "state", state } }
+}
+
+/** A provider call that has used up the request's time budget: Yard's own price instead (the call carries on, and stores its quote for the next check). */
+async function beforeDeadline<T>(work: Promise<T>, deadline: number | undefined): Promise<T> {
+  if (deadline === undefined) return work
+  const left = deadline - Date.now()
+  work.catch(() => undefined)
+  if (left <= 0) throw new CourierError("No time left in this request's courier budget", "unavailable")
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CourierError(`The courier didn't answer within ${Math.round(left)} ms`, "unavailable")), left)
+    timer.unref?.()
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * The courier options for a brand group: [] when couriers don't apply; `atCheckout` says the brand
  * ships with a courier. Without an address (the cart, a product page) there are no options yet and
  * `from` carries the "from" price; with one, the live Standard/Express picks, and `fallback`.
+ * `deadline` (epoch ms): past it, the provider isn't waited for and Yard's own price is offered.
  */
-export async function courierOptionsFor(input: { s: BrandShipping; lines: ParcelLine[]; address: ShopperAddress | null | undefined; city?: string | null; currency: CurrencyCode; now: number; fallbackTransit: [number, number] }): Promise<CourierQuoteResult> {
+export async function courierOptionsFor(input: { s: BrandShipping; lines: ParcelLine[]; address: ShopperAddress | null | undefined; city?: string | null; currency: CurrencyCode; now: number; fallbackTransit: [number, number]; deadline?: number }): Promise<CourierQuoteResult> {
   const provider = getCourier()
   if (!provider) return { options: [], atCheckout: false }
   const cfg = courierConfig()
   const settings = await courierSettingsFor(input.s.brand.id)
-  if (courierBlocker(input.s, settings, provider) || !settings) return { options: [], atCheckout: false }
+  const sender = await quoteSenderFor(input.s, settings, provider, cfg)
+  if (!sender) return { options: [], atCheckout: false }
   const a = input.address
   // Before the address a courier brand is a courier brand in every currency: the bag says "at
   // checkout" and a product page shows the "from" price, converted. Never the brand's own rates.
-  if (!a) return { options: [], atCheckout: true, from: fromCourierOption(provider.id, cfg, settings, input.city) }
+  if (!a) return { options: [], atCheckout: true, from: fromCourierOption(provider.id, cfg, sender.place, input.city) }
   // A courier price is charged only in the provider's currency: the order's courier money must be
   // NGN for the ledger and the courier wallet (orders/checkout.ts getOrderForMoney). A checkout
   // charging another currency keeps the brand's own rates, as before.
   if (input.currency !== cfg.currency) return { options: [], atCheckout: false }
-  const fallback = fallbackCourierOption(provider.id, cfg, settings, a, input.now)
+  const fallback = fallbackCourierOption(provider.id, cfg, sender.place, a, input.now, sender.standIn)
+  // No verified point in the brand's state: Yard's own price by state, and no provider call.
+  if (!sender.code) return { options: [], atCheckout: true, fallback }
   try {
-    const q = await quoteFor(provider, settings, input.s, input.lines, a, input.now)
+    const q = await beforeDeadline(quoteFor(provider, sender.parcel, input.s, input.lines, a, input.now, { senderCode: sender.code }), input.deadline)
     const rates = (q.options as CourierRate[]).filter((r) => r.currency === cfg.currency)
     const expiresAt = q.expiresAt.toISOString()
     // Yard picks the courier (docs/SHIPPING.md): at most Standard (the cheapest rate) and Express
@@ -255,7 +360,7 @@ export async function courierOptionsFor(input: { s: BrandShipping; lines: Parcel
         transit: r.transitDays ?? input.fallbackTransit,
         providerId: `${COURIER_PROVIDER_PREFIX}${provider.id}`,
         guaranteed: false as const,
-        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, handlingMinor: handling, currency: cfg.currency, tier, receiver },
+        courier: { provider: provider.id, quoteId: q.id, courierId: r.courierId, serviceCode: r.serviceCode, name: r.courierName, image: r.courierImage, eta: r.deliveryEta, expiresAt, amountMinor: r.amountMinor, handlingMinor: handling, currency: cfg.currency, tier, receiver, ...(sender.standIn ? { standIn: sender.standIn } : {}) },
       })),
     }
   } catch (e) {
@@ -279,15 +384,21 @@ export async function mappedReceiver(a: ShopperAddress): Promise<CourierAddress>
   return found?.precise ? receiverOf({ ...a, lat: found.lat, lng: found.lng }) : receiverOf(a)
 }
 
-/** A fresh stored quote for the same request, else a new one from the provider (stored). */
-export async function quoteFor(provider: CourierProvider, settings: SettingsRow, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean } = {}): Promise<StoredQuote> {
+/**
+ * A fresh stored quote for the same request, else a new one from the provider (stored). The sender
+ * is the brand's saved pickup address code, or `opts.senderCode` (a stand-in sender, courier-stand-in.ts:
+ * Yard's verified point in the brand's state; it only prices, and is part of the stored quote's key).
+ */
+export async function quoteFor(provider: CourierProvider, settings: ParcelSettings & { providerAddressCode?: string | null }, s: Pick<BrandShipping, "brand" | "profile">, lines: ParcelLine[], a: ShopperAddress, now: number, opts: { reuse?: boolean; senderCode?: string } = {}): Promise<StoredQuote> {
   const cfg = courierConfig()
+  const senderCode = opts.senderCode ?? settings.providerAddressCode
+  if (!senderCode) throw new CourierError("No pickup address code to quote from", "not_configured")
   const to = await mappedReceiver(a)
   let hit = await receiverCode(provider, to)
   let receiver = hit.code
   const parcel = await parcelFor(settings, lines, cfg.currency)
   const pickupDate = pickupDateFor(now, s.profile.timeZone, s.profile.handlingMin)
-  const keyFor = (r: string) => quoteCacheKey([provider.id, s.brand.id, settings.providerAddressCode, r, pickupDate, parcel])
+  const keyFor = (r: string) => quoteCacheKey([provider.id, s.brand.id, senderCode, r, pickupDate, parcel])
   const cacheKey = keyFor(receiver)
   const d = await db()
   if (opts.reuse !== false) {
@@ -301,7 +412,7 @@ export async function quoteFor(provider: CourierProvider, settings: SettingsRow,
   }
   let q: Awaited<ReturnType<CourierProvider["quote"]>>
   try {
-    q = await provider.quote({ senderCode: settings.providerAddressCode!, receiverCode: receiver, pickupDate, parcel })
+    q = await provider.quote({ senderCode, receiverCode: receiver, pickupDate, parcel })
   } catch (e) {
     // A refused rates call with a cached receiver code: validate the address again once (the code
     // may no longer be on the account) before giving up.
@@ -310,7 +421,7 @@ export async function quoteFor(provider: CourierProvider, settings: SettingsRow,
     if (again.code === receiver) throw e
     hit = again
     receiver = again.code
-    q = await provider.quote({ senderCode: settings.providerAddressCode!, receiverCode: receiver, pickupDate, parcel })
+    q = await provider.quote({ senderCode, receiverCode: receiver, pickupDate, parcel })
   }
   const [row] = await d
     .insert(courierQuotes)

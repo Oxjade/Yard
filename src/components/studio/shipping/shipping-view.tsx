@@ -443,7 +443,7 @@ function ShippingForm({ data, onSaved }: { data: StudioShippingDto; onSaved: (d:
             <li className="flex items-start gap-3">
               <TruckIcon className="mt-0.5 size-4 shrink-0 text-violet" aria-hidden />
               <span>
-                <span className="text-ink">Your rates — active.</span> <span className="text-ink-2">Prices and transit times come from the zones above. Never guaranteed: shoppers always see estimates. When a courier prices an order (below), checkout offers the courier instead, and falls back to these whenever the courier can&apos;t answer.</span>
+                <span className="text-ink">Your rates.</span> <span className="text-ink-2">Prices and transit times come from the zones above. Never guaranteed: shoppers always see estimates. With a courier service connected, parcels sent from Nigeria to shoppers paying in naira are priced by the courier (below), not by these rates, even before your pickup address is in.</span>
               </span>
             </li>
           </ul>

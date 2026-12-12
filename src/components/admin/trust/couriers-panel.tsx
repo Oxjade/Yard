@@ -171,7 +171,7 @@ export function CouriersPanel() {
               ))}
             </ul>
           ) : (
-            <p className="text-[12px] text-ink-3">None. When the courier service can&apos;t price, book or track, checkout falls back to the brand&apos;s own rates and it shows here.</p>
+            <p className="text-[12px] text-ink-3">None. When the courier service can&apos;t price, book or track, it shows here; checkout then offers Yard&apos;s own courier price.</p>
           )}
         </div>
       </div>

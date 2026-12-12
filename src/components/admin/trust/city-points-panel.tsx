@@ -403,7 +403,7 @@ function RemovePoint({ point, onDeleted }: { point: CityPointDto; onDeleted: () 
           <p id={`${id}-title`} className="text-[13px] text-ink">
             Remove the {point.city} pickup point?
           </p>
-          <p className="text-[11.5px] text-ink-3">No brand ships from it. Brands in {point.city} without an address keep their own delivery prices until they add one.</p>
+          <p className="text-[11.5px] text-ink-3">No brand ships from it. Brands in its state without a verified address are then priced from another verified point in the state, or Yard&apos;s own courier price.</p>
           <ActionErrorNote error={failure} onReload={() => window.location.reload()} />
           <div className="flex flex-wrap items-center justify-end gap-2 [&>*]:flex-1 sm:[&>*]:flex-none">
             <Button type="button" size="sm" variant="secondary" className="h-10 sm:h-8" disabled={busy} onClick={() => setConfirming(false)}>

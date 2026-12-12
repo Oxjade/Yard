@@ -1,6 +1,7 @@
 import "server-only"
 import type { CountryCode, CurrencyCode } from "@/config/markets"
 import type { shippingMethods, shippingProfiles, shippingRates, shippingZones } from "../../db/schema"
+import type { CourierStandIn } from "../courier-stand-in"
 
 /**
  * The shipping provider abstraction (§6.5). Every rate and transit time a shopper sees comes
@@ -69,6 +70,8 @@ export type QuoteOption = {
     tier: "standard" | "express"
     /** Where the provider geocoded the shopper's address (kept on the order for the distance notice), when it said. */
     receiver: { lat: number; lng: number } | null
+    /** Quoted from a stand-in sender, not the brand's own verified address (CourierChoice.standIn, courier-stand-in.ts). */
+    standIn?: CourierStandIn
   }
 }
 

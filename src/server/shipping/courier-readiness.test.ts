@@ -117,7 +117,7 @@ if (!CHILD) {
     it("lists public brands only, each by the checkout rule", () => {
       assert.deepEqual(r.before, { b_rd_ready: "ready", b_rd_found: "no_pickup", b_rd_owned: "unverified", b_rd_noprof: "no_profile" })
       assert.equal(r.unlistedShown, false, "a founding brand that hasn't launched isn't public")
-      assert.equal(r.studioBlocker, "Add your pickup address so couriers can collect.", "Studio's sentence is unchanged")
+      assert.equal(r.studioBlocker, "Shoppers already get courier prices. Add your pickup address so a rider knows where to collect.", "Studio's sentence: its shoppers are priced from a stand-in meanwhile")
     })
 
     it("Yard saves a founding brand's pickup through Studio's save: verified with the provider, coordinates kept, audited as Yard", () => {

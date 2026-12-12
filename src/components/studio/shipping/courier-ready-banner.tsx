@@ -14,12 +14,14 @@ import type { CourierReadiness } from "@/lib/courier-readiness"
 import { cn } from "@/lib/utils"
 
 /**
- * Studio Overview and Shipping: "Add your pickup address so shoppers get live courier prices at
- * checkout." while couriers are on and the brand isn't courier-ready (lib/courier-readiness.ts, the
- * rule checkout uses). On Yard's city pickup point (live prices on, riders collect at Yard's point)
- * it asks softly for the brand's exact spot instead. Shown to members who can change shipping settings; it reads the same request
- * as Shipping's courier pickup form (one GET per brand). Dismissed for this browser session only, and
- * gone for good once the address is verified.
+ * Studio Overview and Shipping: "Shoppers already get courier prices. Add your pickup address so a
+ * rider knows where to collect." while couriers are on and a brand shipping from the courier area
+ * has no verified pickup address of its own (lib/courier-readiness.ts, the rule checkout uses: its
+ * shoppers are priced from a stand-in, docs/SHIPPING.md › Brands without a verified pickup
+ * address). On Yard's city pickup point (riders collect at Yard's point) it asks softly for the
+ * brand's exact spot instead. Shown to members who can change shipping settings; it reads the same
+ * request as Shipping's courier pickup form (one GET per brand). Dismissed for this browser session
+ * only, and gone for good once the address is verified.
  */
 
 const FIXABLE = new Set<CourierReadiness>(["no_pickup", "unverified", "no_profile"])
@@ -43,9 +45,11 @@ export function CourierReadyBanner({ className }: { className?: string }) {
   const d = q.data
   // Yard's city pickup point: live prices are on, but riders collect at Yard's point, so a softer ask.
   const onPoint = !!d?.available && d.readiness === "city_default" && !!d.settings?.cityPoint
-  // Only states a pickup address fixes (no pickup, not verified, no shipping settings): never "ready",
-  // "couriers off" or "ships from outside the provider's area".
-  if (!brandId || !d || !d.available || !d.readiness || (!onPoint && (!d.blocker || !FIXABLE.has(d.readiness)))) return null
+  // Only states a pickup address fixes (no pickup, not verified, no shipping settings) for a brand
+  // whose shoppers are priced from a stand-in: never "ready", "couriers off" or a brand shipping
+  // from outside the provider's area (no address fixes that, and its shoppers get its own rates).
+  const fixable = !!d?.readiness && FIXABLE.has(d.readiness) && (d.pricing ?? "stand_in") === "stand_in"
+  if (!brandId || !d || !d.available || !d.readiness || (!onPoint && (!d.blocker || !fixable))) return null
   if (dismissed[brandId] ?? (typeof window !== "undefined" && readDismissed(brandId))) return null
   const dismiss = () => {
     try {
@@ -81,8 +85,8 @@ export function CourierReadyBanner({ className }: { className?: string }) {
         <TruckIcon className="size-5" aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium text-ink">Add your pickup address so shoppers get live courier prices at checkout.</span>
-        <span className="mt-0.5 block text-xs text-ink-2">{d.readiness === "no_pickup" ? "" : `${d.blocker} `}Until then, checkout shows your own delivery prices.</span>
+        <span className="block text-sm font-medium text-ink">{d.blocker}</span>
+        <span className="mt-0.5 block text-xs text-ink-2">Prices are worked out from your area for now. A rider is booked from your own address, so add it before your first order ships.</span>
       </span>
       <Button asChild variant="secondary" size="sm" className="h-9 shrink-0 rounded-full px-4">
         <Link href={COURIER_PICKUP_PATH}>Add pickup address</Link>

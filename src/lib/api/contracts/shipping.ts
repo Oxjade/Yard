@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { isoDate } from "./common"
 import { bothOrNeither, latitude, longitude, optionalCoords } from "./geo"
-import type { CourierReadiness } from "../../courier-readiness"
+import type { CourierReadiness, ShopperPricing } from "../../courier-readiness"
 import type { CityDefaultSkip, PickupSource } from "../../city-points"
 import { COMPLAINT_KINDS, COMPLAINT_STATUSES, ESTIMATE_BASES, SHIPMENT_SOURCES, SHIPMENT_STATUSES, SHIPPING_SERVICES, ZONE_KINDS } from "./enums"
 
@@ -519,10 +519,19 @@ export type CourierSettingsDto = {
         cityPoint: { id: string; city: string; address: string } | null
       })
     | null
-  /** Why shoppers don't see courier rates for this brand yet, when they don't. */
+  /**
+   * What stands between this brand and a rider collecting from its own spot, when something does.
+   * Its shoppers may already get courier prices (`pricing`).
+   */
   blocker: string | null
-  /** The same, as a state (lib/courier-readiness.ts): "ready" when shoppers get live courier prices. */
+  /** The same, as a state (lib/courier-readiness.ts): "ready" when shoppers get live courier prices from the brand's own verified address. */
   readiness?: CourierReadiness
+  /**
+   * How checkout prices this brand's shoppers (lib/courier-readiness.ts shopperPricing): "live" from
+   * its verified address or Yard's city point, "stand_in" from Yard's point in its state or Yard's
+   * own courier price (no verified address of its own yet), "own_rates" its own Standard/Express.
+   */
+  pricing?: ShopperPricing
   /** After a save: something the brand should know (the address was saved but couldn't be verified yet). */
   notice?: string | null
 }

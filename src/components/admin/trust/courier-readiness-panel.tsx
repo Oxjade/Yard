@@ -189,7 +189,7 @@ export function CourierReadinessPanel() {
       title="Courier readiness"
       description={
         d?.provider
-          ? `Brands whose pickup address ${d.provider.label} has verified get live courier prices at checkout. The rest charge their own Standard and Express prices.`
+          ? `Brands whose pickup address ${d.provider.label} has verified get live courier prices from it at checkout. Nigerian brands without one still get courier prices, from Yard's verified point in their state or Yard's own courier price; brands shipping from outside the area charge their own Standard and Express prices.`
           : "No courier service is connected, so every brand charges its own Standard and Express prices."
       }
       className="scroll-mt-24"

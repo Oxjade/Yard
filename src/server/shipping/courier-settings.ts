@@ -1,7 +1,7 @@
 import "server-only"
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm"
 import type { CourierSettingsBody, CourierSettingsDto } from "@/lib/api/contracts/shipping"
-import { courierReadiness } from "@/lib/courier-readiness"
+import { courierReadiness, shipsFromCourierArea, shopperPricing } from "@/lib/courier-readiness"
 import type { BrandActor } from "../auth/dal"
 import { writeAudit } from "../audit"
 import { db } from "../db"
@@ -85,7 +85,8 @@ export type PickupSaver = { userId: string | null; audit: Parameters<typeof writ
 /**
  * Saves the pickup address and parcel. With a provider connected the address is validated there
  * first: a refusal is shown on the address field and nothing is saved; the provider being down
- * saves it unverified (shoppers keep the brand's own rates until it's verified).
+ * saves it unverified (shoppers keep getting courier prices from a stand-in sender until it's
+ * verified, courier-stand-in.ts).
  */
 export async function saveCourierSettings(actor: BrandActor, body: CourierSettingsBody, ipHash: string | null): Promise<CourierSettingsDto> {
   const { notice } = await savePickupFor({ id: actor.brandId, name: actor.brand.name }, body, ipHash, {
@@ -103,8 +104,19 @@ export async function courierSettingsDtoFor(brandId: string): Promise<CourierSet
   const row = await read(brandId)
   const s = await loadBrandShipping(brandId)
   const p = getCourier()
-  const readiness = courierReadiness({ provider: p?.id ?? null, originCountries: courierConfig().originCountries, originCountry: s?.profile.originCountry ?? null, settings: row })
-  return { ...toDto(row, s ? courierBlocker(s, row, p) : "Set up your shipping profile first.", await cityPointOf(row)), readiness }
+  const cfg = courierConfig()
+  const readiness = courierReadiness({ provider: p?.id ?? null, originCountries: cfg.originCountries, originCountry: s?.profile.originCountry ?? null, settings: row })
+  // No shipping settings yet: checkout gives a listed brand the starter ones (from its own country,
+  // shipping/quote.ts) on its first price check, so it's read as shipping from there.
+  const origin = s?.profile.originCountry ?? (await brandCountry(brandId))
+  const pricing = shopperPricing(readiness, shipsFromCourierArea({ originCountries: cfg.originCountries, originCountry: origin, settingsCountry: row?.country }))
+  return { ...toDto(row, courierBlocker({ profile: { originCountry: origin } }, row, p), await cityPointOf(row)), readiness, pricing }
+}
+
+async function brandCountry(brandId: string): Promise<string | null> {
+  const d = await db()
+  const [b] = await d.select({ country: brands.country }).from(brands).where(eq(brands.id, brandId)).limit(1)
+  return b?.country ?? null
 }
 
 /**

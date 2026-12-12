@@ -182,7 +182,7 @@ export type GroupQuote = {
 const shippingOptionOf = (o: QuoteOptionDto): ShippingOption => ({ service: o.service, label: o.label, available: o.available, reason: o.reason, priceMinor: o.price.amount, currency: o.price.currency, free: !!o.free, estimate: o.estimate, key: o.key ?? o.service, transit: o.transit })
 
 /** What the order keeps about a courier option (never the provider's request token). */
-const choiceOf = (c: NonNullable<QuoteOption["courier"]>): CourierChoice => ({ provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta, tier: c.tier, ...(c.receiver ? { receiver: c.receiver } : {}) })
+const choiceOf = (c: NonNullable<QuoteOption["courier"]>): CourierChoice => ({ provider: c.provider, quoteId: c.quoteId, courierId: c.courierId, serviceCode: c.serviceCode, name: c.name, amountMinor: c.amountMinor, ...(c.handlingMinor ? { handlingMinor: c.handlingMinor } : {}), currency: c.currency, eta: c.eta, tier: c.tier, ...(c.receiver ? { receiver: c.receiver } : {}), ...(c.standIn ? { standIn: c.standIn } : {}) })
 
 /** Quotes one brand group to a destination, prices in `currency`. A brand without shipping set up comes back unavailable. */
 export async function quoteGroup(group: BrandGroup, to: CountryCode, city: string | null | undefined, currency: CurrencyCode, now = Date.now(), address?: ShopperAddress | null): Promise<GroupQuote> {
