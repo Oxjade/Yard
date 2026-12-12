@@ -71,6 +71,18 @@ class PayBarStateTest {
         assertTrue(PayBarState.CONTACT_MISSING_MESSAGE.length <= 44)
     }
 
+    @Test fun deliveryNotPricedYetNamesAnIncompleteAddress() {
+        // A new shopper, nothing filled in yet: prices wait for the address, so say so.
+        assertEquals(
+            PayBarState.Locked(PayBarState.ADDRESS_MISSING_MESSAGE, canReveal = true),
+            state(block = CheckoutShippingBlock.NotReady, total = null, missing = setOf("line1", "city", "phone")),
+        )
+        assertEquals(CheckoutShippingBlock.CourierNeedsAddress("Acme Studio").lockLabel, PayBarState.ADDRESS_MISSING_MESSAGE)
+        // The address is complete (only contact missing): contact doesn't price delivery.
+        assertEquals("Delivery isn't priced yet", state(block = CheckoutShippingBlock.NotReady, total = null, missing = setOf("phone")).title)
+        assertEquals("Delivery isn't priced yet", state(block = CheckoutShippingBlock.NotReady, total = null).title)
+    }
+
     @Test fun optionsStillLoading() {
         assertEquals(PayBarState.Locked("Getting delivery prices…", canReveal = true), state(optionsReady = false))
     }

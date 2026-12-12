@@ -53,6 +53,7 @@ sealed interface PayBarState {
         const val OPTIONS_LOADING_MESSAGE = "Getting delivery prices…"
         const val TOTAL_MISSING_MESSAGE = "Delivery isn't priced yet"
         const val CONTACT_MISSING_MESSAGE = "Add your name and phone to see the total"
+        const val ADDRESS_MISSING_MESSAGE = "Add your delivery address to see the total"
 
         /** The address fields of [CheckoutModel.localErrors] (the rest, name and phone, are Contact). */
         val ADDRESS_FIELDS: Set<String> = setOf("line1", "city", "region", "postcode")
@@ -85,15 +86,23 @@ sealed interface PayBarState {
         }
 
         /**
-         * The locked label for a shipping block: its `lockLabel`, except while the courier waits for
-         * the delivery details, where it says which part is missing (the address, else name and phone).
+         * The locked label for a shipping block: its `lockLabel`, except where the price waits for
+         * the shopper's details, where it says which part is missing: the courier waits for the
+         * address, else name and phone; delivery prices not ready yet (NotReady) wait for the address.
          */
         fun lockMessage(block: CheckoutShippingBlock, missingFields: Set<String>): String {
-            if (block !is CheckoutShippingBlock.CourierNeedsAddress) return block.lockLabel
-            if (missingFields.any { it in ADDRESS_FIELDS }) return block.lockLabel
-            if (missingFields.isNotEmpty()) return CONTACT_MISSING_MESSAGE
-            // Contact and address pass, the courier just hasn't been asked yet.
-            return TOTAL_MISSING_MESSAGE
+            val addressMissing = missingFields.any { it in ADDRESS_FIELDS }
+            return when (block) {
+                is CheckoutShippingBlock.CourierNeedsAddress -> when {
+                    addressMissing -> block.lockLabel
+                    missingFields.isNotEmpty() -> CONTACT_MISSING_MESSAGE
+                    // Contact and address pass, the courier just hasn't been asked yet.
+                    else -> TOTAL_MISSING_MESSAGE
+                }
+                // Delivery is quoted for the address: name it while it is incomplete.
+                CheckoutShippingBlock.NotReady -> if (addressMissing) ADDRESS_MISSING_MESSAGE else block.lockLabel
+                else -> block.lockLabel
+            }
         }
     }
 }
