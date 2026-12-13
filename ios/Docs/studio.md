@@ -16,8 +16,11 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   `problem(at:)` rules as Continue) shows a `Tag(.danger)` "Missing" (nothing given; the country alone
   doesn't count) or "Check this" (given but wrong) and reads Add / Fix instead of the pencil; tapping
   opens the step as before. Instagram and Website both belong to the link step: Missing on both when
-  neither is given, else Check this only on the wrong one. While anything is missing, "Add the
-  missing details to apply." sits above the slider and the slider is disabled (`isEnabled: false`).
+  neither is given, else Check this only on the wrong one. While anything is missing, the slider
+  is locked (`locksWhenDisabled`) with "Add the missing details to apply"; a tap (or VoiceOver's
+  action) runs `submit()`, which sends nothing and opens the first unfinished step. Once complete:
+  "Slide to apply" with the "»" idle hint (as checkout's Slide to pay) and no success before the
+  server answers (`celebratesOnComplete: false`): the knob waits, springs back on a refusal.
 - **Studio mode** (`StudioStore`, `StudioRootView`): default into Studio when a brand has
   `canOpenStudio`, remembering the last mode and brand per account. Every Studio call goes through
   `StudioStore.call`, which switches (`POST /api/studio/session/switch`) first and once more on a 401;

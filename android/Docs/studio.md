@@ -63,9 +63,11 @@ keeps everything typed; no error shows for a skipped step. On the review, each r
 truth, unit-tested): Complete (as before, "Edit"), Missing (nothing given; the country alone doesn't
 count, it defaults to the phone's region) → a `Tag(Danger)` "Missing" in place of the value and
 "Add", Invalid (given but wrong) → the value plus a "Check this" tag and "Fix". Tapping the row opens
-that step as Edit did. While `SellRules.isComplete` is false, "Add the missing details to apply."
-sits above the slider and the slider is disabled (`enabled = false`, its 40% look); once everything
-is complete it looks and works exactly as before.
+that step as Edit did. While `SellRules.isComplete` is false the slider is locked (`locksWhenDisabled`):
+a lock on the knob and the label "Add the missing details to apply"; a tap (or TalkBack's action)
+runs `submit()`, which sends nothing and opens the first unfinished step. Once complete: "Slide to
+apply" with the "»" idle hint (as checkout's Slide to pay), no long-press, and no success before the
+server answers (`celebrate = false`): the knob waits with a spinner, springs back on a refusal.
 
 Then "You're on the list. We'll review {Brand} and let you know." on acid with an animated
 "ON THE LIST" tag stamp (slams down with a squash and shake, bursts confetti, then sways; static

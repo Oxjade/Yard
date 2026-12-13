@@ -266,18 +266,27 @@ struct SellerApplicationView: View {
     private var footer: some View {
         VStack(spacing: Spacing.s) {
             if model.step == .submit {
-                if !model.form.isComplete {
-                    Text("Add the missing details to apply.")
-                        .font(.yardCaption)
-                        .foregroundStyle(Color.yard.ink2)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-                SlideToConfirm("Slide to submit", systemImage: "paperplane.fill", isLoading: model.submitting, isEnabled: model.form.isComplete) {
+                // Like checkout's "Slide to pay": locked with what's missing until every answer is
+                // in (a tap jumps to the first one); no success before the server's answer.
+                SlideToConfirm(
+                    model.form.isComplete ? "Slide to apply" : "Add the missing details to apply",
+                    systemImage: "paperplane.fill",
+                    isLoading: model.submitting,
+                    isEnabled: model.form.isComplete,
+                    celebratesOnComplete: false,
+                    idleHint: true,
+                    accessibilityTitle: model.form.isComplete ? "Apply to sell on Yard" : nil,
+                    locksWhenDisabled: true
+                ) {
                     Task { @MainActor in
                         let ok = await model.submit()
-                        if !ok { Haptics.error() }
+                        if ok { Haptics.success() } else { Haptics.error() }
                     }
+                }
+                .onLockedTap {
+                    Haptics.warning()
+                    // Nothing is sent while answers are missing: submit() opens the first one.
+                    Task { @MainActor in _ = await model.submit() }
                 }
             } else {
                 HStack(spacing: Spacing.s) {
