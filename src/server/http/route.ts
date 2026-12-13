@@ -142,7 +142,7 @@ function assertDeclaredSize(req: Request, max: number) {
 }
 
 /** Reads the body as bytes, counting them as they arrive and cancelling past the cap (chunked bodies too). */
-async function readCapped(req: Request, max: number): Promise<Uint8Array> {
+export async function readCapped(req: Request, max: number): Promise<Uint8Array> {
   if (!req.body) return new Uint8Array(0)
   const reader = req.body.getReader()
   const chunks: Uint8Array[] = []
