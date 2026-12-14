@@ -439,6 +439,8 @@ function AdminWorkspace({ children }: { children: React.ReactNode }) {
         // Health reads real metrics in production (GET /api/admin/metrics, audit.view); the demo keeps its sample screen.
         ...when(sampleData || sees("audit.view"), { href: "/admin/health", label: "Health", icon: PulseIcon }),
         { href: "/admin/security", label: "Security", icon: ShieldCheckIcon },
+        // Every admin can connect an AI app (Claude, ChatGPT, Cursor) to their own seat (the admin MCP connector, /api/mcp).
+        { href: "/admin/connect", label: "AI connections", icon: PlugsConnectedIcon },
       ],
     },
   ]

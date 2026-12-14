@@ -8,7 +8,7 @@ import { handleMessage } from "@/server/mcp/protocol"
  * POST /api/mcp: the admin MCP connector (Streamable HTTP, stateless, JSON responses).
  * Authorization: Bearer <access token from /api/mcp/oauth/token>. No token, or one that is expired,
  * revoked or whose admin is no longer eligible: 401 with WWW-Authenticate pointing at
- * /.well-known/oauth-protected-resource/api/mcp, which is how Claude finds the sign-in.
+ * /.well-known/oauth-protected-resource/api/mcp, which is how the app finds the sign-in.
  * A browser Origin other than this site's is refused (DNS rebinding); server clients send none.
  * GET (an SSE stream) and DELETE (a session) are 405: this server keeps no stream or session.
  * Tools, permissions and audit: src/server/mcp/tools.ts and protocol.ts.
@@ -16,7 +16,7 @@ import { handleMessage } from "@/server/mcp/protocol"
 const MAX_BODY = 64 * 1024
 
 const unauthorized = (error?: "invalid_token") =>
-  Response.json({ error: "invalid_token", error_description: "Connect Yard again from Claude." }, { status: 401, headers: { "WWW-Authenticate": bearerChallenge(getEnv().publicUrl, error), "Cache-Control": "no-store" } })
+  Response.json({ error: "invalid_token", error_description: "Connect Yard again from the app." }, { status: 401, headers: { "WWW-Authenticate": bearerChallenge(getEnv().publicUrl, error), "Cache-Control": "no-store" } })
 
 export const POST = route({ auth: "public", csrf: false }, async ({ req, requestId, ipHash }) => {
   const origin = req.headers.get("origin")

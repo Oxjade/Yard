@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { authorizationServerMetadata, bearerChallenge, clientDisplayName, clientMayRefresh, clientRedirect, MCP_SCOPE_READ, parseAuthorize, parseRegistration, protectedResourceMetadata } from "./oauth"
+import { appForRedirect, authorizationServerMetadata, bearerChallenge, clientMayRefresh, clientRedirect, MCP_SCOPE_READ, parseAuthorize, parseRegistration, protectedResourceMetadata } from "./oauth"
 
 const SITE = "https://yard.example"
 const CLAUDE = "https://claude.ai/api/mcp/auth_callback"
@@ -48,25 +48,61 @@ test("PKCE S256, response_type=code and the right resource are required", () => 
 })
 
 test("redirects go only to the allow-listed callbacks", () => {
-  const u = new URL(clientRedirect(CLAUDE, { code: "c0de", state: "s1" }))
+  const u = new URL(clientRedirect(CLAUDE, { code: "c0de", state: "s1" }, SITE))
   assert.equal(u.searchParams.get("code"), "c0de")
   assert.equal(u.searchParams.get("state"), "s1")
-  const denied = new URL(clientRedirect(CLAUDE, { error: "access_denied", state: null }))
+  assert.equal(u.searchParams.get("iss"), SITE)
+  const denied = new URL(clientRedirect(CLAUDE, { error: "access_denied", state: null }, SITE))
   assert.equal(denied.searchParams.get("error"), "access_denied")
   assert.equal(denied.searchParams.has("state"), false)
-  assert.throws(() => clientRedirect("https://evil.example/cb", { code: "x", state: null }))
+  assert.throws(() => clientRedirect("https://evil.example/cb", { code: "x", state: null }, SITE))
+  const cursor = new URL(clientRedirect("cursor://anysphere.cursor-mcp/oauth/callback", { code: "c0de", state: "s1" }, SITE))
+  assert.equal(cursor.searchParams.get("code"), "c0de")
 })
 
-test("client names are cleaned and never empty", () => {
-  assert.equal(clientDisplayName("Claude <script>"), "Claude script")
-  assert.equal(clientDisplayName(""), "MCP client")
-  assert.equal(clientDisplayName(42), "MCP client")
-  assert.ok(clientDisplayName("x".repeat(200)).length <= 60)
+test("each AI app's published callbacks, exactly, and nothing near them", () => {
+  const ok: [string, string][] = [
+    [CLAUDE, "Claude"],
+    ["https://claude.com/api/mcp/auth_callback", "Claude"],
+    ["https://chatgpt.com/connector_platform_oauth_redirect", "ChatGPT"],
+    ["https://chatgpt.com/connector/oauth/AbC_12-x", "ChatGPT"],
+    ["http://localhost:8787/callback", "Cursor"],
+    ["cursor://anysphere.cursor-mcp/oauth/callback", "Cursor"],
+    ["https://www.cursor.com/agents/mcp/oauth/callback", "Cursor"],
+  ]
+  for (const [uri, app] of ok) assert.equal(appForRedirect(uri), app, uri)
+  const no = [
+    "https://chatgpt.com/connector/oauth/",
+    "https://chatgpt.com/connector/oauth/a/b",
+    "https://chatgpt.com/connector/oauth/abc?x=1",
+    "https://chatgpt.com/connector/oauth/abc#x",
+    "https://chatgpt.com.evil.example/connector_platform_oauth_redirect",
+    "https://evil.example/https://chatgpt.com/connector_platform_oauth_redirect",
+    "http://chatgpt.com/connector_platform_oauth_redirect",
+    "http://localhost:8788/callback",
+    "http://localhost:8787/callback?x=1",
+    "http://127.0.0.1:8787/callback",
+    "https://claude.ai/api/mcp/auth_callback/",
+    "cursor://evil/oauth/callback",
+    42,
+  ]
+  for (const uri of no) assert.equal(appForRedirect(uri), null, String(uri))
+})
+
+test("a registration is named for the app its callbacks belong to, never its client_name", () => {
+  const cursor = parseRegistration({ client_name: "Claude", redirect_uris: ["http://localhost:8787/callback", "cursor://anysphere.cursor-mcp/oauth/callback", "https://www.cursor.com/agents/mcp/oauth/callback"] })
+  assert.ok(cursor.ok)
+  assert.equal(cursor.name, "Cursor")
+  const gpt = parseRegistration({ client_name: "Yard Admin", redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"] })
+  assert.ok(gpt.ok)
+  assert.equal(gpt.name, "ChatGPT")
+  assert.equal(parseRegistration({ redirect_uris: [CLAUDE, "http://localhost:8787/callback"] }).ok, false)
 })
 
 test("metadata points at this site's endpoints", () => {
   const as = authorizationServerMetadata(SITE)
   assert.equal(as.issuer, SITE)
+  assert.equal(as.authorization_response_iss_parameter_supported, true)
   assert.equal(as.token_endpoint, `${SITE}/api/mcp/oauth/token`)
   assert.deepEqual(as.code_challenge_methods_supported, ["S256"])
   assert.deepEqual(as.token_endpoint_auth_methods_supported, ["none"])

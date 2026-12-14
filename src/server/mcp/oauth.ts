@@ -56,6 +56,8 @@ const oauthLimit = (key: string, limit: number, windowSec: number) => {
 const pkceOk = (verifier: string, challenge: string) => PKCE_VERIFIER_RE.test(verifier) && safeEqual(createHash("sha256").update(verifier).digest("base64url"), challenge)
 
 const publicUrl = () => getEnv().publicUrl
+/** RFC 9207 `iss`: the issuer in the authorization server metadata. */
+const issuerUrl = () => new URL(publicUrl()).origin
 
 /** Demo admins have no authenticator: only a development server lets them connect. */
 const demoAllowed = () => getEnv().dev
@@ -103,7 +105,7 @@ export async function startAuthorization(q: URLSearchParams, meta: RequestMeta):
   const parsed = parseAuthorize(q, client?.redirectUris ?? null, publicUrl())
   if (!parsed.ok) {
     const r = parsed.refusal
-    if (r.redirect) return { redirect: clientRedirect(q.get("redirect_uri")!, { error: r.error, description: r.description, state: q.get("state") }) }
+    if (r.redirect) return { redirect: clientRedirect(q.get("redirect_uri")!, { error: r.error, description: r.description, state: q.get("state") }, issuerUrl()) }
     return { refusal: r }
   }
   const p = parsed.params
@@ -138,7 +140,7 @@ async function pendingRequest(handle: string) {
   return row ?? null
 }
 
-const expiredRequest = () => new HttpError(410, "gone", "This connection request expired or was already answered. Start again from Claude.")
+const expiredRequest = () => new HttpError(410, "gone", "This connection request expired or was already answered. Start again from the app.")
 
 /** GET /api/mcp/oauth/consent?request=: what the consent page shows. */
 export async function describeRequest(actor: AdminActor, handle: string) {
@@ -162,7 +164,7 @@ export async function describeRequest(actor: AdminActor, handle: string) {
  */
 export async function decideRequest(actor: AdminActor, input: { request: string; decision: "allow" | "deny" }, meta: RequestMeta): Promise<{ redirectTo: string }> {
   if (input.decision === "allow") {
-    if (actor.demo && !demoAllowed()) throw new HttpError(422, "rule", "Demo admin accounts can't connect Claude. Sign in with your own admin account.")
+    if (actor.demo && !demoAllowed()) throw new HttpError(422, "rule", "Demo admin accounts can't connect AI apps. Sign in with your own admin account.")
     await requireRecentReauth(actor, 300)
   }
   return withTx(async () => {
@@ -178,7 +180,7 @@ export async function decideRequest(actor: AdminActor, input: { request: string;
     const audit = { kind: "admin" as const, id: actor.userId, name: actor.name, role: actor.role }
     if (input.decision === "deny") {
       await writeAudit({ actor: audit, action: "admin.mcp_connect_denied", target: client?.name ?? "MCP client", subjectType: "mcp_client", subjectId: claimed.clientId, ipHash: meta.ipHash, meta: { requestId: claimed.id } })
-      return { redirectTo: clientRedirect(claimed.redirectUri, { error: "access_denied", description: "The admin declined.", state: claimed.state }) }
+      return { redirectTo: clientRedirect(claimed.redirectUri, { error: "access_denied", description: "The admin declined.", state: claimed.state }, issuerUrl()) }
     }
     const grantId = newId("mcg")
     await d.insert(mcpGrants).values({ id: grantId, clientId: claimed.clientId, userId: actor.userId, scope: claimed.scope, createdAt: new Date(now), expiresAt: new Date(now + MCP_GRANT_TTL_MS) })
@@ -196,7 +198,7 @@ export async function decideRequest(actor: AdminActor, input: { request: string;
       ipHash: meta.ipHash,
       meta: { clientId: claimed.clientId, scope: claimed.scope, requestId: claimed.id },
     })
-    return { redirectTo: clientRedirect(claimed.redirectUri, { code, state: claimed.state }) }
+    return { redirectTo: clientRedirect(claimed.redirectUri, { code, state: claimed.state }, issuerUrl()) }
   })
 }
 

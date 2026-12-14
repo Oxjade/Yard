@@ -1,6 +1,6 @@
 import { api } from "./client"
 
-/* Claude connector (Admin › Connect Claude): the consent screen and the admin's own connections. */
+/* AI app connector (Admin › AI connections): the consent screen and the admin's own connections. */
 
 export type McpConsentDto = {
   client: { name: string; redirectHost: string }
