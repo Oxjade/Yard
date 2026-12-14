@@ -25,7 +25,7 @@ All of it is category-neutral. Categories, brands and products come from the dat
 Each page has one `<script type="application/ld+json">` with a single `@graph`, rendered on the server. Every `<`, `>` and `&` is escaped, so a product name can't break out of the tag.
 
 - **Product pages**: a `Product` with name, description, images, SKU, `Brand` (name and storefront URL), category path and URL.
-  - **Variants:** when a product has several variants and their options are ones schema.org can name (size, colour, material, pattern), it becomes a `ProductGroup` with `hasVariant`, `variesBy` and an `Offer` for each variant. Products with other options get one `Offer`, or an `AggregateOffer` when variant prices differ.
+  - **Variants:** when a product has several variants and their options are ones schema.org can name (size, colour, material, pattern), it becomes a `ProductGroup` with `hasVariant`, `variesBy` and an `Offer` for each variant. Products with other options get one `Offer`, or one `Offer` per variant (with its `sku`) when variant prices differ: never an `AggregateOffer`, which Google's merchant listings don't read and which has no place for `shippingDetails` or `hasMerchantReturnPolicy`.
   - **Offers** carry price, currency, URL, `NewCondition` and the brand as `seller`.
   - **Availability:**
     - `InStock` or `OutOfStock` from live stock.
@@ -39,7 +39,7 @@ Each page has one `<script type="application/ld+json">` with a single `@graph`, 
 - **Brand storefronts**:
   - An `Organization` with name, URL, description, logo, cover image, `sameAs` links (Instagram, TikTok, X, website) and address (city and country).
   - The brand's own words are used for the description. When it has none, the description is built from facts.
-  - An `ItemList` of its live products.
+  - An `ItemList` of its live products, by link, name and photo only. Never a nested `Product` with an `Offer`: Google reads any `Offer` as a merchant listing and then flags it for missing brand, availability, delivery and returns, which only the product's own page states.
   - A `BreadcrumbList`: Brands › Brand.
 - **Home**: Yard as an `Organization` (logo `/icon/512`, support contact) and the `WebSite` with a `SearchAction` on `/shop?q={search_term_string}`.
 - **Categories, brand collections, drops, the drops index and charts**: a `CollectionPage` whose `mainEntity` is an `ItemList`, plus a `BreadcrumbList`.
