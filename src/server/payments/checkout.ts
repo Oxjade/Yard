@@ -270,19 +270,21 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // Outside Yard's delivery area (YARD_DELIVERY_COUNTRIES): 409 "Yard delivers within Nigeria only
   // for now." before anything is read, held or charged, a retry of an earlier checkout included.
   assertDeliversTo(body.shipTo.country)
-  // A shipped app (X-Yard-Client: 1) can't show the service fee and VAT. Unless the owner waives
-  // them for it (YARD_LEGACY_APP_CHECKOUT=waive), it is told to update before anything is read or
-  // held, so a script claiming to be the old app can't skip them either.
-  const appRefusal = legacyAppCheckoutRefusal(client, legacyAppCheckout())
-  if (appRefusal) {
-    log.info("[yard] checkout: legacy app (X-Yard-Client: 1) refused, asked to update (YARD_LEGACY_APP_CHECKOUT=refuse)")
-    throw new HttpError(409, "conflict", appRefusal, { app: appRefusal })
-  }
   const hash = requestHash(body)
   const existing = await findByKey(actor.userId, body.idempotencyKey)
   if (existing) {
     if (existing.requestHash !== hash) throw conflict("This checkout was already started with different details. Reload and try again.")
     return { status: 200, view: await ensureInitialized(actor, existing, providerChannelsFor(body)) }
+  }
+
+  // A shipped app (X-Yard-Client: 1) can't show the service fee and VAT. Unless the owner waives
+  // them for it (YARD_LEGACY_APP_CHECKOUT=waive), it is told to update before anything new is read
+  // or held, so a script claiming to be the old app can't skip them either. A retry of a checkout it
+  // already started (above) still gets that checkout back, priced as it was when it started.
+  const appRefusal = legacyAppCheckoutRefusal(client, legacyAppCheckout())
+  if (appRefusal) {
+    log.info("[yard] checkout: legacy app (X-Yard-Client: 1) refused, asked to update (YARD_LEGACY_APP_CHECKOUT=refuse)")
+    throw new HttpError(409, "conflict", appRefusal, { app: appRefusal })
   }
 
   const currency = asCurrency(body.currency)
