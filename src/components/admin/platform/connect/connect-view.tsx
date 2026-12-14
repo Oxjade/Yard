@@ -72,6 +72,9 @@ function ConsentPanel({ request }: { request: string }) {
           void decide("allow")
         }}
       >
+        <p className="text-sm text-ink" role="note">
+          Allow this only if you started it yourself, just now, from your own {d.client.name}. Yard can tell which app the sign-in goes back to, not whose account is in it, so anyone can send you a link like this one.
+        </p>
         <ul className="grid gap-2 text-sm text-ink-2">
           <li>It can read what your role can see: orders, disputes, delivery issues, brands, the support queue and, for finance roles, payouts and balances.</li>
           <li>It can&apos;t refund, pay out, approve, restrict or change anything.</li>
