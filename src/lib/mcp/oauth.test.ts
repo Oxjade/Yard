@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { authorizationServerMetadata, bearerChallenge, clientDisplayName, clientRedirect, MCP_SCOPE_READ, parseAuthorize, parseRegistration, protectedResourceMetadata } from "./oauth"
+import { authorizationServerMetadata, bearerChallenge, clientDisplayName, clientMayRefresh, clientRedirect, MCP_SCOPE_READ, parseAuthorize, parseRegistration, protectedResourceMetadata } from "./oauth"
 
 const SITE = "https://yard.example"
 const CLAUDE = "https://claude.ai/api/mcp/auth_callback"
@@ -95,4 +95,15 @@ test("registration refuses other callbacks and confidential clients", () => {
   assert.equal(parseRegistration({ redirect_uris: [] }).ok, false)
   assert.equal(parseRegistration({ redirect_uris: [CLAUDE], token_endpoint_auth_method: "client_secret_basic" }).ok, false)
   assert.equal(parseRegistration(null).ok, false)
+})
+
+test("only a client that registered refresh_token gets refresh tokens", () => {
+  const reg = (grant_types?: string[]) => {
+    const r = parseRegistration({ client_name: "Claude", redirect_uris: [CLAUDE], ...(grant_types ? { grant_types } : {}) })
+    assert.ok(r.ok)
+    return r.grantTypes
+  }
+  assert.equal(clientMayRefresh(reg(["authorization_code"])), false)
+  assert.equal(clientMayRefresh(reg(["authorization_code", "refresh_token"])), true)
+  assert.equal(clientMayRefresh(reg()), true)
 })

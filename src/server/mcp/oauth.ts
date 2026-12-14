@@ -2,6 +2,7 @@ import "server-only"
 import { createHash } from "node:crypto"
 import { and, desc, eq, gt, isNull, lt } from "drizzle-orm"
 import {
+  clientMayRefresh,
   clientRedirect,
   MCP_ACCESS_TTL_MS,
   MCP_CLIENT_ID_RE,
@@ -70,7 +71,7 @@ export async function registerClient(input: unknown, meta: RequestMeta) {
   const { name, redirectUris, grantTypes } = parsed
   const id = newId("mcc")
   const d = await db()
-  await d.insert(mcpClients).values({ id, name, redirectUris })
+  await d.insert(mcpClients).values({ id, name, redirectUris, grantTypes })
   log.info(`[yard] mcp: client registered ${id} (${name})`)
   return {
     client_id: id,
@@ -201,19 +202,22 @@ export async function decideRequest(actor: AdminActor, input: { request: string;
 
 // ── 4. Tokens ───────────────────────────────────────────────────────────────────────────────────
 
-export type TokenResponse = { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string; scope: string }
+export type TokenResponse = { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token?: string; scope: string }
 
-async function issueTokens(grant: typeof mcpGrants.$inferSelect, now: number): Promise<TokenResponse> {
+/** An access token, plus a refresh token for a client that registered refresh_token. */
+async function issueTokens(grant: typeof mcpGrants.$inferSelect, now: number, withRefresh: boolean): Promise<TokenResponse> {
   const d = await db()
   const access = randomToken(32)
-  const refresh = randomToken(32)
+  const refresh = withRefresh ? randomToken(32) : null
   const accessExpires = Math.min(now + MCP_ACCESS_TTL_MS, grant.expiresAt.getTime())
   await d.insert(mcpTokens).values([
     { id: newId("mct"), grantId: grant.id, kind: "access", tokenHash: sha256hex(access), createdAt: new Date(now), expiresAt: new Date(accessExpires) },
-    { id: newId("mct"), grantId: grant.id, kind: "refresh", tokenHash: sha256hex(refresh), createdAt: new Date(now), expiresAt: grant.expiresAt },
+    ...(refresh ? [{ id: newId("mct"), grantId: grant.id, kind: "refresh" as const, tokenHash: sha256hex(refresh), createdAt: new Date(now), expiresAt: grant.expiresAt }] : []),
   ])
   await d.delete(mcpTokens).where(and(eq(mcpTokens.grantId, grant.id), lt(mcpTokens.expiresAt, new Date(now - 24 * 60 * 60_000))))
-  return { access_token: access, token_type: "Bearer", expires_in: Math.max(1, Math.floor((accessExpires - now) / 1000)), refresh_token: refresh, scope: grant.scope }
+  const out: TokenResponse = { access_token: access, token_type: "Bearer", expires_in: Math.max(1, Math.floor((accessExpires - now) / 1000)), scope: grant.scope }
+  if (refresh) out.refresh_token = refresh
+  return out
 }
 
 const invalidGrant = (why: string) => {
@@ -263,8 +267,9 @@ export async function exchangeToken(form: URLSearchParams, meta: RequestMeta): P
       if (!spent) return { refused: `code of request ${r.id} raced` }
       const [grant] = await d.select().from(mcpGrants).where(and(eq(mcpGrants.id, r.grantId), isNull(mcpGrants.revokedAt))).limit(1)
       if (!grant || !(await eligibleAdmin(grant.userId))) return { refused: `grant ${r.grantId} revoked or admin not eligible` }
-      await d.update(mcpClients).set({ lastUsedAt: new Date(now) }).where(eq(mcpClients.id, grant.clientId))
-      return issueTokens(grant, now)
+      const [client] = await d.update(mcpClients).set({ lastUsedAt: new Date(now) }).where(eq(mcpClients.id, grant.clientId)).returning({ grantTypes: mcpClients.grantTypes })
+      if (!client) return { refused: `client of grant ${grant.id} gone` }
+      return issueTokens(grant, now, clientMayRefresh(client.grantTypes))
     })
     if ("refused" in out) {
       if (out.revoke) await withTx(() => revokeGrantRow(out.revoke!, "authorization code reused"))
@@ -286,10 +291,12 @@ export async function exchangeToken(form: URLSearchParams, meta: RequestMeta): P
       const [grant] = await d.select().from(mcpGrants).where(and(eq(mcpGrants.id, t.grantId), isNull(mcpGrants.revokedAt), gt(mcpGrants.expiresAt, new Date(now)))).limit(1)
       if (!grant) return { refused: `grant ${t.grantId} revoked or expired` }
       if (clientId && clientId !== grant.clientId) return { refused: `client mismatch on grant ${grant.id}` }
+      const [client] = await d.select({ grantTypes: mcpClients.grantTypes }).from(mcpClients).where(eq(mcpClients.id, grant.clientId)).limit(1)
+      if (!client || !clientMayRefresh(client.grantTypes)) return { refused: `client of grant ${grant.id} did not register refresh_token` }
       if (!(await eligibleAdmin(grant.userId))) return { refused: `admin of grant ${grant.id} not eligible` }
       const [spent] = await d.update(mcpTokens).set({ usedAt: new Date(now) }).where(and(eq(mcpTokens.id, t.id), isNull(mcpTokens.usedAt))).returning({ id: mcpTokens.id })
       if (!spent) return { refused: `refresh token raced on grant ${grant.id}`, revoke: grant.id }
-      return issueTokens(grant, now)
+      return issueTokens(grant, now, true)
     })
     if ("refused" in out) {
       if (out.revoke) {

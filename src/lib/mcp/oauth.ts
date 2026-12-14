@@ -115,6 +115,9 @@ export function clientDisplayName(raw: unknown) {
 
 export type Registration = { name: string; redirectUris: string[]; grantTypes: ("authorization_code" | "refresh_token")[] }
 
+/** A client gets and may use refresh tokens only if it registered refresh_token (RFC 7591 grant_types). */
+export const clientMayRefresh = (grantTypes: readonly string[]) => grantTypes.includes("refresh_token")
+
 /**
  * Checks an RFC 7591 registration body: public clients only, every redirect URI one of Claude's
  * callbacks, and grant types from the two offered, authorization_code always among them. The

@@ -37,7 +37,9 @@ type Payout = {
   approvals: { adminId: string; adminName: string; step: number; at: string; note: string | null }[]
 }
 
-type PayoutsResponse = { payouts: Payout[]; nextBefore: string | null }
+type PayoutsResponse = { payouts: Payout[]; nextBefore: string | null; nextBeforeId: string | null }
+type PayoutsCursor = { before: string; beforeId: string }
+const cursorOf = (page: PayoutsResponse): PayoutsCursor | null => (page.payouts.length >= PAGE && page.nextBefore && page.nextBeforeId ? { before: page.nextBefore, beforeId: page.nextBeforeId } : null)
 type PayoutDetailResponse = { payout: Payout }
 type Decision = { payout: Payout; kind: "approve" | "reject" }
 
@@ -90,21 +92,21 @@ export function PayoutsLiveTab({ focus, queue }: { focus?: string | null; ready:
   const list = useApi<PayoutsResponse>(`admin.finance.payouts:${filter}`, () => api<PayoutsResponse>("/api/admin/finance/payouts", { query: { limit: PAGE, status } }), { keepPrevious: false })
   const detail = useApi<PayoutDetailResponse>(selectedId ? `admin.finance.payout:${selectedId}` : null, () => api<PayoutDetailResponse>(`/api/admin/finance/payouts/${selectedId}`), { keepPrevious: false })
   // Older pages belong to the first page they were loaded under; a revalidation starts paging again.
-  const [older, setOlder] = useState<{ base: PayoutsResponse; payouts: Payout[]; cursor: string | null } | null>(null)
+  const [older, setOlder] = useState<{ base: PayoutsResponse; payouts: Payout[]; cursor: PayoutsCursor | null } | null>(null)
   const [moreBusy, setMoreBusy] = useState(false)
   const first = list.data
   const extra = older && older.base === first ? older : null
   const rows = first ? (extra ? [...first.payouts, ...extra.payouts] : first.payouts) : []
-  const cursor = extra ? extra.cursor : first && first.payouts.length >= PAGE ? first.nextBefore : null
+  const cursor = extra ? extra.cursor : first ? cursorOf(first) : null
   const countOf = (value: string) => queue?.filter((row) => row.status === value).reduce((sum, row) => sum + row.n, 0)
 
   async function loadOlder() {
     if (!first || !cursor || moreBusy) return
     setMoreBusy(true)
     try {
-      const page = await api<PayoutsResponse>("/api/admin/finance/payouts", { query: { limit: PAGE, status, before: cursor } })
+      const page = await api<PayoutsResponse>("/api/admin/finance/payouts", { query: { limit: PAGE, status, before: cursor.before, beforeId: cursor.beforeId } })
       const seen = new Set([...first.payouts, ...(extra?.payouts ?? [])].map((payout) => payout.id))
-      setOlder({ base: first, payouts: [...(extra?.payouts ?? []), ...page.payouts.filter((payout) => !seen.has(payout.id))], cursor: page.payouts.length >= PAGE ? page.nextBefore : null })
+      setOlder({ base: first, payouts: [...(extra?.payouts ?? []), ...page.payouts.filter((payout) => !seen.has(payout.id))], cursor: cursorOf(page) })
     } catch (cause) { toast.error(errorMessage(cause, "Couldn't load older payouts.")) } finally { setMoreBusy(false) }
   }
 
