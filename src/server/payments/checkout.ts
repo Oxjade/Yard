@@ -13,6 +13,7 @@ import { holdStock, releaseHold } from "../catalog"
 import { notForSaleMessage } from "../catalog/sellable"
 import { db, withTx, type Executor, type Tx } from "../db"
 import { checkouts, payments } from "../db/schema/payments"
+import { users } from "../db/schema/people"
 import { HttpError, badRequest, busy, conflict, notConfigured, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
@@ -386,6 +387,10 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   const provider = getProvider()
   const checkoutId = newId("co")
   const created = await withTx(async (tx) => {
+    // One checkout start at a time per shopper: without this, two starts with different keys each
+    // miss the other's uncommitted checkout below, so both stay pending and their holds add up.
+    // The second waits here, then sees (and replaces) the first.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, actor.userId)).for("update")
     const [row] = await tx
       .insert(checkouts)
       .values({
