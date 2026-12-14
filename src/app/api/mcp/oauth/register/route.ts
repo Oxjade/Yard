@@ -11,9 +11,11 @@ import { OAuthError, registerClient } from "@/server/mcp/oauth"
  */
 export const POST = route({ auth: "public", csrf: false }, async ({ req, ipHash }) => {
   try {
+    // A body over 8 KB is the route's own 413 (thrown from readCapped), not invalid JSON.
+    const raw = new TextDecoder().decode(await readCapped(req, 8 * 1024))
     let body: unknown = {}
     try {
-      body = JSON.parse(new TextDecoder().decode(await readCapped(req, 8 * 1024)) || "{}")
+      body = JSON.parse(raw || "{}")
     } catch {
       throw new OAuthError(400, "invalid_client_metadata", "Send a JSON body.")
     }

@@ -6,6 +6,7 @@ import { brandPayoutAccounts, ledgerAccounts, ledgerBrandSettings, ledgerEntries
 import { paymentsConfig } from "../payments/config"
 import { ledgerConfig, minPayoutFor } from "./config"
 import { PLATFORM } from "./core"
+import { payoutCursorWhere, payoutOrder } from "./payout-cursor"
 import { brandTier } from "./postings"
 
 /** Read models and DTOs for Studio › Payouts and Admin › Finance. All amounts are minor units. */
@@ -106,18 +107,22 @@ export function toPayoutDto(p: typeof payouts.$inferSelect, approvals: (typeof p
   }
 }
 
-export async function listPayouts(filter: { brandId?: string; status?: string[]; before?: Date; limit?: number }): Promise<PayoutDto[]> {
+/**
+ * Newest first. `before` pages by requestedAt; with `beforeId` too, payouts at exactly that time
+ * with a smaller id are kept, so a page edge inside one timestamp skips nothing.
+ */
+export async function listPayouts(filter: { brandId?: string; status?: string[]; before?: Date; beforeId?: string; limit?: number }): Promise<PayoutDto[]> {
   const d = await db()
   const where: SQL[] = []
   if (filter.brandId) where.push(eq(payouts.brandId, filter.brandId))
   if (filter.status?.length) where.push(inArray(payouts.status, filter.status))
-  if (filter.before) where.push(lt(payouts.requestedAt, filter.before))
+  if (filter.before) where.push(payoutCursorWhere(filter.before, filter.beforeId))
   const rows = await d
     .select({ p: payouts, brandName: brands.name })
     .from(payouts)
     .innerJoin(brands, eq(brands.id, payouts.brandId))
     .where(where.length ? and(...where) : undefined)
-    .orderBy(desc(payouts.requestedAt))
+    .orderBy(...payoutOrder())
     .limit(Math.min(filter.limit ?? 50, 200))
   const ids = rows.map((r) => r.p.id)
   const approvals = ids.length ? await d.select().from(payoutApprovals).where(inArray(payoutApprovals.payoutId, ids)) : []

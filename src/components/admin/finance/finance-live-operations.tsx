@@ -45,11 +45,13 @@ export function FinanceOperations({ tab }: { tab: OpsTab }) {
 async function readyCurrencies(): Promise<string[]> {
   const found = new Set<string>()
   let before: string | undefined
+  let beforeId: string | undefined
   for (let page = 0; page < 10; page++) {
-    const result = await api<{ payouts: Payout[]; nextBefore: string | null }>("/api/admin/finance/payouts", { query: { status: "approved", limit: 200, before } })
+    const result = await api<{ payouts: Payout[]; nextBefore: string | null; nextBeforeId: string | null }>("/api/admin/finance/payouts", { query: { status: "approved", limit: 200, before, beforeId } })
     for (const payout of result.payouts) if (!payout.batchId) found.add(payout.currency)
-    if (result.payouts.length < 200 || !result.nextBefore) break
+    if (result.payouts.length < 200 || !result.nextBefore || !result.nextBeforeId) break
     before = result.nextBefore
+    beforeId = result.nextBeforeId
   }
   return [...found].sort()
 }

@@ -1,0 +1,1 @@
+ALTER TABLE "mcp_clients" ADD COLUMN "grant_types" jsonb DEFAULT '["authorization_code","refresh_token"]'::jsonb NOT NULL;

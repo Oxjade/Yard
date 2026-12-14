@@ -113,6 +113,29 @@ export function clientDisplayName(raw: unknown) {
   return s || "MCP client"
 }
 
+export type Registration = { name: string; redirectUris: string[]; grantTypes: ("authorization_code" | "refresh_token")[] }
+
+/** A client gets and may use refresh tokens only if it registered refresh_token (RFC 7591 grant_types). */
+export const clientMayRefresh = (grantTypes: readonly string[]) => grantTypes.includes("refresh_token")
+
+/**
+ * Checks an RFC 7591 registration body: public clients only, every redirect URI one of Claude's
+ * callbacks, and grant types from the two offered, authorization_code always among them. The
+ * response repeats the grant types the client asked for (both when it named none).
+ */
+export function parseRegistration(input: unknown): ({ ok: true } & Registration) | { ok: false; error: string; description: string } {
+  const body = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Record<string, unknown>
+  const fail = (error: string, description: string) => ({ ok: false as const, error, description })
+  const uris = body.redirect_uris
+  if (!Array.isArray(uris) || uris.length === 0 || uris.length > 5) return fail("invalid_redirect_uri", "Send redirect_uris (1 to 5).")
+  if (!uris.every(isAllowedRedirect)) return fail("invalid_redirect_uri", "This server only issues codes to Claude's own OAuth callback.")
+  if ((body.token_endpoint_auth_method ?? "none") !== "none") return fail("invalid_client_metadata", "Only public clients (token_endpoint_auth_method none, with PKCE) are supported.")
+  const asked: unknown[] = Array.isArray(body.grant_types) ? [...new Set(body.grant_types)] : ["authorization_code", "refresh_token"]
+  if (!asked.every((g) => g === "authorization_code" || g === "refresh_token")) return fail("invalid_client_metadata", "Only authorization_code and refresh_token are supported.")
+  if (!asked.includes("authorization_code")) return fail("invalid_client_metadata", "grant_types must include authorization_code.")
+  return { ok: true, name: clientDisplayName(body.client_name), redirectUris: [...new Set(uris)], grantTypes: asked as Registration["grantTypes"] }
+}
+
 /** RFC 8414 authorization server metadata for this site. */
 export function authorizationServerMetadata(publicUrl: string) {
   const at = (p: string) => new URL(p, publicUrl).toString()

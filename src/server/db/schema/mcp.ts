@@ -20,6 +20,8 @@ export const mcpClients = pgTable("mcp_clients", {
   name: text("name").notNull(),
   /** Exact redirect URIs, each one on the allow-list when registered (src/lib/mcp/oauth.ts). */
   redirectUris: jsonb("redirect_uris").$type<string[]>().notNull().default(raw("'[]'::jsonb")),
+  /** The grant types it registered: refresh tokens only for a client that asked for refresh_token. */
+  grantTypes: jsonb("grant_types").$type<string[]>().notNull().default(raw(`'["authorization_code","refresh_token"]'::jsonb`)),
   createdAt: tz("created_at").notNull().defaultNow(),
   lastUsedAt: tz("last_used_at"),
 })

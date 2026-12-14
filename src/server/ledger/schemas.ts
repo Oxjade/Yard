@@ -35,6 +35,8 @@ export const adminPayoutsQuery = z.strictObject({
   status: z.array(z.enum(["requested", "awaiting_second_approval", "approved", "sending", "processing", "paid", "failed", "rejected", "cancelled"])).optional(),
   brandId: safeId().optional(),
   before: z.iso.datetime().transform((s) => new Date(s)).optional(),
+  /** With `before`: the last payout's id on the previous page, so a page edge inside one millisecond skips nothing. */
+  beforeId: safeId().optional(),
   limit,
 })
 
