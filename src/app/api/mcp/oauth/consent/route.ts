@@ -8,10 +8,10 @@ import { decideRequest, describeRequest } from "@/server/mcp/oauth"
  * GET  ?request=<handle>: who is asking and what for (410 once expired or answered).
  * POST { request, decision: "allow" | "deny" }: Allow needs the authenticator code within the
  * last 5 minutes (403 fields.reauth = "required" otherwise; the page asks for the code and
- * retries). Answers { redirectTo }, Claude's callback with the code or error=access_denied.
+ * retries). Answers { redirectTo }, the app's callback with the code or error=access_denied.
  * Audited: admin.mcp_connected / admin.mcp_connect_denied.
  */
-const handle = z.string().regex(/^[A-Za-z0-9_-]{43}$/, { error: "This link isn't complete. Start again from Claude." })
+const handle = z.string().regex(/^[A-Za-z0-9_-]{43}$/, { error: "This link isn't complete. Start again from the app." })
 
 export const GET = route({ auth: "admin", permission: "any_admin", query: z.object({ request: handle }), rate: { key: "admin.mcp_consent", limit: 60, windowSec: 60 } }, async ({ actor, query }) =>
   describeRequest(actor, query.request),

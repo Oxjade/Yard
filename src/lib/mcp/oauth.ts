@@ -3,7 +3,7 @@
  * `tsx --test` checks them (oauth.test.ts). The flow:
  *
  *  1. POST /api/mcp/oauth/register     RFC 7591 dynamic registration. Public clients only (no
- *     secret, PKCE instead); every redirect URI must be on MCP_REDIRECT_ALLOW_LIST exactly.
+ *     secret, PKCE instead); every redirect URI must be one known AI app's callback (MCP_APPS).
  *  2. GET  /api/mcp/oauth/authorize    checks client_id, redirect_uri, response_type=code,
  *     code_challenge (S256 only), scope and resource, remembers the request (10 minutes) and sends
  *     the browser to /admin/connect?request=<handle>. A bad client or redirect URI never redirects.
@@ -31,12 +31,36 @@ export const MCP_ACCESS_TTL_MS = 60 * 60_000
 export const MCP_GRANT_TTL_MS = 30 * 24 * 60 * 60_000
 
 /**
- * Where an authorization may send its code: Claude's own OAuth callbacks, exactly. A client can't
- * register anything else, so a code is never handed to another site even with a forged request.
+ * Where an authorization may send its code: the published OAuth callbacks of the AI apps Yard
+ * accepts, exactly (ChatGPT's per-connector callback by a strict pattern). A client can't register
+ * anything else, so a code is never handed to another site even with a forged request, and the app
+ * the consent page names comes from this list, never from the name a client registers.
+ *
+ * Sources (checked 14 Dec 2026): Claude's custom connector docs; OpenAI Apps SDK, Build › Auth
+ * (connector_platform_oauth_redirect with RFC 9207 `iss`, else connector/oauth/{callback_id});
+ * Cursor staff on forum.cursor.com (localhost:8787 for the desktop app, cursor:// as its fallback,
+ * cursor.com/agents for web and background agents).
  */
-export const MCP_REDIRECT_ALLOW_LIST = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"] as const
+export const MCP_APPS = [
+  { app: "Claude", exact: ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"] },
+  { app: "ChatGPT", exact: ["https://chatgpt.com/connector_platform_oauth_redirect"], pattern: /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/ },
+  { app: "Cursor", exact: ["http://localhost:8787/callback", "cursor://anysphere.cursor-mcp/oauth/callback", "https://www.cursor.com/agents/mcp/oauth/callback"] },
+] as const satisfies readonly { app: string; exact: readonly string[]; pattern?: RegExp }[]
 
-export const isAllowedRedirect = (uri: unknown): uri is string => typeof uri === "string" && (MCP_REDIRECT_ALLOW_LIST as readonly string[]).includes(uri)
+export type McpApp = (typeof MCP_APPS)[number]["app"]
+export const MCP_APP_NAMES: readonly McpApp[] = MCP_APPS.map((a) => a.app)
+
+/** The AI app a redirect URI belongs to, or null when it isn't one of their callbacks. */
+export function appForRedirect(uri: unknown): McpApp | null {
+  if (typeof uri !== "string") return null
+  for (const a of MCP_APPS) {
+    if ((a.exact as readonly string[]).includes(uri)) return a.app
+    if ("pattern" in a && a.pattern.test(uri)) return a.app
+  }
+  return null
+}
+
+export const isAllowedRedirect = (uri: unknown): uri is string => appForRedirect(uri) !== null
 
 /** RFC 7636: 43 to 128 unreserved characters. */
 export const PKCE_VERIFIER_RE = /^[A-Za-z0-9._~-]{43,128}$/
@@ -94,8 +118,11 @@ export function parseAuthorize(q: URLSearchParams, registered: string[] | null, 
   return { ok: true, params: { clientId, redirectUri, challenge, state: state || null, scope: MCP_SCOPE_READ, resource: resource || null } }
 }
 
-/** The redirect back to the client: `code` (and `state`), or an error. Only ever to a checked, allow-listed URI. */
-export function clientRedirect(redirectUri: string, p: { code: string; state: string | null } | { error: string; description?: string; state: string | null }) {
+/**
+ * The redirect back to the client: `code` (and `state`), or an error, with `iss` (RFC 9207) so the
+ * app can tell which server answered. Only ever to a checked, allow-listed URI.
+ */
+export function clientRedirect(redirectUri: string, p: { code: string; state: string | null } | { error: string; description?: string; state: string | null }, issuer: string) {
   if (!isAllowedRedirect(redirectUri)) throw new Error("[yard] mcp: refusing to redirect to a URI that isn't allow-listed")
   const u = new URL(redirectUri)
   if ("code" in p) u.searchParams.set("code", p.code)
@@ -104,23 +131,18 @@ export function clientRedirect(redirectUri: string, p: { code: string; state: st
     if (p.description) u.searchParams.set("error_description", p.description)
   }
   if (p.state) u.searchParams.set("state", p.state)
+  u.searchParams.set("iss", issuer)
   return u.toString()
 }
 
-/** A display name for a registered client: printable, short, never empty. */
-export function clientDisplayName(raw: unknown) {
-  const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} ._()-]/gu, "").replace(/\s+/g, " ").trim().slice(0, 60) : ""
-  return s || "MCP client"
-}
-
-export type Registration = { name: string; redirectUris: string[]; grantTypes: ("authorization_code" | "refresh_token")[] }
+export type Registration = { name: McpApp; redirectUris: string[]; grantTypes: ("authorization_code" | "refresh_token")[] }
 
 /** A client gets and may use refresh tokens only if it registered refresh_token (RFC 7591 grant_types). */
 export const clientMayRefresh = (grantTypes: readonly string[]) => grantTypes.includes("refresh_token")
 
 /**
- * Checks an RFC 7591 registration body: public clients only, every redirect URI one of Claude's
- * callbacks, and grant types from the two offered, authorization_code always among them. The
+ * Checks an RFC 7591 registration body: public clients only, every redirect URI a callback of one
+ * and the same AI app (which becomes the client's name, whatever client_name says), and grant types from the two offered, authorization_code always among them. The
  * response repeats the grant types the client asked for (both when it named none).
  */
 export function parseRegistration(input: unknown): ({ ok: true } & Registration) | { ok: false; error: string; description: string } {
@@ -128,12 +150,14 @@ export function parseRegistration(input: unknown): ({ ok: true } & Registration)
   const fail = (error: string, description: string) => ({ ok: false as const, error, description })
   const uris = body.redirect_uris
   if (!Array.isArray(uris) || uris.length === 0 || uris.length > 5) return fail("invalid_redirect_uri", "Send redirect_uris (1 to 5).")
-  if (!uris.every(isAllowedRedirect)) return fail("invalid_redirect_uri", "This server only issues codes to Claude's own OAuth callback.")
+  const apps = new Set(uris.map(appForRedirect))
+  if (apps.has(null)) return fail("invalid_redirect_uri", `This server only issues codes to the OAuth callbacks of ${MCP_APP_NAMES.join(", ")}.`)
+  if (apps.size > 1) return fail("invalid_redirect_uri", "All redirect_uris must belong to one app.")
   if ((body.token_endpoint_auth_method ?? "none") !== "none") return fail("invalid_client_metadata", "Only public clients (token_endpoint_auth_method none, with PKCE) are supported.")
   const asked: unknown[] = Array.isArray(body.grant_types) ? [...new Set(body.grant_types)] : ["authorization_code", "refresh_token"]
   if (!asked.every((g) => g === "authorization_code" || g === "refresh_token")) return fail("invalid_client_metadata", "Only authorization_code and refresh_token are supported.")
   if (!asked.includes("authorization_code")) return fail("invalid_client_metadata", "grant_types must include authorization_code.")
-  return { ok: true, name: clientDisplayName(body.client_name), redirectUris: [...new Set(uris)], grantTypes: asked as Registration["grantTypes"] }
+  return { ok: true, name: [...apps][0]!, redirectUris: [...new Set(uris)], grantTypes: asked as Registration["grantTypes"] }
 }
 
 /** RFC 8414 authorization server metadata for this site. */
@@ -141,6 +165,7 @@ export function authorizationServerMetadata(publicUrl: string) {
   const at = (p: string) => new URL(p, publicUrl).toString()
   return {
     issuer: new URL(publicUrl).origin,
+    authorization_response_iss_parameter_supported: true,
     authorization_endpoint: at("/api/mcp/oauth/authorize"),
     token_endpoint: at("/api/mcp/oauth/token"),
     registration_endpoint: at("/api/mcp/oauth/register"),

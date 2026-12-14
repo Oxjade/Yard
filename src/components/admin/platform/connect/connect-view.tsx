@@ -20,16 +20,16 @@ import type { AdminRole } from "@/lib/permissions"
 import { relTime } from "../format"
 
 /**
- * Admin › Connect Claude (/admin/connect). With ?request= (Claude's sign-in sends the admin here):
+ * Admin › AI connections (/admin/connect). With ?request= (an AI app's sign-in sends the admin here):
  * who is asking, as whom, and what it may do, with Allow and Deny. Allow asks for the
- * authenticator code (the server's 403 reauth, as refunds do), then hands back to Claude. Without
- * a request: the admin's own Claude connections, each with Disconnect. Read-only access only.
+ * authenticator code (the server's 403 reauth, as refunds do), then hands back to the app. Without
+ * a request: the admin's own AI connections, each with Disconnect. Read-only access only.
  */
 export function ConnectView() {
   const request = useSearchParam("request")
   return (
     <div className="@container grid gap-3">
-      <AdminPageHead live title="Connect Claude" description="Claude can read the Control Center as you: orders, brands, payouts and the support queue. It can't change anything." />
+      <AdminPageHead live title="AI connections" description="Claude, ChatGPT or Cursor can read the Control Center as you: orders, brands, payouts and the support queue. They can't change anything." />
       {request ? <ConsentPanel request={request} /> : null}
       <ConnectionsPanel />
     </div>
@@ -51,12 +51,12 @@ function ConsentPanel({ request }: { request: string }) {
     try {
       if (decision === "allow" && !(await reauth.verify())) return setBusy(null)
       const { redirectTo } = await decideMcpConsent({ request, decision })
-      // Back to Claude, which finishes the sign-in. The button keeps spinning until the page goes.
+      // Back to the app, which finishes the sign-in. The button keeps spinning until the page goes.
       window.location.assign(redirectTo)
     } catch (cause) {
       setBusy(null)
       if (decision === "allow" && reauth.catches(cause)) return
-      setError(actionError(cause, decision === "allow" ? "Claude couldn't be connected." : "The request couldn't be declined."))
+      setError(actionError(cause, decision === "allow" ? `${d?.client.name ?? "The app"} couldn't be connected.` : "The request couldn't be declined."))
     }
   }
 
@@ -81,7 +81,7 @@ function ConsentPanel({ request }: { request: string }) {
         <p className="text-xs text-ink-3">After you choose, you go back to {d.client.redirectHost}. This request ends {formatDateTime(d.expiresAt)}.</p>
         {d.demoBlocked ? (
           <p className="text-sm text-ink-2" role="status">
-            Demo admin accounts can&apos;t connect Claude. Sign in with your own admin account.
+            Demo admin accounts can&apos;t connect AI apps. Sign in with your own admin account.
           </p>
         ) : null}
         <ReauthCodeField reauth={reauth} id="mcp-consent-code" className="max-w-xs" />
@@ -111,7 +111,7 @@ function ConnectionsPanel() {
     try {
       await disconnectMcp(c.id)
       q.mutate({ connections: (list ?? []).filter((x) => x.id !== c.id) })
-      toast.success(`${c.clientName} disconnected`, { description: "It can't read the Control Center any more. Connect again from Claude when you need it." })
+      toast.success(`${c.clientName} disconnected`, { description: `It can't read the Control Center any more. Connect again from ${c.clientName} when you need it.` })
     } catch (cause) {
       toast.error("Couldn't disconnect", { description: errorMessage(cause, "Try again in a moment.") })
     } finally {
@@ -120,7 +120,7 @@ function ConnectionsPanel() {
   }
 
   return (
-    <Panel title="Your Claude connections" description="Each one reads the Control Center as you, with your role. Disconnecting ends it at once." className="rounded-[20px]">
+    <Panel title="Your AI connections" description="Each one reads the Control Center as you, with your role. Disconnecting ends it at once." className="rounded-[20px]">
       {q.error ? (
         <PanelError message={errorMessage(q.error, "Your connections couldn't be loaded.")} onRetry={() => void q.revalidate()} />
       ) : !list ? (
@@ -128,8 +128,8 @@ function ConnectionsPanel() {
       ) : !list.length ? (
         <EmptyState
           icon={PlugsConnectedIcon}
-          title="No Claude connections"
-          body="In Claude, add a custom connector with this site's address followed by /api/mcp, then sign in here."
+          title="No AI connections"
+          body="In Claude, ChatGPT or Cursor, add a custom connector (MCP server) with this site's address followed by /api/mcp, then sign in here."
           action={
             <Button asChild variant="secondary">
               <Link href="/admin">Back to the overview</Link>

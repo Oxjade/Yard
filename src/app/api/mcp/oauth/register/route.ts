@@ -5,7 +5,7 @@ import { OAuthError, registerClient } from "@/server/mcp/oauth"
 /**
  * POST /api/mcp/oauth/register: OAuth dynamic client registration (RFC 7591) for the admin MCP
  * connector. Public clients only (token_endpoint_auth_method none, PKCE), and every redirect URI
- * must be one of Claude's own callbacks (src/lib/mcp/oauth.ts MCP_REDIRECT_ALLOW_LIST), so a
+ * must be a published callback of one known AI app (src/lib/mcp/oauth.ts MCP_APPS), so a
  * registered client can't receive a code anywhere else. 10 per IP an hour. Registering grants
  * nothing: an admin still has to sign in and press Allow.
  */
