@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { authorizationServerMetadata, bearerChallenge, clientDisplayName, clientRedirect, MCP_SCOPE_READ, parseAuthorize, protectedResourceMetadata } from "./oauth"
+import { authorizationServerMetadata, bearerChallenge, clientDisplayName, clientRedirect, MCP_SCOPE_READ, parseAuthorize, parseRegistration, protectedResourceMetadata } from "./oauth"
 
 const SITE = "https://yard.example"
 const CLAUDE = "https://claude.ai/api/mcp/auth_callback"
@@ -74,4 +74,25 @@ test("metadata points at this site's endpoints", () => {
   assert.equal(pr.resource, `${SITE}/api/mcp`)
   assert.deepEqual(pr.authorization_servers, [SITE])
   assert.match(bearerChallenge(SITE, "invalid_token"), /resource_metadata="https:\/\/yard\.example\/\.well-known\/oauth-protected-resource\/api\/mcp", error="invalid_token"/)
+})
+
+test("registration repeats the grant types the client asked for", () => {
+  const ask = (extra: Record<string, unknown>) => parseRegistration({ client_name: "Claude", redirect_uris: [CLAUDE], ...extra })
+  const onlyCode = ask({ grant_types: ["authorization_code"] })
+  assert.ok(onlyCode.ok)
+  assert.deepEqual(onlyCode.grantTypes, ["authorization_code"])
+  const none = ask({})
+  assert.ok(none.ok)
+  assert.deepEqual(none.grantTypes, ["authorization_code", "refresh_token"])
+  const dup = ask({ grant_types: ["authorization_code", "refresh_token", "refresh_token"] })
+  assert.ok(dup.ok)
+  assert.deepEqual(dup.grantTypes, ["authorization_code", "refresh_token"])
+  for (const grant_types of [[], ["refresh_token"], ["client_credentials"], ["authorization_code", "implicit"]]) assert.equal(ask({ grant_types }).ok, false, JSON.stringify(grant_types))
+})
+
+test("registration refuses other callbacks and confidential clients", () => {
+  assert.equal(parseRegistration({ redirect_uris: ["https://evil.example/cb"] }).ok, false)
+  assert.equal(parseRegistration({ redirect_uris: [] }).ok, false)
+  assert.equal(parseRegistration({ redirect_uris: [CLAUDE], token_endpoint_auth_method: "client_secret_basic" }).ok, false)
+  assert.equal(parseRegistration(null).ok, false)
 })

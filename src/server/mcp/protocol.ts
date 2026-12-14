@@ -91,7 +91,7 @@ export async function handleMessage(raw: unknown, caller: McpCaller, ctx: { requ
       } catch (e) {
         result = toolFailure(e, ctx.requestId)
       }
-      await writeAudit({
+      const audited = await writeAudit({
         actor: { kind: "admin", id: caller.actor.userId, name: caller.actor.name, role: caller.actor.role },
         action: "admin.mcp_tool",
         target: tool.title,
@@ -99,7 +99,15 @@ export async function handleMessage(raw: unknown, caller: McpCaller, ctx: { requ
         subjectId: caller.grantId,
         ipHash: ctx.ipHash,
         meta: { tool: tool.name, args: auditArgs(args), client: caller.clientName, failed: result.isError },
-      }).catch((e) => log.error("[yard] mcp: audit write failed", e))
+      }).then(
+        () => true,
+        (e) => {
+          log.error("[yard] mcp: audit write failed", e)
+          return false
+        },
+      )
+      // Every call is audited (the initialize instructions say so): with no audit row, the data isn't returned.
+      if (!audited) return { status: 200, body: rpcResult(id, textResult("Yard couldn't record this lookup in its audit log, so the result isn't shown. Try again in a moment.", true)) }
       return { status: 200, body: rpcResult(id, result) }
     }
     default:

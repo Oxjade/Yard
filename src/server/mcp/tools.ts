@@ -141,12 +141,13 @@ export const MCP_TOOLS: McpTool[] = [
   tool({
     name: "list_payouts",
     title: "Payouts",
-    description: "Brand payouts, newest first, optionally by status or brand. Pass the last requestedAt as `before` for the next page. Owner and Finance roles only. Mirrors GET /api/admin/finance/payouts.",
+    description: "Brand payouts, newest first, optionally by status or brand. For the next page pass the returned nextBefore as `before` and nextBeforeId as `beforeId`. Owner and Finance roles only. Mirrors GET /api/admin/finance/payouts.",
     access: { finance: true },
-    input: adminPayoutsQuery,
+    input: adminPayoutsQuery.extend({ beforeId: z.string().min(1).max(80).optional() }),
     run: async (_actor, q) => {
-      const payouts = await listPayouts({ status: q.status, brandId: q.brandId, before: q.before, limit: q.limit })
-      return { payouts, nextBefore: payouts.length ? payouts[payouts.length - 1].requestedAt : null }
+      const payouts = await listPayouts({ status: q.status, brandId: q.brandId, before: q.before, beforeId: q.before ? q.beforeId : undefined, limit: q.limit })
+      const last = payouts.at(-1)
+      return { payouts, nextBefore: last?.requestedAt ?? null, nextBeforeId: last?.id ?? null }
     },
   }),
   tool({

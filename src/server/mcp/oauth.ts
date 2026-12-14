@@ -2,9 +2,7 @@ import "server-only"
 import { createHash } from "node:crypto"
 import { and, desc, eq, gt, isNull, lt } from "drizzle-orm"
 import {
-  clientDisplayName,
   clientRedirect,
-  isAllowedRedirect,
   MCP_ACCESS_TTL_MS,
   MCP_CLIENT_ID_RE,
   MCP_CODE_TTL_MS,
@@ -12,6 +10,7 @@ import {
   MCP_GRANT_TTL_MS,
   MCP_REQUEST_TTL_MS,
   MCP_SECRET_RE,
+  parseRegistration,
   parseAuthorize,
   PKCE_VERIFIER_RE,
   type AuthorizeRefusal,
@@ -66,18 +65,11 @@ const demoAllowed = () => getEnv().dev
 export async function registerClient(input: unknown, meta: RequestMeta) {
   oauthLimit(`mcp.register:${meta.ipHash ?? "anon"}`, 10, 3600)
   oauthLimit("mcp.register:global", 100, 3600)
-  const body = (input && typeof input === "object" ? input : {}) as Record<string, unknown>
-  const uris = body.redirect_uris
-  if (!Array.isArray(uris) || uris.length === 0 || uris.length > 5) throw new OAuthError(400, "invalid_redirect_uri", "Send redirect_uris (1 to 5).")
-  if (!uris.every(isAllowedRedirect)) throw new OAuthError(400, "invalid_redirect_uri", "This server only issues codes to Claude's own OAuth callback.")
-  const method = body.token_endpoint_auth_method ?? "none"
-  if (method !== "none") throw new OAuthError(400, "invalid_client_metadata", "Only public clients (token_endpoint_auth_method none, with PKCE) are supported.")
-  const grantTypes = Array.isArray(body.grant_types) ? body.grant_types : ["authorization_code", "refresh_token"]
-  if (!grantTypes.every((g) => g === "authorization_code" || g === "refresh_token")) throw new OAuthError(400, "invalid_client_metadata", "Only authorization_code and refresh_token are supported.")
-  const name = clientDisplayName(body.client_name)
+  const parsed = parseRegistration(input)
+  if (!parsed.ok) throw new OAuthError(400, parsed.error, parsed.description)
+  const { name, redirectUris, grantTypes } = parsed
   const id = newId("mcc")
   const d = await db()
-  const redirectUris = [...new Set(uris as string[])]
   await d.insert(mcpClients).values({ id, name, redirectUris })
   log.info(`[yard] mcp: client registered ${id} (${name})`)
   return {
@@ -85,7 +77,7 @@ export async function registerClient(input: unknown, meta: RequestMeta) {
     client_id_issued_at: Math.floor(Date.now() / 1000),
     client_name: name,
     redirect_uris: redirectUris,
-    grant_types: ["authorization_code", "refresh_token"],
+    grant_types: grantTypes,
     response_types: ["code"],
     token_endpoint_auth_method: "none",
   }
