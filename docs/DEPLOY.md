@@ -160,6 +160,18 @@ and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (
 The values reach the bag and checkout through `GET /api/checkout/options` (`charges`), so a change
 applies after a restart with no new build. Orders placed before the change keep what they charged.
 
+**Old app builds.** The shipped apps send `X-Yard-Client: 1` and can't show the fee or VAT
+(docs/APP.md). Nothing proves a request comes from the app, so any script can send that header.
+`YARD_LEGACY_APP_CHECKOUT` decides what such a checkout gets:
+
+| Value | |
+|---|---|
+| `refuse` (default) | Refused with 409 "Yard now adds a service fee and VAT at checkout. Update the Yard app to place your order." Every checkout pays the fee and VAT. |
+| `waive` | Priced without the fee and VAT, as the old app shows. A stopgap until updated apps (`X-Yard-Client: 2`) are in the stores: a script sending `1` skips them too. |
+
+Any other value is listed by the checker and stops a production boot. The log counts both
+(`[yard] checkout: legacy app …`), so you can see when the old builds stop.
+
 ## Delivery area
 
 Yard delivers only to the countries in `YARD_DELIVERY_COUNTRIES` (in `/etc/yard.env`):

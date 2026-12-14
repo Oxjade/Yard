@@ -210,6 +210,8 @@ function ServerOrderView({ dto: d, origin, onChanged }: { dto: StudioOrderDto; o
   const [returnAction, setReturnAction] = useState<{ id: string; mode: ReturnMode; open: boolean } | null>(null)
   const canFulfil = !!member?.permissions.includes("orders.fulfil")
   const mayRefund = canFulfil && (member?.role === "owner" || member?.role === "admin")
+  // Cancelling a paid order refunds it, so it needs the same roles as a refund (the server checks too).
+  const paidOrder = d.states.payment === "paid" || d.states.payment === "partially_refunded"
   const status = orderStatusMeta[o.status]
   const pay = paymentView(o)
   const verified = o.paymentStatus === "captured" || o.paymentStatus === "refunded" || o.paymentStatus === "partially_refunded"
@@ -341,7 +343,7 @@ function ServerOrderView({ dto: d, origin, onChanged }: { dto: StudioOrderDto; o
             <ReturnPanel key={r.id} order={d} ret={r} canFulfil={canFulfil} onAction={openReturn} />
           ))}
           <OrderCourierPanel orderId={d.id} canFulfil={canFulfil} onBooked={refresh} />
-          <FulfilmentPanel order={o} live canCancel={canFulfil && d.actions.canCancel} onCancel={() => act(() => setDialog("cancel"))} />
+          <FulfilmentPanel order={o} live canCancel={canFulfil && d.actions.canCancel && (mayRefund || !paidOrder)} onCancel={() => act(() => setDialog("cancel"))} />
           <OrderDeliveryCard order={o} brand={d.brand} />
           <ItemsPanel order={o} cur={o.currency} />
         </div>

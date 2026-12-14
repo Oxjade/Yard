@@ -6,8 +6,10 @@ use the same endpoints with `client=ios`. Every write sends `Origin: <site origi
 
 **Client protocol (`X-Yard-Client`).** The header's value is the client's protocol version
 (src/server/http/client-protocol.ts). `1` is what the shipped apps send: they predate Yard's buyer
-service fee and VAT, so a native request with `1` is priced **without** them (`POST /api/checkout`
-charges items + delivery, `GET /api/checkout/options` answers `charges` all 0), and choosing
+service fee and VAT. By default (`YARD_LEGACY_APP_CHECKOUT=refuse`, docs/DEPLOY.md) a native
+`POST /api/checkout` with `1` is refused with 409 "Yard now adds a service fee and VAT at checkout.
+Update the Yard app to place your order." While the owner sets `waive`, it is priced **without**
+them instead (items + delivery, and `GET /api/checkout/options` answers `charges` all 0). Choosing
 `standard`/`express` for a brand that delivers by courier is refused with 409 "This brand now
 prices delivery by courier — update the Yard app to order from it." An app build that shows the
 service fee and VAT (and sends them in `expectedTotalMinor`) and picks courier options by `option`
@@ -1379,7 +1381,7 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
 | GET | `/api/studio/orders/{id}` | any | – | 200 `{ order: OrderDetailDto }` |
 | POST | `/api/studio/orders/{id}/processing` | `orders.fulfil` | – | 201 `{ alreadyProcessing: false, order }`; 200 when already processing |
 | POST | `/api/studio/orders/{id}/shipment` | `orders.fulfil` | `{ status, carrier?, trackingNumber?, occurredAt?, note? }` | 201 `{ event, estimate, delivery }` |
-| POST | `/api/studio/orders/{id}/cancel` | `orders.fulfil` | `{ reason (3–200), restock = true, idempotencyKey }` | 200 `{ …, order }` |
+| POST | `/api/studio/orders/{id}/cancel` | `orders.fulfil`; a **paid** order also role owner/admin (it refunds the customer) | `{ reason (3–200), restock = true, idempotencyKey }` | 200 `{ …, order }`; 409 when the payment arrived while cancelling (reload and retry) |
 | POST | `/api/studio/orders/{id}/refunds` | `orders.fulfil` + role owner/admin | `{ amountMinor, reason (3–200), idempotencyKey }` | 201 `{ refundId, status, duplicate: false, order }`; 200 with `duplicate: true` on a retried key |
 
 - Status tabs (query values): **To ship** `fulfilment=unfulfilled` (includes Paid) and

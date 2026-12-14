@@ -1,11 +1,11 @@
 import "server-only"
-import { and, desc, eq, inArray, lt, ne } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm"
 import { z } from "zod"
 import { safeId, safeLine } from "@/lib/api/contracts/common"
 import { SHIPPING_SERVICES } from "@/lib/api/contracts/enums"
 import { bothOrNeither, optionalCoords } from "@/lib/api/contracts/geo"
 import type { ShopperActor } from "../auth/dal"
-import { chargesConfigForClient, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
+import { chargesConfigForClient, legacyAppCheckoutRefusal, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
 import { checkDropLimit, releaseDropClaims } from "../drops"
 import { cartLinesOf, SAMPLE_LINES_REMOVED } from "../cart"
 import { asCountry, asCurrency, groupByBrand, priceLines, quoteGroup } from "../cart/pricing"
@@ -22,7 +22,7 @@ import { accountRefusalReason, PAUSED_PREFIX } from "./refusal"
 import { createOrdersFromCheckout, markCheckoutPaymentFailed } from "../orders"
 import { sha256hex } from "../security/crypto"
 import { computeCharges, splitProRata } from "@/lib/charges"
-import { chargeCurrencies, chargesConfig, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_MESSAGE, paymentsConfig } from "./config"
+import { chargeCurrencies, chargesConfig, legacyAppCheckout, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_MESSAGE, paymentsConfig } from "./config"
 import { recordProviderEvent, processEvent } from "./events"
 import { bachsCorridorsFor } from "./bachs-core"
 import { getProvider, ProviderError } from "./providers"
@@ -269,6 +269,14 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // Outside Yard's delivery area (YARD_DELIVERY_COUNTRIES): 409 "Yard delivers within Nigeria only
   // for now." before anything is read, held or charged, a retry of an earlier checkout included.
   assertDeliversTo(body.shipTo.country)
+  // A shipped app (X-Yard-Client: 1) can't show the service fee and VAT. Unless the owner waives
+  // them for it (YARD_LEGACY_APP_CHECKOUT=waive), it is told to update before anything is read or
+  // held, so a script claiming to be the old app can't skip them either.
+  const appRefusal = legacyAppCheckoutRefusal(client, legacyAppCheckout())
+  if (appRefusal) {
+    log.info("[yard] checkout: legacy app (X-Yard-Client: 1) refused, asked to update (YARD_LEGACY_APP_CHECKOUT=refuse)")
+    throw new HttpError(409, "conflict", appRefusal, { app: appRefusal })
+  }
   const hash = requestHash(body)
   const existing = await findByKey(actor.userId, body.idempotencyKey)
   if (existing) {
@@ -355,7 +363,7 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   // Each is split across the brand orders by items subtotal, so the parts add up exactly.
   // The shipped apps (X-Yard-Client: 1) predate the charges: they show items + delivery only, and
   // are never charged more than that (client-protocol.ts) until the updated apps ship.
-  const charges = computeCharges({ itemsMinor: subtotalMinor, deliveryMinor: shippingMinor, currency, country: to, config: chargesConfigForClient(chargesConfig(), client) })
+  const charges = computeCharges({ itemsMinor: subtotalMinor, deliveryMinor: shippingMinor, currency, country: to, config: chargesConfigForClient(chargesConfig(), client, legacyAppCheckout()) })
   if (client.legacyApp) log.info(`[yard] checkout: legacy app (X-Yard-Client: 1) priced without service fee or VAT (${++legacyAppCheckouts} in this process)`)
   const weights = priced.map((g) => g.subtotalMinor)
   const feeParts = splitProRata(charges.serviceFeeMinor, weights)
@@ -468,6 +476,10 @@ async function replacePendingCheckouts(tx: Tx, customerId: string, keepId: strin
     .select()
     .from(checkouts)
     .where(and(eq(checkouts.customerId, customerId), eq(checkouts.status, "pending_payment"), ne(checkouts.id, keepId)))
+    .orderBy(asc(checkouts.id))
+    // Locked (checkout before payment, as applyCharge does): a payment landing now either finishes
+    // first, and the row no longer matches, or waits and then finds the checkout expired (late).
+    .for("update")
   for (const cur of others) {
     await tx
       .update(payments)
@@ -687,7 +699,9 @@ export async function expireCheckouts(now = new Date(), opts: { checkoutId?: str
       }
     }
     const done = await withTx(async (tx) => {
-      const [cur] = await tx.select().from(checkouts).where(eq(checkouts.id, c.id)).limit(1)
+      // Locked, so a payment applied at the same moment (applyCharge locks the checkout first)
+      // either finished already (status paid: leave it) or waits and then sees it expired.
+      const [cur] = await tx.select().from(checkouts).where(eq(checkouts.id, c.id)).for("update").limit(1)
       if (!cur || cur.status !== "pending_payment") return false
       await tx
         .update(payments)

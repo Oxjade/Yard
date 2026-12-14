@@ -39,6 +39,12 @@ export type CancelInput = {
   /** Scoping: the order must be this shopper's / this brand's, else 404. */
   customerId?: string
   brandId?: string
+  /**
+   * Brand cancels only: whether the route ran the refund checks (owner/admin role and a recent
+   * re-auth), which it does when the order looked paid before the transaction. If the payment
+   * lands in between, the order is paid here but nothing was checked: 409, and the retry runs them.
+   */
+  refundChecked?: boolean
 }
 
 /**
@@ -59,6 +65,7 @@ export async function cancelOrder(tx: Tx, input: CancelInput) {
   if (f.shipped || !CANCELLABLE_MERCHANT.has(order.status)) throw rule("This order has already been dispatched, so it can't be cancelled. Once it arrives, you can request a return.")
   if (state.returnStatus === "requested" || state.returnStatus === "approved") throw conflict("This order has a return in progress.")
   if (state.disputeStatus === "open") throw conflict("This order's payment is disputed. Yard's team will settle it.")
+  if (input.refundChecked === false && CAPTURED.has(state.paymentStatus)) throw conflict("This order's payment just arrived, so cancelling it now refunds the customer. Reload and try again.")
 
   const now = new Date()
   const by = input.actor.kind === "provider" ? "system" : input.actor.kind
