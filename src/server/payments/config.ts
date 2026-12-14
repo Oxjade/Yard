@@ -1,5 +1,6 @@
 import "server-only"
 import type { ChargesConfig } from "@/lib/charges"
+import type { LegacyAppCheckout } from "../http/client-protocol"
 import { getEnv } from "../env"
 import { BACHS_CURRENCIES, type BachsCurrency } from "./bachs-core"
 
@@ -155,4 +156,9 @@ export function paymentsStartupLine(): string {
  */
 export function chargesConfig(): ChargesConfig {
   return getEnv().charges
+}
+
+/** What a shipped app's checkout (X-Yard-Client: 1) gets: "refuse" or "waive" (YARD_LEGACY_APP_CHECKOUT). */
+export function legacyAppCheckout(): LegacyAppCheckout {
+  return getEnv().legacyAppCheckout
 }

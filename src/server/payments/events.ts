@@ -253,10 +253,15 @@ type Charge = ChargeState
  */
 export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "processed" | "ignored"; note?: string }> {
   if (!charge.reference) return { status: "ignored", note: "no reference" }
-  const [pay] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).limit(1)
-  if (!pay) return { status: "ignored", note: `unknown reference ${charge.reference}` }
-  const [co] = await tx.select().from(checkouts).where(eq(checkouts.id, pay.checkoutId)).limit(1)
+  const [found] = await tx.select({ checkoutId: payments.checkoutId }).from(payments).where(eq(payments.reference, charge.reference)).limit(1)
+  if (!found) return { status: "ignored", note: `unknown reference ${charge.reference}` }
+  // Lock the checkout, then its payment (the order expireCheckouts and replacePendingCheckouts lock
+  // them in), so a payment and an expiry, or two deliveries of the same charge, never act on a
+  // stale read: the second waits and sees the first one's outcome (paid, or expired → late).
+  const [co] = await tx.select().from(checkouts).where(eq(checkouts.id, found.checkoutId)).for("update").limit(1)
   if (!co) return { status: "ignored", note: "checkout missing" }
+  const [pay] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).for("update").limit(1)
+  if (!pay) return { status: "ignored", note: `unknown reference ${charge.reference}` }
 
   if (charge.status === "failed") {
     if (pay.status === "succeeded" || pay.status === "review") return { status: "ignored", note: `payment already ${pay.status}` }

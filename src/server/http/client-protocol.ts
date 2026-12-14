@@ -11,9 +11,14 @@ import { fromWebBrowser } from "./human-check-core"
  *  - "2" or higher: a client that knows the charges (the website, and app builds that price them).
  *
  * A **legacy app** request is a native client (no `Sec-Fetch-*` headers, see human-check-core)
- * sending exactly "1". Until the updated apps ship, its checkout is charged no service fee and no
- * VAT, so the server never charges more than the app displayed. A browser is never a legacy app,
- * even a stale tab still sending "1": the website has always priced the charges.
+ * sending exactly "1". A browser is never a legacy app, even a stale tab still sending "1": the
+ * website has always priced the charges. Nothing proves a request really is the app (the shipped
+ * apps don't attest checkout), so anyone can send those headers: what a legacy-app checkout gets is
+ * the owner's switch, YARD_LEGACY_APP_CHECKOUT (docs/DEPLOY.md › Checkout charges):
+ *  - "refuse" (default): refused with LEGACY_APP_CHECKOUT_REFUSAL, "update the app"; every
+ *    checkout pays the service fee and VAT, so a script can't skip them.
+ *  - "waive": priced without the service fee and VAT, so the server never charges more than the
+ *    old app showed. A stopgap only: a script sending "1" skips them too.
  */
 
 export const CLIENT_HEADER = "x-yard-client"
@@ -36,9 +41,32 @@ export function clientProtocolOf(headers: Headers): ClientProtocol {
   return { version, legacyApp: raw === "1" && !fromWebBrowser(headers) }
 }
 
-/** The charges a request is priced with: none at all for a legacy app, the configured ones otherwise. */
-export function chargesConfigForClient(config: ChargesConfig, client: ClientProtocol): ChargesConfig {
-  return client.legacyApp ? { vatRateBps: 0, buyerFeeBps: 0, buyerFeeMinMinor: 0, buyerFeeMaxMinor: 0 } : config
+/** How legacy-app checkouts are handled (YARD_LEGACY_APP_CHECKOUT): see the top of this file. */
+export type LegacyAppCheckout = "refuse" | "waive"
+export const LEGACY_APP_CHECKOUT_DEFAULT: LegacyAppCheckout = "refuse"
+
+/** YARD_LEGACY_APP_CHECKOUT: blank = the default; anything but refuse/waive is a problem (fatal in production). */
+export function parseLegacyAppCheckout(raw: string | undefined): { mode: LegacyAppCheckout; problem: string | null } {
+  const v = raw?.trim().toLowerCase()
+  if (!v) return { mode: LEGACY_APP_CHECKOUT_DEFAULT, problem: null }
+  if (v === "refuse" || v === "waive") return { mode: v, problem: null }
+  return { mode: LEGACY_APP_CHECKOUT_DEFAULT, problem: `YARD_LEGACY_APP_CHECKOUT must be refuse or waive (got "${raw}")` }
+}
+
+/**
+ * The charges a request is priced with: none at all for a legacy app while the owner waives them,
+ * the configured ones otherwise (a refused legacy app is told the real ones).
+ */
+export function chargesConfigForClient(config: ChargesConfig, client: ClientProtocol, legacy: LegacyAppCheckout): ChargesConfig {
+  return client.legacyApp && legacy === "waive" ? { vatRateBps: 0, buyerFeeBps: 0, buyerFeeMinMinor: 0, buyerFeeMaxMinor: 0 } : config
+}
+
+/** What a legacy app is told when its checkout is refused (YARD_LEGACY_APP_CHECKOUT=refuse). */
+export const LEGACY_APP_CHECKOUT_REFUSAL = "Yard now adds a service fee and VAT at checkout. Update the Yard app to place your order."
+
+/** Null: the checkout may go ahead. Otherwise the words to refuse a legacy app's checkout with. */
+export function legacyAppCheckoutRefusal(client: ClientProtocol, legacy: LegacyAppCheckout): string | null {
+  return client.legacyApp && legacy === "refuse" ? LEGACY_APP_CHECKOUT_REFUSAL : null
 }
 
 /** What a legacy app is told when it picks a parcel service for a brand priced by courier. */

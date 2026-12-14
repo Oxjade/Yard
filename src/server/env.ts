@@ -7,6 +7,7 @@ import { z } from "zod"
 import { googleVerificationFile, indexNowKey, siteVerificationWarnings, verificationTokens } from "../lib/seo/site-verification"
 import { yardSocials, yardSocialWarnings, type YardSocial } from "../lib/socials"
 import { chargesConfigFrom, type ChargesConfig } from "../lib/charges"
+import { parseLegacyAppCheckout, type LegacyAppCheckout } from "./http/client-protocol"
 import { parseDeliveryCountries } from "../lib/delivery-area"
 import { parseResetLinkMinutes } from "../lib/sign-in-help"
 import { seedDemoFrom } from "./demo-switch"
@@ -69,6 +70,12 @@ export type Env = {
    */
   charges: ChargesConfig
   /**
+   * What a shipped app's checkout (X-Yard-Client: 1) gets, YARD_LEGACY_APP_CHECKOUT
+   * (src/server/http/client-protocol.ts): "refuse" (default, "update the app") or "waive" (priced
+   * without the service fee and VAT; any script can claim it, so only until the updated apps ship).
+   */
+  legacyAppCheckout: LegacyAppCheckout
+  /**
    * Search engines (docs/SEO-AI.md). Optional; a malformed value is warned about and ignored, never
    * fatal. The meta tokens are also read by the root layout, at build time (see the docs).
    * - GOOGLE_SITE_VERIFICATION / BING_SITE_VERIFICATION: meta-tag tokens, comma separated.
@@ -109,6 +116,7 @@ const raw = z.object({
   YARD_PAYMENTS: z.string().optional(),
   YARD_VAT_RATE_BPS: z.string().optional(),
   YARD_BUYER_FEE_BPS: z.string().optional(),
+  YARD_LEGACY_APP_CHECKOUT: z.string().optional(),
   YARD_BUYER_FEE_MIN_MINOR: z.string().optional(),
   YARD_BUYER_FEE_MAX_MINOR: z.string().optional(),
   YARD_ALLOW_PGLITE_PRODUCTION: z.string().optional(),
@@ -314,6 +322,8 @@ function parse(): Env {
   // payment keys (it changes what shoppers are charged); elsewhere the default is used.
   const charges = chargesConfigFrom(e)
   problems.push(...charges.problems)
+  const legacyAppCheckout = parseLegacyAppCheckout(e.YARD_LEGACY_APP_CHECKOUT)
+  if (legacyAppCheckout.problem) problems.push(legacyAppCheckout.problem)
 
   // Where Yard delivers (YARD_DELIVERY_COUNTRIES, src/lib/delivery-area.ts): unknown codes are
   // ignored with a warning; nothing valid left means Nigeria alone.
@@ -380,6 +390,7 @@ function parse(): Env {
     envName,
     payments,
     charges: charges.config,
+    legacyAppCheckout: legacyAppCheckout.mode,
     seo: {
       googleVerification: verificationTokens(e.GOOGLE_SITE_VERIFICATION),
       bingVerification: verificationTokens(e.BING_SITE_VERIFICATION),
