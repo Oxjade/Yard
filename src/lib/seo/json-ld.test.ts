@@ -108,7 +108,7 @@ describe("product JSON-LD", () => {
     assert.equal(returns.returnPolicyCategory, "https://schema.org/MerchantReturnFiniteReturnWindow")
   })
 
-  it("variants with option names schema.org can't name and different prices: an AggregateOffer", () => {
+  it("variants with option names schema.org can't name and different prices: one full Offer per variant", () => {
     const ld = productJsonLd(
       base,
       product({
@@ -120,12 +120,37 @@ describe("product JSON-LD", () => {
       now,
     )
     assert.equal(ld["@type"], "Product")
-    const offers = ld.offers as JsonLdNode
-    assert.equal(offers["@type"], "AggregateOffer")
-    assert.equal(offers.lowPrice, "10.00")
-    assert.equal(offers.highPrice, "25.00")
-    assert.equal(offers.offerCount, 2)
-    assert.equal(offers.availability, "https://schema.org/InStock")
+    const offers = ld.offers as JsonLdNode[]
+    assert.ok(Array.isArray(offers))
+    assert.equal(offers.length, 2)
+    for (const o of offers) {
+      assertOffer(o)
+      assert.ok(Array.isArray(o.shippingDetails))
+    }
+    assert.deepEqual(
+      offers.map((o) => [o.sku, o.price, o.availability]),
+      [
+        ["A", "10.00", "https://schema.org/InStock"],
+        ["B", "25.00", "https://schema.org/OutOfStock"],
+      ],
+    )
+  })
+
+  it("every Offer it emits carries availability and the returns policy, whatever the variants", () => {
+    const shapes = [
+      product({ variants: [] }),
+      product({ variants: [{ sku: "A", options: {}, priceMinor: 1000, available: 2 }] }),
+      product({ variants: [{ sku: "A", options: { Size: "M" }, priceMinor: 1000, available: 2 }, { sku: "B", options: { Size: "L" }, priceMinor: 1000, available: 0 }] }),
+      product({ variants: [{ sku: "A", options: { Scent: "Cedar" }, priceMinor: 1000, available: 1 }, { sku: "B", options: { Scent: "Fig" }, priceMinor: 1000, available: 0 }] }),
+      product({ variants: [{ sku: "A", options: { Scent: "Cedar" }, priceMinor: 1000, available: 1 }, { sku: "B", options: { Scent: "Fig" }, priceMinor: 2500, available: 0 }] }),
+    ]
+    for (const p of shapes) {
+      const ld = productJsonLd(base, p, now)
+      assert.deepEqual(ld.brand, { "@type": "Brand", name: p.brand.name, url: `${base}/brands/${p.brand.handle}` })
+      const offers = ld["@type"] === "ProductGroup" ? (ld.hasVariant as JsonLdNode[]).map((v) => v.offers as JsonLdNode) : ([] as JsonLdNode[]).concat(ld.offers as JsonLdNode | JsonLdNode[])
+      assert.ok(offers.length > 0)
+      for (const o of offers) assertOffer(o)
+    }
   })
 
   it("an upcoming drop is a pre-order from its release; a brand not selling yet is out of stock", () => {
@@ -190,23 +215,20 @@ describe("brand, collection and site JSON-LD", () => {
     assert.deepEqual((list.itemListElement as JsonLdNode[])[0], { "@type": "ListItem", position: 1, url: "https://yardstore.space/products/vase", name: "Vase" })
   })
 
-  it("a brand's page description and its products' prices go into its JSON-LD", () => {
-    const [org, list] = brandJsonLd(base, { name: "Clay Works", handle: "clay-works", description: "Hand-thrown." }, [{ name: "Vase", path: "/products/vase", image: "/api/media/v1", offer: { priceMinor: 1_250_000, currency: "NGN" } }], {
+  it("a brand's page description goes into its JSON-LD; its products are listed by link, never as Offers", () => {
+    const [org, list] = brandJsonLd(base, { name: "Clay Works", handle: "clay-works", description: "Hand-thrown." }, [{ name: "Vase", path: "/products/vase", image: "/api/media/v1" }], {
       description: "Shop Clay Works on Yard: home from Accra, Ghana. Hand-thrown.",
     })
     assert.equal(org.description, "Shop Clay Works on Yard: home from Accra, Ghana. Hand-thrown.")
     assert.deepEqual((list.itemListElement as JsonLdNode[])[0], {
       "@type": "ListItem",
       position: 1,
-      item: {
-        "@type": "Product",
-        "@id": "https://yardstore.space/products/vase#product",
-        name: "Vase",
-        url: "https://yardstore.space/products/vase",
-        image: "https://yardstore.space/api/media/v1",
-        offers: { "@type": "Offer", url: "https://yardstore.space/products/vase", price: "12500.00", priceCurrency: "NGN" },
-      },
+      url: "https://yardstore.space/products/vase",
+      name: "Vase",
+      image: "https://yardstore.space/api/media/v1",
     })
+    // Google reads any Offer as a merchant listing and then wants brand, availability, delivery and returns.
+    assert.doesNotMatch(JSON.stringify(list), /"Offer"|"Product"/)
   })
 
   it("sameAs ignores empty handles and non-http websites", () => {

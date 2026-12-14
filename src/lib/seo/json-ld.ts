@@ -184,8 +184,9 @@ export const variantName = (options: Record<string, string>) =>
 /**
  * Product JSON-LD. One variant (or none): a Product with an Offer. Several variants whose options
  * schema.org can name (size, colour, material, pattern): a ProductGroup with hasVariant and
- * variesBy. Several variants with other option names: a Product with an Offer, or an AggregateOffer
- * when their prices differ.
+ * variesBy. Several variants with other option names: a Product with one Offer, or one Offer per
+ * variant when their prices differ. Every Offer carries availability, the returns policy and, where
+ * the brand has a fixed rate, shippingDetails.
  */
 export function productJsonLd(base: string, p: SeoProductInput, now = new Date()): JsonLdNode {
   const url = productUrl(base, p.slug)
@@ -242,20 +243,10 @@ export function productJsonLd(base: string, p: SeoProductInput, now = new Date()
   const prices = variants.length ? variants.map((v) => v.priceMinor) : [p.priceMinor]
   const low = Math.min(...prices)
   const high = Math.max(...prices)
-  const offers: JsonLdNode =
-    low === high
-      ? offer(low, total)
-      : {
-          "@type": "AggregateOffer",
-          url,
-          lowPrice: decimalPrice(low, p.currency),
-          highPrice: decimalPrice(high, p.currency),
-          priceCurrency: p.currency,
-          offerCount: variants.length,
-          availability: `https://schema.org/${availabilityOf(p, total, now)}`,
-          itemCondition: "https://schema.org/NewCondition",
-          seller,
-        }
+  // Different prices: one full Offer per variant (its own price, sku, stock, delivery and returns)
+  // rather than an AggregateOffer, which Google's merchant listings don't read and which has no
+  // place for shippingDetails or hasMerchantReturnPolicy.
+  const offers: JsonLdNode | JsonLdNode[] = low === high ? offer(low, total) : variants.map((v) => ({ ...offer(v.priceMinor, v.available), sku: v.sku, name: `${p.name} (${variantName(v.options)})` }))
   return { "@type": "Product", "@id": `${url}#product`, ...common, ...(variants.length === 1 ? { sku: variants[0].sku } : {}), offers }
 }
 
@@ -270,10 +261,7 @@ export function breadcrumbJsonLd(base: string, crumbs: Crumb[]): JsonLdNode {
   }
 }
 
-/** A product's price as a list shows it: the lowest price, and whether it can be bought now. */
-export type ListOffer = { priceMinor: number; currency: string; availability?: Availability }
-
-export type ListEntry = { name: string; path: string; image?: string | null; offer?: ListOffer | null }
+export type ListEntry = { name: string; path: string; image?: string | null }
 
 /** A FAQPage of questions the page itself shows, word for word (Google: the answers must be visible on the page). */
 export function faqPageJsonLd(base: string, path: string, items: readonly { question: string; answer: string }[]): JsonLdNode | null {
@@ -287,9 +275,10 @@ export function faqPageJsonLd(base: string, path: string, items: readonly { ques
 }
 
 /**
- * An ItemList of links (the summary-page pattern: each entry is a URL on Yard). An entry with an
- * offer (a brand's products) nests the Product itself, with the same @id as its own page's Product,
- * its photo and its price.
+ * An ItemList of links (Google's summary-page pattern: each entry is a URL on Yard, with its name
+ * and photo). Products are listed by link only, never as a nested Product with an Offer: Google
+ * reads any Offer as a merchant listing and then wants its brand, availability, delivery and
+ * returns, which only the product's own page states in full (productJsonLd).
  */
 export function itemListJsonLd(base: string, entries: ListEntry[], opts: { name?: string; order?: "ascending" | "unordered" } = {}): JsonLdNode {
   return {
@@ -298,27 +287,8 @@ export function itemListJsonLd(base: string, entries: ListEntry[], opts: { name?
     ...(opts.order === "ascending" ? { itemListOrder: "https://schema.org/ItemListOrderAscending" } : {}),
     numberOfItems: entries.length,
     itemListElement: entries.map((e, i) => {
-      const url = absoluteUrl(base, e.path)
       const image = e.image ? absoluteUrl(base, e.image) : null
-      if (!e.offer) return { "@type": "ListItem", position: i + 1, url, name: e.name, ...(image ? { image } : {}) }
-      return {
-        "@type": "ListItem",
-        position: i + 1,
-        item: {
-          "@type": "Product",
-          "@id": `${url}#product`,
-          name: e.name,
-          url,
-          ...(image ? { image } : {}),
-          offers: {
-            "@type": "Offer",
-            url,
-            price: decimalPrice(e.offer.priceMinor, e.offer.currency),
-            priceCurrency: e.offer.currency,
-            ...(e.offer.availability ? { availability: `https://schema.org/${e.offer.availability}` } : {}),
-          },
-        },
-      }
+      return { "@type": "ListItem", position: i + 1, url: absoluteUrl(base, e.path), name: e.name, ...(image ? { image } : {}) }
     }),
   }
 }

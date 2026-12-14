@@ -123,9 +123,9 @@ function BrandIntro({ name, intro }: { name: string; intro: string }) {
   )
 }
 
-/** The storefront's products as its ItemList: link, name, photo and price. */
-const listEntries = (products: { name: string; slug: string; images: { src: string }[]; price: number; currency: string }[]): ListEntry[] =>
-  products.slice(0, 60).map((p) => ({ name: p.name, path: `/products/${encodeURIComponent(p.slug)}`, image: p.images[0]?.src, offer: { priceMinor: p.price, currency: p.currency } }))
+/** The storefront's products as its ItemList: link, name and photo (prices and stock are on each product's own page). */
+const listEntries = (products: { name: string; slug: string; images: { src: string }[] }[]): ListEntry[] =>
+  products.slice(0, 60).map((p) => ({ name: p.name, path: `/products/${encodeURIComponent(p.slug)}`, image: p.images[0]?.src }))
 
 export async function generateMetadata({ params }: PageProps<"/brands/[handle]">): Promise<Metadata> {
   const { handle } = await params
