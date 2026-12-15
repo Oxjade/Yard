@@ -21,6 +21,7 @@ import { onboardingStepSchemas, type OnboardingStep } from "./contracts"
 import { assertMayApply } from "./applicant-guard"
 import { applicationRisks } from "./application-risk"
 import { catalogChanged } from "./hooks"
+import { onboardingProductOf, syncOnboardingProduct } from "./onboarding-product"
 import { moveStock } from "./stock"
 import { DEFAULT_STOREFRONT } from "./storefront"
 import { slugify } from "./studio"
@@ -29,8 +30,8 @@ import { slugify } from "./studio"
  * Brand onboarding (Studio wizard). A signed-in shopper saves the wizard step by step (each step
  * validated by its own schema; `revision` guards against two tabs overwriting each other). Submit
  * re-validates every step and, in one transaction, creates the brand (pending_review), the owner
- * membership, the storefront draft and the first product (draft). Nothing goes public until Yard
- * approves (reviewOnboarding, for the admin area to call). Payout details: only the last four
+ * membership, the storefront draft and the first product (draft); a resubmission after a rejection
+ * updates them. Nothing goes public until Yard approves (reviewOnboarding, for the admin area to call). Payout details: only the last four
  * digits are kept here; full bank details go through LEDGER's encrypted flow after approval.
  */
 
@@ -267,9 +268,16 @@ export async function submitOnboarding(actor: ShopperActor, body: { revision: nu
       .values({ brandId, config, revision: 1, baseVersion: 0, updatedBy: actor.userId })
       .onConflictDoUpdate({ target: storefrontDrafts.brandId, set: { config, revision: sql`${storefrontDrafts.revision} + 1`, updatedAt: now, updatedBy: actor.userId } })
 
-    // The first product, as a draft, once (a resubmission keeps the one already created).
-    const [existingProduct] = await tx.select({ id: catalogProducts.id }).from(catalogProducts).where(eq(catalogProducts.brandId, brandId)).limit(1)
-    if (!existingProduct) {
+    // The first product, as a draft. A resubmission updates the one the first submission created
+    // (onboarding-product.ts) while it's still a draft, so changes made after a rejection reach it.
+    const existingProduct = await onboardingProductOf(tx, brandId)
+    if (existingProduct) {
+      await syncOnboardingProduct(
+        tx,
+        { productId: existingProduct.id, brandId, categorySlug: brand.category, currency: business.currency, processingMin: payments.processingMin, processingMax: payments.processingMax, actorId: actor.userId, product, now },
+        { newId, moveStock: (t, i) => moveStock(t as typeof tx, i), skuFor: (size) => onboardingSku(brand.handle, product.name, size) },
+      )
+    } else {
       const productId = newId("p")
       let slug = slugify(`${brand.handle}-${product.name}`)
       const [taken] = await tx.select({ id: catalogProducts.id }).from(catalogProducts).where(eq(catalogProducts.slug, slug)).limit(1)

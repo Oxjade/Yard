@@ -37,7 +37,7 @@ export async function courierLabelHtml(brandId: string, orderRefId: string): Pro
   const to = (st?.shipTo ?? {}) as Record<string, string | undefined>
   const pieces = ((row.items ?? []) as { qty: number }[]).reduce((n, i) => n + (i.qty || 0), 0)
   const code = row.s.trackingCode ?? row.s.providerOrderId ?? ""
-  const toLines = [to.name, to.line1, to.line2, [to.city, to.region].filter(Boolean).join(", "), to.postalCode ?? to.postcode, to.country, to.phone].filter(Boolean)
+  const toLines = [to.name, to.line1, to.line2, to.landmark ? `Near ${to.landmark}` : undefined, [to.city, to.region].filter(Boolean).join(", "), to.postalCode ?? to.postcode, to.country, to.phone].filter(Boolean)
   const fromLines = from ? [from.contactName, row.brand, from.address, [from.city, from.state].filter(Boolean).join(", "), from.country, from.phone] : [row.brand]
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

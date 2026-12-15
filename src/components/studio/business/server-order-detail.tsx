@@ -122,7 +122,7 @@ function toMerchantOrder(d: StudioOrderDto, origin: CountryCode | null): Merchan
     total: d.totalMinor,
     commission: 0,
     placedAt: d.placedAt,
-    shippingAddress: { name: str("name") ?? d.customerName, line1: [str("line1"), str("line2")].filter(Boolean).join(", "), city: str("city") ?? d.shipToPreview.city ?? "", country, postcode: str("postcode"), phone: str("phone") },
+    shippingAddress: { name: str("name") ?? d.customerName, line1: [str("line1"), str("line2")].filter(Boolean).join(", "), city: str("city") ?? d.shipToPreview.city ?? "", country, postcode: str("postcode"), phone: str("phone"), landmark: str("landmark") },
     shippingMethod: `${serviceLabel[d.service] ?? d.service}${country && origin && country !== origin ? " — international" : ""}`,
     tracking: withTracking ? { carrier: withTracking.carrier!, number: withTracking.trackingNumber! } : undefined,
     timeline: d.timeline.map((e) => ({ at: e.at, label: eventLabel(e, d) })),

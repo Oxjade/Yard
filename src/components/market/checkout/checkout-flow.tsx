@@ -31,6 +31,7 @@ import {
   brandGapMessage,
   chargeCurrencyFor,
   cityLine,
+  countryRules,
   coordsOf,
   isChargeCurrency,
   parsePhone,
@@ -49,7 +50,7 @@ import {
 import { useCheckoutOptions } from "./payment-options"
 import { deliveryCountryFor } from "@/lib/delivery-area"
 import { CheckoutSkeleton } from "./skeletons"
-import { clearCheckoutDraft, readCheckoutDraft, writeCheckoutDraft } from "./draft"
+import { clearCheckoutDraft, keepCheckoutDraftForRetry, readCheckoutDraft, writeCheckoutDraft } from "./draft"
 import { checkoutSteps, StepIndicator } from "./step-indicator"
 import { AddressStep, ContactStep, PaymentStep, ReviewStep, ShippingStep } from "./steps"
 import { type ShippingChoice } from "./shipping"
@@ -94,14 +95,17 @@ export function CheckoutFlow() {
   )
 
   function onPlaced(groupId: string, authorizationUrl: string | null) {
-    clearCheckoutDraft()
     if (authorizationUrl) {
+      // Not paid yet: the form stays filled in case the payment fails or is cancelled. The
+      // confirmation clears it once the payment provider confirms the payment.
+      if (user) keepCheckoutDraftForRetry(user.email, groupId)
       placedRef.current = true
       setPlaced(true)
       setPaying(true)
       window.location.assign(authorizationUrl)
       return
     }
+    clearCheckoutDraft()
     placedRef.current = true
     // Settle this page (placed, bag emptied) in one commit before navigating, so nothing
     // here updates while the confirmation route renders in the navigation's transition.
@@ -362,6 +366,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
           city: cityLine(address.city, address.region),
           postcode: address.postcode.trim().toUpperCase() || undefined,
           country,
+          // Asked for only where couriers rely on landmarks (countryRules): kept on the order.
+          landmark: (countryRules[country].landmark && address.landmark.trim()) || undefined,
           ...coordsOf(address),
         },
         shipping: Object.fromEntries(bag.groups.map((g) => [g.brand.id, g.option ? (g.option.key ?? g.option.service) : methodFor(g.brand.id)])),

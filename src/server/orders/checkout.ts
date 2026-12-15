@@ -58,6 +58,7 @@ const shipToSchema = z
     postcode: z.string().max(32).optional(),
     country: z.string().regex(/^[A-Z]{2}$/),
     phone: z.string().max(40).optional(),
+    landmark: z.string().max(120).optional(),
   })
   .passthrough()
 

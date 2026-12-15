@@ -46,7 +46,8 @@ export type CheckoutInput = {
   shipToCity?: string | null
   contact: { name: string; email: string; phone?: string }
   /** `lat`/`lng`: the device location the address was filled from, for the courier (never stored on the order). */
-  address: { line1: string; city: string; postcode?: string; country: CountryCode; lat?: number; lng?: number }
+  /** `landmark`: a landmark near the door, kept on the order for the brand and the rider. */
+  address: { line1: string; city: string; postcode?: string; country: CountryCode; landmark?: string; lat?: number; lng?: number }
   /** brandId → the shipping option chosen (its key: the service, or a live courier rate's "c:…"). */
   shipping: Record<string, string>
   /** The server's quote per brand (its signed token goes with the order). */
@@ -263,6 +264,7 @@ export const useOrders = create<OrdersState>()(
             country: input.address.country,
             ...(input.address.postcode ? { postalCode: input.address.postcode } : {}),
             ...(input.contact.phone ? { phone: input.contact.phone } : {}),
+            ...(input.address.landmark ? { landmark: input.address.landmark } : {}),
             ...(input.address.lat !== undefined && input.address.lng !== undefined ? { lat: input.address.lat, lng: input.address.lng } : {}),
           },
           shipping: bag.groups.map((g) => ({ brandId: g.brand.id, service: g.option!.service, ...(g.option!.key && g.option!.key !== g.option!.service ? { option: g.option!.key } : {}) })),
@@ -336,7 +338,7 @@ export const useOrders = create<OrdersState>()(
             total: summary.totalMinor,
             commission: Math.round(summary.subtotalMinor * 0.05),
             placedAt: summary.placedAt,
-            shippingAddress: { name: input.contact.name, line1: input.address.line1, city: input.address.city, country: input.address.country, postcode: input.address.postcode, phone: input.contact.phone },
+            shippingAddress: { name: input.contact.name, line1: input.address.line1, city: input.address.city, country: input.address.country, postcode: input.address.postcode, landmark: input.address.landmark, phone: input.contact.phone },
             shippingMethod: g.option?.courier ? `${g.option.label} · ${g.option.courier.name}` : serviceLabel(service, g.option?.pickup?.area),
             delivery,
             timeline: [

@@ -26,7 +26,7 @@ function countryName(code: string) {
 /** "Ada Obi, 12 Admiralty Way, Lekki, Lagos, Nigeria" (never the phone number). */
 export function shipToLine(s: OrderShipTo | null | undefined) {
   if (!s) return ""
-  return [s.name, s.line1, s.line2, s.city, s.region, s.postcode, s.country ? countryName(s.country) : ""]
+  return [s.name, s.line1, s.line2, s.landmark ? `near ${s.landmark}` : "", s.city, s.region, s.postcode, s.country ? countryName(s.country) : ""]
     .map((x) => (x ?? "").trim())
     .filter(Boolean)
     .join(", ")
