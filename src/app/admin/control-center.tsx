@@ -60,6 +60,7 @@ import { MarketplacePerformance } from "@/components/admin/overview/marketplace-
 import { LiveMonitoringSlot } from "@/components/admin/overview/monitoring-slot"
 import { OverviewActivityHeatmap } from "@/components/admin/platform/health/activity"
 import { TrafficByCountry } from "@/components/admin/overview/traffic-by-country"
+import { FunnelSteps } from "@/components/admin/overview/funnel-steps"
 import { usePageSampleData } from "@/components/sample/sample-data-context"
 import { useBrowserAudit } from "@/components/admin/platform/security/audit-log"
 
@@ -779,6 +780,7 @@ export function ControlCenter() {
             <AuditTrail className="@5xl:col-span-4" />
           </div>
           <TrafficByCountry />
+          <FunnelSteps />
           <LiveMonitoringSlot />
         </Reveal>
       </SessionGate>

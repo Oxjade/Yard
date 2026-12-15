@@ -1,5 +1,6 @@
 "use client"
 
+import { reportFunnelError } from "@/components/funnel/report-funnel"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import { CheckIcon as Check, CircleNotchIcon as Loader2, UploadSimpleIcon as Upload } from "@phosphor-icons/react"
@@ -60,6 +61,7 @@ export function StorefrontStep({ onNext }: StepProps) {
       set({ cover: { ...image, alt: `${brand.name.trim() || "Brand"} storefront cover` } })
     } catch (error) {
       setUploadError(errorMessage(error, "We couldn't upload that image. Try a JPG or PNG."))
+      reportFunnelError("seller_setup", "upload_failed", "cover")
     } finally {
       setReading(false)
     }

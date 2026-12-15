@@ -3,6 +3,7 @@ import { isNotNull, lt, or } from "drizzle-orm"
 import { db } from "./db"
 import { oauthStates, rateLimitBuckets, realtimeEvents, sessions } from "./db/schema"
 import { isBuildPhase } from "./env"
+import { purgeFunnelEvents } from "./funnel"
 import { NotImplemented } from "./http/errors"
 import { log } from "./log"
 import { runJob } from "./shutdown"
@@ -37,7 +38,7 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   promos: () => import("./promos"),
 }
 
-/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets. */
+/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days. */
 export async function purgeExpired() {
   const d = await db()
   const now = new Date()
@@ -45,7 +46,8 @@ export async function purgeExpired() {
   const s = await d.delete(sessions).where(or(lt(sessions.idleExpiresAt, now), lt(sessions.absoluteExpiresAt, now))).returning({ id: sessions.id })
   const o = await d.delete(oauthStates).where(or(isNotNull(oauthStates.usedAt), lt(oauthStates.expiresAt, now))).returning({ id: oauthStates.id })
   const b = await d.delete(rateLimitBuckets).where(lt(rateLimitBuckets.expiresAt, now)).returning({ key: rateLimitBuckets.key })
-  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length }
+  const funnel = await purgeFunnelEvents(now)
+  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel }
 }
 
 async function runFeatureJob(feature: string, job: string) {

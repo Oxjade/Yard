@@ -9,6 +9,8 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { duration, ease } from "@/lib/motion"
 import { AuthPanel } from "@/components/market/account/auth-panel"
 import { AuthForm } from "@/components/market/auth-prompt"
+import { FunnelStepMark } from "@/components/funnel/report-funnel"
+import { useCheckoutFunnel } from "./funnel"
 import { bagCount } from "@/components/market/bag-count"
 import { Price, PriceCurrencyContext } from "@/components/market/price"
 import { Button } from "@/components/ui/button"
@@ -121,6 +123,7 @@ export function CheckoutFlow() {
         caption={first ? `In your cart: ${first.name}` : undefined}
       >
         {/* Signing in here keeps the shopper on /checkout: the steps appear in place. */}
+        <FunnelStepMark flow="checkout" name="sign_in" />
         <AuthForm />
       </AuthPanel>
     )
@@ -388,6 +391,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
     },
   )
   const submitting = submit.pending
+  // Where shoppers reach, and the quote and Place order errors they hit (Control Center's monthly CSV).
+  useCheckoutFunnel({ step: checkoutSteps[step].id, quoteLoading: quote.isLoading, quoteFailed, placeError })
 
   function placeOrder() {
     if (submitting || shippingBlock || !optionsReady || paymentsClosed) return
