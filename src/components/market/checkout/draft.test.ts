@@ -64,8 +64,9 @@ describe("checkout draft around a payment", () => {
   it("is not cleared once the shopper edits it again", () => {
     writeCheckoutDraft(draft("ada@example.test"))
     keepCheckoutDraftForRetry("ada@example.test", "chk_1")
-    const { placedGroupId: _placed, ...edited } = readCheckoutDraft("ada@example.test")!
-    writeCheckoutDraft({ ...edited, idempotencyKey: "key-2" })
+    const edited: CheckoutDraft = { ...readCheckoutDraft("ada@example.test")!, idempotencyKey: "key-2" }
+    delete edited.placedGroupId
+    writeCheckoutDraft(edited)
     clearCheckoutDraftFor("chk_1")
     assert.equal(readCheckoutDraft("ada@example.test")?.idempotencyKey, "key-2")
   })

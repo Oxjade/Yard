@@ -67,8 +67,9 @@ export function keepCheckoutDraftForRetry(owner: string, groupId: string) {
     if (!raw) return
     const parsed = JSON.parse(raw) as { v?: number; draft?: CheckoutDraft }
     if (parsed.v !== VERSION || !parsed.draft || parsed.draft.owner !== owner) return
-    const { idempotencyKey: _done, ...draft } = parsed.draft
-    window.sessionStorage.setItem(KEY, JSON.stringify({ v: VERSION, draft: { ...draft, placedGroupId: groupId } }))
+    const draft: CheckoutDraft = { ...parsed.draft, placedGroupId: groupId }
+    delete draft.idempotencyKey
+    window.sessionStorage.setItem(KEY, JSON.stringify({ v: VERSION, draft }))
   } catch {
     // Storage blocked: nothing was kept to begin with.
   }
