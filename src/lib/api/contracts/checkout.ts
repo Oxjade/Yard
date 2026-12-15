@@ -11,6 +11,8 @@ export type StartCheckoutRequest = {
     postalCode?: string
     country: string
     phone?: string
+    /** A landmark near the door (a bus stop, church or junction), for the rider. Kept on the order. */
+    landmark?: string
     /** The device location, when the address was filled from it ("Use my current location"): sent to the courier, not stored on the order. Both or neither. */
     lat?: number
     lng?: number

@@ -47,6 +47,26 @@ export function writeCheckoutDraft(draft: CheckoutDraft) {
   }
 }
 
+/**
+ * Leaving for the payment provider's page: the address, contact and choices stay, so a payment
+ * that fails or is cancelled doesn't send the shopper back to an empty form. Only the attempt key
+ * goes: that checkout has its answer, and placing the order again starts a fresh checkout (which
+ * replaces the unpaid one) instead of returning a closed one. The confirmation clears the whole
+ * draft once the payment is confirmed (clearCheckoutDraft).
+ */
+export function keepCheckoutDraftForRetry() {
+  try {
+    const raw = window.sessionStorage.getItem(KEY)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as { v?: number; draft?: CheckoutDraft }
+    if (parsed.v !== VERSION || !parsed.draft) return
+    const { idempotencyKey: _done, ...draft } = parsed.draft
+    window.sessionStorage.setItem(KEY, JSON.stringify({ v: VERSION, draft }))
+  } catch {
+    // Storage blocked: nothing was kept to begin with.
+  }
+}
+
 export function clearCheckoutDraft() {
   try {
     window.sessionStorage.removeItem(KEY)

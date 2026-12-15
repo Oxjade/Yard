@@ -550,6 +550,12 @@ export function CustomerPanel({ order: o, customerName }: { order: MerchantOrder
                 {a.postcode ? ` ${a.postcode}` : ""}
                 <br />
                 {countryName(a.country)}
+                {a.landmark ? (
+                  <>
+                    <br />
+                    <span className="text-ink-2">Near {a.landmark}</span>
+                  </>
+                ) : null}
               </address>
             ),
           },

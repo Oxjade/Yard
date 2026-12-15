@@ -100,6 +100,8 @@ export const startCheckoutBody = z
           .trim()
           .regex(/^\+?[0-9 ()-]{6,24}$/, { error: "Enter a phone number." })
           .optional(),
+        /** A landmark near the door (a bus stop, church or junction): kept on the order for the brand, the label and the rider. */
+        landmark: safeLine().trim().max(120).optional(),
         /** The device location, when the shopper filled the address from it: goes to the courier, not onto the order. Both or neither. */
         ...optionalCoords,
       })

@@ -26,6 +26,7 @@ import { formatRange } from "@/lib/shipping/format"
 import { methodFromLabel, shippingMethodLabel } from "./shipping"
 import { ReceiptTicket } from "./receipt-ticket"
 import { useCheckoutOptions } from "./payment-options"
+import { clearCheckoutDraft } from "./draft"
 import { ConfirmationSkeleton } from "./skeletons"
 import { useStoresReady } from "./use-stores-ready"
 
@@ -147,6 +148,13 @@ export function ConfirmationView() {
   useEffect(() => {
     if (settled) void useCart.getState().syncFromServer()
   }, [settled])
+
+  // The checkout form was kept filled while the payment was open (a failed or cancelled payment
+  // goes back to it with nothing to retype). Once the payment is confirmed it's done with.
+  const paymentTaken = !!serverData && (serverData.checkout.status === "paid" || serverData.checkout.status === "review")
+  useEffect(() => {
+    if (paymentTaken) clearCheckoutDraft()
+  }, [paymentTaken])
 
   const retry = () => {
     setTimedOut(null)

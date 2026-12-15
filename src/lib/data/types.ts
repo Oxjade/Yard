@@ -330,7 +330,7 @@ export type MerchantOrder = {
   total: number
   commission: number
   placedAt: string
-  shippingAddress: { name: string; line1: string; city: string; country: CountryCode; postcode?: string; phone?: string }
+  shippingAddress: { name: string; line1: string; city: string; country: CountryCode; postcode?: string; phone?: string; landmark?: string }
   shippingMethod: string
   tracking?: { carrier: string; number: string; url?: string }
   timeline: { at: string; label: string }[]

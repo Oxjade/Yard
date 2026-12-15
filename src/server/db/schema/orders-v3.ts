@@ -27,7 +27,8 @@ export const DISPUTE_STATES = ["open", "awaiting_response", "under_review", "won
 export const ORDER_ACTOR_KINDS = ["shopper", "brand", "admin", "system", "provider"] as const
 export const CANCEL_BY = ["shopper", "brand", "admin", "system"] as const
 
-export type OrderShipTo = { name?: string; line1?: string; line2?: string; city?: string; region?: string; postcode?: string; country: string; phone?: string }
+/** `landmark`: the shopper's landmark near the door (checkout asks for it in Nigeria, Ghana and Kenya). */
+export type OrderShipTo = { name?: string; line1?: string; line2?: string; city?: string; region?: string; postcode?: string; country: string; phone?: string; landmark?: string }
 
 /** One row per order_ref created by checkout (legacy/seed order_refs have none until first touched). */
 export const orderStates = pgTable(
