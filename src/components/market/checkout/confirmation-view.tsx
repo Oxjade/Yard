@@ -26,7 +26,7 @@ import { formatRange } from "@/lib/shipping/format"
 import { methodFromLabel, shippingMethodLabel } from "./shipping"
 import { ReceiptTicket } from "./receipt-ticket"
 import { useCheckoutOptions } from "./payment-options"
-import { clearCheckoutDraft } from "./draft"
+import { clearCheckoutDraftFor } from "./draft"
 import { ConfirmationSkeleton } from "./skeletons"
 import { useStoresReady } from "./use-stores-ready"
 
@@ -153,8 +153,8 @@ export function ConfirmationView() {
   // goes back to it with nothing to retype). Once the payment is confirmed it's done with.
   const paymentTaken = !!serverData && (serverData.checkout.status === "paid" || serverData.checkout.status === "review")
   useEffect(() => {
-    if (paymentTaken) clearCheckoutDraft()
-  }, [paymentTaken])
+    if (paymentTaken && groupId) clearCheckoutDraftFor(groupId)
+  }, [paymentTaken, groupId])
 
   const retry = () => {
     setTimedOut(null)

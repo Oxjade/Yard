@@ -96,7 +96,7 @@ export function CheckoutFlow() {
     if (authorizationUrl) {
       // Not paid yet: the form stays filled in case the payment fails or is cancelled. The
       // confirmation clears it once the payment provider confirms the payment.
-      keepCheckoutDraftForRetry()
+      if (user) keepCheckoutDraftForRetry(user.email, groupId)
       placedRef.current = true
       setPlaced(true)
       setPaying(true)

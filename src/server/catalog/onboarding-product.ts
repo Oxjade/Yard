@@ -101,9 +101,14 @@ export async function syncOnboardingProduct(
       if (match.trackStock && delta !== 0) await deps.moveStock(tx, { variantId: match.id, brandId, delta, reason: "adjustment", note: "Stock from the resubmitted application", actor })
       continue
     }
+    // SKUs are unique per brand: the plain one, or a suffixed one that is checked the same way.
     let sku = deps.skuFor(s.label)
-    const [taken] = await tx.select({ id: catalogVariants.id }).from(catalogVariants).where(and(eq(catalogVariants.brandId, brandId), eq(catalogVariants.sku, sku))).limit(1)
-    if (taken) sku = deps.skuFor(`${s.label}-${deps.newId("x").slice(-4)}`)
+    for (let attempt = 0; ; attempt++) {
+      const [taken] = await tx.select({ id: catalogVariants.id }).from(catalogVariants).where(and(eq(catalogVariants.brandId, brandId), eq(catalogVariants.sku, sku))).limit(1)
+      if (!taken) break
+      if (attempt >= 5) throw new Error(`No free SKU for size ${s.label}`)
+      sku = deps.skuFor(`${s.label}-${deps.newId("x").slice(-4)}`)
+    }
     const variantId = deps.newId("pv")
     await tx.insert(catalogVariants).values({ id: variantId, productId, brandId, sku, options: { Size: s.label }, position })
     if (s.stock > 0) await deps.moveStock(tx, { variantId, brandId, delta: s.stock, reason: "adjustment", note: "Opening stock (onboarding)", actor })

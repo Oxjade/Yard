@@ -133,6 +133,23 @@ describe("resubmitting a rejected application updates its first product", () => 
     assert.equal(all.length, 3, "no duplicate variants")
   })
 
+  it("gives a new size a SKU no other variant of the brand uses", async () => {
+    // The plain SKU and the first suffixed one are both taken by the brand's cap.
+    await d.insert(catalogVariants).values([
+      { id: "pv_cap_xl", productId: "p_later", brandId: "b_kofo", sku: "KOFO-TEE-XL", options: { Size: "XL" }, position: 0 },
+      { id: "pv_cap_xl2", productId: "p_later", brandId: "b_kofo", sku: "KOFO-TEE-XL-AAAA", options: { Size: "XL2" }, position: 1 },
+    ])
+    const suffixes = ["x_AAAA", "x_BBBB"]
+    await syncOnboardingProduct(
+      d,
+      { productId: "p_first", brandId: "b_kofo", categorySlug: "accessories", currency: "NGN", processingMin: 2, processingMax: 4, actorId: "u_app", now: new Date(), product: { name: "Heavyweight tee", description: "A heavyweight cotton tee, cut boxy.", priceMinor: 1_500_000, images: [{ path: "/media/objects/tees/2.jpg", alt: "" }], sizes: [{ label: "S", stock: 1 }, { label: "M", stock: 8 }, { label: "L", stock: 3 }, { label: "XL", stock: 2 }] } },
+      { ...deps, newId: (prefix) => (prefix === "x" ? suffixes.shift()! : deps.newId(prefix)) },
+    )
+    const [xl] = await d.select().from(catalogVariants).where(eq(catalogVariants.productId, "p_first")).then((vs) => vs.filter((v) => v.options.Size === "XL"))
+    assert.equal(xl.sku, "KOFO-TEE-XL-BBBB")
+    assert.equal(xl.onHand, 2)
+  })
+
   it("leaves a product the brand has put on sale alone", async () => {
     await d.update(catalogProducts).set({ status: "published" }).where(eq(catalogProducts.id, "p_first"))
     const done = await syncOnboardingProduct(
