@@ -15,6 +15,7 @@ import { useAsyncAction } from "@/hooks/use-async-action"
 import { errorMessage, ApiError } from "@/lib/api/errors"
 import { cn } from "@/lib/utils"
 import { useFocusReturn } from "@/components/studio/business/shared"
+import { funnelErrorDetail, reportFunnelError, reportFunnelStep, useFunnelStep } from "@/components/funnel/report-funnel"
 import { STEP_FORM_ID } from "./step-form"
 import { StorefrontPreview } from "./storefront-preview"
 import { discardOnboarding as discardOnboardingRequest } from "./remote"
@@ -93,6 +94,8 @@ function Wizard() {
   const back = useOnboarding((s) => s.back)
   const anything = maxReached > 0 || !!data.account.email
   const wide = useWide()
+  // Where sellers reach and stop (Control Center's monthly CSV): step names only, never what they typed.
+  useFunnelStep("seller_setup", STEPS[step].id)
 
   const save = useAsyncAction(async () => {
     const saved = await saveOnboardingProgress(STEPS[step].id)
@@ -101,13 +104,23 @@ function Wizard() {
     if (saved && useOnboarding.getState().step === step) next()
     else if (saved) return
     else toast.message("Your latest edit is not saved yet", { description: "Try Continue again to include it." })
-  }, { errorToast: false, onError: showOnboardingError })
+  }, {
+    errorToast: false,
+    onError: (error) => {
+      reportFunnelError("seller_setup", "save_failed", funnelErrorDetail(error))
+      showOnboardingError(error)
+    },
+  })
   // Bot protection for the submission (server/http/human-check.ts); a Turnstile token works once.
   const human = useHumanCheck()
   const publish = useAsyncAction(() => submitOnboardingProgress(human.fields()).finally(human.reset), {
     success: "Application submitted",
     errorToast: false,
-    onError: showOnboardingError,
+    onSuccess: () => reportFunnelStep("seller_setup", "submitted"),
+    onError: (error) => {
+      reportFunnelError("seller_setup", "submit_failed", funnelErrorDetail(error))
+      showOnboardingError(error)
+    },
   })
   const publishing = publish.pending || save.pending
   const [previewOpen, setPreviewOpen] = useState(false)

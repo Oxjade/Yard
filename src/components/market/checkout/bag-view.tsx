@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { ArrivalChip, RetryButton, ShippingAmount } from "@/components/market/delivery/delivery-bits"
 import { useShippingQuote } from "@/components/market/delivery/use-shipping-quote"
 import { Bone } from "@/components/feedback/skeletons"
+import { FunnelStepMark } from "@/components/funnel/report-funnel"
 import { countries } from "@/config/markets"
 import { priceCart } from "@/lib/cart"
 import { vatLabel, vatNote } from "@/lib/charges"
@@ -116,6 +117,7 @@ export function BagView() {
       ) : (
         <div className="mt-8 grid gap-8 md:mt-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-12">
           <div className="min-w-0">
+            <FunnelStepMark flow="checkout" name="bag" />
             <Notice icon={Package} className="mb-4">
               One checkout creates one order per brand. Each brand packs and ships its own parcel, with its own tracking.
             </Notice>

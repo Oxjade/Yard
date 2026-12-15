@@ -1,5 +1,6 @@
 "use client"
 
+import { reportFunnelError } from "@/components/funnel/report-funnel"
 import { commissionLabel, commissionRateAt } from "@/lib/commission"
 import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
@@ -70,6 +71,7 @@ export function ProductStep({ onNext }: StepProps) {
       update("product", { images: [...current.images, ...uploaded.map((image, i) => ({ ...image, alt: `${name}, photo ${current.images.length + i + 1}` }))].slice(0, MAX_PHOTOS) })
     } catch (error) {
       setUploadError(errorMessage(error, "We couldn't upload one of those images. Try JPG or PNG files."))
+      reportFunnelError("seller_setup", "upload_failed", "product_photo")
     } finally {
       setReading(0)
     }
