@@ -3,13 +3,15 @@
 import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { PlugsConnectedIcon } from "@phosphor-icons/react"
+import { ArrowSquareOutIcon, PlugsConnectedIcon } from "@phosphor-icons/react"
 import { EmptyState } from "@/components/dashboard/empty-state"
 import { AdminPageHead } from "@/components/admin/marketplace/page-head"
 import { formatDateTime } from "@/components/admin/marketplace/format"
+import { CopyValue } from "@/components/admin/marketplace/bits"
 import { Panel, PanelError, PanelSkeleton } from "@/components/admin/ui/panel"
 import { actionError, ActionErrorNote, ReauthCodeField, useReauth, type ActionError } from "@/components/admin/finance/reauth"
 import { Button } from "@/components/ui/button"
+import { useHydrated } from "@/hooks/use-hydrated"
 import { useNow } from "@/hooks/use-now"
 import { useSearchParam } from "@/hooks/use-search-param"
 import { errorMessage } from "@/lib/api/errors"
@@ -23,14 +25,15 @@ import { relTime } from "../format"
  * Admin › AI connections (/admin/connect). With ?request= (an AI app's sign-in sends the admin here):
  * who is asking, as whom, and what it may do, with Allow and Deny. Allow asks for the
  * authenticator code (the server's 403 reauth, as refunds do), then hands back to the app. Without
- * a request: the admin's own AI connections, each with Disconnect. Read-only access only.
+ * a request: how to add Yard in each app (the address to copy, each app's steps, Cursor's install
+ * link), then the admin's own AI connections, each with Disconnect. Read-only access only.
  */
 export function ConnectView() {
   const request = useSearchParam("request")
   return (
     <div className="@container grid gap-3">
       <AdminPageHead live title="AI connections" description="Claude, ChatGPT or Cursor can read the Control Center as you: orders, brands, payouts and the support queue. They can't change anything." />
-      {request ? <ConsentPanel request={request} /> : null}
+      {request ? <ConsentPanel request={request} /> : <AddAppPanel />}
       <ConnectionsPanel />
     </div>
   )
@@ -102,6 +105,64 @@ function ConsentPanel({ request }: { request: string }) {
   )
 }
 
+/**
+ * Cursor's MCP install link: the server config ({ url }) as base64 JSON, then URL-encoded. Claude
+ * and ChatGPT have no such link; there the admin pastes the address in the app's own settings.
+ */
+const cursorInstallLink = (url: string) =>
+  `cursor://anysphere.cursor-deeplink/mcp/install?name=Yard&config=${encodeURIComponent(btoa(JSON.stringify({ url })))}`
+
+/** How to add Yard in each AI app. Each app's own settings hold the connector, so this gives the address and the steps. */
+function AddAppPanel() {
+  const hydrated = useHydrated()
+  const url = hydrated ? `${window.location.origin}/api/mcp` : null
+  const buttonClass = "h-10 sm:h-9"
+  return (
+    <Panel title="Connect an AI app" description="Add Yard as a connector in the app, then sign in here when it sends you back. Each app keeps its connectors in its own settings." className="rounded-[20px]">
+      <div className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft p-3">
+          <span className="text-[11px] text-ink-3">Yard&apos;s connector address</span>
+          {url ? <CopyValue value={url} label="Copy connector address" className="min-w-0 text-sm text-ink" /> : <PanelSkeleton className="h-6 w-56" />}
+        </div>
+        <ul className="grid gap-2">
+          <li className="grid gap-2 rounded-md border border-line-soft p-3">
+            <span className="text-sm text-ink">Claude</span>
+            <span className="text-sm text-ink-2">In Customize › Connectors, choose Add custom connector, paste the address and press Add. Then press Connect and allow it here.</span>
+            <span>
+              <Button asChild size="sm" variant="secondary" className={buttonClass}>
+                <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">
+                  <ArrowSquareOutIcon aria-hidden /> Open Claude&apos;s connectors
+                </a>
+              </Button>
+            </span>
+          </li>
+          <li className="grid gap-2 rounded-md border border-line-soft p-3">
+            <span className="text-sm text-ink">ChatGPT</span>
+            <span className="text-sm text-ink-2">In Plugins, press + and choose Add custom MCP server. Name it Yard, paste the address, pick OAuth, confirm the warning and press Create as a plugin. Then install it and allow it here.</span>
+          </li>
+          <li className="grid gap-2 rounded-md border border-line-soft p-3">
+            <span className="text-sm text-ink">Cursor</span>
+            <span className="text-sm text-ink-2">Opens Cursor on this computer with Yard filled in. Install it, then sign in when Cursor asks and allow it here.</span>
+            <span>
+              {url ? (
+                <Button asChild size="sm" variant="secondary" className={buttonClass}>
+                  <a href={cursorInstallLink(url)}>
+                    <PlugsConnectedIcon aria-hidden /> Add to Cursor
+                  </a>
+                </Button>
+              ) : (
+                <Button size="sm" variant="secondary" className={buttonClass} disabled>
+                  <PlugsConnectedIcon aria-hidden /> Add to Cursor
+                </Button>
+              )}
+            </span>
+          </li>
+        </ul>
+      </div>
+    </Panel>
+  )
+}
+
 function ConnectionsPanel() {
   const q = useApi(MCP_CONNECTIONS_KEY, () => getMcpConnections())
   const now = useNow(60_000)
@@ -132,7 +193,7 @@ function ConnectionsPanel() {
         <EmptyState
           icon={PlugsConnectedIcon}
           title="No AI connections"
-          body="In Claude, ChatGPT or Cursor, add a custom connector (MCP server) with this site's address followed by /api/mcp, then sign in here."
+          body="Add Yard in Claude, ChatGPT or Cursor with the steps above. Once you allow it here, it shows in this list."
           action={
             <Button asChild variant="secondary">
               <Link href="/admin">Back to the overview</Link>
