@@ -47,20 +47,6 @@ export function decideSubmissions(candidates: Candidate[], known: Known): { url:
   return [...out].map(([url, live]) => ({ url, live }))
 }
 
-/**
- * Fixed pages that carry a date of their own (static-pages.ts, lastModified: the comparison pages)
- * and are due to be announced: never queued, or last queued before that date. A page goes out once
- * when it first appears and once each time its date moves, never on every restart.
- */
-export function staticPagesDue(pages: readonly { url: string; lastModified: string }[], lastQueued: ReadonlyMap<string, Date>): string[] {
-  return pages
-    .filter((p) => {
-      const at = lastQueued.get(p.url)
-      return !at || at.getTime() < Date.parse(p.lastModified)
-    })
-    .map((p) => p.url)
-}
-
 /** 5, 10, 20 … minutes, at most 6 hours. */
 export const backoffMs = (attempts: number) => Math.min(5 * MIN * 2 ** Math.max(0, attempts - 1), 360 * MIN)
 

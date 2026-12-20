@@ -1,8 +1,7 @@
 import "server-only"
 import { and, eq, inArray, lte, ne, sql } from "drizzle-orm"
 import { brandPageVisibility, productPageVisibility, type VisibilityBrand } from "@/lib/page-visibility"
-import { decideSubmissions, flushQueue, staticPagesDue, type Candidate, type FlushResult, type QueueRow, type QueueStore } from "@/lib/seo/indexnow"
-import { STATIC_PAGES } from "@/lib/seo/static-pages"
+import { decideSubmissions, flushQueue, type Candidate, type FlushResult, type QueueRow, type QueueStore } from "@/lib/seo/indexnow"
 import { absoluteUrl, publicOrigin } from "@/lib/seo/url"
 import { demoSampleBrand, refusedSampleBrand } from "../catalog/sample-guard"
 import { db } from "../db"
@@ -141,41 +140,6 @@ export async function queueIndexNowCandidates(candidates: Candidate[]): Promise<
       })
   }
   return { queued }
-}
-
-/**
- * Queues the fixed pages that carry a date (STATIC_PAGES with lastModified: the comparison pages)
- * when they first appear and whenever their date moves (staticPagesDue). They have no database
- * row, so no catalogue write ever queues them. One small read of at most a handful of rows.
- */
-async function queueStaticPages(): Promise<number> {
-  const base = publicOrigin()
-  const pages = STATIC_PAGES.flatMap((p) => (p.lastModified ? [{ url: absoluteUrl(base, p.path), lastModified: p.lastModified }] : []))
-  if (!pages.length) return 0
-  const d = await db()
-  const rows = await d.select({ url: indexnowUrls.url, queuedAt: indexnowUrls.queuedAt }).from(indexnowUrls).where(inArray(indexnowUrls.url, pages.map((p) => p.url)))
-  const due = staticPagesDue(pages, new Map(rows.map((r) => [r.url, r.queuedAt])))
-  if (!due.length) return 0
-  const now = new Date()
-  const queued = { live: true, pending: true, queuedAt: now, attempts: 0, nextAttemptAt: now, lastError: null }
-  await d
-    .insert(indexnowUrls)
-    .values(due.map((url) => ({ url, ...queued })))
-    .onConflictDoUpdate({ target: indexnowUrls.url, set: queued })
-  log.info(`[yard] indexnow: queued ${due.length} fixed page(s)`)
-  return due.length
-}
-
-let staticPagesChecked: Promise<unknown> | null = null
-
-/** queueStaticPages once per process (the first IndexNow flush after a start). Never throws; a failure is retried on the next flush. */
-export function queueStaticPagesOnce(): Promise<unknown> {
-  if (!indexNowOn()) return Promise.resolve()
-  staticPagesChecked ??= queueStaticPages().catch((e: unknown) => {
-    staticPagesChecked = null
-    log.error("[yard] indexnow: queueing fixed pages failed", e)
-  })
-  return staticPagesChecked
 }
 
 /** queueIndexNow for after-commit hooks: never throws, logs a failure. */

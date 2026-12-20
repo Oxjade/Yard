@@ -7,7 +7,6 @@
  * Category-neutral on purpose: Yard's categories come from the data, never from this copy.
  */
 import { countries } from "../../config/markets"
-import { competitors, hub } from "./alternatives"
 import { yardPolicies } from "./policies"
 import { sellFaq } from "./sell-faq"
 import { absoluteUrl, plainText } from "./url"
@@ -121,12 +120,6 @@ export function llmsTxt(input: LlmsInput, full = false): string {
     "",
     ...sellFaq(name).map((f) => `- ${f.question} ${f.answer}`),
     "",
-    `## ${name} compared with Selar, Bumpa and Labeld`,
-    "",
-    `For brands choosing where to sell. Each page has a dated comparison table with its sources, who should switch and who shouldn't, and how to move.`,
-    "",
-    ...[hub, ...competitors].map((p) => `${link(base, p.title, p.path)}: ${p.answer}`),
-    "",
     `## Key pages`,
     "",
     link(base, "Brands", "/brands", "every brand and store on Yard, with its city and storefront"),
@@ -136,7 +129,6 @@ export function llmsTxt(input: LlmsInput, full = false): string {
     link(base, "Charts", "/charts", "brands and drops moving on Yard: top, trending, emerging and city charts"),
     link(base, "Around", "/around", "brands, stores and showrooms on a map"),
     link(base, "Sell on Yard", "/sell", "how independent brands and stores open a store on Yard"),
-    link(base, hub.title, hub.path, `how ${name} compares with Selar, Bumpa and Labeld for Nigerian brands, with sources`),
     link(base, "Support", "/support", "orders, delivery, returns, drops and accounts"),
     "",
     `## Policies`,

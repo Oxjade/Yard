@@ -171,12 +171,10 @@ export function startSchedulers() {
   every(2 * MIN, 10 * MIN, () => runFeatureJob("search", "ensureIndex"))
   every(untilUtcMidnight() + 20 * MIN, untilUtcMidnight, () => runFeatureJob("search", "reindex"))
   // IndexNow (docs/SEO-AI.md): sends the public URLs that changed, deduplicated, at most 3 requests of
-  // 10,000 a run. Returns at once, with no query, while INDEXNOW_KEY is unset. The API is free. The
-  // first run after a start also queues the dated fixed pages (the comparison pages) whose date moved.
+  // 10,000 a run. Returns at once, with no query, while INDEXNOW_KEY is unset. The API is free.
   every(5 * MIN, 5 * MIN, async () => {
     try {
-      const { flushIndexNow, queueStaticPagesOnce } = await import("./seo/indexnow")
-      await queueStaticPagesOnce()
+      const { flushIndexNow } = await import("./seo/indexnow")
       await flushIndexNow()
     } catch (e) {
       log.error("[yard] indexnow flush failed", e)

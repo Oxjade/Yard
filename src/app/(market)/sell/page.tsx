@@ -1,7 +1,6 @@
 import type { Metadata } from "next"
 import Image from "next/image"
 import Link from "next/link"
-import { SwitchingFromSection } from "@/components/market/alternatives/alternatives"
 import { JsonLd } from "@/components/seo/json-ld"
 import { Button } from "@/components/ui/button"
 import { site } from "@/config/site"
@@ -104,8 +103,6 @@ export default function SellPage() {
           ))}
         </ul>
       </section>
-
-      <SwitchingFromSection />
 
       <section className="mt-20 flex min-w-0 flex-col items-start gap-5 rounded-lg border border-line-soft bg-card p-6 md:flex-row md:items-center md:justify-between md:p-8">
         <div className="min-w-0">

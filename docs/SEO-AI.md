@@ -15,8 +15,6 @@ All of it is category-neutral. Categories, brands and products come from the dat
 | Product feed (JSON) | `/feeds/products.json` | same items, `src/app/feeds/products.json` |
 | Sitemap | `/sitemap.xml` (an index of `/sitemaps/<n>.xml` past 50,000 URLs) | `src/lib/seo/sitemap.ts`, `src/app/sitemap.xml`, `src/app/sitemaps/[part]` |
 | Server reads and caching | | `src/server/seo/catalog.ts` |
-| Fixed public pages in the sitemap | | `src/lib/seo/static-pages.ts` |
-| Comparison pages (Selar, Bumpa, Labeld) | `/alternatives`, `/alternatives/selar`, `/alternatives/bumpa`, `/alternatives/labeld` | `src/lib/seo/alternatives.ts`, `src/components/market/alternatives/alternatives.tsx`, `src/app/(market)/alternatives` |
 | Site verification meta tags | `<meta name="google-site-verification">`, `<meta name="msvalidate.01">` on every page | `src/lib/seo/site-verification.ts`, `src/app/layout.tsx` |
 | Google HTML-file verification | `/googleXXXX.html` (only the configured name) | `src/app/site-files/google/[file]`, rewrite in `next.config.ts` |
 | IndexNow key file | `/<INDEXNOW_KEY>.txt` | `src/app/site-files/indexnow/[file]`, rewrite in `next.config.ts` |
@@ -77,44 +75,6 @@ text is shown on /sell ("Questions brands ask"), carried there as FAQPage JSON-L
 llms.txt under "Selling on Yard". Only facts the product does today: no payout timings or approval
 times until the seller agreement states them. /sell's title is "Sell your brand online in Nigeria".
 
-### Comparison pages
-
-Brands searching for "Selar alternatives", "a better Bumpa alternative" or "a free alternative to
-Labeld" should find Yard's own answer. `/alternatives` compares all three side by side, and
-`/alternatives/selar`, `/alternatives/bumpa` and `/alternatives/labeld` each give a direct answer,
-who should switch and who shouldn't, a sourced comparison table, how to move, and a visible FAQ.
-/sell links to them ("Switching from Selar, Bumpa or Labeld?") and the footer's For brands column
-links to the hub.
-
-- **One data module:** every competitor fact and every line of copy is in
-  `src/lib/seo/alternatives.ts`. Each competitor cell carries its sources: URL, title, what the page
-  says, the date checked (`checkedOn`) and how it was read (`readVia`: `page` or `search-excerpt`).
-  The page lists the sources under each table with their dates; "Checked <month year>" comes from
-  the newest `checkedOn`.
-- **Yard's own terms come from code**, never typed into the module: `commissionTerms` and
-  `site.commissionRate` (`src/config/site.ts`, `src/lib/commission.ts`). A test fails if the module
-  writes the rate or the end date by hand. Never write "free forever": the commission starts after
-  the launch offer.
-- **Rules for competitor facts:** true, current and sourced; if unsure, leave it out or send the
-  reader to their pricing page. No disparagement, no implied affiliation; every page says Yard
-  isn't affiliated and carries a trademark note. Say where each competitor is the better fit.
-- **Before each deploy that touches the module, re-check every fact marked `search-excerpt` in a
-  browser** (it was read from a search result, not the page itself), then update `checkedOn`.
-  Prices and plans change: re-check all of them at least every three months.
-- **Search surfaces:** WebPage, BreadcrumbList and FAQPage JSON-LD. Every FAQPage question is on the
-  page word for word, but a question shown on more than one comparison page (`sharedFaq`: "Is Yard
-  free?", "Does Yard handle delivery?") is marked up only on `/alternatives` (`faqMarkup`), because
-  Google's FAQPage guidelines ask for a repeated question to be marked up once per site; a test
-  checks no question is marked up twice, /sell's included. Title and description name "free". The
-  pages are in the sitemap (`src/lib/seo/static-pages.ts`) with `lastModified` set to the newest
-  `checkedOn`, in llms.txt under "Yard compared with Selar, Bumpa and Labeld", and in IndexNow
-  (below). Nothing here can make a search engine index or rank a page; Search Console and Bing
-  Webmaster show what they did.
-- **The comparison table** is fixed-layout with the topic column pinned: on a 360px phone one whole
-  platform column shows beside the topic (no line cut mid-sentence), and the rest scroll sideways
-  inside the table, never the page. It sits on the page background, not a card, so its violet
-  source links keep 4.5:1 contrast.
-
 ### Product feed
 
 - **Format:** RSS 2.0 with the `g:` namespace, one item per sellable variant.
@@ -135,7 +95,7 @@ links to the hub.
 
 ### Sitemap
 
-- **Contents:** the fixed public pages (`STATIC_PAGES` in `src/lib/seo/static-pages.ts`), then every listed brand, live product (with its photos as image entries), category, published collection and public drop, each with `lastModified`.
+- **Contents:** the fixed public pages, then every listed brand, live product (with its photos as image entries), category, published collection and public drop, each with `lastModified`.
 - **Excluded:** opens-soon brands and their pieces, drafts, hidden pieces and restricted brands.
 - **Size:** up to 50,000 URLs, `/sitemap.xml` is the urlset itself. Past that it becomes a sitemap index of `/sitemaps/<n>.xml`.
 - **Why a route handler:** in this Next version, `generateSitemaps` serves `/sitemap/<id>.xml` with no index and fixes its ids at build time, when the database isn't read. So `/sitemap.xml` is a route handler, not `sitemap.ts`.
@@ -162,7 +122,6 @@ IndexNow tells Bing, Yandex, Seznam and Naver which URLs changed, so they re-cra
   - a product's stock reaching zero after a sale, or coming back from zero;
   - a brand's storefront published (a founding brand launching queues the brand and all its pieces), its logo or details changed, or the brand restricted or suspended (its pieces too);
   - a drop opening: the drop page and its pieces.
-  - a fixed page with a `lastModified` in `STATIC_PAGES` (the comparison pages): queued once after each start of the server, and only when it was never sent or its `lastModified` is newer than when it was last queued.
 - **Visibility** follows `src/lib/page-visibility.ts`. Public pages are sent. Drafts, opens-soon pages and pages that were never public are never sent. The one exception is a page that **just stopped** being public: it is sent once more so the engine re-crawls it, gets the 404 and drops it. `indexnow_urls.live` remembers what the engines were last told, so that happens exactly once.
 - **Batching:** the `indexnow_urls` table is the queue. Its primary key dedupes repeat changes to one URL. Every 5 minutes (`src/server/schedulers.ts`) pending URLs go out, at most 10,000 per request and 3 requests per run. 200 and 202 count as sent. 429, 5xx, 403 (key file not reachable yet) and network errors retry after 5, 10, 20… minutes (at most 6 hours), up to 8 attempts. 400 and 422 are dropped. Each run that did anything logs one line: `[yard] indexnow: N sent, N to retry, N dropped in N request(s) (HTTP 202)`.
 - **Never from a non-public address:** while `YARD_PUBLIC_URL` isn't a public `https://` address (localhost, a private IP), URLs stay queued and nothing is sent.
