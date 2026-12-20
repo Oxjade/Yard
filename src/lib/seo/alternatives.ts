@@ -101,7 +101,7 @@ const yardCells = {
   fee: `Commission of ${commissionTerms} on completed sales, nothing before a sale. Shoppers pay a service fee at checkout.`,
   for: `Physical products from brands and stores: fashion and streetwear, accessories, beauty, art, home goods, tech and more.`,
   shoppers: `A marketplace: shoppers browse brands, categories, Charts, Drops and Around, and follow the brands they like.`,
-  delivery: `In Nigeria, checkout can offer courier delivery at the courier's price. You book the pickup in Brand Studio, which prints the label and sends tracking. No courier account of your own needed.`,
+  delivery: `In Nigeria, checkout can offer courier delivery, priced at checkout and paid by the shopper. You book the pickup in Brand Studio, which prints the label and sends tracking. No courier account of your own needed.`,
   address: `A storefront page on ${yard}. No custom domains.`,
 }
 
@@ -117,7 +117,7 @@ export const yardSolves: Step[] = [
   },
   {
     title: "Delivery booked from Studio",
-    body: `In Nigeria, checkout can offer courier delivery: the shopper pays the courier's price at checkout, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You don't need a courier account of your own.`,
+    body: `In Nigeria, checkout can offer courier delivery: the shopper pays the delivery price shown at checkout, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You don't need a courier account of your own.`,
   },
 ]
 
@@ -128,7 +128,7 @@ const isYardFree: SellFaq = {
 
 const yardDelivery: SellFaq = {
   question: `Does ${yard} handle delivery?`,
-  answer: `In Nigeria, checkout can offer courier delivery: the shopper pays the courier's price at checkout, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You don't need a courier account of your own. You can also offer your own delivery rates or pickup from your store.`,
+  answer: `In Nigeria, checkout can offer courier delivery: the shopper pays the delivery price shown at checkout, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You don't need a courier account of your own. You can also offer pickup from your store.`,
 }
 
 const applyStep: Step = { title: "Apply", body: `Apply on the Sell on ${yard} page; it takes a few minutes. ${yard}'s team reviews each new brand before it appears.` }
@@ -153,7 +153,7 @@ const selarSrc = {
   pricing: src({
     title: "Selar pricing",
     url: "https://selar.com/pricing",
-    evidence: `"With the Starter plan, you can get started selling any kind of product on Selar for Free"; "We only charge a small transaction fee for every sale you make on any of our plans"; Pro and Turbo plans are billed every month; the fee "varies by the currency of your sale".`,
+    evidence: `"With the Starter plan, you can get started selling any kind of product on Selar for Free"; "We only charge a small transaction fee for every sale you make on any of our plans"; "Regardless of your plan, you'll be charged a small transaction fee when you make a successful sale, and this fee varies by the currency of your sale." Pro is listed at ₦12,000 and Turbo at ₦22,500 every month.`,
     readVia: "search-excerpt",
   }),
   fee: src({
@@ -163,13 +163,13 @@ const selarSrc = {
     readVia: "search-excerpt",
   }),
   delivery: src({
-    title: "Selar help: delivery prices for physical products",
-    url: "https://help.selar.com/portal/en/kb/articles/how-to-set-delivery-prices-for-physical-products",
-    evidence: `"Selar does not carry out delivery activities for merchants, but it can help merchants charge customers for delivery to the locations they set."`,
+    title: "Selar help: how to set delivery prices for physical products",
+    url: "https://help.selar.com/portal/en/kb/articles/how-to-set-delivery-prices-for-physical-products-17-6-2024",
+    evidence: `"Selar does not carry out delivery activities for merchants, but it can help merchants charge customers for delivery to the locations they set." Selar's "How to Purchase on Selar" article adds that merchants are responsible for delivering the products they sell.`,
     readVia: "search-excerpt",
   }),
   update2026: src({
-    title: "Selar blog: 2026 product update",
+    title: "Selar blog: new features",
     url: "https://selar.com/blog/selar-new-features-2026/",
     evidence: `"You can now add a tracking link to any physical order and update its status to In Transit or Delivered." The update also covers Bookings, Tickets by Selar and content protection.`,
     readVia: "search-excerpt",
@@ -181,21 +181,27 @@ const selarSrc = {
     readVia: "search-excerpt",
   }),
   currencies: src({
-    title: "Selar help: payment timelines",
-    url: "https://help.selar.com/portal/en/kb/articles/payment-timelines-on-selar",
-    evidence: `Payout timelines are listed for NGN (24 hours), GHS, KES, TZS (4 days), and ZAR, USD, GBP, XAF, XOF, RWF (5 days).`,
+    title: "Selar help: how payouts work",
+    url: "https://help.selar.com/portal/en/kb/articles/how-does-payouts-work-17-6-2024",
+    evidence: `Funds from naira (NGN) sales are available 24 hours after the sale; Ghana Cedi (GHS), Kenyan Shilling (KES) and Tanzanian Shilling sales 4 days after.`,
+    readVia: "search-excerpt",
+  }),
+  conversion: src({
+    title: "Selar help: payout and conversion structure",
+    url: "https://help.selar.com/portal/en/kb/articles/payout-conversion-structure",
+    evidence: `"For NGN it's 4% + NGN50, for GBP and USD payments, our charge is 10% + 50 pence." Sales in other currencies are converted to the merchant's default payout currency.`,
     readVia: "search-excerpt",
   }),
   payments: src({
-    title: "Selar help: how to buy",
-    url: "https://help.selar.com/portal/en/kb/articles/how-to-buy",
+    title: "Selar help: how to purchase on Selar",
+    url: "https://help.selar.com/portal/en/kb/articles/how-to-buy-17-6-2024",
     evidence: `Selar "currently supports" card, bank transfer, mobile money, M-Pesa, PayPal and Stripe.`,
     readVia: "search-excerpt",
   }),
   signup: src({
-    title: "Selar help: signing up",
-    url: "https://help.selar.com/portal/en/kb/articles/how-to-sign-up-on-selar",
-    evidence: `Sign up, add your bank details, upload products and share your store link.`,
+    title: "Selar help: how to sign up on Selar",
+    url: "https://help.selar.com/portal/en/kb/articles/how-to-sign-up-on-selar-17-6-2024",
+    evidence: `Click "Start Selling", enter a username, email and password, choose a default country (the payout currency), then create your first product. Selar's blog (selar.com/blog/how-to-create-an-online-store/): sign up, enter your bank information, upload products and share your store link with your customers.`,
     readVia: "search-excerpt",
   }),
 }
@@ -214,33 +220,33 @@ export const selar: Competitor = {
   title: "Free Selar alternative for Nigerian brands",
   description: `Open a ${yard} store free, with no monthly fee: commission ${commissionTerms}. How ${yard} compares with Selar for physical products.`,
   h1: "A free Selar alternative for Nigerian brands selling physical products",
-  answer: `${yard} is a free-to-open Selar alternative for Nigerian brands that sell physical products: no monthly fee, no listing fee, and a commission of ${commissionTerms} on completed sales. Shoppers find you on ${yard}'s marketplace alongside other brands, and in Nigeria checkout can offer courier delivery. Selar is still the better fit for digital products like courses, ebooks and memberships, and for selling in many currencies.`,
+  answer: `${yard} is a free-to-open Selar alternative for Nigerian brands that sell physical products: no monthly fee, no listing fee, and a commission of ${commissionTerms} on completed sales. Shoppers can find you on ${yard}'s marketplace alongside other brands, and in Nigeria checkout can offer courier delivery. Selar is still the better fit for digital products like courses, ebooks and memberships, and for selling in many currencies.`,
   summary: "For brands selling physical products who want a marketplace and courier delivery at checkout.",
   rows: [
-    { key: "cost", topic: "Cost to open a store", yard: yardCells.cost, them: { text: "The Starter plan is free. Paid plans (Pro, Turbo) add features for a monthly fee.", sources: [selarSrc.pricing] } },
+    { key: "cost", topic: "Cost to open a store", yard: yardCells.cost, them: { text: "The Starter plan is free. Paid plans, such as Pro and Turbo, add features for a monthly fee.", sources: [selarSrc.pricing] } },
     {
       key: "fee",
       topic: "Fee on each sale",
       yard: yardCells.fee,
-      them: { text: `${selarFee.percent}% + ${naira(selarFee.fixed)} on each naira sale, on every plan. You can choose to pass it to the buyer. Fees on other currencies vary.`, sources: [selarSrc.fee, selarSrc.pricing] },
+      them: { text: `A fee on every sale, on every plan: ${selarFee.percent}% + ${naira(selarFee.fixed)} on naira sales, per Selar's help centre. You can choose to pass it to the buyer. Fees on other currencies vary.`, sources: [selarSrc.fee, selarSrc.pricing] },
     },
     { key: "for", topic: "Built for", yard: yardCells.for, them: { text: "Mainly digital products: courses, ebooks, memberships, bookings and tickets. Physical products are supported too.", sources: [selarSrc.home, selarSrc.update2026] } },
-    { key: "shoppers", topic: "How shoppers find you", yard: yardCells.shoppers, them: { text: "Your store and product links, plus an affiliate network where affiliates promote your products for a commission you set.", sources: [selarSrc.affiliates] } },
+    { key: "shoppers", topic: "How shoppers find you", yard: yardCells.shoppers, them: { text: "Selar's guides centre on sharing your store and product links with your audience. Its affiliate network lets affiliates promote your products for a commission you set.", sources: [selarSrc.signup, selarSrc.affiliates] } },
     {
       key: "delivery",
       topic: "Delivery",
       yard: yardCells.delivery,
       them: { text: "Selar's help centre says it does not carry out deliveries. You set delivery prices per location, and can add a tracking link to an order.", sources: [selarSrc.delivery, selarSrc.update2026] },
     },
-    { key: "markets", topic: "Where you sell", yard: "Nigeria first: prices in naira, delivery within Nigeria.", them: { text: "Many currencies, including NGN, GHS, KES, ZAR, USD and GBP.", sources: [selarSrc.currencies] } },
+    { key: "markets", topic: "Where you sell", yard: "Nigeria first: checkout in naira, delivery within Nigeria.", them: { text: "Many currencies, including NGN, GHS, KES, USD and GBP. Fees and payout times vary by currency.", sources: [selarSrc.currencies, selarSrc.conversion] } },
     { key: "payments", topic: "How buyers pay", yard: "Card or bank transfer.", them: { text: "Card, bank transfer, mobile money (including M-Pesa), PayPal and Stripe.", sources: [selarSrc.payments] } },
     { key: "start", topic: "Getting started", yard: `Apply in a few minutes; ${yard} reviews each new brand before it appears.`, them: { text: "Self-serve: sign up, add your bank details and products, and share your link.", sources: [selarSrc.signup] } },
   ],
   switchIf: [
     "You sell physical products: clothes, accessories, beauty, art or home goods.",
-    `You want shoppers browsing a marketplace to find your brand, not only people who already have your link.`,
+    `You want a marketplace where shoppers browse many brands and can find yours, as well as the customers you bring with your own link.`,
     "You want courier prices at checkout and pickups booked from Brand Studio, instead of setting delivery prices per location yourself.",
-    `You want a lower fee on each sale: on a ${naira(examplePrice)} sale, Selar's naira fee is ${naira(selarExampleFee)} (unless you pass it to the buyer); ${yard}'s commission is ${naira(0)} before ${launchOfferEnds} and ${naira(yardFeeAfterOffer(examplePrice))} after.`,
+    `You want no fee on your sales while the launch offer runs: on a ${naira(examplePrice)} sale, Selar's naira fee is ${naira(selarExampleFee)} (paid by you, or by the buyer if you pass it on); ${yard}'s commission is ${naira(0)} on sales before ${launchOfferEnds} and ${naira(yardFeeAfterOffer(examplePrice))} after. On ${yard} the shopper also pays a service fee at checkout.`,
   ],
   stayIf: [
     `You sell courses, ebooks, memberships, coaching, bookings or event tickets: Selar is built for digital products, and ${yard} isn't.`,
@@ -291,7 +297,7 @@ const bumpaSrc = {
   pricing: src({
     title: "Bumpa pricing",
     url: "https://www.getbumpa.com/pricing",
-    evidence: `"Bumpa Starter ... N15,000 Billed quarterly"; Bumpa's subscription-plans help article lists Starter at ₦15,000 a quarter, ₦28,000 for six months and ₦55,000 a year. The pricing table lists a free .com.ng domain on Pro and above.`,
+    evidence: `"Bumpa Starter ... N15,000 Billed quarterly"; Pro ₦30,000 billed quarterly; no monthly billing. Bumpa's subscription-plans help article lists Starter at ₦15,000 a quarter, ₦28,000 for six months and ₦55,000 a year (a third-party page gives different yearly prices). Starter buys a custom domain separately; Pro includes a free .com.ng domain (on the yearly plan, per one summary).`,
     readVia: "search-excerpt",
   }),
   vat: src({
@@ -303,19 +309,19 @@ const bumpaSrc = {
   charges: src({
     title: "Bumpa help: transaction charges",
     url: "https://support.getbumpa.com/support/solutions/articles/150000195939-setting-transaction-charge-options",
-    evidence: `"The transaction charge is capped at ₦3,000 across all payment providers"; charges can be placed on customers at checkout or deducted before remittance. Bumpa's FAQ: "Bumpa charges the merchant 1.5% of the online transactions".`,
+    evidence: `"The transaction charge is capped at ₦3,000 across all payment providers"; charges can be placed on customers at checkout or deducted before remittance. Bumpa's FAQ: "Bumpa charges the merchant 1.5% of the online transactions". Bumpa's VAT article: "transaction charges are capped at ₦3,000".`,
     readVia: "search-excerpt",
   }),
   faq: src({
-    title: "Bumpa FAQ",
-    url: "https://www.getbumpa.com/faq",
+    title: "Bumpa sales page: FAQ",
+    url: "https://getbumpa.com/sales",
     evidence: `"Will Bumpa bring me customers? Bumpa is not a marketplace, however, using Bumpa features will guarantee increased sales efficiency & order management."`,
     readVia: "search-excerpt",
   }),
   shipping: src({
     title: "Bumpa help: automated shipping",
     url: "https://support.getbumpa.com/support/solutions/articles/150000210684-setting-automated-shipping",
-    evidence: `"How to Set Up Automated Shipping on Bumpa (Pro & Growth Plans)": merchants connect their Shipbubble account, and shipping fees go to Shipbubble.`,
+    evidence: `"How to Set Up Automated Shipping on Bumpa (Pro & Growth Plans)": turn on Shipbubble to link your existing Shipbubble account; once payment is confirmed, shipping fees go to Shipbubble.`,
     readVia: "search-excerpt",
   }),
   storefront: src({
@@ -346,8 +352,8 @@ export const bumpa: Competitor = {
   title: "Free Bumpa alternative for Nigerian brands",
   description: `Bumpa ended its free plan in November 2025. ${yard} is free to open, no monthly fee: commission ${commissionTerms}. See how they compare.`,
   h1: "A free Bumpa alternative for Nigerian brands",
-  answer: `${yard} is a free Bumpa alternative for Nigerian brands: opening a store has no monthly fee, and you pay a commission only on completed sales (${commissionTerms}). Bumpa ended its free plan on 19 November 2025 and now has a 14-day trial, then plans from ${naira(bumpaStarterQuarter)} a quarter. Bumpa is still the better fit if you want a full business suite: your own website and domain, inventory across offline sales, invoices and a POS app.`,
-  summary: "For brands that want to sell online free and be found on a marketplace, without a subscription.",
+  answer: `${yard} is a free-to-open Bumpa alternative for Nigerian brands: opening a store has no monthly fee, and you pay a commission only on completed sales (${commissionTerms}). Bumpa ended its free plan on 19 November 2025 and now has a 14-day trial, then plans from ${naira(bumpaStarterQuarter)} a quarter. Bumpa is still the better fit if you want a full business suite: your own website and domain, inventory across offline sales, invoices and a POS app.`,
+  summary: "For brands that want to open a store free and be found on a marketplace, without a subscription.",
   rows: [
     {
       key: "cost",
@@ -359,7 +365,7 @@ export const bumpa: Competitor = {
       key: "fee",
       topic: "Fee on each sale",
       yard: yardCells.fee,
-      them: { text: `No commission. Online payments carry a transaction charge (${bumpaPaystackPercent}% through Paystack, capped at ${naira(bumpaChargeCap)}), which you can pass to the customer.`, sources: [bumpaSrc.charges] },
+      them: { text: `Online payments carry a transaction charge (${bumpaPaystackPercent}% through Paystack, capped at ${naira(bumpaChargeCap)} per transaction), which you can pass to the customer.`, sources: [bumpaSrc.charges] },
     },
     {
       key: "for",
@@ -369,18 +375,18 @@ export const bumpa: Competitor = {
     },
     { key: "shoppers", topic: "How shoppers find you", yard: yardCells.shoppers, them: { text: "Your own website. Bumpa's FAQ says it is not a marketplace, so you bring your own shoppers.", sources: [bumpaSrc.faq] } },
     { key: "delivery", topic: "Delivery", yard: yardCells.delivery, them: { text: "Automated courier delivery through Shipbubble on the Pro and Growth plans, using your own Shipbubble account.", sources: [bumpaSrc.shipping] } },
-    { key: "address", topic: "Your web address", yard: yardCells.address, them: { text: "Your own site at yourshop.bumpa.shop, or a custom domain (a free .com.ng on Pro and above).", sources: [bumpaSrc.storefront, bumpaSrc.pricing] } },
+    { key: "address", topic: "Your web address", yard: yardCells.address, them: { text: "Your own site at yourshop.bumpa.shop, or a custom domain; some paid plans include a free .com.ng domain.", sources: [bumpaSrc.storefront, bumpaSrc.pricing] } },
   ],
   switchIf: [
-    "You want a free way to sell online: Bumpa has had no free plan since 19 November 2025.",
+    "You want a free way to start selling online: Bumpa has had no free plan since 19 November 2025.",
     `Your sales are still growing: on ${yard} a month with no sales costs nothing, while a subscription costs the same either way.`,
     "You want shoppers to find you: Bumpa's FAQ says it is not a marketplace, so you bring every shopper yourself.",
-    "You want courier delivery at checkout on every store, without a courier account of your own.",
+    "You want courier delivery at checkout without a paid plan or a courier account of your own.",
   ],
   stayIf: [
     "You need a full business suite: inventory across offline and social sales, invoices, a POS app and staff accounts.",
     "You want your own website and domain, with no other brands around your products.",
-    `You sell a lot: after ${launchOfferEnds}, ${yard}'s ${rate} commission costs more than Bumpa Starter (${naira(bumpaStarterQuarter)} a quarter, before VAT) once you sell more than about ${naira(breakEvenSales(bumpaStarterQuarter))} a quarter.`,
+    `You sell a lot: after ${launchOfferEnds}, ${yard}'s ${rate} commission costs more than Bumpa Starter's subscription (${naira(bumpaStarterQuarter)} a quarter, before VAT) once you sell more than about ${naira(breakEvenSales(bumpaStarterQuarter))} a quarter.`,
     `You want to start today: Bumpa's sign-up is self-serve with a 14-day trial, while ${yard} reviews each new brand first.`,
   ],
   moveSteps: [applyStep, importStep("Bumpa"), storefrontStep, shareStep],
@@ -415,13 +421,25 @@ const labeldSrc = {
   pricing: src({
     title: "Labeld Studio pricing",
     url: "https://studio.labeld.app/",
-    evidence: `Free: ₦0/month, storefront at yourbrand.labeld.app, up to 12 storefront products, "Standard 5% Labeld fee on storefront sales". Pro: ₦5,000/month, unlimited products, "0% Labeld fees on your personal storefront sales", custom domain.`,
+    evidence: `Free: ₦0/month, storefront at yourbrand.labeld.app, up to 12 storefront products, "Standard 5% Labeld fee on storefront sales". Pro: ₦5,000/month, unlimited products, "0% Labeld fees on your personal storefront sales", connect your own domain. Labeld Shop's checkout code (read 2026-12-20) also limits a non-Pro brand's storefront to 12 products.`,
     readVia: "search-excerpt",
+  }),
+  studioAppNg: src({
+    title: "Labeld Studio on the App Store (Nigeria)",
+    url: "https://apps.apple.com/ng/app/labeld-studio/id6760316742",
+    evidence: `In-app purchases: "Labeld Studio Pro - Monthly ₦ 6,900.00", quarterly ₦17,900, bi-annual ₦34,900, annual ₦64,900: the iOS price differs from the ₦5,000 a month on Labeld Studio's website.`,
+    readVia: "search-excerpt",
+  }),
+  terms: src({
+    title: "Labeld Shop terms",
+    url: "https://shop.labeld.app/terms",
+    evidence: `"Last updated: January 2025". Purchases & Payments: "Service fees may apply to transactions"; "Shipping costs are calculated at checkout".`,
+    readVia: "page",
   }),
   studioApp: src({
     title: "Labeld Studio on the App Store",
     url: "https://apps.apple.com/us/app/labeld-studio/id6760316742",
-    evidence: `Release notes: shoppers pick a courier at checkout with live rates from Terminal Africa (v1.26.0), Shipbubble added as a courier partner (v1.36.0); drops with countdowns and waitlists.`,
+    evidence: `Release notes: shoppers pick a courier at checkout with live rates from Terminal Africa (v1.26.0), Shipbubble added as a courier partner (v1.36.0); drops with countdowns and waitlists. Labeld Shop's checkout code (read 2026-12-20) has the matching delivery modes (terminal_live, getShipbubbleRates).`,
     readVia: "search-excerpt",
   }),
 }
@@ -433,27 +451,27 @@ const labeldProMonthly = 5_000
 export const labeld: Competitor = {
   slug: "labeld",
   name: "Labeld",
-  homeUrl: "https://shop.labeld.app/",
+  homeUrl: "https://labeld.app/",
   pricingUrl: "https://studio.labeld.app/",
   path: "/alternatives/labeld",
   crumb: "Labeld alternative",
   title: "Free Labeld alternative for Nigerian fashion brands",
   description: `Open a ${yard} store free, with no monthly fee: commission ${commissionTerms}. How ${yard} compares with Labeld for Nigerian fashion brands.`,
   h1: "A free Labeld alternative for Nigerian fashion brands",
-  answer: `${yard} is a free Labeld alternative for Nigerian fashion and streetwear brands: no monthly fee, no listing fee, and a commission of ${commissionTerms} on completed sales. Labeld's free plan shows up to ${labeldFreeProducts} storefront products with a ${labeldFreeFeePercent}% Labeld fee on storefront sales; ${yard} has no paid plans. Labeld Pro (${naira(labeldProMonthly)} a month) is still the better fit if you want your own domain and 0% Labeld fees on high storefront sales.`,
+  answer: `${yard} is a free-to-open Labeld alternative for Nigerian fashion and streetwear brands: no monthly fee, no listing fee, and a commission of ${commissionTerms} on completed sales. Labeld's free plan shows up to ${labeldFreeProducts} storefront products with a ${labeldFreeFeePercent}% Labeld fee on storefront sales; ${yard} has no paid plans. Labeld Pro (from ${naira(labeldProMonthly)} a month) is still the better fit if you want your own domain and 0% Labeld fees on high storefront sales.`,
   summary: "For fashion brands that want a free store with no paid plan to unlock, on a marketplace beyond fashion.",
   rows: [
     {
       key: "cost",
       topic: "Cost to open a store",
       yard: yardCells.cost,
-      them: { text: `Free plan at ${naira(0)} a month, showing up to ${labeldFreeProducts} storefront products. Pro is ${naira(labeldProMonthly)} a month for unlimited products.`, sources: [labeldSrc.pricing] },
+      them: { text: `Free plan at ${naira(0)} a month, showing up to ${labeldFreeProducts} storefront products. Pro is ${naira(labeldProMonthly)} a month on Labeld Studio's website, for unlimited products; the iOS in-app price is higher.`, sources: [labeldSrc.pricing, labeldSrc.studioAppNg] },
     },
     {
       key: "fee",
       topic: "Fee on each sale",
       yard: yardCells.fee,
-      them: { text: `${labeldFreeFeePercent}% Labeld fee on storefront sales on the Free plan; 0% on your own storefront's sales with Pro.`, sources: [labeldSrc.pricing] },
+      them: { text: `${labeldFreeFeePercent}% Labeld fee on storefront sales on the Free plan; 0% on your own storefront's sales with Pro. Labeld's terms say service fees may apply to transactions.`, sources: [labeldSrc.pricing, labeldSrc.terms] },
     },
     { key: "for", topic: "Built for", yard: yardCells.for, them: { text: "Independent fashion and streetwear brands.", sources: [labeldSrc.shop] } },
     {
@@ -468,12 +486,12 @@ export const labeld: Competitor = {
   ],
   switchIf: [
     `You sell more than ${labeldFreeProducts} products and don't want a monthly plan: Labeld's free plan shows up to ${labeldFreeProducts} storefront products.`,
-    `You want a lower fee than Labeld's free plan: ${yard}'s commission is ${commissionTerms}, against a ${labeldFreeFeePercent}% Labeld fee on storefront sales.`,
-    `You sell beyond fashion too: ${yard} has accessories, beauty, art, home goods, tech and more.`,
+    `You want a lower fee on your sales than Labeld's free plan: ${yard}'s commission is ${commissionTerms}, against a ${labeldFreeFeePercent}% Labeld fee on storefront sales.`,
+    `You sell beyond fashion too: ${yard} is open to accessories, beauty, art, home goods, tech and more.`,
     `You want to try another marketplace without rebuilding your catalogue: ${yard} can import your Labeld products.`,
   ],
   stayIf: [
-    `You sell more than about ${naira(breakEvenSales(labeldProMonthly))} a month through your own storefront: after ${launchOfferEnds}, Labeld Pro (${naira(labeldProMonthly)} a month, 0% Labeld fee on your own storefront's sales) costs less than ${yard}'s ${rate}.`,
+    `You sell more than about ${naira(breakEvenSales(labeldProMonthly))} a month through your own storefront: after ${launchOfferEnds}, Labeld Pro (${naira(labeldProMonthly)} a month on its website, 0% Labeld fee on your own storefront's sales) costs less than ${yard}'s ${rate}.`,
     `You want your own domain: Labeld Pro offers one; ${yard} doesn't.`,
     "You want an iOS shopping app for your customers: Labeld has one.",
     "You run events: Labeld has Labeld Events.",
@@ -492,7 +510,7 @@ export const labeld: Competitor = {
     yardDelivery,
     {
       question: `Is ${yard} only for fashion?`,
-      answer: `No. Fashion and streetwear lead, but brands and stores sell anything genuine on ${yard}: accessories, jewelry, beauty, art, home goods, tech and more.`,
+      answer: `No. Fashion and streetwear lead today, but brands and stores can sell anything genuine on ${yard}: accessories, jewelry, beauty, art, home goods, tech and more.`,
     },
     notAffiliated("Labeld"),
   ],

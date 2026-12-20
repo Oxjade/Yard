@@ -302,7 +302,7 @@ export function CompetitorPage({ competitor: c }: { competitor: Competitor }) {
         title={`${site.name} and ${c.name} compared`}
         intro={
           <>
-            Checked {checked} from {c.name}&apos;s own pages, listed under the table. Prices and features change, so check{" "}
+            Checked {checked} from the public pages listed under the table. Prices and features change, so check{" "}
             <a href={c.pricingUrl} className={LINK}>
               {c.name}&apos;s pricing page
             </a>{" "}
@@ -400,7 +400,7 @@ export function AlternativesHub() {
         title="At a glance"
         intro={
           <>
-            Checked {checked} from each platform&apos;s own pages, listed under the table. Prices and features change, so check their pricing pages before you decide:{" "}
+            Checked {checked} from the public pages listed under the table. Prices and features change, so check their pricing pages before you decide:{" "}
             {competitors.map((c, i) => (
               <span key={c.slug}>
                 {i > 0 ? (i === competitors.length - 1 ? " and " : ", ") : null}
