@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { site } from "@/config/site"
 import {
   competitors,
+  faqMarkup,
   hub,
   hubTable,
   lastChecked,
@@ -115,32 +116,41 @@ function Section({ id, title, intro, children }: { id: string; title: string; in
 function SourceMarks({ claim, numbers, idPrefix }: { claim: SourcedClaim; numbers: Map<string, number>; idPrefix: string }) {
   return (
     <span className="ml-1 inline-flex gap-1 align-super text-xs">
-      {claim.sources.map((s) => {
-        const n = numbers.get(s.url)!
-        return (
+      {claim.sources
+        .map((s) => ({ s, n: numbers.get(s.url)! }))
+        .sort((a, b) => a.n - b.n)
+        .map(({ s, n }) => (
           <a key={s.url} href={`#${idPrefix}-${n}`} className={LINK} aria-label={`Source ${n}: ${s.title}`}>
             {n}
           </a>
-        )
-      })}
+        ))}
     </span>
   )
 }
 
 type TableRow = { key: string; topic: string; yard: string; them: SourcedClaim[] }
 
-/** Yard beside one or more other platforms, a row per topic; a sideways scroll on phones, the topic column pinned. */
+/** Topic column on phones and the width of every other column, in rem: a column fits beside the pinned topic on a 360px phone. */
+const TOPIC_REM = 7
+const COLUMN_REM = 13
+
+/**
+ * Yard beside one or more other platforms, a row per topic; a sideways scroll on phones, the topic
+ * column pinned. Fixed layout, so each platform's column is as wide as the others and, on a phone,
+ * one whole column shows beside the topic without cutting its lines. On the page background, not a
+ * card: the violet source links keep 4.5:1 there (on bg-card they would be 4.3:1).
+ */
 function ComparisonTable({ caption, names, rows, idPrefix }: { caption: string; names: string[]; rows: TableRow[]; idPrefix: string }) {
   const sources = sourcesOf(rows.flatMap((r) => r.them))
   const numbers = new Map(sources.map((s, i) => [s.url, i + 1]))
   return (
     <>
-      <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line-soft bg-card">
-        <table className={`w-full text-sm ${names.length > 1 ? "min-w-[960px]" : "min-w-[640px]"}`}>
+      <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line-soft">
+        <table className="w-full table-fixed text-sm" style={{ minWidth: `${TOPIC_REM + (names.length + 1) * COLUMN_REM}rem` }}>
           <caption className="sr-only">{caption}</caption>
           <thead className="border-b border-line-soft text-xs text-ink-3">
             <tr>
-              <th scope="col" className="sticky left-0 z-10 w-36 bg-card px-3 py-2.5 text-left font-normal md:w-48 md:px-4">
+              <th scope="col" className="sticky left-0 z-10 w-28 bg-obsidian px-3 py-2.5 text-left font-normal md:w-48 md:px-4">
                 <span className="sr-only">Topic</span>
               </th>
               <th scope="col" className="px-3 py-2.5 text-left font-normal text-ink md:px-4">
@@ -156,7 +166,7 @@ function ComparisonTable({ caption, names, rows, idPrefix }: { caption: string; 
           <tbody className="divide-y divide-line-soft">
             {rows.map((r) => (
               <tr key={r.key} className="align-top">
-                <th scope="row" className="sticky left-0 z-10 bg-card px-3 py-3 text-left font-medium text-ink md:px-4">
+                <th scope="row" className="sticky left-0 z-10 bg-obsidian px-3 py-3 text-left font-medium text-ink md:px-4">
                   {r.topic}
                 </th>
                 <td className="px-3 py-3 leading-relaxed text-pretty text-ink-2 md:px-4">{r.yard}</td>
@@ -365,7 +375,7 @@ export function CompetitorPage({ competitor: c }: { competitor: Competitor }) {
         nodes={[
           webPageJsonLd(base, { path: c.path, name: c.h1, description: c.answer, dateModified: lastChecked(c.rows.map((r) => r.them)), mentions: [{ name: c.name, url: c.homeUrl }] }),
           breadcrumbJsonLd(base, crumbs),
-          faqPageJsonLd(base, c.path, c.faq),
+          faqPageJsonLd(base, c.path, faqMarkup(c)),
         ]}
       />
     </div>
@@ -435,7 +445,7 @@ export function AlternativesHub() {
         nodes={[
           webPageJsonLd(base, { path: hub.path, name: hub.h1, description: hub.answer, dateModified: lastChecked(claims), mentions: competitors.map((c) => ({ name: c.name, url: c.homeUrl })) }),
           breadcrumbJsonLd(base, crumbs),
-          faqPageJsonLd(base, hub.path, hub.faq),
+          faqPageJsonLd(base, hub.path, faqMarkup(hub)),
         ]}
       />
     </div>

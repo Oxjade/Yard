@@ -9,10 +9,12 @@ import {
   breakEvenSales,
   CHECKED_ON,
   competitors,
+  faqMarkup,
   HUB_ROWS,
   hub,
   hubTable,
   lastChecked,
+  sharedFaq,
   sourcesOf,
   trademarkNote,
   yardSolves,
@@ -20,6 +22,7 @@ import {
 import { faqPageJsonLd, webPageJsonLd } from "./json-ld"
 import { llmsTxt, type LlmsInput } from "./llms"
 import { isPrivatePage, META_DESCRIPTION_MAX } from "./meta"
+import { sellFaq } from "./sell-faq"
 import { STATIC_PAGES, staticSitemapEntries } from "./static-pages"
 
 const base = "https://yardstore.space"
@@ -125,15 +128,31 @@ describe("comparison pages: what search engines and AI assistants read", () => {
     }
   })
 
-  it("carries the visible FAQ as FAQPage word for word, and a WebPage about the platform", () => {
-    for (const c of competitors) {
-      const node = faqPageJsonLd(base, c.path, c.faq)!
-      assert.equal(node["@id"], `${base}${c.path}#faq`)
+  it("marks up only visible questions, word for word, and each repeated question once across the site", () => {
+    const marked = new Map<string, string>()
+    for (const p of pages) {
+      const node = faqPageJsonLd(base, p.path, faqMarkup(p))!
+      assert.equal(node["@id"], `${base}${p.path}#faq`)
       const qs = node.mainEntity as { name: string; acceptedAnswer: { text: string } }[]
-      assert.deepEqual(
-        qs.map((q) => [q.name, q.acceptedAnswer.text]),
-        c.faq.map((f) => [f.question, f.answer]),
-      )
+      const visible = new Map(p.faq.map((f) => [f.question, f.answer]))
+      for (const q of qs) {
+        assert.equal(visible.get(q.name), q.acceptedAnswer.text, `${p.path}: "${q.name}" is not on the page as marked up`)
+        assert.ok(!marked.has(q.name), `"${q.name}" is marked up on ${marked.get(q.name)} and ${p.path}`)
+        marked.set(q.name, p.path)
+      }
+      assert.ok(qs.length >= 3, `${p.path}: FAQPage has ${qs.length} questions`)
+    }
+    // /sell's FAQPage is another one on the site: none of its questions are repeated here.
+    for (const f of sellFaq(site.name)) assert.ok(!marked.has(f.question), f.question)
+    // The shared questions are shown on every page and marked up on the hub.
+    for (const f of sharedFaq) {
+      for (const p of pages) assert.ok(p.faq.includes(f), `${p.path} doesn't show "${f.question}"`)
+      assert.equal(marked.get(f.question), hub.path)
+    }
+  })
+
+  it("has a WebPage about each platform", () => {
+    for (const c of competitors) {
       const page = webPageJsonLd(base, { path: c.path, name: c.h1, description: c.answer, dateModified: CHECKED_ON, mentions: [{ name: c.name, url: c.homeUrl }] })
       assert.equal(page["@type"], "WebPage")
       assert.equal(page.url, `${base}${c.path}`)

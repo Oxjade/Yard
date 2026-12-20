@@ -559,6 +559,18 @@ export const hub = {
   ] satisfies SellFaq[],
 }
 
+/**
+ * Questions shown on more than one comparison page, word for word. Google's FAQPage guidelines ask
+ * for a question repeated across a site to be marked up once, so the hub's FAQPage carries them and
+ * the other pages show them without markup (faqMarkup).
+ */
+export const sharedFaq: readonly SellFaq[] = [isYardFree, yardDelivery]
+
+/** The questions a page's FAQPage JSON-LD carries: all of its visible FAQ, less the shared ones except on the hub. */
+export function faqMarkup(page: { path: string; faq: readonly SellFaq[] }): SellFaq[] {
+  return page.path === hub.path ? [...page.faq] : page.faq.filter((f) => !sharedFaq.includes(f))
+}
+
 /** The note under every comparison: names belong to their owners, facts are dated and linked. */
 export function trademarkNote(names: readonly string[]) {
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`

@@ -101,11 +101,19 @@ links to the hub.
 - **Before each deploy that touches the module, re-check every fact marked `search-excerpt` in a
   browser** (it was read from a search result, not the page itself), then update `checkedOn`.
   Prices and plans change: re-check all of them at least every three months.
-- **Search surfaces:** WebPage, BreadcrumbList and FAQPage JSON-LD (the FAQPage text is the visible
-  FAQ); title and description name "free"; the pages are in the sitemap (`src/lib/seo/static-pages.ts`)
-  with `lastModified` set to the newest `checkedOn`, in llms.txt under "Yard compared with Selar,
-  Bumpa and Labeld", and in IndexNow (below). Nothing here can make a search engine index or rank a
-  page; Search Console and Bing Webmaster show what they did.
+- **Search surfaces:** WebPage, BreadcrumbList and FAQPage JSON-LD. Every FAQPage question is on the
+  page word for word, but a question shown on more than one comparison page (`sharedFaq`: "Is Yard
+  free?", "Does Yard handle delivery?") is marked up only on `/alternatives` (`faqMarkup`), because
+  Google's FAQPage guidelines ask for a repeated question to be marked up once per site; a test
+  checks no question is marked up twice, /sell's included. Title and description name "free". The
+  pages are in the sitemap (`src/lib/seo/static-pages.ts`) with `lastModified` set to the newest
+  `checkedOn`, in llms.txt under "Yard compared with Selar, Bumpa and Labeld", and in IndexNow
+  (below). Nothing here can make a search engine index or rank a page; Search Console and Bing
+  Webmaster show what they did.
+- **The comparison table** is fixed-layout with the topic column pinned: on a 360px phone one whole
+  platform column shows beside the topic (no line cut mid-sentence), and the rest scroll sideways
+  inside the table, never the page. It sits on the page background, not a card, so its violet
+  source links keep 4.5:1 contrast.
 
 ### Product feed
 
