@@ -21,11 +21,13 @@ import { revalidatePrefix, useApi } from "@/lib/api/use-api"
 import { campaignSkipLabels, type CampaignSkipReason, type CampaignStatus } from "@/lib/campaigns"
 import { cn } from "@/lib/utils"
 import { CampaignStatusBadge, campaignWhen, composeHref, localTime, PhonePreview, RulesNote, shoppers, statsLine } from "./parts"
+import { OfferStripEditor } from "./offer-strip-editor"
 
 /*
  * Admin › Push campaigns (comms.newsletter): every campaign by status, with its numbers. A draft
  * opens the composer; anything else opens the detail panel: the push as it went out, queued / sent
  * / skipped (with why), the activity log, Cancel for a scheduled one, and Copy to a new draft.
+ * Under the list, the marketplace's offer strip (offer-strip-editor.tsx, /admin/campaigns#offer-strip).
  */
 
 type Filter = CampaignStatus | "all"
@@ -70,6 +72,7 @@ export function CampaignListView() {
       />
       <TrustGate feature="Push campaigns" anyOf={["comms.newsletter"]}>
         <Workspace onCreate={() => void create()} creating={creating} />
+        <OfferStripEditor />
       </TrustGate>
     </div>
   )

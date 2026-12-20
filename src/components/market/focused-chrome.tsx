@@ -17,19 +17,21 @@ import { MarketHeader, Wordmark } from "./market-header"
  * - `solid`: a full-width bar, for pages whose content runs edge to edge under it (the map);
  * - `focused`: checkout's own header, with nothing that pulls the shopper away mid-task;
  * - `map`: the phone map header on /around — transparent, glass controls only.
- * `tabbar` and `footer` say whether the phone home bar and the footer render.
+ * `tabbar` and `footer` say whether the phone home bar and the footer render; `offer` whether the
+ * offer strip (offer-strip.tsx) sits above the header: only over the floating header, and not on
+ * task screens (checkout, the map, the Inbox).
  */
-export type ChromeMode = { header: "float" | "solid" | "focused" | "map"; tabbar: boolean; footer: boolean }
+export type ChromeMode = { header: "float" | "solid" | "focused" | "map"; tabbar: boolean; footer: boolean; offer: boolean }
 
 const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
 export function chromeFor(pathname: string, isPhone: boolean): ChromeMode {
   // Checkout itself only: the confirmation after it gets the full chrome back, so the shopper can move on.
-  if (pathname === "/checkout") return { header: "focused", tabbar: false, footer: false }
-  if (under(pathname, "/around")) return { header: isPhone ? "map" : "solid", tabbar: true, footer: false }
+  if (pathname === "/checkout") return { header: "focused", tabbar: false, footer: false, offer: false }
+  if (under(pathname, "/around")) return { header: isPhone ? "map" : "solid", tabbar: true, footer: false, offer: false }
   // On phones an open thread covers the home bar (the Inbox renders it as a full-screen layer).
-  if (under(pathname, "/inbox")) return { header: "float", tabbar: true, footer: false }
-  return { header: "float", tabbar: true, footer: true }
+  if (under(pathname, "/inbox")) return { header: "float", tabbar: true, footer: false, offer: false }
+  return { header: "float", tabbar: true, footer: true, offer: true }
 }
 
 /** Kept for callers that only ask whether the route is checkout's focused one. */
@@ -60,6 +62,12 @@ export function HeaderChrome() {
 /** Renders the footer where the route keeps one (not on checkout, the map or the Inbox). */
 export function FooterChrome({ children }: { children: React.ReactNode }) {
   return chromeFor(usePathname(), false).footer ? children : null
+}
+
+/** Renders the offer strip where the route has room for it (see ChromeMode.offer), at every width. */
+export function OfferChrome({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname()
+  return chromeFor(pathname, false).offer && chromeFor(pathname, true).offer ? children : null
 }
 
 /** Renders the phone home bar everywhere but checkout. */

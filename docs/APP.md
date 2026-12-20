@@ -624,6 +624,7 @@ screen on top of it, built like Admin › Newsletter (docs/NEWSLETTER.md): same 
 `revision`, idempotency keys, confirmed counts and audit. Code: `src/lib/campaigns.ts` (limits, words,
 checks; pure), `src/server/promos/campaigns.ts` (service), `src/components/admin/campaigns/`,
 `src/app/api/admin/campaigns/`. Test: `src/server/promos/campaigns.test.ts`.
+The same page holds the marketplace's **Offer strip** editor, under the list (## Offer strip).
 
 - **Compose:** a title (3–50 characters), a message (3–140) and the path it opens (a Yard path, the
   same `isSameOriginPath` check as the outbox: `https://…`, `//…` and anything without a leading `/`
@@ -686,6 +687,64 @@ exactly when not a draft and `queued_count` set exactly when sending or sent.
 **Retention:** the daily job (`promos.daily`, once between 03:00 and 06:00 Lagos) deletes
 `promo_pushes` rows more than 90 days old that were sent or skipped (`outbox.ts:purgeOldPromos`, 5,000
 a statement), never one still waiting. A finished campaign keeps its numbers on `promo_campaigns`.
+
+## Offer strip
+
+One thin line at the very top of the marketplace that tells people about a current special offer,
+with a link and a dismiss button. The first one, seeded by migration `0053_offer_strip`: **"Your
+first 3 months on us."** · **Start selling now** → `/sell`, for people who don't sell yet, no end
+date. Admins change it in **Admin › Push campaigns › Offer strip** (`/admin/campaigns#offer-strip`).
+It only shows words an admin typed: nothing about it changes prices, fees or commission.
+
+```
+GET /api/announcement   public, no session; 120 a minute per IP
+Cache-Control: public, max-age=60, stale-while-revalidate=300
+200 { "announcement": null }
+200 { "announcement": { "id": "ann_…", "message": "Your first 3 months on us.", "linkLabel": "Start selling now",
+                        "linkPath": "/sell", "audience": "non_sellers", "endsAt": null } }
+```
+
+- `id` is opaque and **changes on every save**. `message` 1–120 characters, one line. `linkLabel`
+  (≤ 24) and `linkPath` are both set or both null. `linkPath` is a path on Yard: it starts with `/`,
+  never `//`, no scheme, no spaces or backslashes. `endsAt` is ISO 8601 or null.
+- `audience`: `everyone`, or `non_sellers`: hide it for a signed-in person who already sells, i.e.
+  `GET /api/session` has a `brand` session with role `owner`/`admin`, or `shopper.brands` has a brand
+  with role `owner`/`admin` (`src/lib/announcement.ts:sellsOnYard`). Unknown or signed out: show it.
+- The route never returns a strip that is off or past its `endsAt`. Clients also hide it once
+  `endsAt` passes while the screen is open.
+- **Clients:** ignore fields they don't know. A non-200, network error or unreadable body means no
+  strip, never an error on screen. The × ("Dismiss offer") stores the dismissed `id` on the device; a
+  strip whose `id` differs shows again. The link opens `linkPath` (on the web, a normal navigation;
+  the apps open their own screen for the path, or the website).
+- **Web:** `src/components/market/offer-strip.tsx`, rendered by `(market)/layout.tsx` above the
+  floating header, in the page's flow, so it scrolls away and never covers the header or content
+  (the header sits under it by `--offer-top` while it is in view). Not on checkout, Around, the inbox,
+  `/app-view`, Studio or Admin (`focused-chrome.tsx:chromeFor` › `offer`). The strip streams in
+  (Suspense) into room the shell keeps for it (`OfferStripReserve`), so it lands without moving the
+  page. A dismissed strip, a `non_sellers` strip for a browser that last belonged to a seller, and the
+  room itself when this browser's last load had no strip are hidden before the first paint.
+
+**Editing** (`comms.newsletter`: Owner and Ads operations, like Push campaigns): on/off, message,
+link words, link path, who sees it (Everyone / People who don't sell yet), an optional end time, a
+live preview (wide and at 390 px), Save. Every save that changes something writes a **new version**
+(a new row and id), audited as `announcement.turned_on`, `announcement.updated` or
+`announcement.turned_off` with the before and after in `meta`. Only the newest version counts: when
+it is off or has ended there is no strip (an older one never comes back). A save on top of a version
+the editor didn't load is refused (409). The marketplace reads the newest version through a 30-second
+in-process cache that a save clears, then the 60-second HTTP cache above, so a change is live within
+about a minute.
+
+| Route (`comms.newsletter`) | |
+|---|---|
+| `GET /api/admin/announcement` | `{ announcement: { id, enabled, message, linkLabel, linkPath, audience, endsAt, state: "live"\|"off"\|"ended", createdAt, createdByName } \| null }` |
+| `PUT /api/admin/announcement` `{ enabled, message, linkLabel, linkPath, audience, endsAt, expectedId }` | save (60/h) → `{ announcement, changed }`; 400 with field messages, 409 when `expectedId` isn't the newest |
+
+Code: `src/lib/announcement.ts` (rules and words; pure), `src/lib/api/contracts/announcement.ts`,
+`src/server/announcement/`, `src/app/api/announcement/`, `src/app/api/admin/announcement/`,
+`src/components/admin/campaigns/offer-strip-editor.tsx`. Table `announcements (id, seq, enabled,
+message, link_label, link_path, audience, ends_at, created_by, created_by_name, created_at)`, one row
+per version, newest = highest `seq`; checks repeat the length, pair and path rules. Test:
+`src/server/announcement/announcement.test.ts`.
 
 ## Live Activity push (iOS)
 

@@ -6,7 +6,7 @@ import type { CampaignSummaryDto } from "@/lib/api/contracts/campaigns"
 import { CAMPAIGN_RULES, campaignHints, campaignStatusMeta, type CampaignStatus } from "@/lib/campaigns"
 import { cn } from "@/lib/utils"
 
-/* Small pieces shared by Admin › Push campaigns' list and composer. */
+/* Small pieces shared by Admin › Push campaigns' list, composer and offer strip editor. */
 
 export const CAMPAIGNS = "/admin/campaigns"
 export const composeHref = (id: string) => `${CAMPAIGNS}/compose?id=${encodeURIComponent(id)}`
@@ -40,6 +40,48 @@ export function campaignWhen(c: CampaignSummaryDto): { label: string; at: string
   if (c.status === "sent" && (c.finishedAt ?? c.queuedAt)) return { label: "Sent", at: (c.finishedAt ?? c.queuedAt)! }
   if (c.status === "cancelled" && c.cancelledAt) return { label: "Cancelled", at: c.cancelledAt }
   return { label: "Edited", at: c.updatedAt }
+}
+
+/** A text field in the composers and the offer strip's editor. */
+export const fieldClass = "h-10 rounded-md border-white/10 bg-white/[0.02] text-[13px]"
+
+/** A date for `<input type="datetime-local">`, in the admin's own time zone. */
+export const toLocalInput = (d: Date) => {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** A radio choice drawn as a card: inside a `role="radiogroup"`. */
+export function OptionCard({ on, onClick, title, body }: { on: boolean; onClick: () => void; title: string; body: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={onClick}
+      className={cn(
+        "grid min-h-11 content-start gap-1 rounded-[12px] border px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-violet",
+        on ? "border-violet/50 bg-purple/15" : "border-white/10 hover:bg-white/[0.03]",
+      )}
+    >
+      <span className="flex items-center gap-2 text-[13px] text-ink">
+        <span className={cn("grid size-3.5 place-items-center rounded-full border", on ? "border-violet" : "border-white/25")} aria-hidden>
+          {on ? <span className="size-1.5 rounded-full bg-violet" /> : null}
+        </span>
+        {title}
+      </span>
+      <span className="text-[12px] leading-snug text-ink-3">{body}</span>
+    </button>
+  )
+}
+
+/** "12/120" beside a field's label. */
+export function Count({ n, max }: { n: number; max: number }) {
+  return (
+    <span className={cn("text-xs tabular", n > max * 0.9 ? "text-ink-2" : "text-ink-3")}>
+      {n}/{max}
+    </span>
+  )
 }
 
 /** "Tue 18 Nov, 9:30 AM" in the admin's own time zone. */

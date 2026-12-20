@@ -71,6 +71,8 @@ export const floatIcon =
  * `solid` (the map on /around, desktop): one full-width black bar, since the map runs edge to edge
  * under it and floating groups would sit on moving tiles.
  *
+ * While the offer strip is in view the header sits under it (`--offer-top`, offer-strip.tsx).
+ *
  * Desktop (lg and up): six links, then the search capsule (an icon below xl), Inbox and
  * notifications (signed in), Wishlist, Cart and the profile. Phones: the wordmark, then Inbox and
  * notifications when signed in; Search, Cart and Me live in the home bar.
@@ -108,7 +110,7 @@ export function MarketHeader({ solid = false, className }: { solid?: boolean; cl
     <header
       onFocusCapture={show}
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-0 z-40 pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-out-quint motion-reduce:transition-none print:hidden",
+        "pointer-events-none fixed inset-x-0 top-[var(--offer-top,0px)] z-40 pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-out-quint motion-reduce:transition-none print:hidden",
         hidden && "-translate-y-full",
         solid && "pointer-events-auto border-b border-line-soft bg-obsidian",
         className,

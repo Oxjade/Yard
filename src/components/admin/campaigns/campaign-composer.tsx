@@ -23,7 +23,7 @@ import { campaignAudienceCount, campaignCities, campaignKeys, deleteCampaign, ge
 import { revalidatePrefix, useApi } from "@/lib/api/use-api"
 import { CAMPAIGN_LIMITS, CAMPAIGN_MIN_LEAD_MS, CAMPAIGN_RULES, campaignAudienceMeta, campaignHints, campaignProblems, type CampaignAudience, type CampaignAudienceType } from "@/lib/campaigns"
 import { cn } from "@/lib/utils"
-import { CAMPAIGNS, inQuietHours, localTime, PhonePreview, RulesNote, shoppers } from "./parts"
+import { CAMPAIGNS, Count, fieldClass, inQuietHours, localTime, OptionCard, PhonePreview, RulesNote, shoppers, toLocalInput } from "./parts"
 
 /*
  * Admin › Push campaigns › Compose (?id=): one page, three sections (Message, Audience, Send), with
@@ -38,8 +38,6 @@ const FIELDS: (keyof Form)[] = ["title", "body", "url", "audience", "city"]
 const fromCampaign = (c: CampaignDetailDto): Form => ({ title: c.title, body: c.body, url: c.url, audience: c.audience.type, city: c.audience.city })
 
 const audienceOf = (f: Form): CampaignAudience => (f.audience === "city" ? { type: "city", city: f.city ?? "" } : { type: "opted_in" })
-
-const fieldClass = "h-10 rounded-md border-white/10 bg-white/[0.02] text-[13px]"
 
 export function CampaignComposeRoute() {
   const id = useSearchParam("id")
@@ -225,38 +223,7 @@ function SaveNote({ state }: { state: SaveState }) {
   )
 }
 
-function OptionCard({ on, onClick, title, body }: { on: boolean; onClick: () => void; title: string; body: string }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={on}
-      onClick={onClick}
-      className={cn(
-        "grid min-h-11 content-start gap-1 rounded-[12px] border px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-violet",
-        on ? "border-violet/50 bg-purple/15" : "border-white/10 hover:bg-white/[0.03]",
-      )}
-    >
-      <span className="flex items-center gap-2 text-[13px] text-ink">
-        <span className={cn("grid size-3.5 place-items-center rounded-full border", on ? "border-violet" : "border-white/25")} aria-hidden>
-          {on ? <span className="size-1.5 rounded-full bg-violet" /> : null}
-        </span>
-        {title}
-      </span>
-      <span className="text-[12px] leading-snug text-ink-3">{body}</span>
-    </button>
-  )
-}
-
 type SetFn = <K extends keyof Form>(k: K, v: Form[K]) => void
-
-function Count({ n, max }: { n: number; max: number }) {
-  return (
-    <span className={cn("text-xs tabular", n > max * 0.9 ? "text-ink-2" : "text-ink-3")}>
-      {n}/{max}
-    </span>
-  )
-}
 
 /* ---------- Message ---------- */
 
@@ -369,11 +336,6 @@ function CityPicker({ value, savedName, onChange }: { value: string | null; save
 }
 
 /* ---------- Send ---------- */
-
-const toLocalInput = (d: Date) => {
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 function SendSection({ id, form, problems, flush, onProblems, onSent, onDeleted }: { id: string; form: Form; problems: Record<string, string>; flush: () => Promise<boolean>; onProblems: (p: Record<string, string>) => void; onSent: () => void; onDeleted: () => void }) {
   const [step, setStep] = useState<"idle" | "confirm">("idle")

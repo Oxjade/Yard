@@ -277,6 +277,7 @@ const search: ShellSearch = {
     { label: "Support queue", href: "/admin/support", icon: LifebuoyIcon, hint: "Marketplace" },
     { label: "Newsletter", href: "/admin/newsletter", icon: EnvelopeSimpleIcon, hint: "Marketplace" },
     { label: "Push campaigns", href: "/admin/campaigns", icon: BellRingingIcon, hint: "Marketplace" },
+    { label: "Offer strip", href: "/admin/campaigns#offer-strip", icon: MegaphoneIcon, hint: "Marketplace" },
     { label: "Product suggestions", href: "/admin/products/suggestions", icon: SparkleIcon, hint: "Marketplace" },
     { label: "Add product for brand", href: "/admin/products/suggestions/new", icon: SparkleIcon, hint: "Marketplace" },
     { label: "Notifications", href: "/admin/notifications", icon: BellIcon },

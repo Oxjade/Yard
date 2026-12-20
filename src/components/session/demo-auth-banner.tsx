@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils"
 /**
  * The production demo sign-in warning (§2.3). Rendered on every surface; it shows only while
  * /api/session reports production with any demo flag on. Persistent and not dismissible.
- * `market`: a fixed strip just under the fixed 4.5rem header, plus an invisible in-flow copy of
- * the same strip, so the page below moves down by exactly its height (one line on desktop, two
- * on phones) and nothing sits under it. `shell`: a strip at the top of the Studio and Admin
+ * `market`: a fixed strip just under the fixed 4.5rem header (lower by `--offer-top` while the
+ * offer strip shows), plus an invisible in-flow copy of the same strip, so the page below moves
+ * down by exactly its height (one line on desktop, two on phones) and nothing sits under it. `shell`: a strip at the top of the Studio and Admin
  * content, under the top bar.
  */
 export function DemoAuthBanner({ placement, preview = false }: { placement: "market" | "shell"; /** Dev gallery only: render regardless of the server's flags. */ preview?: boolean }) {
@@ -32,7 +32,7 @@ export function DemoAuthBanner({ placement, preview = false }: { placement: "mar
         <div aria-hidden data-demo-auth-spacer className={cn(strip, "invisible")}>
           <p className={line}>{text}</p>
         </div>
-        <div role="status" data-demo-auth-banner className={cn(strip, "fixed inset-x-0 top-[4.5rem] z-30 bg-[#141414]")}>
+        <div role="status" data-demo-auth-banner className={cn(strip, "fixed inset-x-0 top-[calc(4.5rem+var(--offer-top,0px))] z-30 bg-[#141414]")}>
           <p className={cn(line, "text-ink")}>{text}</p>
         </div>
       </>
