@@ -136,6 +136,26 @@ final class HomeOfferRulesTests: XCTestCase {
         XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: false, shopper: Shopper(id: "u_1", name: "Ada Obi", email: "ada@example.com", brands: [member])), true)
     }
 
+    /// Same rule as the website's `sellsOnYard`: only an owner or admin membership (any status) counts.
+    func testOnlyOwnersAndAdminsCountAsSellers() {
+        func shopper(_ roles: [String]) -> Shopper {
+            let brands: [ShopperBrand] = roles.enumerated().map { index, role in
+                ShopperBrand(id: "brd_\(index)", handle: "acme\(index)", name: "Acme \(index)", role: role)
+            }
+            return Shopper(id: "u_1", name: "Ada Obi", email: "ada@example.com", brands: brands)
+        }
+        XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: true, shopper: shopper(["admin"])), true)
+        XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: true, shopper: shopper(["viewer", "owner"])), true)
+        XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: true, shopper: shopper(["designer", "fulfilment", "finance", "viewer"])), false)
+        XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: true, shopper: shopper(["yard_setup"])), false)
+        let pendingOwner: Shopper = Shopper(id: "u_1", name: "Ada Obi", email: "ada@example.com", brands: [
+            ShopperBrand(id: "brd_1", handle: "acme", name: "Acme", role: "owner", status: "pending_review")
+        ])
+        XCTAssertEqual(HomeOfferRules.isSeller(sessionLoaded: true, shopper: pendingOwner), true)
+        let designer: Bool? = HomeOfferRules.isSeller(sessionLoaded: true, shopper: shopper(["designer"]))
+        XCTAssertNotNil(HomeOfferRules.visible(offer(audience: .nonSellers), dismissedId: "", isSeller: designer, now: now))
+    }
+
     func testTheSellLinkOpensTheAppsOwnApplicationWhenSignedIn() {
         let base: URL = URL(string: "https://yardstore.space")!
         XCTAssertEqual(HomeOfferRules.action(for: "/sell", signedIn: true, base: base), .sellerApplication)
@@ -244,5 +264,18 @@ final class HomeOfferStoreTests: XCTestCase {
         XCTAssertEqual(OfferStubProtocol.requests, 2)
         await s.load()
         XCTAssertEqual(OfferStubProtocol.requests, 3, "pull to refresh always asks")
+    }
+
+    func testAFailingRouteIsAlsoAskedAtMostOnceAMinute() async {
+        let s = store(404, #"{"error":{"code":"not_found","message":"Not found."}}"#)
+        let start: Date = Date()
+        await s.loadIfStale(now: start)
+        XCTAssertNil(s.announcement)
+        await s.loadIfStale(now: start.addingTimeInterval(30))
+        XCTAssertEqual(OfferStubProtocol.requests, 1, "a failure isn't asked again on every return to Home")
+        OfferStubProtocol.answer = (status: 200, body: seed)
+        await s.loadIfStale(now: Date().addingTimeInterval(HomeOfferRules.reloadAfter + 1))
+        XCTAssertEqual(OfferStubProtocol.requests, 2)
+        XCTAssertEqual(s.announcement?.id, "ann_1")
     }
 }

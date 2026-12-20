@@ -160,10 +160,16 @@ enum HomeOfferRules {
         }
     }
 
-    /// Whether the person already sells on Yard: a signed-in account with a brand membership
-    /// (`shopper.brands`). False when signed out; nil until the session has answered.
+    /// Brand roles that count as running a brand (the website's `sellsOnYard`, src/lib/announcement.ts):
+    /// owner and admin. A designer, fulfilment, finance or viewer member, or Yard staff setting up a
+    /// founding brand, doesn't sell yet and still sees a non-sellers strip.
+    static let sellerRoles: Set<String> = ["owner", "admin"]
+
+    /// Whether the person already sells on Yard: a signed-in account that owns or runs a brand (a
+    /// `shopper.brands` membership as owner or admin, any status). False when signed out; nil until
+    /// the session has answered.
     static func isSeller(sessionLoaded: Bool, shopper: Shopper?) -> Bool? {
-        if let shopper { return !shopper.brands.isEmpty }
+        if let shopper { return shopper.brands.contains { sellerRoles.contains($0.role) } }
         return sessionLoaded ? false : nil
     }
 
@@ -216,7 +222,9 @@ final class HomeOfferStore {
     /// The current offer, or nil (none, or the last read failed).
     private(set) var announcement: HomeAnnouncement?
 
-    @ObservationIgnored private var loadedAt: Date?
+    /// When the server last answered (a good answer or a failure; not a load cut short), so neither
+    /// a live strip nor a failing route is asked more than once a minute on appear or foreground.
+    @ObservationIgnored private var askedAt: Date?
     /// Bumped by every load: an older answer that lands late is dropped.
     @ObservationIgnored private var generation: Int = 0
     /// Clears the offer when its `endsAt` passes while Home is open.
@@ -228,9 +236,10 @@ final class HomeOfferStore {
         self.api = api
     }
 
-    /// Loads unless the last good answer is less than `HomeOfferRules.reloadAfter` old.
+    /// Loads unless the server answered less than `HomeOfferRules.reloadAfter` ago (either way: a
+    /// failing route isn't asked again on every return to Home).
     func loadIfStale(now: Date = Date()) async {
-        if let loadedAt, now.timeIntervalSince(loadedAt) < HomeOfferRules.reloadAfter { return }
+        if let askedAt, now.timeIntervalSince(askedAt) < HomeOfferRules.reloadAfter { return }
         await load()
     }
 
@@ -241,12 +250,12 @@ final class HomeOfferStore {
         do {
             let response: HomeAnnouncementResponse = try await api.get(HomeOfferRules.path, as: HomeAnnouncementResponse.self)
             guard started == generation else { return }
-            loadedAt = Date()
+            askedAt = Date()
             show(response.announcement)
         } catch {
             // A load cut short (Home went away) keeps what's showing; a real failure drops it.
             guard started == generation, !Task.isCancelled else { return }
-            loadedAt = nil
+            askedAt = Date()
             show(nil)
         }
     }

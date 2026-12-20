@@ -120,7 +120,7 @@ struct OfferStripView: View {
                     Image(systemName: "arrow.right")
                         .accessibilityHidden(true)
                 }
-                .font(.yardCaption.weight(.bold))
+                .font(.yardCaptionEmphasis)
                 .foregroundStyle(Color.yard.onAcid)
                 .lineLimit(large ? 2 : 1)
                 // On one line the link keeps its full width; the words truncate instead.
