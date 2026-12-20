@@ -20,8 +20,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -104,6 +106,9 @@ class HomeOfferStripScreenshotTest(private val dark: Boolean) {
         val link = compose.onNodeWithText("Your first 3 months on us.")
         link.assertHasClickAction()
         assertEquals("Start selling now", link.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
+        // The one-line strip is 32dp tall; the link still gets a 48dp touch area.
+        val linkTouch = link.fetchSemanticsNode().touchBoundsInRoot
+        assertTrue("link touch height ${linkTouch.height}px", linkTouch.height >= with(compose.density) { 48.dp.toPx() } - 0.5f)
         compose.onNodeWithText("Start selling now").assertHasClickAction()
         link.performClick()
         assertEquals(1, opened)
@@ -120,7 +125,12 @@ class HomeOfferStripScreenshotTest(private val dark: Boolean) {
             }
         }
         settle()
-        compose.onNodeWithContentDescription("Dismiss offer").assertHasClickAction().performClick()
+        val close = compose.onNodeWithContentDescription("Dismiss offer").assertHasClickAction()
+        // A 32dp ×, as YardSupport's: Compose still gives it a 48dp touch area.
+        val touch = close.fetchSemanticsNode().touchBoundsInRoot
+        val min = with(compose.density) { 48.dp.toPx() }
+        assertTrue("× touch area ${touch.width}×${touch.height}px", touch.width >= min - 0.5f && touch.height >= min - 0.5f)
+        close.performClick()
         assertEquals(1, dismissed)
     }
 }

@@ -156,13 +156,36 @@ class HomeOfferRulesTest {
     }
 
     @Test fun whoAlreadySells() {
-        val member = ShopperBrand(id = "brd_1", handle = "acme", name = "Acme Studio")
+        val member = ShopperBrand(id = "brd_1", handle = "acme", name = "Acme Studio", role = "owner")
         val shopper = Shopper(id = "u_1", name = "Ada Obi", email = "ada@example.com")
         assertEquals(false, HomeOfferRules.isSeller(sessionLoaded = true, shopper = null))
         assertNull(HomeOfferRules.isSeller(sessionLoaded = false, shopper = null))
         assertEquals(false, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper))
         assertEquals(true, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper.copy(brands = listOf(member))))
         assertEquals(true, HomeOfferRules.isSeller(sessionLoaded = false, shopper = shopper.copy(brands = listOf(member))))
+    }
+
+    /** Same rule as the website's `sellsOnYard` (and iOS): only an owner or admin membership (any status) counts. */
+    @Test fun onlyOwnersAndAdminsCountAsSellers() {
+        fun shopper(vararg roles: String) = Shopper(
+            id = "u_1",
+            name = "Ada Obi",
+            email = "ada@example.com",
+            brands = roles.mapIndexed { i, role -> ShopperBrand(id = "brd_$i", handle = "acme$i", name = "Acme $i", role = role) },
+        )
+        assertEquals(true, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper("admin")))
+        assertEquals(true, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper("viewer", "owner")))
+        assertEquals(false, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper("designer", "fulfilment", "finance", "viewer")))
+        assertEquals(false, HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper("yard_setup")))
+        val pendingOwner = Shopper(
+            id = "u_1",
+            name = "Ada Obi",
+            email = "ada@example.com",
+            brands = listOf(ShopperBrand(id = "brd_1", handle = "acme", name = "Acme", role = "owner", status = "pending_review")),
+        )
+        assertEquals(true, HomeOfferRules.isSeller(sessionLoaded = true, shopper = pendingOwner))
+        val designer = HomeOfferRules.isSeller(sessionLoaded = true, shopper = shopper("designer"))
+        assertNotNull(HomeOfferRules.visible(offer(audience = HomeOfferAudience.NonSellers), "", isSeller = designer, now = now))
     }
 
     @Test fun theSellLinkOpensTheAppsOwnApplicationWhenSignedIn() {
@@ -283,6 +306,22 @@ class HomeOfferStoreTest {
         // Pull to refresh always asks.
         s.load().join()
         assertEquals(3, f.requestsTo(HomeOfferRules.PATH).size)
+    }
+
+    @Test fun aFailingRouteIsAlsoAskedAtMostOnceAMinute() = runTest {
+        val answer = Answer(errorJson(404, "Not found."))
+        val f = serve(answer)
+        val start = Instant.ofEpochSecond(1_800_000_000)
+        val s = store(f, start)
+        s.loadIfStale()!!.join()
+        assertNull(s.announcement)
+        assertNull("a failure isn't asked again on every return to Home", s.loadIfStale(now = start.plusSeconds(30)))
+        assertEquals(1, f.requestsTo(HomeOfferRules.PATH).size)
+
+        answer.response = json(SEED_OFFER)
+        s.loadIfStale(now = start.plusMillis(HomeOfferRules.RELOAD_AFTER_MS + 1_000))!!.join()
+        assertEquals(2, f.requestsTo(HomeOfferRules.PATH).size)
+        assertEquals("ann_1", s.announcement?.id)
     }
 
     @Test fun anOfferIsClearedWhenItsEndPasses() = runTest {

@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -99,7 +98,8 @@ fun OfferStripView(
     modifier: Modifier = Modifier,
 ) {
     val large = LocalDensity.current.fontScale >= 1.5f
-    // 48dp tall on one line: the × keeps the 48dp touch target (iOS: 36pt with a 32pt button).
+    // 32dp tall on one line, set by the 32dp × (YardSupport's small ×; iOS: 36pt with a 32pt button).
+    // Compose still gives the × and the link a 48dp touch area (minimum touch target).
     Row(
         modifier
             .fillMaxWidth()
@@ -155,7 +155,7 @@ private fun OfferStripLink(label: String, maxLines: Int) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Text(
             label,
-            style = YardFonts.captionEmphasis.copy(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline),
+            style = YardFonts.captionEmphasis.copy(textDecoration = TextDecoration.Underline),
             color = Color.yard.onAcid,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,

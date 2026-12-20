@@ -139,8 +139,8 @@ object HomeOfferRules {
     const val DISMISSED_ID_KEY = "yard.home.offerDismissedId"
 
     /**
-     * Home asks again when it resumes once the last answer is this old (the server's Cache-Control
-     * max-age). Pull to refresh always asks.
+     * Home asks again when it resumes once the server last answered this long ago, a good answer or
+     * a failure (the server's Cache-Control max-age). Pull to refresh always asks.
      */
     const val RELOAD_AFTER_MS: Long = 60_000
 
@@ -162,11 +162,19 @@ object HomeOfferRules {
     }
 
     /**
-     * Whether the person already sells on Yard: a signed-in account with a brand membership
-     * (`shopper.brands`). False when signed out; null until the session has answered.
+     * Brand roles that count as running a brand (the website's `sellsOnYard`, src/lib/announcement.ts;
+     * iOS `sellerRoles`): owner and admin. A designer, fulfilment, finance or viewer member, or Yard
+     * staff setting up a founding brand, doesn't sell yet and still sees a non-sellers strip.
+     */
+    val SELLER_ROLES: Set<String> = setOf("owner", "admin")
+
+    /**
+     * Whether the person already sells on Yard: a signed-in account that owns or runs a brand (a
+     * `shopper.brands` membership as owner or admin, any status). False when signed out; null until
+     * the session has answered.
      */
     fun isSeller(sessionLoaded: Boolean, shopper: Shopper?): Boolean? {
-        if (shopper != null) return shopper.brands.isNotEmpty()
+        if (shopper != null) return shopper.brands.any { it.role in SELLER_ROLES }
         return if (sessionLoaded) false else null
     }
 
@@ -240,9 +248,10 @@ object HomeOfferDismissal {
 }
 
 /**
- * Home's offer: loads GET /api/announcement when Home resumes (at most once a minute) and on pull to
- * refresh. Keeps the last good answer while a new one loads; any failure drops it (no strip). Owned
- * by `HomeViewModel` (iOS `HomeOfferStore`, owned by `HomeView`).
+ * Home's offer: loads GET /api/announcement when Home resumes (at most once a minute after the server
+ * last answered, good answer or failure, so a failing or not-yet-deployed route isn't asked on every
+ * return to Home) and on pull to refresh. Keeps the last good answer while a new one loads; any
+ * failure drops it (no strip). Owned by `HomeViewModel` (iOS `HomeOfferStore`, owned by `HomeView`).
  */
 class HomeOfferStore(
     private val scope: CoroutineScope,
@@ -253,16 +262,23 @@ class HomeOfferStore(
     var announcement: HomeAnnouncement? by mutableStateOf(null)
         private set
 
-    private var loadedAt: Instant? = null
+    /**
+     * When the server last answered (a good answer or a failure; not a load cut short), so neither a
+     * live strip nor a failing route is asked more than once a minute on resume.
+     */
+    private var askedAt: Instant? = null
     /** Bumped by every load: an older answer that lands late is dropped. */
     private var generation = 0
     private var loadJob: Job? = null
     /** Clears the offer when its `endsAt` passes while Home is open. */
     private var expiry: Job? = null
 
-    /** Loads unless the last good answer is less than [HomeOfferRules.RELOAD_AFTER_MS] old or a load is running. */
+    /**
+     * Loads unless the server answered less than [HomeOfferRules.RELOAD_AFTER_MS] ago (either way: a
+     * failing route isn't asked again on every return to Home) or a load is running.
+     */
     fun loadIfStale(now: Instant = clock()): Job? {
-        val last = loadedAt
+        val last = askedAt
         if (last != null && Duration.between(last, now).toMillis() < HomeOfferRules.RELOAD_AFTER_MS) return null
         loadJob?.takeIf { it.isActive }?.let { return it }
         return load()
@@ -277,14 +293,14 @@ class HomeOfferStore(
             try {
                 val response = api.get<HomeAnnouncementResponse>(HomeOfferRules.PATH)
                 if (started != generation) return@launch
-                loadedAt = clock()
+                askedAt = clock()
                 show(response.offer())
             } catch (e: CancellationException) {
                 // A load cut short (Home went away, or a newer load) keeps what's showing.
                 throw e
             } catch (e: Exception) {
                 if (started != generation) return@launch
-                loadedAt = null
+                askedAt = clock()
                 show(null)
             }
         }
