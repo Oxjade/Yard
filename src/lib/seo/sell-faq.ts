@@ -29,7 +29,7 @@ export function sellFaq(name: string): SellFaq[] {
     },
     {
       question: `How does delivery work?`,
-      answer: `You ship your own orders. In Nigeria, checkout can offer courier delivery: the shopper pays the courier's price at checkout, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You can also offer your own delivery rates or pickup from your store.`,
+      answer: `You ship your own orders. In Nigeria, checkout can offer courier delivery, priced at checkout and paid by the shopper, and you book the pickup from Brand Studio, which prints the shipping label and sends the tracking to the shopper. You can also offer pickup from your store.`,
     },
     {
       question: `I already sell on my own website. Can I bring my products?`,
