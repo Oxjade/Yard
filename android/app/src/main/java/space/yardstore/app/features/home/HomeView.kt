@@ -68,6 +68,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +86,8 @@ import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.LocalTabPillClearance
 import space.yardstore.app.app.Route
 import space.yardstore.app.app.tabPillScrollSensor
+import space.yardstore.app.core.Config
+import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.stores.LocalFollowStore
 import space.yardstore.app.core.stores.LocalSessionStore
 import space.yardstore.app.designsystem.LocalYardWindow
@@ -106,6 +109,7 @@ import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.components.yardScreenBackground
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.auth.AuthOnboarding
+import space.yardstore.app.features.studio.LocalStudioStore
 import kotlin.math.roundToInt
 
 /**
@@ -119,10 +123,13 @@ import kotlin.math.roundToInt
  * loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when the device's
  * picks change (Your interests saved, Welcome finished: [AuthOnboarding.picksVersion]).
  *
+ * Above the feed, on every tab: the offer strip Yard's admins set ([HomeOfferStrip]), when there is
+ * one for this person.
+ *
  * Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed= plus the
  * picks as interests=&looks=, else sort=new), /api/catalog/brands (sort=new; founding=1),
  * /api/drops?phase=live|upcoming, /api/follows (via FollowStore), /api/notifications?as=shopper and
- * /api/inbox/unread (badges, signed in only).
+ * /api/inbox/unread (badges, signed in only), /api/announcement (the offer strip).
  */
 @Composable
 fun HomeView() {
@@ -130,6 +137,9 @@ fun HomeView() {
     val session = LocalSessionStore.current
     val router = LocalRouter.current
     val follows = LocalFollowStore.current
+    val studio = LocalStudioStore.current
+    val context = LocalContext.current
+    val dark = Color.yard.isDark
     val scope = rememberCoroutineScope()
 
     var selectedTabId by rememberSaveable { mutableStateOf(HomeTab.ForYou.id) }
@@ -185,8 +195,23 @@ fun HomeView() {
     // coming back to Home from a pushed screen checks too.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (model.cache.model(selectedTab).isStale()) showFreshFeed(selectedTab, animated = false)
+        // The offer strip: on first show, back in the foreground and back from a pushed screen (at
+        // most once a minute; pull to refresh always asks).
+        model.offer.loadIfStale()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { HomeSeenStore.shared.flush() }
+
+    // The offer strip's link. "/sell" opens the app's own seller application ("Slide to apply") when
+    // signed in, and the website's page when signed out (as You's "Sell on Yard"). Any other path
+    // opens the app's own screen when it has one (Router.open), else the website in a Custom Tab.
+    fun openOfferLink(link: HomeAnnouncement.Link) {
+        when (val action = HomeOfferRules.action(link.path, signedIn = session.isSignedIn, base = Config.baseUrl)) {
+            HomeOfferLinkAction.SellerApplication -> studio.openApplication()
+            is HomeOfferLinkAction.Web -> WebPages.open(context, action.url, darkTheme = dark)
+            is HomeOfferLinkAction.Page -> if (!router.open(action.url)) WebPages.open(context, action.url, darkTheme = dark)
+            null -> Unit
+        }
+    }
 
     Column(Modifier.fillMaxSize().yardScreenBackground()) {
         HomeHeader(unreadNotifications = model.unreadNotifications, unreadConversations = model.unreadConversations)
@@ -201,6 +226,8 @@ fun HomeView() {
             HomeFeedView(
                 model = model.cache.model(tab),
                 gridStates = gridStates.getOrPut(tab.id) { HomeGridStates() },
+                offer = model.offer,
+                onOfferLink = ::openOfferLink,
             )
         }
     }
@@ -356,10 +383,22 @@ class HomeGridStates {
 /** What the feed's cross-fade keys on: the phase, and which load of the feed is on screen. */
 private data class HomeFeedFrame(val phase: HomeFeedPhase, val version: Int)
 
-/** One tab's feed: skeleton, error, empty, or the masonry with infinite scroll and pull to refresh. */
+/**
+ * One tab's feed: skeleton, error, empty, or the masonry with infinite scroll and pull to refresh.
+ * Home's offer strip ([offer], link handled by [onOfferLink]) is the first thing in the scroll, in
+ * every state: it scrolls with the feed under the fixed header and tabs.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Modifier = Modifier) {
+fun HomeFeedView(
+    model: HomeFeedModel,
+    gridStates: HomeGridStates,
+    modifier: Modifier = Modifier,
+    offer: HomeOfferStore? = null,
+    onOfferLink: (HomeAnnouncement.Link) -> Unit = {},
+) {
+    val visibleOffer = visibleHomeOffer(offer)
+    val offerStrip: (@Composable () -> Unit)? = visibleOffer?.let { o -> { HomeOfferStrip(o, onOfferLink) } }
     val follows = LocalFollowStore.current
     val followIds = follows.items.map { it.brandId }
     val isFollowingTab = model.tab == HomeTab.Following
@@ -384,7 +423,10 @@ fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Mod
     val pullState = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = model.isRefreshing,
-        onRefresh = { model.refresh(followIds, pulled = true) },
+        onRefresh = {
+            offer?.load()
+            model.refresh(followIds, pulled = true)
+        },
         modifier = modifier.fillMaxSize(),
         state = pullState,
         indicator = {
@@ -401,7 +443,7 @@ fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Mod
         // replaces (each with its own grid position); instant under reduced motion.
         YardCrossfade(HomeFeedFrame(model.phase, model.feedVersion), label = "home-phase") { frame ->
         when (val phase = frame.phase) {
-            HomeFeedPhase.Idle, HomeFeedPhase.Loading -> HomeScrollColumn(bottomClearance) {
+            HomeFeedPhase.Idle, HomeFeedPhase.Loading -> HomeScrollColumn(bottomClearance, offerStrip) {
                 // Five rows at any column count (10 tiles on a phone, as iOS).
                 MasonrySkeleton(
                     Modifier.padding(horizontal = Spacing.gridGap).padding(top = Spacing.xs),
@@ -409,14 +451,14 @@ fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Mod
                     columns = window.gridColumns,
                 )
             }
-            is HomeFeedPhase.Failed -> HomeScrollColumn(bottomClearance) {
+            is HomeFeedPhase.Failed -> HomeScrollColumn(bottomClearance, offerStrip) {
                 EmptyState.Error(message = phase.message, modifier = Modifier.adaptiveContentWidth().padding(top = Spacing.xxl)) {
                     model.refresh(followIds).join()
                 }
             }
             HomeFeedPhase.Loaded -> {
                 if (model.itemsFor(frame.version).isEmpty() && model.founding.isEmpty()) {
-                    HomeScrollColumn(bottomClearance) {
+                    HomeScrollColumn(bottomClearance, offerStrip) {
                         HomeFeedEmptyState(
                             model.tab,
                             hasFollows = followIds.isNotEmpty(),
@@ -424,7 +466,7 @@ fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Mod
                         )
                     }
                 } else {
-                    HomeFeedGrid(model, frame.version, gridStates.state(frame.version), bottomClearance)
+                    HomeFeedGrid(model, frame.version, gridStates.state(frame.version), bottomClearance, visibleOffer, onOfferLink)
                 }
             }
         }
@@ -433,18 +475,32 @@ fun HomeFeedView(model: HomeFeedModel, gridStates: HomeGridStates, modifier: Mod
 }
 
 @Composable
-private fun HomeScrollColumn(bottomClearance: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+private fun HomeScrollColumn(
+    bottomClearance: androidx.compose.ui.unit.Dp,
+    offerStrip: (@Composable () -> Unit)?,
+    content: @Composable () -> Unit,
+) {
     Column(
         Modifier
             .fillMaxSize()
             .tabPillScrollSensor()
             .verticalScroll(rememberScrollState())
             .padding(bottom = bottomClearance),
-    ) { content() }
+    ) {
+        offerStrip?.invoke()
+        content()
+    }
 }
 
 @Composable
-private fun HomeFeedGrid(model: HomeFeedModel, version: Int, gridState: LazyStaggeredGridState, bottomClearance: androidx.compose.ui.unit.Dp) {
+private fun HomeFeedGrid(
+    model: HomeFeedModel,
+    version: Int,
+    gridState: LazyStaggeredGridState,
+    bottomClearance: androidx.compose.ui.unit.Dp,
+    offer: HomeAnnouncement?,
+    onOfferLink: (HomeAnnouncement.Link) -> Unit,
+) {
     val router = LocalRouter.current
     val showFounding = model.tab == HomeTab.ForYou && model.founding.isNotEmpty()
     // "Make For You yours": For you only, signed in or out, while there are no picks and no "Not now"
@@ -467,11 +523,25 @@ private fun HomeFeedGrid(model: HomeFeedModel, version: Int, gridState: LazyStag
         contentPadding = PaddingValues(
             start = Spacing.gridGap,
             end = Spacing.gridGap,
-            top = Spacing.xs,
+            // The offer strip sits flush under the tabs.
+            top = if (offer != null) 0.dp else Spacing.xs,
             bottom = bottomClearance + Spacing.l,
         ),
-        header = if (!showFounding && !showInterests) null else {
+        header = if (!showFounding && !showInterests && offer == null) null else {
             {
+                if (offer != null) {
+                    item(key = "home-offer", span = StaggeredGridItemSpan.FullLine) {
+                        // Edge to edge (cancels the grid's side padding), above everything else; × fades it out.
+                        HomeOfferStrip(
+                            offer,
+                            onOfferLink,
+                            Modifier
+                                .animateItem()
+                                .padding(bottom = Spacing.s)
+                                .layoutBleed(Spacing.gridGap),
+                        )
+                    }
+                }
                 if (showInterests) {
                     item(key = "home-interests", span = StaggeredGridItemSpan.FullLine) {
                         // On the page's gutters, like the founding row's header.

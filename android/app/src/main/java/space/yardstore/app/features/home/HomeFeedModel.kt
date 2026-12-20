@@ -409,6 +409,8 @@ class HomeFeedCache(private val scope: CoroutineScope, private val api: APIClien
  */
 class HomeViewModel(private val api: APIClient = APIClient.shared) : ViewModel() {
     val cache = HomeFeedCache(viewModelScope, api)
+    /** The offer strip above every tab's feed (GET /api/announcement). */
+    val offer = HomeOfferStore(viewModelScope, api)
 
     var categories: List<HomeCategory> by mutableStateOf(emptyList())
         private set
