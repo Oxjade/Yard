@@ -299,10 +299,10 @@
 
 /* The offer strip (src/components/market/offer-strip.tsx) sits in the page's flow above the fixed
    marketplace header, which stands lower by --offer-top while the strip, or the room the shell
-   keeps for it while it streams in (data-offer-reserve), is in view. Before any script runs that is
-   one h-9 row; the strip then keeps it in step with the scroll. When this browser won't show a strip
-   (dismissed, or a sellers-hidden one for a seller, or none last time) the pre-paint scripts set
-   data-offer-hidden on <html> and neither takes room. */
+   keeps for it until the browser has read it (data-offer-reserve), is in view. Before any script
+   runs that is one h-9 row; the strip then keeps it in step with the scroll. When this browser
+   won't show a strip (dismissed, or a sellers-hidden one for a seller, or none last time) the
+   reserve's pre-paint script sets data-offer-hidden on <html> and neither takes room. */
 [data-surface="market"]:has(> [data-offer-strip], > [data-offer-reserve]) {
   --offer-top: 2.25rem;
 }

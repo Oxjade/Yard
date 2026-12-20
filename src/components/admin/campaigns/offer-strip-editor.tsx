@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useEffect, useId, useState } from "react"
 import { toast } from "sonner"
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react"
 import { StatusBadge } from "@/components/dashboard/status-badge"
@@ -46,13 +46,16 @@ function toFields(f: Form): AnnouncementFields {
 
 const sameForm = (a: Form, b: Form) => (Object.keys(a) as (keyof Form)[]).every((k) => a[k] === b[k])
 
+const CARD_ID = "offer-strip"
+
 export function OfferStripEditor() {
   const q = useApi(announcementKeys.admin, () => getAdminAnnouncement(), { revalidateOnFocus: false })
   const a = q.data?.announcement ?? null
   const state = a ? announcementStateMeta[a.state] : null
+  useLinkedCard(CARD_ID, !!q.data)
   return (
     <Panel
-      id="offer-strip"
+      id={CARD_ID}
       className="scroll-mt-20"
       title="Offer strip"
       description="One line at the very top of the marketplace that tells people about a special offer, with a link. Each save shows it again to anyone who closed the last one."
@@ -68,6 +71,52 @@ export function OfferStripEditor() {
       )}
     </Panel>
   )
+}
+
+/**
+ * /admin/campaigns#offer-strip (the admin search's "Offer strip") lands on this card, as the health
+ * page's useLinkedPanel does (platform/health/health-view.tsx). Arriving from another screen, the
+ * browser tries the hash while the card is still behind the session gate, finds nothing and stays at
+ * the top. Once the card has its data it is brought into view and its heading takes focus; while the
+ * campaign list above it is still loading (its rows push the card down) it follows the card, until
+ * the admin scrolls, types or taps, or for 3 seconds at most.
+ */
+function useLinkedCard(id: string, ready: boolean) {
+  useEffect(() => {
+    if (!ready || decodeURIComponent(window.location.hash.slice(1)) !== id) return
+    const card = document.getElementById(id)
+    const heading = card?.querySelector<HTMLElement>("h2")
+    if (!card || !heading) return
+    let last = NaN
+    const align = () => {
+      // Where the card sits once its entrance settles: its box less any slide it's still part-way through.
+      let slide = 0
+      for (let el: HTMLElement | null = card; el; el = el.parentElement) {
+        const t = getComputedStyle(el).transform
+        if (t && t !== "none") slide += new DOMMatrixReadOnly(t).m42
+      }
+      const top = Math.max(0, Math.round(card.getBoundingClientRect().top + window.scrollY - slide - (parseFloat(getComputedStyle(card).scrollMarginTop) || 0)))
+      if (top === last) return
+      last = top
+      window.scrollTo({ top })
+    }
+    align()
+    // Focus without a second jump; the heading is a target, not a control, so it leaves the tab order again on blur.
+    heading.setAttribute("tabindex", "-1")
+    heading.addEventListener("blur", () => heading.removeAttribute("tabindex"), { once: true })
+    heading.focus({ preventScroll: true })
+    const observer = new ResizeObserver(align)
+    if (card.parentElement) observer.observe(card.parentElement)
+    const until = ["wheel", "touchstart", "keydown", "pointerdown"] as const
+    const stop = () => {
+      observer.disconnect()
+      window.clearTimeout(timer)
+      for (const e of until) window.removeEventListener(e, stop)
+    }
+    const timer = window.setTimeout(stop, 3000)
+    for (const e of until) window.addEventListener(e, stop, { passive: true })
+    return stop
+  }, [id, ready])
 }
 
 function Editor({ saved, onSaved, onReload }: { saved: AdminAnnouncementDto | null; onSaved: (r: AnnouncementSaveResult) => void; onReload: () => void }) {

@@ -1,11 +1,9 @@
-import { Suspense } from "react"
 import { AuthPrompt } from "@/components/market/auth-prompt"
 import { FooterChrome, HeaderChrome, OfferChrome, TabbarChrome } from "@/components/market/focused-chrome"
 import { BagDrawer } from "@/components/market/bag-drawer"
 import { MarketFooter } from "@/components/market/market-footer"
 import { MobileTabBar } from "@/components/market/mobile-tabbar"
-import { OfferStripReserve } from "@/components/market/offer-strip"
-import { OfferStripSlot } from "@/components/market/offer-strip-slot"
+import { MarketOfferStrip } from "@/components/market/offer-strip"
 import { SearchOverlay } from "@/components/market/search-overlay"
 import { Toaster } from "@/components/ui/sonner"
 import { DemoAuthBanner } from "@/components/session/demo-auth-banner"
@@ -23,17 +21,11 @@ export default function MarketLayout({ children }: LayoutProps<"/">) {
           Skip to content
         </a>
         {/* The offer strip: above the header, in the page's flow, so it scrolls away (offer-strip.tsx).
-            Streamed from the server into room the shell keeps for it, so nothing jumps when it
-            lands; none on checkout, the map or the Inbox (chromeFor's `offer`). */}
-        <Suspense
-          fallback={
-            <OfferChrome>
-              <OfferStripReserve />
-            </OfferChrome>
-          }
-        >
-          <OfferStripSlot />
-        </Suspense>
+            Read in the browser into room the shell keeps for it, so the shell stays static and
+            nothing jumps when it lands; none on checkout, the map or the Inbox (chromeFor's `offer`). */}
+        <OfferChrome>
+          <MarketOfferStrip />
+        </OfferChrome>
         {/* Each piece of chrome follows the route's mode (chromeFor, §7.2): checkout gets its
             focused header and no home bar; /around a solid bar (desktop) or the map header
             (phones) and no footer; the Inbox no footer. */}

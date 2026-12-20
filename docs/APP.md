@@ -719,10 +719,15 @@ Cache-Control: public, max-age=60, stale-while-revalidate=300
 - **Web:** `src/components/market/offer-strip.tsx`, rendered by `(market)/layout.tsx` above the
   floating header, in the page's flow, so it scrolls away and never covers the header or content
   (the header sits under it by `--offer-top` while it is in view). Not on checkout, Around, the inbox,
-  `/app-view`, Studio or Admin (`focused-chrome.tsx:chromeFor` › `offer`). The strip streams in
-  (Suspense) into room the shell keeps for it (`OfferStripReserve`), so it lands without moving the
-  page. A dismissed strip, a `non_sellers` strip for a browser that last belonged to a seller, and the
-  room itself when this browser's last load had no strip are hidden before the first paint.
+  `/app-view`, Studio or Admin (`focused-chrome.tsx:chromeFor` › `offer`). The browser reads it from
+  `GET /api/announcement` like the apps (`fetch` cache `default`, so the 60 s above holds), never the
+  server while it renders the page: the shell stays static, which routes with `ensureStatic` need to
+  build. Until the read answers, the shell keeps the strip's room (`OfferStripReserve`), so it lands
+  without moving the page. The room is hidden before the first paint when this browser's last load
+  had no strip, or the strip it last saw is one it dismissed or a `non_sellers` strip and the browser
+  last belonged to a seller. A failed read shows no strip. One line at every width down to 320 px:
+  the message is cut short first, the link words only once the message is gone. Marked
+  `data-nosnippet`, so search engines never use the promo as a page's snippet.
 
 **Editing** (`comms.newsletter`: Owner and Ads operations, like Push campaigns): on/off, message,
 link words, link path, who sees it (Everyone / People who don't sell yet), an optional end time, a

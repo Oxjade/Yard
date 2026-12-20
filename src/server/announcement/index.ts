@@ -7,13 +7,13 @@ import { invalidateMemo, memo } from "../cache"
 import { afterCommit, db, withTx } from "../db"
 import { badRequest, conflict } from "../http/errors"
 import { newId } from "../ids"
-import { log } from "../log"
 import { newestAnnouncement, saveVersion, type Exec } from "./store"
 
 /**
  * The offer strip (src/lib/announcement.ts, docs/APP.md › Offer strip): the one line at the very top
- * of the marketplace and the apps' Home. Read by GET /api/announcement and the marketplace shell;
- * written from Admin › Push campaigns › Offer strip (comms.newsletter, like the campaigns).
+ * of the marketplace and the apps' Home. The marketplace and the apps read it through
+ * GET /api/announcement; it is written from Admin › Push campaigns › Offer strip (comms.newsletter,
+ * like the campaigns).
  *
  * Reads cost time, not traffic: the newest version is memoised in-process for 30 s and dropped on
  * every save, and the public route is cached by browsers and proxies for 60 s. Whether it is live
@@ -40,16 +40,6 @@ export async function activeAnnouncement(now = Date.now()): Promise<PublicAnnoun
 /** GET /api/announcement. */
 export async function publicAnnouncement(): Promise<AnnouncementResponse> {
   return { announcement: await activeAnnouncement() }
-}
-
-/** The marketplace shell's read: never throws (no strip rather than a broken page). */
-export async function shellAnnouncement(): Promise<PublicAnnouncement | null> {
-  try {
-    return await activeAnnouncement()
-  } catch (e) {
-    log.once("announcement-read", "warn", "[yard] offer strip: the read failed, so no strip is shown", e)
-    return null
-  }
 }
 
 function adminDto(v: AnnouncementVersion): AdminAnnouncementDto {

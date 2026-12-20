@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils"
  * /api/session reports production with any demo flag on. Persistent and not dismissible.
  * `market`: a fixed strip just under the fixed 4.5rem header (lower by `--offer-top` while the
  * offer strip shows), plus an invisible in-flow copy of the same strip, so the page below moves
- * down by exactly its height (one line on desktop, two on phones) and nothing sits under it. `shell`: a strip at the top of the Studio and Admin
- * content, under the top bar.
+ * down by exactly its height (one line on desktop, two on phones) and nothing sits under it.
+ * `shell`: a strip at the top of the Studio and Admin content, under the top bar.
  */
 export function DemoAuthBanner({ placement, preview = false }: { placement: "market" | "shell"; /** Dev gallery only: render regardless of the server's flags. */ preview?: boolean }) {
   const demo = useServerSession((s) => s.demoAuth)
