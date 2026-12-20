@@ -7,6 +7,7 @@ import type { SeoProductInput, SeoShippingOption } from "@/lib/seo/json-ld"
 import type { LlmsBrand, LlmsCheckout, LlmsInput } from "@/lib/seo/llms"
 import { shippingOptions } from "@/lib/seo/shipping"
 import type { SitemapEntry } from "@/lib/seo/sitemap"
+import { staticSitemapEntries } from "@/lib/seo/static-pages"
 import { absoluteUrl, publicOrigin } from "@/lib/seo/url"
 import { requestScope } from "../auth/dal"
 import { memo } from "../cache"
@@ -288,21 +289,7 @@ export async function llmsInput(): Promise<LlmsInput> {
 
 /* ---------- Sitemap ---------- */
 
-const STATIC_PAGES: { path: string; priority: number; changeFrequency: SitemapEntry["changeFrequency"] }[] = [
-  { path: "/", priority: 1, changeFrequency: "daily" },
-  { path: "/shop", priority: 0.9, changeFrequency: "daily" },
-  { path: "/brands", priority: 0.9, changeFrequency: "daily" },
-  { path: "/drops", priority: 0.8, changeFrequency: "daily" },
-  { path: "/categories", priority: 0.7, changeFrequency: "weekly" },
-  { path: "/charts", priority: 0.6, changeFrequency: "weekly" },
-  { path: "/around", priority: 0.6, changeFrequency: "weekly" },
-  { path: "/sell", priority: 0.8, changeFrequency: "monthly" },
-  { path: "/support", priority: 0.4, changeFrequency: "monthly" },
-  { path: "/legal/terms", priority: 0.2, changeFrequency: "yearly" },
-  { path: "/legal/privacy", priority: 0.2, changeFrequency: "yearly" },
-  { path: "/legal/refunds", priority: 0.2, changeFrequency: "yearly" },
-  { path: "/legal/seller-agreement", priority: 0.2, changeFrequency: "yearly" },
-]
+// The fixed pages come first, from src/lib/seo/static-pages.ts (STATIC_PAGES).
 
 const later = (a: Date | null | undefined, b: Date | null | undefined) => (!a ? (b ?? null) : !b ? a : a > b ? a : b)
 
@@ -316,7 +303,7 @@ const later = (a: Date | null | undefined, b: Date | null | undefined) => (!a ? 
 export async function sitemapEntries(): Promise<SitemapEntry[]> {
   await requestScope()
   const base = publicOrigin()
-  const fixed = () => STATIC_PAGES.map((p): SitemapEntry => ({ url: absoluteUrl(base, p.path), changeFrequency: p.changeFrequency, priority: p.priority }))
+  const fixed = () => staticSitemapEntries(base)
   // A failed read isn't memoised (memo drops a rejected load): crawlers get the fixed pages this time.
   return memo(`seo:sitemap:${base}`, SITEMAP_TTL_MS, async () => {
     const out = fixed()

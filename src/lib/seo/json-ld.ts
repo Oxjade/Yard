@@ -319,6 +319,26 @@ export function brandListEntries(list: readonly { name: string; handle: string; 
   return out
 }
 
+/**
+ * One of Yard's own pages of text (the comparison pages, src/lib/seo/alternatives.ts) as a WebPage:
+ * its name, description, language and the day its facts were last checked, part of Yard's
+ * WebSite. `mentions` names the other organisations the page is about, by their own home page.
+ */
+export function webPageJsonLd(base: string, page: { path: string; name: string; description: string; dateModified?: string | null; mentions?: readonly { name: string; url: string }[] }): JsonLdNode {
+  const url = absoluteUrl(base, page.path)
+  return {
+    "@type": "WebPage",
+    "@id": `${url}#page`,
+    url,
+    name: page.name,
+    description: plainText(page.description, 500),
+    inLanguage: "en-NG",
+    isPartOf: { "@type": "WebSite", "@id": `${base}/#website` },
+    ...(page.dateModified ? { dateModified: page.dateModified } : {}),
+    ...(page.mentions?.length ? { mentions: page.mentions.map((m) => ({ "@type": "Organization", name: m.name, url: m.url })) } : {}),
+  }
+}
+
 /* ---------- Brand storefront ---------- */
 
 export type SeoBrandInput = {

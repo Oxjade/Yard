@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { productPageVisibility, brandPageVisibility } from "../page-visibility"
-import { backoffMs, classifyStatus, decideSubmissions, flushQueue, MAX_ATTEMPTS, MAX_URLS, publicHost, type Candidate, type QueueRow, type QueueStore } from "./indexnow"
+import { backoffMs, classifyStatus, decideSubmissions, flushQueue, MAX_ATTEMPTS, MAX_URLS, publicHost, staticPagesDue, type Candidate, type QueueRow, type QueueStore } from "./indexnow"
 
 const base = "https://yardstore.space"
 const brand = { founding: false, launchedAt: null, reviewStatus: "approved" }
@@ -150,5 +150,24 @@ describe("flushing the queue", () => {
     assert.equal(publicHost("http://yardstore.space"), null)
     assert.equal(publicHost("https://localhost:3000"), null)
     assert.equal(publicHost("https://192.168.1.2"), null)
+  })
+})
+
+describe("dated fixed pages (the comparison pages)", () => {
+  const pages = [
+    { url: `${base}/alternatives`, lastModified: "2026-12-20" },
+    { url: `${base}/alternatives/selar`, lastModified: "2026-12-20" },
+    { url: `${base}/alternatives/bumpa`, lastModified: "2027-01-15" },
+  ]
+  it("goes out when never queued, or when its date moved past the last time it was queued", () => {
+    const lastQueued = new Map([
+      [`${base}/alternatives`, new Date("2026-12-21T08:00:00Z")],
+      [`${base}/alternatives/bumpa`, new Date("2026-12-21T08:00:00Z")],
+    ])
+    assert.deepEqual(staticPagesDue(pages, lastQueued), [`${base}/alternatives/selar`, `${base}/alternatives/bumpa`])
+  })
+  it("a restart with nothing changed queues nothing", () => {
+    const lastQueued = new Map(pages.map((p) => [p.url, new Date("2027-01-16T00:00:00Z")]))
+    assert.deepEqual(staticPagesDue(pages, lastQueued), [])
   })
 })
