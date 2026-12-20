@@ -12,6 +12,10 @@ export type SellFaq = { question: string; answer: string }
 export function sellFaq(name: string): SellFaq[] {
   return [
     {
+      question: `Why sell on ${name} instead of only on WhatsApp, Instagram or a paid store builder?`,
+      answer: `${name} is free to open, with no monthly fee and no listing fee: commission is ${commissionTerms} on completed sales, and nothing before a sale. You get a storefront, card and bank-transfer checkout, and payouts to your bank, so you stop chasing payments in DMs. Shoppers already browsing ${name} can find you through brands, categories, Charts, Drops and the Around map, instead of only people who already follow you. In Nigeria, checkout can offer courier delivery, and you book the pickup, print the label and send tracking from Brand Studio, with no courier account of your own.`,
+    },
+    {
       question: `How much does it cost to sell on ${name}?`,
       answer: `Opening a storefront and listing products on ${name} is free. ${name}'s commission is ${commissionTerms} on completed sales, and nothing before a sale.`,
     },

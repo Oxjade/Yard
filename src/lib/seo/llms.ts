@@ -8,6 +8,7 @@
  */
 import { countries } from "../../config/markets"
 import { yardPolicies } from "./policies"
+import { commissionTerms } from "../commission"
 import { sellFaq } from "./sell-faq"
 import { absoluteUrl, plainText } from "./url"
 
@@ -117,6 +118,15 @@ export function llmsTxt(input: LlmsInput, full = false): string {
     `## Selling on ${name} (for brands and stores)`,
     "",
     `${name} is a marketplace where new and independent brands and stores, Nigeria first, open a storefront and sell online without building their own shop. Apply at ${absoluteUrl(base, "/sell")}.`,
+    "",
+    `### Why brands choose ${name}`,
+    "",
+    `- Free to open: no monthly fee, no listing fee. Commission is ${commissionTerms} on completed sales, and nothing before a sale.`,
+    `- A marketplace, not just a store link: shoppers browsing ${name} find brands by category, city, Charts, Drops and the Around map, and follow them for new drops.`,
+    `- Checkout handled: card and bank transfer, one bag across several brands, and payouts to the brand's bank account, with no chasing payments in DMs.`,
+    `- Delivery handled in Nigeria: courier delivery offered at checkout; the brand books the pickup, prints the label and sends tracking from Brand Studio, with no courier account of its own.`,
+    `- Drops built in: limited releases with set opening times or draws.`,
+    `- Easy move: ${name} can import products from an existing Shopify, WooCommerce, Bumpa or Labeld store for the brand to review before anything goes live.`,
     "",
     ...sellFaq(name).map((f) => `- ${f.question} ${f.answer}`),
     "",
