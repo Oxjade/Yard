@@ -9,10 +9,13 @@ import SwiftUI
 /// feed that loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when
 /// the device's picks change (Your interests saved, Welcome finished).
 ///
+/// Above the feed, on every tab: the offer strip Yard's admins set (`HomeOfferStrip`), when there
+/// is one for this person.
+///
 /// Endpoints: GET /api/catalog/categories, /api/catalog/products (For you sort=fresh&seed= plus
 /// the picks as interests=&looks=, else sort=new), /api/catalog/brands (sort=new; founding=1),
 /// /api/drops?phase=live|upcoming, /api/follows (via FollowStore), /api/notifications?as=shopper
-/// and /api/inbox/unread (badges, signed in only).
+/// and /api/inbox/unread (badges, signed in only), /api/announcement (the offer strip).
 @MainActor
 struct HomeView: View {
     init() {}
@@ -28,6 +31,9 @@ struct HomeView: View {
     @State private var unreadConversations: Int = 0
     /// Bumped to send the visible feed back to the top with a fresh load.
     @State private var freshRequest: Int = 0
+    /// The offer strip above the feed (GET /api/announcement), and where its link opened.
+    @State private var offer = HomeOfferStore()
+    @State private var offerDestination: HomeOfferDestination?
     /// The device's picks (Welcome, Your interests): For you is asked for with them.
     @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
     @AppStorage(AuthOnboarding.aestheticsKey) private var storedLooks: String = ""
@@ -45,12 +51,18 @@ struct HomeView: View {
 
     var body: some View {
         let tab = selectedTab
-        HomeFeedView(model: cache.model(for: tab), freshRequest: freshRequest)
+        HomeFeedView(
+            model: cache.model(for: tab),
+            freshRequest: freshRequest,
+            offer: offer,
+            onOfferLink: { link in openOfferLink(link) }
+        )
             .id(tab.id)
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .background(Color.yard.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .task { await loadCategories() }
+            .task { await offer.loadIfStale() }
             .task(id: session.shopper?.id ?? "signed-out") { await loadBadges() }
             .onChange(of: session.isSignedIn) { _, signedIn in
                 if !signedIn, selectedTabId == HomeTab.following.id {
@@ -70,6 +82,7 @@ struct HomeView: View {
                     if cache.model(for: selectedTab).isStale(now: Date()) {
                         freshRequest += 1
                     }
+                    Task { @MainActor in await offer.loadIfStale() }
                 } else {
                     HomeSeenStore.shared.flush()
                 }
@@ -80,6 +93,43 @@ struct HomeView: View {
             .onAppear {
                 refreshForYouIfPicksChanged()
             }
+            .fullScreenCover(item: $offerDestination) { destination in
+                offerCover(destination)
+            }
+    }
+
+    // MARK: - Offer strip link
+
+    /// The strip's link. "/sell" opens the app's own seller application ("Slide to apply") when
+    /// signed in, and the website's page when signed out (as You's "Sell on Yard"). Any other path
+    /// opens the app's own screen when it has one (`Router.open`), else the website in the in-app
+    /// browser.
+    private func openOfferLink(_ link: HomeAnnouncement.Link) {
+        guard let action = HomeOfferRules.action(for: link.path, signedIn: session.isSignedIn, base: Config.baseURL) else { return }
+        Haptics.impact(.light)
+        switch action {
+        case .sellerApplication:
+            offerDestination = .sellerApplication
+        case .web(let url):
+            offerDestination = .web(url)
+        case .page(let url):
+            if !router.open(url) {
+                offerDestination = .web(url)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func offerCover(_ destination: HomeOfferDestination) -> some View {
+        switch destination {
+        case .sellerApplication:
+            NavigationStack {
+                SellerApplicationView(onClose: { offerDestination = nil })
+            }
+        case .web(let url):
+            YouSafariView(url: url)
+                .ignoresSafeArea()
+        }
     }
 
     /// The picks changed since For you was asked for (Your interests saved, Welcome finished): For
@@ -248,10 +298,20 @@ struct HomeTabStrip: View {
 struct HomeFeedView: View {
     let model: HomeFeedModel
     let freshRequest: Int
+    /// Home's offer strip, shown above the feed, and what its link does (`HomeView`).
+    let offer: HomeOfferStore?
+    let onOfferLink: (HomeAnnouncement.Link) -> Void
 
-    init(model: HomeFeedModel, freshRequest: Int = 0) {
+    init(
+        model: HomeFeedModel,
+        freshRequest: Int = 0,
+        offer: HomeOfferStore? = nil,
+        onOfferLink: @escaping (HomeAnnouncement.Link) -> Void = { _ in }
+    ) {
         self.model = model
         self.freshRequest = freshRequest
+        self.offer = offer
+        self.onOfferLink = onOfferLink
     }
 
     @Environment(FollowStore.self) private var follows
@@ -306,6 +366,10 @@ struct HomeFeedView: View {
         ScrollView {
             TabPillScrollSensor()
                 .id(HomeFeedView.topAnchor)
+            // The offer strip scrolls with the feed, under the fixed header.
+            if let offer {
+                HomeOfferStrip(store: offer, onOpen: onOfferLink)
+            }
             VStack(spacing: Spacing.l) {
                 content
                     .yardCrossfade(model.phase)
@@ -314,6 +378,9 @@ struct HomeFeedView: View {
         }
         .scrollIndicators(.hidden)
         .refreshable {
+            if let offer {
+                Task { @MainActor in await offer.load() }
+            }
             await model.refresh(followIds: followIds)
         }
         .task(id: followKey) {
