@@ -163,3 +163,8 @@ export const PROMO_SKIP_REASONS = ["stale", "opted_out", "account", "cap_24h", "
 export const PROMO_CAMPAIGN_STATUSES = ["draft", "scheduled", "sending", "sent", "cancelled"] as const
 /** Who a push campaign goes to: every shopper with Offers & picks on, or those of them in one city. */
 export const PROMO_CAMPAIGN_AUDIENCES = ["opted_in", "city"] as const
+/**
+ * Who the offer strip (src/lib/announcement.ts) is for: everyone, or only people who don't sell yet
+ * (hidden for anyone signed in who owns or runs a brand).
+ */
+export const ANNOUNCEMENT_AUDIENCES = ["everyone", "non_sellers"] as const

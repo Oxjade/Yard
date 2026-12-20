@@ -86,6 +86,9 @@ export const serverActionLabels: Record<string, string> = {
   "shipping.city_point_deleted": "Removed a city pickup point",
   "location.published": "Published place",
   "block.added": "Blocked a customer",
+  "announcement.turned_on": "Turned on the offer strip",
+  "announcement.updated": "Changed the offer strip",
+  "announcement.turned_off": "Turned off the offer strip",
 }
 
 /** A dotted key nobody labelled yet still reads as words ("quick_reply.created" → "Quick reply created"). */
