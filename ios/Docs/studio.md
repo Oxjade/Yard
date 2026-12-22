@@ -39,8 +39,8 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   `StudioStore.home` keeps the last figures: coming back shows them while they refresh quietly, and only a
   first load shows the bars. `YardTabBarFade` fades the content out under the floating bar (118pt).
   Admin Home is the same card with the admin's initials and a close X: "30-day platform sales" in the largest
-  currency ("Also £1,250" under it), or "30-day orders" with no eye when nothing sold. A role that can't read
-  the overview gets a card just as tall as its top row, and one with fewer than two pages no quick actions.
+  currency ("Also £1,250" under it: one line, two currencies at most, then "and 2 more"), or "30-day orders"
+  with no eye when nothing sold. A role that can't read the overview gets a card just as tall as its top row, and one with fewer than two pages no quick actions.
 - **Hide amounts** (`HiddenAmount.swift`): one device preference, `yard.amountsHidden` (default shown), for
   Studio Home, Me's balance card, the Payouts screen and Admin Home. `AmountsEyeButton` flips it. While
   hidden the real figure is not in the view: `HideableAmount` draws a blurred decoy of constant length
@@ -58,7 +58,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   iOS closes the page at once and still reports `canceledLogin`: `AdminHandoff.isNotLinked` reads the error's
   texts ("associated", "webcredentials", also in underlying errors). If Apple gives no such text it counts as
   closed. A session that ends while Admin is open closes it ("You've been signed out."); one that had already
-  ended when Admin opened goes to the sign-in page. Signing out closes Admin without a word. The browser and
+  ended when Admin opened goes to the sign-in page. Signing out closes Admin without a word. The root shows one
+  sheet or cover at a time: to open, Admin closes the root's sheet (shopper sign-in) and Around's list, but it
+  closes no other cover (Quick add may hold a half-typed product). The browser and
   the session calls are behind `AdminGateway`, so `AdminOpeningTests` open nothing.
 - **Icons**: Studio and Admin draw `YardIcon` (Phosphor, `scripts/app-icons`): regular at 20 to 22pt, bold only
   for small glyphs, fill only for the selected tab and status marks. Shared components draw their own marks

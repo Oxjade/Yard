@@ -119,6 +119,10 @@ struct AroundView: View {
                         .onChange(of: proxy.size) { _, _ in measure(proxy) }
                 }
             )
+            // The places sheet can't be swiped away: Admin would wait behind it.
+            .onChange(of: AdminStore.shared.isPresented) { _, isPresented in
+                showSheet = !isPresented && isOnScreen && router.sheet == nil
+            }
     }
 
     private func measure(_ proxy: GeometryProxy) {

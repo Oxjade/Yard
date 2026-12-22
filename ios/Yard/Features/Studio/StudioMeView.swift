@@ -102,6 +102,7 @@ struct StudioMeView: View {
             StudioPayoutAccountView(existing: payouts?.account) { _ in
                 toast.show("Payout account saved", style: .success)
             }
+            .yardToastHost(toast)
         }
         .youWebPage($webPage)
     }
@@ -587,6 +588,7 @@ struct StudioPayoutsView: View {
                 toast.show("Payout account saved", style: .success)
                 Task { @MainActor in await load() }
             }
+            .yardToastHost(toast)
         }
     }
 

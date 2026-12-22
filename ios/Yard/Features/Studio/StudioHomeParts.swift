@@ -81,7 +81,7 @@ struct StudioHomeScroll<Content: View>: View {
 /// Only this scroll view's: `UIRefreshControl`'s appearance stays as it is elsewhere.
 private struct StudioHomeSpinnerTint: UIViewRepresentable {
     func makeUIView(context: Context) -> StudioHomeSpinnerTintView { StudioHomeSpinnerTintView() }
-    func updateUIView(_ view: StudioHomeSpinnerTintView, context: Context) { view.tintSpinner() }
+    func updateUIView(_ view: StudioHomeSpinnerTintView, context: Context) { view.findScrollView() }
 }
 
 final class StudioHomeSpinnerTintView: UIView {
@@ -93,20 +93,28 @@ final class StudioHomeSpinnerTintView: UIView {
         super.didMoveToWindow()
         offsetObservation = nil
         scrollView = nil
-        guard window != nil else { return }
-        var ancestor: UIView? = superview
-        while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
-        guard let found = ancestor as? UIScrollView else { return }
-        scrollView = found
-        tintSpinner()
-        // SwiftUI can add the control later, or replace it: look again whenever the content moves,
-        // which a pull always does before the spinner shows.
-        offsetObservation = found.observe(\.contentOffset) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.tintSpinner() }
-        }
+        findScrollView()
     }
 
-    func tintSpinner() {
+    /// Watches the nearest scroll view above this one, once it is there. Harmless when there is none.
+    func findScrollView() {
+        guard window != nil else { return }
+        if scrollView == nil {
+            var ancestor: UIView? = superview
+            while let view = ancestor, !(view is UIScrollView) { ancestor = view.superview }
+            guard let found = ancestor as? UIScrollView else { return }
+            scrollView = found
+            // SwiftUI can add the control later, or replace it: look again whenever the content moves,
+            // which a pull always does before the spinner shows.
+            offsetObservation = found.observe(\.contentOffset) { [weak self] _, _ in
+                guard let view = self else { return }
+                MainActor.assumeIsolated { view.tintSpinner() }
+            }
+        }
+        tintSpinner()
+    }
+
+    private func tintSpinner() {
         guard let control = scrollView?.refreshControl else { return }
         if control.tintColor != spinnerColor { control.tintColor = spinnerColor }
         // The card is scroll content and can sit above the control: bring the spinner over it.
@@ -394,12 +402,14 @@ struct StudioHomeFigure: View {
     @ViewBuilder
     private var noteLine: some View {
         if let note, !note.isEmpty {
-            HideableAmountLine(text: note, hidden: hidden)
+            HideableAmountLine(text: note, hidden: hidden, singleLine: true)
                 .font(.caption)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(on.opacity(0.78))
+                // One line under the amount is all the card has room for.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
 }

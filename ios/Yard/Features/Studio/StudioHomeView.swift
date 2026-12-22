@@ -270,6 +270,8 @@ struct StudioHomeContent: View {
             StudioHomeFigure(
                 label: "30-day sales",
                 amount: dashboard.map { StudioHomeAmount.money(minor: $0.sales.month.netMinor, currency: $0.brand.currency) },
+                // The bars stay, still, when nothing could be read: the error is under the card.
+                loadingLabel: error == nil ? "Loading sales" : "Sales didn't load",
                 amountsHidden: $amountsHidden,
                 animated: animated && error == nil
             )

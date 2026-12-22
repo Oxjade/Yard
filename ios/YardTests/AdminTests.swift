@@ -666,6 +666,15 @@ final class AdminOpeningTests: XCTestCase {
         XCTAssertFalse(store.isPresented)
         XCTAssertNil(store.profile)
         XCTAssertNil(store.notice)
+        // The same when the answer had no profile and the session couldn't be read after it.
+        server.exchanged = .success(nil)
+        server.current = .failure(URLError(.notConnectedToInternet))
+        let failed = try await openPage(store, server)
+        failed.window.end(.success(try callback("code=abc&result=signed_in")))
+        await failed.opening.value
+        XCTAssertEqual(server.signOuts, signOuts + 4)
+        XCTAssertNil(store.profile)
+        XCTAssertNil(store.notice)
     }
 }
 
@@ -873,6 +882,11 @@ final class AdminHomeHeroTests: XCTestCase {
         XCTAssertEqual(hero.amount, StudioHomeAmount.money(minor: 18_810_000, currency: "NGN"))
         XCTAssertEqual(hero.also, [AdminOverview.Sales(currency: "GBP", minor: 125_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
         XCTAssertEqual(hero.note, "Also \(money(125_000, "GBP")) · \(money(30_000, "USD"))")
+        // One small line: the two largest, then how many more.
+        let many = try XCTUnwrap(AdminHomeFigures.hero(try adminOverview(orders: adminOrders, sales30: adminSales30 + [("KES", 20_000), ("GHS", 10_000)])))
+        XCTAssertEqual(many.also.count, 4)
+        XCTAssertEqual(many.note, "Also \(money(125_000, "GBP")) · \(money(30_000, "USD")) and 2 more")
+        XCTAssertEqual(HiddenAmounts.spoken(many.note ?? "", hidden: true), "Also Amount hidden · Amount hidden and 2 more")
         // One currency: no "Also" line.
         XCTAssertNil(AdminHomeFigures.hero(try adminOverview(orders: adminOrders, sales30: [("NGN", 18_810_000), ("GBP", 0)]))?.note)
     }

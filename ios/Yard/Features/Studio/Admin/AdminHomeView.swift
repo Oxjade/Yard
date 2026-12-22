@@ -77,10 +77,13 @@ enum AdminHomeFigures {
             currency.map { StudioHomeAmount.money(minor: value, currency: $0) } ?? StudioHomeAmount.count(value)
         }
 
-        /// "Also £1,250 · $300" under the amount; nil when no other currency sold.
+        /// "Also £1,250 · $300" under the amount, the two largest at most ("and 2 more": it is one small
+        /// line); nil when no other currency sold.
         var note: String? {
             guard !also.isEmpty else { return nil }
-            return "Also " + also.map { Formatters.price(minor: $0.minor, currency: $0.currency) }.joined(separator: " · ")
+            let amounts: [String] = also.prefix(2).map { Formatters.price(minor: $0.minor, currency: $0.currency) }
+            let line = "Also " + amounts.joined(separator: " · ")
+            return also.count > 2 ? "\(line) and \(also.count - 2) more" : line
         }
     }
 

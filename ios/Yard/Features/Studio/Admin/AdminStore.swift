@@ -138,9 +138,11 @@ final class AdminStore {
         let session = gateway.makeWebSession()
         let id = UUID()
         signIn = (id: id, session: session)
+        var exchanging = false
         do {
             let callbackURL = try await session.run(url, callbackHost: host)
             guard signIn?.id == id else { return }
+            exchanging = true
             let admin = try await exchange(callbackURL, verifier: verifier)
             guard signIn?.id == id else {
                 // Called off while the code was being exchanged: the session it opened goes too.
@@ -152,7 +154,11 @@ final class AdminStore {
             didSignIn(admin)
             isPresented = true
         } catch {
-            guard signIn?.id == id else { return }
+            guard signIn?.id == id else {
+                // The exchange can have opened a session before it failed.
+                if exchanging, profile == nil { await gateway.signOut() }
+                return
+            }
             signIn = nil
             notice = AdminHandoff.notice(for: error, host: host)
         }
@@ -390,6 +396,7 @@ extension View {
 private struct AdminPresenter: ViewModifier {
     @State private var admin = AdminStore.shared
     @Environment(ToastCenter.self) private var toast
+    @Environment(Router.self) private var router
 
     func body(content: Content) -> some View {
         @Bindable var admin = admin
@@ -400,6 +407,11 @@ private struct AdminPresenter: ViewModifier {
                     .yardToastHost(toast)
                     .environment(\.yardIconSet, .yard)
                     .adminPrivacyCover()
+            }
+            // The root shows one sheet or cover at a time: Admin takes the place of its sheet (shopper
+            // sign-in) instead of waiting behind it.
+            .onChange(of: admin.isPresented) { _, isPresented in
+                if isPresented, router.sheet != nil { router.dismissSheet() }
             }
             .onChange(of: admin.notice) { old, new in
                 if let new {

@@ -101,7 +101,7 @@ final class ToastCenter {
     }
 }
 
-/// The toast capsule.
+/// The toast itself.
 struct ToastView: View {
     let toast: Toast
     @Environment(\.yardIconSet) private var iconSet
@@ -130,7 +130,8 @@ struct ToastView: View {
         }
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.m)
-        .yardGlass(Capsule(), elevation: .floating)
+        // A capsule up to three lines; past that (large text) the corners stop growing, clear of the words.
+        .yardGlass(RoundedRectangle(cornerRadius: 42, style: .continuous), elevation: .floating)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
     }

@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct StudioRootView: View {
     @Environment(StudioStore.self) private var studio
+    @Environment(ToastCenter.self) private var toast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var visited: Set<StudioTab> = [.home]
@@ -35,6 +36,8 @@ struct StudioRootView: View {
         }
         .fullScreenCover(isPresented: $studio.isQuickAddPresented) {
             StudioQuickAddView()
+                // The root's toasts sit behind this cover.
+                .yardToastHost(toast)
         }
         // Studio's icon set inside the shared components too (error states, sheets).
         .environment(\.yardIconSet, .yard)

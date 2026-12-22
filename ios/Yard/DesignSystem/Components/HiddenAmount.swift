@@ -126,20 +126,29 @@ private struct HiddenAmountFade: ViewModifier {
 }
 
 /// A line with an amount in it ("Pending ₦30,000"): only the money hides. Where the line doesn't fit
-/// (large text sizes) its words go under the amount, so a figure never breaks in two.
+/// (large text sizes) its words go under the amount, so a figure never breaks in two; `singleLine`
+/// keeps it on one line and lets it shrink instead (the violet card has room for one).
 struct HideableAmountLine: View {
     let text: String
     let hidden: Bool
+    let singleLine: Bool
 
-    init(text: String, hidden: Bool) {
+    init(text: String, hidden: Bool, singleLine: Bool = false) {
         self.text = text
         self.hidden = hidden
+        self.singleLine = singleLine
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) { pieces }
-            VStack(alignment: .leading, spacing: 0) { pieces }
+        Group {
+            if singleLine {
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) { pieces }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) { pieces }
+                    VStack(alignment: .leading, spacing: 0) { pieces }
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(HiddenAmounts.spoken(text, hidden: hidden)))

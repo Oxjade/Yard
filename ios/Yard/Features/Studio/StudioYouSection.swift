@@ -6,6 +6,7 @@ import SwiftUI
 struct StudioYouSection: View {
     @Environment(StudioStore.self) private var studio
     @Environment(SessionStore.self) private var session
+    @Environment(ToastCenter.self) private var toast
 
     @State private var application: StudioApplication?
     @State private var showsApplication = false
@@ -36,6 +37,7 @@ struct StudioYouSection: View {
             NavigationStack {
                 SellerApplicationView(onClose: { showsApplication = false })
             }
+            .yardToastHost(toast)
             .environment(\.yardIconSet, .yard)
         }
     }
