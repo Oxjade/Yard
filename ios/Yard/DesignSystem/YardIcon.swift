@@ -6,8 +6,6 @@ import SwiftUI
 /// family the website uses, as template images in Assets.xcassets/Icons. Draw one with `YardIconView`.
 enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case arrowCounterClockwise = "arrow-counter-clockwise"
-    case arrowDownBold = "arrow-down-bold"
-    case arrowLeftBold = "arrow-left-bold"
     case arrowRightBold = "arrow-right-bold"
     case arrowSquareOut = "arrow-square-out"
     case arrowUpBold = "arrow-up-bold"
@@ -17,17 +15,14 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case barcode
     case bell
     case bellRinging = "bell-ringing"
-    case browser
     case calendarBlank = "calendar-blank"
     case camera
     case caretDownBold = "caret-down-bold"
     case caretDoubleRightBold = "caret-double-right-bold"
     case caretLeftBold = "caret-left-bold"
     case caretRightBold = "caret-right-bold"
-    case caretUpBold = "caret-up-bold"
     case caretUpDownBold = "caret-up-down-bold"
     case chartLineUp = "chart-line-up"
-    case chatCircle = "chat-circle"
     case chatCircleDots = "chat-circle-dots"
     case chatText = "chat-text"
     case chatsCircle = "chats-circle"
@@ -38,13 +33,8 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case circle
     case clock
     case clockCounterClockwise = "clock-counter-clockwise"
-    case compass
     case copy
-    case crosshair
-    case dotsThreeBold = "dots-three-bold"
-    case envelopeOpen = "envelope-open"
     case envelopeSimple = "envelope-simple"
-    case envelopeSimpleFill = "envelope-simple-fill"
     case export
     case eye
     case eyeBold = "eye-bold"
@@ -52,10 +42,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case eyeSlashBold = "eye-slash-bold"
     case fileText = "file-text"
     case flask
-    case funnelSimple = "funnel-simple"
-    case gearSix = "gear-six"
     case globeSimple = "globe-simple"
-    case handCoins = "hand-coins"
     case hourglass
     case house
     case houseFill = "house-fill"
@@ -68,31 +55,23 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case lifebuoy
     case lifebuoyFill = "lifebuoy-fill"
     case linkSimple = "link-simple"
-    case listBullets = "list-bullets"
-    case lockKey = "lock-key"
     case lockSimple = "lock-simple"
     case lockSimpleFill = "lock-simple-fill"
     case magnifyingGlass = "magnifying-glass"
     case mapPin = "map-pin"
-    case mapPinFill = "map-pin-fill"
     case minusBold = "minus-bold"
     case navigationArrowFill = "navigation-arrow-fill"
     case notePencil = "note-pencil"
     case package
     case packageFill = "package-fill"
     case paperPlaneTilt = "paper-plane-tilt"
-    case paperPlaneTiltFill = "paper-plane-tilt-fill"
-    case pauseCircle = "pause-circle"
     case pauseCircleFill = "pause-circle-fill"
     case pencilSimple = "pencil-simple"
     case phone
-    case phoneFill = "phone-fill"
     case plus
     case plusBold = "plus-bold"
     case plusCircle = "plus-circle"
     case plusSquare = "plus-square"
-    case prohibit
-    case question
     case sealCheck = "seal-check"
     case sealCheckFill = "seal-check-fill"
     case shieldCheck = "shield-check"
@@ -100,26 +79,17 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case shoppingBag = "shopping-bag"
     case signOut = "sign-out"
     case sparkle
-    case sparkleFill = "sparkle-fill"
     case squaresFour = "squares-four"
     case squaresFourFill = "squares-four-fill"
-    case star
-    case starFill = "star-fill"
     case storefront
-    case storefrontFill = "storefront-fill"
     case tag
     case ticket
     case tiktokLogo = "tiktok-logo"
     case trash
     case trayArrowDown = "tray-arrow-down"
-    case trayArrowDownFill = "tray-arrow-down-fill"
-    case trendUp = "trend-up"
     case truck
     case user
     case userFill = "user-fill"
-    case userCircleGear = "user-circle-gear"
-    case userGear = "user-gear"
-    case userPlus = "user-plus"
     case users
     case usersFill = "users-fill"
     case wallet
@@ -131,7 +101,6 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case wifiSlashBold = "wifi-slash-bold"
     case x
     case xBold = "x-bold"
-    case xCircle = "x-circle"
     case xCircleFill = "x-circle-fill"
 
     /// The image set's name.
