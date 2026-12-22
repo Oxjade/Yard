@@ -19,12 +19,18 @@ struct Tag: View {
 
     let text: String
     var style: Style = .neutral
-    var systemImage: String? = nil
+    var glyph: YardGlyph? = nil
 
     init(_ text: String, style: Style = .neutral, systemImage: String? = nil) {
         self.text = text
         self.style = style
-        self.systemImage = systemImage
+        self.glyph = YardGlyph(systemImage: systemImage)
+    }
+
+    init(_ text: String, style: Style = .neutral, icon: YardIcon) {
+        self.text = text
+        self.style = style
+        self.glyph = .icon(icon)
     }
 
     private var foreground: Color {
@@ -51,8 +57,8 @@ struct Tag: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if let systemImage {
-                Image(systemName: systemImage)
+            if let glyph {
+                YardGlyphView(glyph: glyph, size: 13)
             }
             Text(text)
                 .lineLimit(1)

@@ -10,7 +10,7 @@ import SwiftUI
 /// (sold-out size) is struck through and not tappable.
 struct Chip: View {
     let title: String
-    var systemImage: String? = nil
+    var glyph: YardGlyph? = nil
     var isSelected: Bool = false
     var isEnabled: Bool = true
     /// Optional trailing count ("Bags 12").
@@ -19,18 +19,23 @@ struct Chip: View {
 
     init(_ title: String, systemImage: String? = nil, isSelected: Bool = false, isEnabled: Bool = true, count: Int? = nil, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
+        self.glyph = YardGlyph(systemImage: systemImage)
         self.isSelected = isSelected
         self.isEnabled = isEnabled
         self.count = count
         self.action = action
     }
 
+    init(_ title: String, icon: YardIcon, isSelected: Bool = false, isEnabled: Bool = true, count: Int? = nil, action: @escaping () -> Void) {
+        self.init(title, isSelected: isSelected, isEnabled: isEnabled, count: count, action: action)
+        glyph = .icon(icon)
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: Spacing.xs) {
-                if let systemImage {
-                    Image(systemName: systemImage)
+                if let glyph {
+                    YardGlyphView(glyph: glyph, size: 14)
                         .font(.yardCaptionEmphasis)
                 }
                 Text(title)

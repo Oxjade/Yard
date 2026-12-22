@@ -54,24 +54,38 @@ extension View {
 /// accessory is given.
 struct SettingsRow<Accessory: View>: View {
     let title: String
-    let systemImage: String
+    let glyph: YardGlyph
     var value: String? = nil
     var tint: Color = Color.yard.ink
     var showsChevron: Bool = true
     @ViewBuilder let accessory: () -> Accessory
 
     init(_ title: String, systemImage: String, value: String? = nil, tint: Color = Color.yard.ink, showsChevron: Bool = true, @ViewBuilder accessory: @escaping () -> Accessory) {
+        self.init(title, glyph: .symbol(systemImage), value: value, tint: tint, showsChevron: showsChevron, accessory: accessory)
+    }
+
+    init(_ title: String, icon: YardIcon, value: String? = nil, tint: Color = Color.yard.ink, showsChevron: Bool = true, @ViewBuilder accessory: @escaping () -> Accessory) {
+        self.init(title, glyph: .icon(icon), value: value, tint: tint, showsChevron: showsChevron, accessory: accessory)
+    }
+
+    private init(_ title: String, glyph: YardGlyph, value: String?, tint: Color, showsChevron: Bool, accessory: @escaping () -> Accessory) {
         self.title = title
-        self.systemImage = systemImage
+        self.glyph = glyph
         self.value = value
         self.tint = tint
         self.showsChevron = showsChevron
         self.accessory = accessory
     }
 
+    /// The chevron follows the row's own icon set.
+    private var chevron: YardGlyph {
+        if case .icon = glyph { return .icon(.caretRightBold) }
+        return .symbol("chevron.right")
+    }
+
     var body: some View {
         HStack(spacing: Spacing.m) {
-            Image(systemName: systemImage)
+            YardGlyphView(glyph: glyph, size: 20)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 36, height: 36)
@@ -88,7 +102,7 @@ struct SettingsRow<Accessory: View>: View {
             }
             accessory()
             if showsChevron && Accessory.self == EmptyView.self {
-                Image(systemName: "chevron.right")
+                YardGlyphView(glyph: chevron, size: 14)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.yard.ink3)
             }
@@ -103,6 +117,10 @@ struct SettingsRow<Accessory: View>: View {
 extension SettingsRow where Accessory == EmptyView {
     init(_ title: String, systemImage: String, value: String? = nil, tint: Color = Color.yard.ink, showsChevron: Bool = true) {
         self.init(title, systemImage: systemImage, value: value, tint: tint, showsChevron: showsChevron) { EmptyView() }
+    }
+
+    init(_ title: String, icon: YardIcon, value: String? = nil, tint: Color = Color.yard.ink, showsChevron: Bool = true) {
+        self.init(title, icon: icon, value: value, tint: tint, showsChevron: showsChevron) { EmptyView() }
     }
 }
 

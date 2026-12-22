@@ -9,16 +9,21 @@ import SwiftUI
 struct EmptyState: View {
     let title: String
     var message: String? = nil
-    var systemImage: String = "sparkles"
+    var glyph: YardGlyph = .symbol("sparkles")
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
 
     init(title: String, message: String? = nil, systemImage: String = "sparkles", actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
         self.message = message
-        self.systemImage = systemImage
+        self.glyph = .symbol(systemImage)
         self.actionTitle = actionTitle
         self.action = action
+    }
+
+    init(title: String, message: String? = nil, icon: YardIcon, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+        self.init(title: title, message: message, actionTitle: actionTitle, action: action)
+        glyph = .icon(icon)
     }
 
     var body: some View {
@@ -28,7 +33,7 @@ struct EmptyState: View {
                     .font(.yardTitle)
                     .foregroundStyle(Color.yard.ink)
             } icon: {
-                Image(systemName: systemImage)
+                YardGlyphView(glyph: glyph, size: 48)
                     .foregroundStyle(Color.yard.ink3)
             }
         } description: {

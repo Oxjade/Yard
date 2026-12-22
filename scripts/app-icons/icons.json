@@ -1,0 +1,18 @@
+[
+  "arrow-counter-clockwise", "arrow-down:bold", "arrow-left:bold", "arrow-right:bold", "arrow-square-out",
+  "arrow-up:bold", "arrows-left-right", "bank", "bell", "bell-ringing", "browser", "calendar-blank", "camera",
+  "caret-down:bold", "caret-double-right:bold", "caret-left:bold", "caret-right:bold", "caret-up:bold",
+  "chart-line-up", "chat-circle", "chat-circle-dots", "chat-text", "chats-circle", "check:bold", "check-circle",
+  "check-circle:fill", "checks:bold", "clock", "clock-counter-clockwise", "compass", "copy", "crosshair",
+  "dots-three:bold", "envelope-open", "envelope-simple", "envelope-simple:fill", "export", "eye", "eye:bold", "eye-slash",
+  "eye-slash:bold", "file-text", "flask", "funnel-simple", "gear-six", "globe-simple", "hand-coins", "hourglass",
+  "house", "house:fill", "identification-card", "image", "images", "info", "key", "lifebuoy", "lifebuoy:fill", "link-simple",
+  "list-bullets", "lock-key", "lock-simple", "lock-simple:fill", "magnifying-glass", "map-pin", "map-pin:fill",
+  "minus:bold", "navigation-arrow:fill", "note-pencil", "package", "package:fill", "paper-plane-tilt",
+  "paper-plane-tilt:fill", "pause-circle", "pause-circle:fill", "pencil-simple", "phone", "phone:fill", "plus", "plus:bold",
+  "plus-circle", "plus-square", "prohibit", "question", "seal-check", "seal-check:fill", "shield-check",
+  "shield-check:fill", "shopping-bag", "sign-out", "sparkle", "sparkle:fill", "squares-four", "squares-four:fill",
+  "star", "star:fill", "storefront", "storefront:fill", "tag", "ticket", "trash", "tray-arrow-down", "tray-arrow-down:fill",
+  "trend-up", "truck", "user", "user:fill", "user-circle-gear", "user-gear", "user-plus", "users", "users:fill", "wallet", "wallet:fill",
+  "warning", "warning:fill", "warning-circle", "warning-circle:fill", "wifi-slash:bold", "x:bold", "x-circle", "x-circle:fill"
+]

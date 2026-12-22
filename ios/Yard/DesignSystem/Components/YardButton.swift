@@ -7,6 +7,7 @@ import SwiftUI
 ///   YardButton("Follow", style: .onPhoto) { … }                                       // white on photos
 ///   YardButton("Delete address", style: .destructive) { … }
 ///   YardButton("Clear", style: .ghost, size: .small) { … }
+///   YardButton("Add product", icon: .plusBold) { … }                                // Studio's icon set
 ///
 /// Disable with `.disabled(_:)`. While `isLoading` the label is replaced by a spinner and taps
 /// are ignored. Add `.sensoryFeedback` at the call site when the tap changes state.
@@ -44,7 +45,7 @@ struct YardButton: View {
     }
 
     let title: String
-    var systemImage: String? = nil
+    var glyph: YardGlyph? = nil
     var style: Style = .primary
     var size: Size = .large
     var isLoading: Bool = false
@@ -53,12 +54,17 @@ struct YardButton: View {
 
     init(_ title: String, systemImage: String? = nil, style: Style = .primary, size: Size = .large, isLoading: Bool = false, fullWidth: Bool = true, action: @escaping () -> Void) {
         self.title = title
-        self.systemImage = systemImage
+        self.glyph = YardGlyph(systemImage: systemImage)
         self.style = style
         self.size = size
         self.isLoading = isLoading
         self.fullWidth = fullWidth
         self.action = action
+    }
+
+    init(_ title: String, icon: YardIcon, style: Style = .primary, size: Size = .large, isLoading: Bool = false, fullWidth: Bool = true, action: @escaping () -> Void) {
+        self.init(title, style: style, size: size, isLoading: isLoading, fullWidth: fullWidth, action: action)
+        glyph = .icon(icon)
     }
 
     var body: some View {
@@ -67,8 +73,8 @@ struct YardButton: View {
         } label: {
             ZStack {
                 HStack(spacing: Spacing.s) {
-                    if let systemImage {
-                        Image(systemName: systemImage)
+                    if let glyph {
+                        YardGlyphView(glyph: glyph, size: size == .small ? 14 : 20)
                     }
                     Text(title)
                         .lineLimit(1)
