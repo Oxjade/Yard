@@ -21,9 +21,9 @@ import SwiftUI
 //   Section { … } header: { FilterBar().yardPinnedSubheader() }   // a pinned strip joins the chrome
 //   .safeAreaInset(edge: .top, spacing: 0) { ContextBar().yardPinnedSubheader() }
 //
-//   .yardTopChrome(surface: .whenScrolled)              // a full-bleed hero under the status bar
-//                                                       // (Admin Home): the surface fades in only
-//                                                       // once probed content has scrolled under it
+//   .yardTopChrome(surface: .whenScrolled)              // a violet card under the status bar
+//                                                       // (Studio and Admin Home): the surface fades in
+//                                                       // only once probed content has scrolled under it
 //
 // How it works: the system bar background is hidden, and a zero-height view at the top of the
 // screen's safe area paints `Color.yard.bg` up through the nav bar and status bar, ABOVE the
@@ -86,7 +86,7 @@ enum YardChromeSurfaceMode: Sendable {
     /// Always: every screen with a visible navigation bar (the default).
     case always
     /// Only while content is scrolled under it: a screen whose own colour runs under the status bar
-    /// (Admin Home's violet hero) keeps it until the probed content has passed the bar's edge.
+    /// (the violet card of Studio and Admin Home) keeps it until the probed content has passed the bar's edge.
     case whenScrolled
 }
 

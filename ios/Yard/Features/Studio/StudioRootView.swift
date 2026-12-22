@@ -21,6 +21,8 @@ struct StudioRootView: View {
                 }
             }
             if studio.depth == 0 {
+                YardTabBarFade()
+                    .transition(.opacity)
                 StudioTabPill()
                     .padding(.bottom, Spacing.s)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

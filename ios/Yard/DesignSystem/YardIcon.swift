@@ -129,6 +129,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case warningCircle = "warning-circle"
     case warningCircleFill = "warning-circle-fill"
     case wifiSlashBold = "wifi-slash-bold"
+    case x
     case xBold = "x-bold"
     case xCircle = "x-circle"
     case xCircleFill = "x-circle-fill"

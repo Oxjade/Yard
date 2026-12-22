@@ -57,10 +57,10 @@ struct YardApp: App {
                     if AuthHandoffCallback.matches(url) {
                         return
                     }
-                    // yard://admin shows a neutral sign-in screen; nothing opens until its button
-                    // is tapped (admins are separate accounts).
+                    // yard://admin opens Admin, or Yard's sign-in page when no admin session is open
+                    // (admins are separate accounts).
                     if AdminEligibility.isAdminLink(url) {
-                        AdminStore.shared.present(startSignIn: false)
+                        AdminStore.shared.present()
                         return
                     }
                     // Studio links (yard://studio/…) open Studio mode when this account has a brand.

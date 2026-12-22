@@ -1,36 +1,22 @@
 import SwiftUI
 
-/// Admin mode: the sign-in step when no admin session is open, else the tabs the admin's role
-/// allows (Home, up to three queues, Me) under the floating bar. Presented full screen over Studio
-/// or the shopper app; the only way out is Home's Close Admin.
+/// Admin mode: the tabs the admin's role allows (Home, up to three queues, Me) under the floating
+/// bar. Presented full screen over Studio or the shopper app, with an admin session only; it closes
+/// with Home's Close Admin, or when the session ends (the plain background while it slides away).
 @MainActor
 struct AdminRootView: View {
     @Environment(AdminStore.self) private var admin
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var checked = false
 
     var body: some View {
         ZStack {
+            Color.yard.bg.ignoresSafeArea()
             if admin.isSignedIn {
                 AdminTabsShell()
-                    .transition(.opacity)
-            } else if checked {
-                AdminSignInView()
-                    .transition(.opacity)
-            } else {
-                ProgressView()
-                    .tint(Color.yard.ink)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .animation(Motion.resolved(Motion.crossfade, reduceMotion: reduceMotion), value: admin.isSignedIn)
-        .background(Color.yard.bg.ignoresSafeArea())
         // Studio's icon set inside the shared components too (error states, sheets).
         .environment(\.yardIconSet, .yard)
-        .task {
-            await admin.refresh()
-            checked = true
-        }
+        .task { await admin.refresh() }
     }
 }
 
@@ -55,6 +41,8 @@ struct AdminTabsShell: View {
                 }
             }
             if admin.depth == 0 {
+                YardTabBarFade()
+                    .transition(.opacity)
                 YardFloatingTabBar(
                     tabs: admin.tabs,
                     selected: admin.selectedTab,

@@ -25,31 +25,41 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   `canOpenStudio`, remembering the last mode and brand per account. Every Studio call goes through
   `StudioStore.call`, which switches (`POST /api/studio/session/switch`) first and once more on a 401;
   a 401 from the switch itself asks for sign-in. Tabs: Home, Orders, Add (Quick add), Products, Me.
-- **Home** (`StudioHomeView`, pieces in `StudioHomeParts`, shared with Admin Home): the violet hero holds the
-  greeting (`studioHomeGreeting(hour:)`: morning before 12, afternoon before 17, evening after; Admin adds the
-  role, "Good evening · Owner"), the figure's label with the eye and the Today / Week / Month picker, the
-  46pt amount, the pill on its own line ("+₦300,000 past week" draws an acid arrow, then the rest) and the
-  round quick actions (first one a white disc). Its bottom edge sits about 404pt from the top of a 393x852
-  phone at the default text size and stays there while loading, with no sales and with amounts hidden:
-  loading blocks keep the height of the words they stand for (`testHeroEndsAtOneLevel` accepts 396 to 412).
-  An Admin role with no figure or fewer than two pages gets a shorter hero; a figure with nothing in its
-  pill (orders, today) keeps the pill's line. Under it, 16pt down: the pickup banner, the one card
-  (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and Weekly activity, the to-do
-  rows, Your shop, best sellers.
+- **Home** (`StudioHomeView`, pieces in `StudioHomeParts`, shared with Admin Home): a wallet. The violet card is
+  inset 8pt from the screen's left, right and top edges, under the status bar (corners 47pt, 28 on a phone
+  with square ones). Only three things are on it: the shop's icon (opens Me), a bare 28pt message icon (acid
+  dot when something is unread) and the figure: "30-day sales" with the eye, then the amount at 52pt in whole
+  units (`StudioHomeAmount`; VoiceOver reads the exact price). Its bottom edge is 404pt from the top of a
+  393x852 phone and the same share (47%, 300 to 440pt) of any other (`StudioHomeScreen`), whether it is
+  loading, zero or hidden (`testCardEndsAtOneLevel` accepts 396 to 412; `testCardTakesTheSameShareOfASmallScreen`;
+  `testOnlyThreeThingsDrawOnTheCard`). Under it: the pickup banner, three round quick actions (Share shop, Add
+  product, Payouts), the one prompt (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and
+  This week (refunds and the week's count are read by VoiceOver, not drawn), then To do and Your shop as plain
+  rows. `StudioHomeScroll` turns the pull to refresh spinner white, for that scroll view only.
+  `StudioStore.home` keeps the last figures: coming back shows them while they refresh quietly, and only a
+  first load shows the bars. `YardTabBarFade` fades the content out under the floating bar (118pt).
+  Admin Home is the same card with the admin's initials and a close X: "30-day platform sales" in the largest
+  currency ("Also £1,250" under it), or "30-day orders" with no eye when nothing sold. A role that can't read
+  the overview gets a card just as tall as its top row, and one with fewer than two pages no quick actions.
 - **Hide amounts** (`HiddenAmount.swift`): one device preference, `yard.amountsHidden` (default shown), for
   Studio Home, Me's balance card, the Payouts screen and Admin Home. `AmountsEyeButton` flips it. While
   hidden the real figure is not in the view: `HideableAmount` draws a blurred decoy of constant length
   ("₦000,000") and VoiceOver says "Amount hidden"; `HideableAmountLine` hides only the money in a line
-  ("past week" stays). Counts stay visible, and an Admin figure that counts orders has no eye. Any new sum
-  of money on these screens goes through one of the two.
-- **Admin sign-in** (`AdminSignInView`; look in `AdminSignInContent`, states in `AdminSignInStatus`): the same
-  hero at the same level, what the button opens, one button above the home indicator. A person closing the
-  page is neutral ("Sign-in wasn't finished"). When the site's apple-app-site-association doesn't name the
-  app, iOS closes the page at once and still reports `canceledLogin`: `AdminHandoff.isNotLinked` reads the
-  error's texts ("associated", "webcredentials", also in underlying errors) and the screen says "Sign-in
-  couldn't open". If Apple gives no such text it shows as closed. Refusals keep `AdminHandoff.messages`;
-  the screen's own words, and the app's own failures, never say "Admin". Closing it while the code is being
-  exchanged keeps it closed.
+  ("Also" stays). Home's big figure (`StudioHomeFigure`) draws the same decoy, and tapping it does what the
+  eye does. Counts stay visible, and an Admin figure that counts orders has no eye. Any new sum of money on
+  these screens goes through one of these.
+- **Admin sign-in** (`AdminStore.openAdmin()`, words in `AdminHandoff`): no screen of its own. `yard://admin`
+  (or "Sign in to Yard Admin") with a session opens Admin Home; without one the website's sign-in page opens at
+  once in the private browser window, over whatever is on screen, and Admin Home opens only when the exchange
+  succeeds. One sign-in at a time: opening again while the page is open does nothing. Anything else leaves the
+  person where they were with a toast (`AdminStore.notice`): closed ("Sign-in wasn't finished.", neutral), not
+  linked, below iOS 17.4, couldn't open, or the refusal's words in `AdminHandoff.messages`. Anyone can open the
+  link, so none of these words say "Admin". When the site's apple-app-site-association doesn't name the app,
+  iOS closes the page at once and still reports `canceledLogin`: `AdminHandoff.isNotLinked` reads the error's
+  texts ("associated", "webcredentials", also in underlying errors). If Apple gives no such text it counts as
+  closed. A session that ends while Admin is open closes it ("You've been signed out."); one that had already
+  ended when Admin opened goes to the sign-in page. Signing out closes Admin without a word. The browser and
+  the session calls are behind `AdminGateway`, so `AdminOpeningTests` open nothing.
 - **Icons**: Studio and Admin draw `YardIcon` (Phosphor, `scripts/app-icons`): regular at 20 to 22pt, bold only
   for small glyphs, fill only for the selected tab and status marks. Shared components draw their own marks
   (error state, sheet close, toast, slider, verified tick, field error, "Use my current location", bank and

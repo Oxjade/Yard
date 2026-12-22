@@ -10,7 +10,10 @@ import SwiftUI
 //   @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
 //   AmountsEyeButton(hidden: $amountsHidden)
 //   HideableAmount(amount: "₦1,150,000", hidden: amountsHidden, blur: HiddenAmounts.largeBlur)
-//   HideableAmountLine(text: "+₦300,000 past week", hidden: amountsHidden)    // the words stay readable
+//   HideableAmountLine(text: "Pending ₦300,000", hidden: amountsHidden)       // the words stay readable
+//
+// The violet card's figure (`StudioHomeFigure`) draws its own decoy: the currency symbol stays sharp and
+// only the digits blur.
 
 /// The pure parts (unit-tested).
 enum HiddenAmounts {
@@ -22,7 +25,7 @@ enum HiddenAmounts {
     static let largeBlur: CGFloat = 11
     static let smallBlur: CGFloat = 5
 
-    private static let decoyDigits = "000,000"
+    static let decoyDigits = "000,000"
 
     static func toggleLabel(hidden: Bool) -> String {
         hidden ? "Show amounts" : "Hide amounts"
@@ -44,8 +47,8 @@ enum HiddenAmounts {
         let isMoney: Bool
     }
 
-    /// "+₦300,000 past week" → money "+₦300,000", words "past week". A bare count ("+12 orders past
-    /// week") is words: only a number carrying a currency symbol is money.
+    /// "Pending ₦300,000" → words "Pending", money "₦300,000". A bare count ("12 orders") is words: only
+    /// a number carrying a currency symbol is money.
     static func parts(_ line: String) -> [Part] {
         var out: [Part] = []
         // Only plain spaces split: "1.250 €" keeps its no-break space, so it stays one amount.
@@ -88,21 +91,13 @@ struct HideableAmount: View {
     let amount: String
     let hidden: Bool
     let blur: CGFloat
-    /// What VoiceOver says before it ("Net sales, month").
-    let spokenLabel: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(amount: String, hidden: Bool, blur: CGFloat = HiddenAmounts.smallBlur, spokenLabel: String? = nil) {
+    init(amount: String, hidden: Bool, blur: CGFloat = HiddenAmounts.smallBlur) {
         self.amount = amount
         self.hidden = hidden
         self.blur = blur
-        self.spokenLabel = spokenLabel
-    }
-
-    private var spoken: String {
-        let value = hidden ? HiddenAmounts.spokenHidden : amount
-        return spokenLabel.map { "\($0): \(value)" } ?? value
     }
 
     var body: some View {
@@ -110,11 +105,27 @@ struct HideableAmount: View {
             .contentTransition(reduceMotion ? ContentTransition.identity : ContentTransition.numericText())
             .blur(radius: hidden ? blur : 0)
             .animation(reduceMotion ? nil : Motion.spring, value: hidden)
-            .accessibilityLabel(Text(spoken))
+            .accessibilityLabel(Text(hidden ? HiddenAmounts.spokenHidden : amount))
     }
 }
 
-/// A line with an amount in it ("₦30,000 refunded"): only the money hides. Where the line doesn't fit
+extension AnyTransition {
+    /// A figure and its decoy changing places: the blur comes in and out with the digits.
+    static var hiddenAmount: AnyTransition {
+        .modifier(active: HiddenAmountFade(blur: HiddenAmounts.largeBlur, opacity: 0), identity: HiddenAmountFade(blur: 0, opacity: 1))
+    }
+}
+
+private struct HiddenAmountFade: ViewModifier {
+    let blur: CGFloat
+    let opacity: Double
+
+    func body(content: Content) -> some View {
+        content.blur(radius: blur).opacity(opacity)
+    }
+}
+
+/// A line with an amount in it ("Pending ₦30,000"): only the money hides. Where the line doesn't fit
 /// (large text sizes) its words go under the amount, so a figure never breaks in two.
 struct HideableAmountLine: View {
     let text: String
@@ -147,8 +158,8 @@ struct HideableAmountLine: View {
     }
 }
 
-/// The eye beside a balance: a 28pt translucent disc with a 44pt hit area. `color` is the text colour of
-/// the surface it sits on (white on the violet hero and on the ink balance card).
+/// The eye right after a balance's label: a bare 18pt icon with a 44pt hit area. `color` is the text
+/// colour of the surface it sits on (white on the violet card and on the ink balance card).
 struct AmountsEyeButton: View {
     @Binding var hidden: Bool
     let color: Color
@@ -163,16 +174,14 @@ struct AmountsEyeButton: View {
             Haptics.selection()
             hidden.toggle()
         } label: {
-            YardIconView(hidden ? .eyeSlashBold : .eyeBold, size: 16)
+            YardIconView(hidden ? .eyeSlash : .eye, size: 18)
                 .foregroundStyle(color)
-                .frame(width: 28, height: 28)
-                .background(color.opacity(0.16), in: Circle())
-                // Padded out to 44 for the hit shape; the negative padding below puts the disc back.
-                .padding(8)
+                // Padded out to 44 for the hit shape; the negative padding below puts the icon back.
+                .padding(13)
                 .contentShape(Circle())
         }
         .buttonStyle(PressableButtonStyle(scale: 0.92))
-        .padding(-8)
+        .padding(-13)
         .accessibilityLabel(Text(HiddenAmounts.toggleLabel(hidden: hidden)))
     }
 }
@@ -193,7 +202,7 @@ private struct HiddenAmountPreview: View {
             AmountsEyeButton(hidden: $hidden)
             HideableAmount(amount: "₦1,150,000", hidden: hidden, blur: HiddenAmounts.largeBlur)
                 .font(.system(size: 46, weight: .bold))
-            HideableAmountLine(text: "₦300,000 past week", hidden: hidden)
+            HideableAmountLine(text: "Pending ₦300,000", hidden: hidden)
                 .font(.caption.weight(.semibold))
         }
         .foregroundStyle(Color.yard.onStudioAccent)

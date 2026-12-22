@@ -255,6 +255,9 @@ final class StudioStore {
     /// Bumped when data changed elsewhere (order shipped, product added) so lists reload.
     private(set) var dataVersion: Int = 0
 
+    /// Home's last figures (`StudioHomeModel`), kept while Home is off screen.
+    private(set) var home: StudioHomeModel = StudioHomeModel()
+
     // Badges
     var toShipCount: Int = 0
     var unreadCount: Int = 0
@@ -526,6 +529,7 @@ final class StudioStore {
         websitePieces = 0
         suggestionsPending = 0
         brandCurrency = nil
+        home = StudioHomeModel()
     }
 
     // MARK: Previews

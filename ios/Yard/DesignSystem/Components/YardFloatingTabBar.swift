@@ -96,3 +96,29 @@ struct YardFloatingTabBar<Tab: Hashable>: View {
         }
     }
 }
+
+/// The canvas behind the floating bar, so what scrolls under it dissolves instead of colliding with
+/// it: 118pt from the bottom of the screen, clear at its top and solid from 22%. Drawn once per shell,
+/// under the bar; it takes no taps.
+struct YardTabBarFade: View {
+    static let height: CGFloat = 118
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            LinearGradient(
+                stops: [
+                    .init(color: Color.yard.bg.opacity(0), location: 0),
+                    .init(color: Color.yard.bg, location: 0.22),
+                    .init(color: Color.yard.bg, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: Self.height)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

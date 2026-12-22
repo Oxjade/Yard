@@ -200,11 +200,11 @@ final class AdminSignInTests: XCTestCase {
     func testParsesEachRefusal() throws {
         let defaults: [String: String] = [
             "expired": "This sign-in took too long or was already used. Try again.",
-            "not_signed_in": "You weren't signed in to the Control Center. Try again.",
+            "not_signed_in": "You weren't signed in. Try again.",
             "reauth_required": "Enter a fresh authenticator code. Try again.",
-            "not_allowed": "This account can't use Yard Admin.",
+            "not_allowed": "This account can't sign in here.",
             "rate_limited": "Too many sign-in attempts. Wait a few minutes, then try again.",
-            "error": "Admin sign-in could not be completed. Try again.",
+            "error": "Sign-in could not be completed. Try again.",
         ]
         for (result, words) in defaults {
             let bare = try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=\(result)"), base: site))
@@ -218,7 +218,7 @@ final class AdminSignInTests: XCTestCase {
             XCTAssertEqual(AdminHandoff.failureMessage(result: result), words)
         }
         XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=new_thing"), base: site)).failureMessage,
-                       "Admin sign-in could not be completed. Try again.")
+                       "Sign-in could not be completed. Try again.")
         XCTAssertEqual(try XCTUnwrap(AdminHandoffCallback.parse(try u(cb), base: site)).result, "error")
         XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=signed_in"), base: site)).isSuccess)
         XCTAssertFalse(try XCTUnwrap(AdminHandoffCallback.parse(try u("\(cb)?result=expired&code=abc"), base: site)).isSuccess)
@@ -314,92 +314,26 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertFalse(AdminHandoff.isNotLinked(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)))
     }
 
-    func testSignInScreenWords() throws {
-        let host = "yardstore.space"
-        let closed = AdminSignInStatus(.closed)
-        XCTAssertFalse(closed.isError)
-        XCTAssertEqual(closed.notice(host: host), AdminSignInStatus.Notice(title: "Sign-in wasn't finished", text: "The page closed before you signed in."))
-        let notLinked = AdminSignInStatus(.notLinked)
-        XCTAssertTrue(notLinked.isError)
-        XCTAssertEqual(notLinked.notice(host: host), AdminSignInStatus.Notice(title: "Sign-in couldn't open", text: "Your phone hasn't linked Yard to yardstore.space yet. Update or reinstall the app, then try again."))
-        // The server's refusals keep the app's own words.
-        let expired = AdminHandoff.failureMessage(result: "expired")
-        XCTAssertEqual(AdminSignInStatus(.failed(expired)).notice(host: host)?.text, expired)
-        XCTAssertNil(AdminSignInStatus(.idle).notice(host: host))
-        XCTAssertNil(AdminSignInStatus(.waiting).notice(host: host))
-        XCTAssertEqual(AdminSignInStatus(.idle).buttonTitle, "Continue on the website")
-        XCTAssertEqual(AdminSignInStatus(.waiting).buttonTitle, "Signing in…")
-        XCTAssertEqual(AdminSignInStatus(.exchanging).buttonTitle, "Signing in…")
-        for state in [AdminSignInStatus.closed, .notLinked, .failed("x")] {
-            XCTAssertEqual(state.buttonTitle, "Try again")
+    func testNoticeWords() {
+        func notice(_ error: Error) -> AdminNotice { AdminHandoff.notice(for: error, host: "yardstore.space") }
+        let closed = notice(AdminWebAuthSession.Failure.cancelled)
+        XCTAssertEqual(closed.message, "Sign-in wasn't finished.")
+        XCTAssertEqual(closed.style, .info)
+        let notLinked = notice(AdminWebAuthSession.Failure.notLinked)
+        XCTAssertEqual(notLinked.message, "Your phone hasn't linked Yard to yardstore.space yet. Update or reinstall the app, then try again.")
+        XCTAssertEqual(notLinked.style, .error)
+        XCTAssertGreaterThan(notLinked.duration, closed.duration)
+        XCTAssertEqual(notice(AdminWebAuthSession.Failure.unsupported).message, "Update to iOS 17.4 or later to sign in here.")
+        XCTAssertEqual(notice(AdminWebAuthSession.Failure.couldNotStart).message, "Couldn't open the sign-in page. Try again.")
+        XCTAssertEqual(notice(AdminWebAuthSession.Failure.failed).message, "Sign-in could not be completed. Try again.")
+        XCTAssertEqual(notice(AdminSignInRefusal(message: "Too many sign-in attempts. Wait a few minutes, then try again.")).message,
+                       "Too many sign-in attempts. Wait a few minutes, then try again.")
+        XCTAssertEqual(notice(APIError(status: 503, code: "offline", message: "Yard is busy. Try again.")).message, "Yard is busy. Try again.")
+        // Anyone can open the link: a server's words that name Admin don't show.
+        XCTAssertEqual(notice(APIError(status: 403, code: "forbidden", message: "This admin account is closed.")).message, "Sign-in could not be completed. Try again.")
+        for words in Array(AdminHandoff.messages.values) + [AdminHandoff.updateMessage, AdminHandoff.closedMessage, AdminHandoff.workingMessage, AdminHandoff.signedOutMessage] {
+            XCTAssertFalse(words.localizedCaseInsensitiveContains("admin"), words)
         }
-        XCTAssertNil(AdminSignInStatus.unsupported.buttonTitle)
-        // Anyone can open the link: until something was refused, the screen never says "Admin".
-        for state in [AdminSignInStatus.closed, .notLinked, .unsupported, .failed(AdminHandoff.unfinishedMessage)] {
-            let notice = try XCTUnwrap(state.notice(host: host))
-            XCTAssertFalse((notice.title + notice.text).contains("Admin"))
-        }
-    }
-
-    // MARK: Store
-
-    @MainActor
-    func testCallbackWithoutAVerifierExchangesNothing() async throws {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("https://yardstore.space/app/admin/complete?code=abc&result=signed_in"), verifier: nil)
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
-        XCTAssertNil(store.profile)
-    }
-
-    @MainActor
-    func testRefusalShowsTheAppsWordsNotTheLinks() async throws {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("https://yardstore.space/app/admin/complete?result=expired&message=Forged%20words"), verifier: "v")
-        XCTAssertEqual(store.webSignIn, .failed("This sign-in took too long or was already used. Try again."))
-        XCTAssertNil(store.profile)
-    }
-
-    @MainActor
-    func testRetiredCustomSchemeCallbackFinishesNothing() async throws {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("yard://admin/complete?code=abc&result=signed_in"), verifier: "v")
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
-        XCTAssertNil(store.profile)
-    }
-
-    @MainActor
-    func testSessionEndingOnAnotherURLFails() async throws {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        await store.finishWebSignIn(try u("yard://auth/complete?code=abc&result=signed_in"), verifier: "v")
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
-        XCTAssertNil(store.profile)
-    }
-
-    @MainActor
-    func testAdminLinkDoesNotStartTheWebsiteSignIn() {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        store.present(startSignIn: false)
-        XCTAssertTrue(store.isPresented)
-        XCTAssertFalse(store.startRequested)
-        XCTAssertEqual(store.webSignIn, .idle)
-        store.dismiss()
-        XCTAssertFalse(store.isPresented)
-        // The default is the link's: no auto-launch.
-        store.present()
-        XCTAssertFalse(store.startRequested)
-        store.dismiss()
-    }
-
-    @MainActor
-    func testTeamAccountButtonStartsTheWebsiteSignIn() {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
-        store.present(startSignIn: true)
-        XCTAssertTrue(store.isPresented)
-        XCTAssertTrue(store.startRequested)
-        store.dismiss()
-        XCTAssertFalse(store.isPresented)
-        XCTAssertFalse(store.startRequested)
-        XCTAssertEqual(store.webSignIn, .idle)
     }
 
     // MARK: Request paths
@@ -411,6 +345,327 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertEqual(AdminAPI.pathSegment("a?b#c"), "a%3Fb%23c")
         XCTAssertEqual(AdminAPI.pathSegment("50%"), "50%25")
         XCTAssertEqual(AdminAPI.pathSegment("a b"), "a%20b")
+    }
+}
+
+// MARK: - Opening Admin
+
+/// The browser window of the tests: opens nothing, and ends when a test says so.
+@MainActor
+private final class TestWebSession: AdminWebSession {
+    private(set) var url: URL?
+    private(set) var isCancelled = false
+    private var waiting: CheckedContinuation<URL, Error>?
+
+    func run(_ url: URL, callbackHost host: String) async throws -> URL {
+        self.url = url
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+            waiting = continuation
+        }
+    }
+
+    func cancel() {
+        isCancelled = true
+        end(.failure(AdminWebAuthSession.Failure.cancelled))
+    }
+
+    func end(_ result: Result<URL, Error>) {
+        let continuation = waiting
+        waiting = nil
+        continuation?.resume(with: result)
+    }
+}
+
+/// What the tests' gateway answers, and what it was asked.
+@MainActor
+private final class TestAdminServer {
+    var isSupported = true
+    var exchanged: Result<AdminProfile?, Error> = .success(nil)
+    var current: Result<AdminProfile?, Error> = .success(nil)
+    /// Runs while the code is being exchanged, before the answer.
+    var duringExchange: (() async -> Void)?
+    private(set) var windows: [TestWebSession] = []
+    private(set) var exchanges: [(code: String, verifier: String)] = []
+    private(set) var signOuts = 0
+
+    func makeStore() -> AdminStore {
+        let gateway = AdminGateway(
+            isSupported: isSupported,
+            makeWebSession: { self.openWindow() },
+            exchange: { code, verifier in try await self.exchange(code, verifier) },
+            currentAdmin: { try await self.currentAdmin() },
+            signOut: { await self.signOut() }
+        )
+        return AdminStore(defaults: UserDefaults(suiteName: "admin-opening-tests") ?? .standard, gateway: gateway)
+    }
+
+    private func openWindow() -> any AdminWebSession {
+        let window = TestWebSession()
+        windows.append(window)
+        return window
+    }
+
+    private func exchange(_ code: String, _ verifier: String) async throws -> AdminProfile? {
+        exchanges.append((code: code, verifier: verifier))
+        if let duringExchange { await duringExchange() }
+        return try exchanged.get()
+    }
+
+    private func currentAdmin() async throws -> AdminProfile? { try current.get() }
+    private func signOut() async { signOuts += 1 }
+}
+
+@MainActor
+final class AdminOpeningTests: XCTestCase {
+    private func admin(_ id: String = "a_1") throws -> AdminProfile {
+        try decode(AdminProfile.self, #"{ "id": "\#(id)", "name": "Jade Okafor", "role": "owner", "permissions": ["abuse.view"], "demo": false }"#)
+    }
+
+    private func callback(_ query: String) throws -> URL {
+        let host = try XCTUnwrap(AdminHandoff.callbackHost())
+        return try XCTUnwrap(URL(string: "https://\(host)\(AdminHandoff.callbackPath)?\(query)"))
+    }
+
+    /// Opens Admin and waits until the sign-in page is up.
+    private func openPage(_ store: AdminStore, _ server: TestAdminServer) async throws -> (opening: Task<Void, Never>, window: TestWebSession) {
+        let before = server.windows.count
+        let opening = Task { await store.openAdmin() }
+        for _ in 0..<200 where server.windows.count == before || server.windows.last?.url == nil {
+            await Task.yield()
+        }
+        XCTAssertEqual(server.windows.count, before + 1, "the sign-in page didn't open")
+        return (opening, try XCTUnwrap(server.windows.last))
+    }
+
+    /// Opens Admin without a session, ends the page with `result`, and returns the store.
+    private func signIn(_ server: TestAdminServer, _ result: Result<URL, Error>) async throws -> AdminStore {
+        let store = server.makeStore()
+        let page = try await openPage(store, server)
+        XCTAssertFalse(store.isPresented, "nothing opens before the sign-in succeeds")
+        page.window.end(result)
+        await page.opening.value
+        return store
+    }
+
+    func testWithASessionAdminHomeOpensAtOnce() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        store.didSignIn(try admin())
+        await store.openAdmin()
+        XCTAssertTrue(store.isPresented)
+        XCTAssertTrue(server.windows.isEmpty)
+        XCTAssertNil(store.notice)
+    }
+
+    func testWithoutASessionTheSignInPageOpensAtOnce() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        let page = try await openPage(store, server)
+        let url = try XCTUnwrap(page.window.url)
+        XCTAssertEqual(url.path, AdminHandoff.startPath)
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.notice)
+        page.window.end(.failure(AdminWebAuthSession.Failure.cancelled))
+        await page.opening.value
+    }
+
+    func testASecondOpenIsIgnoredWhileThePageIsOpen() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        let page = try await openPage(store, server)
+        await store.openAdmin()
+        XCTAssertEqual(server.windows.count, 1)
+        XCTAssertFalse(page.window.isCancelled)
+        page.window.end(.failure(AdminWebAuthSession.Failure.cancelled))
+        await page.opening.value
+        // Once it is over, opening starts a new one.
+        let next = try await openPage(store, server)
+        XCTAssertEqual(server.windows.count, 2)
+        next.window.end(.failure(AdminWebAuthSession.Failure.cancelled))
+        await next.opening.value
+    }
+
+    func testSuccessOpensAdminHome() async throws {
+        let server = TestAdminServer()
+        server.exchanged = .success(try admin())
+        let store = server.makeStore()
+        var working: String?
+        server.duringExchange = { working = store.notice?.message }
+        let page = try await openPage(store, server)
+        page.window.end(.success(try callback("code=abc&result=signed_in")))
+        await page.opening.value
+        XCTAssertTrue(store.isPresented)
+        XCTAssertEqual(store.profile?.id, "a_1")
+        XCTAssertEqual(store.selectedTab, .home)
+        XCTAssertEqual(working, "Signing you in…")
+        XCTAssertNil(store.notice)
+        // The code went with this sign-in's own verifier.
+        XCTAssertEqual(server.exchanges.map { $0.code }, ["abc"])
+        let verifier = try XCTUnwrap(server.exchanges.first?.verifier)
+        let challenge = URLComponents(url: try XCTUnwrap(page.window.url), resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "challenge" })?.value
+        XCTAssertEqual(challenge, StudioPKCE.challenge(for: verifier))
+    }
+
+    func testClosingThePageIsNeutral() async throws {
+        let server = TestAdminServer()
+        let store = try await signIn(server, .failure(AdminWebAuthSession.Failure.cancelled))
+        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.notice?.message, "Sign-in wasn't finished.")
+        XCTAssertEqual(store.notice?.style, .info)
+        XCTAssertTrue(server.exchanges.isEmpty)
+    }
+
+    func testAPhoneNotLinkedToTheSiteIsTold() async throws {
+        let server = TestAdminServer()
+        let store = try await signIn(server, .failure(AdminWebAuthSession.Failure.notLinked))
+        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.notice?.message, AdminHandoff.notLinkedMessage(host: try XCTUnwrap(AdminHandoff.callbackHost())))
+        XCTAssertEqual(store.notice?.style, .error)
+    }
+
+    func testARefusalShowsTheAppsWordsNotTheLinks() async throws {
+        let server = TestAdminServer()
+        let store = try await signIn(server, .success(try callback("result=not_allowed&message=Forged%20words")))
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.profile)
+        XCTAssertEqual(store.notice?.message, "This account can't sign in here.")
+        XCTAssertEqual(store.notice?.style, .error)
+        XCTAssertTrue(server.exchanges.isEmpty)
+    }
+
+    func testARefusedExchangeOpensNothing() async throws {
+        let server = TestAdminServer()
+        server.exchanged = .failure(APIError(status: 400, code: "invalid_code", message: "This admin code is not valid."))
+        let store = try await signIn(server, .success(try callback("code=abc&result=signed_in")))
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.profile)
+        XCTAssertEqual(store.notice?.message, "This sign-in took too long or was already used. Try again.")
+        XCTAssertEqual(store.notice?.style, .error)
+    }
+
+    func testAnAnswerWithoutAProfileReadsTheSession() async throws {
+        let server = TestAdminServer()
+        server.current = .success(try admin("a_2"))
+        let opened = try await signIn(server, .success(try callback("code=abc&result=signed_in")))
+        XCTAssertTrue(opened.isPresented)
+        XCTAssertEqual(opened.profile?.id, "a_2")
+        // No session there either: nothing opens.
+        let none = TestAdminServer()
+        let store = try await signIn(none, .success(try callback("code=abc&result=signed_in")))
+        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.notice?.message, AdminHandoff.fallbackMessage)
+    }
+
+    func testOnlyTheSitesOwnCallbackIsExchanged() async throws {
+        for link in ["yard://admin/complete?code=abc&result=signed_in", "yard://auth/complete?code=abc&result=signed_in",
+                     "https://evil.example/app/admin/complete?code=abc&result=signed_in"] {
+            let server = TestAdminServer()
+            server.exchanged = .success(try admin())
+            let store = try await signIn(server, .success(try XCTUnwrap(URL(string: link))))
+            XCTAssertTrue(server.exchanges.isEmpty, link)
+            XCTAssertFalse(store.isPresented, link)
+            XCTAssertEqual(store.notice?.message, AdminHandoff.fallbackMessage, link)
+        }
+    }
+
+    func testBelowTheMinimumOSNothingStarts() async {
+        let server = TestAdminServer()
+        server.isSupported = false
+        let store = server.makeStore()
+        await store.openAdmin()
+        XCTAssertTrue(server.windows.isEmpty)
+        XCTAssertFalse(store.isPresented)
+        XCTAssertEqual(store.notice?.message, "Update to iOS 17.4 or later to sign in here.")
+    }
+
+    func testTheSessionEndingClosesAdminAndSaysSo() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        store.didSignIn(try admin())
+        await store.openAdmin()
+        _ = try await store.call { true }
+        do {
+            _ = try await store.call { () async throws -> Bool in throw APIError(status: 401, code: "unauthorized", message: "Sign in") }
+            XCTFail("a 401 must throw")
+        } catch {
+            XCTAssertEqual(APIError.message(for: error), "You've been signed out.")
+        }
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.profile)
+        XCTAssertEqual(store.notice?.message, "You've been signed out.")
+        XCTAssertEqual(store.notice?.style, .info)
+        // Closed for good: no sign-in page by itself.
+        store.didClose()
+        await Task.yield()
+        XCTAssertTrue(server.windows.isEmpty)
+    }
+
+    /// The phone still knew an admin, but the server had already ended the session: the same as opening
+    /// without one.
+    func testASessionThatHadAlreadyEndedGoesToTheSignInPage() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        store.didSignIn(try admin())
+        await store.openAdmin()
+        await store.refresh()
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.notice)
+        store.didClose()
+        for _ in 0..<200 where server.windows.last?.url == nil { await Task.yield() }
+        let window = try XCTUnwrap(server.windows.last)
+        window.end(.failure(AdminWebAuthSession.Failure.cancelled))
+        for _ in 0..<200 where store.notice == nil { await Task.yield() }
+        XCTAssertEqual(store.notice?.message, "Sign-in wasn't finished.")
+        // Closed: it doesn't ask again.
+        store.didClose()
+        await Task.yield()
+        XCTAssertEqual(server.windows.count, 1)
+    }
+
+    func testOfflineKeepsTheSession() async throws {
+        let server = TestAdminServer()
+        server.current = .failure(URLError(.notConnectedToInternet))
+        let store = server.makeStore()
+        store.didSignIn(try admin())
+        await store.openAdmin()
+        await store.refresh()
+        XCTAssertTrue(store.isPresented)
+        XCTAssertEqual(store.profile?.id, "a_1")
+    }
+
+    func testTheirOwnSignOutSaysNothing() async throws {
+        let server = TestAdminServer()
+        let store = server.makeStore()
+        store.didSignIn(try admin())
+        await store.openAdmin()
+        await store.signOut()
+        XCTAssertEqual(server.signOuts, 1)
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.profile)
+        XCTAssertNil(store.notice)
+    }
+
+    func testTheShopperSigningOutCallsOffTheSignIn() async throws {
+        let server = TestAdminServer()
+        server.exchanged = .success(try admin())
+        let store = server.makeStore()
+        let page = try await openPage(store, server)
+        await store.shopperSignedOut()
+        await page.opening.value
+        XCTAssertTrue(page.window.isCancelled)
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.notice)
+        // Called off while the code was being exchanged: the session it opened is closed, not used.
+        let signOuts = server.signOuts
+        server.duringExchange = { await store.shopperSignedOut() }
+        let late = try await openPage(store, server)
+        late.window.end(.success(try callback("code=abc&result=signed_in")))
+        await late.opening.value
+        XCTAssertEqual(server.signOuts, signOuts + 2)
+        XCTAssertFalse(store.isPresented)
+        XCTAssertNil(store.profile)
+        XCTAssertNil(store.notice)
     }
 }
 
@@ -495,43 +750,6 @@ final class AdminAttentionTests: XCTestCase {
 }
 
 final class AdminHomeFiguresTests: XCTestCase {
-    private let week = [2, 0, 3, 1, 0, 4, 5]
-    private let ngn = AdminOverview.Sales(currency: "NGN", minor: 482_500_000)
-    private let gbp = AdminOverview.Sales(currency: "GBP", minor: 1_250_000)
-
-    func testSalesHeroIsTheThirtyDayTotalWithNoMadeUpWindows() throws {
-        // Sales come as one 30-day total: no Today/Week to pick, and the pill counts orders.
-        XCTAssertTrue(AdminHomeFigures.ranges(sales: [ngn], week: week).isEmpty)
-        let h = try XCTUnwrap(AdminHomeFigures.hero(sales: [ngn, gbp], week: week, ordersToday: 5, orders30: 38, range: .today))
-        XCTAssertEqual(h.label, "Platform sales, past 30 days")
-        XCTAssertEqual(h.value, 482_500_000)
-        XCTAssertEqual(h.currency, "NGN")
-        XCTAssertEqual(h.delta, "+15 orders past week")
-        XCTAssertEqual(h.also, [gbp])
-    }
-
-    func testWithNoSalesOrdersAreTheNumberAndCanBeWindowed() throws {
-        XCTAssertEqual(AdminHomeFigures.ranges(sales: [], week: week), StudioSalesRange.allCases)
-        let today = try XCTUnwrap(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .today))
-        XCTAssertEqual(today.value, 5)
-        XCTAssertNil(today.currency)
-        XCTAssertNil(today.delta)
-        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .week)?.value, 15)
-        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .week)?.delta, "+5 orders today")
-        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 0, orders30: 38, range: .week)?.delta, "No orders today")
-        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .month)?.value, 38)
-        XCTAssertEqual(AdminHomeFigures.hero(sales: [], week: week, ordersToday: 5, orders30: 38, range: .month)?.delta, "+15 orders past week")
-    }
-
-    func testNoOverviewMeansNoHeroNumber() throws {
-        XCTAssertNil(AdminHomeFigures.hero(sales: [], week: [], ordersToday: nil, orders30: nil, range: .month))
-        XCTAssertNil(AdminHomeFigures.weekDelta([1, 2]))
-        XCTAssertEqual(AdminHomeFigures.weekDelta(Array(repeating: 0, count: 7)), "No orders past week")
-        XCTAssertEqual(AdminHomeFigures.weekDelta([0, 0, 0, 0, 0, 0, 1]), "+1 order past week")
-        XCTAssertEqual(AdminHomeFigures.weekCaption(Array(repeating: 0, count: 7)), "No orders yet this week")
-        XCTAssertEqual(AdminHomeFigures.weekCaption(week), "15 orders this week")
-    }
-
     func testSalesAndWeekFromTheOverview() throws {
         let json = """
         { "accounts": { "total": 10, "today": 1 }, "brands": { "listed": 1, "pendingReview": 0, "total": 2 },
@@ -622,178 +840,55 @@ final class AdminHomeFiguresTests: XCTestCase {
 /// 30 UTC days, "2026-11-01" … "2026-11-30" (today last).
 private let adminDays: [String] = (1...30).map { String(format: "2026-11-%02d", $0) }
 
-/// An overview fixture: `orders` per day (oldest first), the 30-day sales per currency, and
-/// `salesDaily` as (day, currency, minor); nil leaves the key out (a server older than it).
-private func adminOverview(orders: [Int], sales30: [(String, Int)], salesDaily: [(String, String, Int)]?,
+/// An overview fixture: `orders` per day (oldest first) and the 30-day sales per currency.
+private func adminOverview(orders: [Int], sales30: [(String, Int)],
                            last30: Int = 661, paid30: Int = 604, pendingReview: Int = 3) throws -> AdminOverview {
     let days = Array(adminDays.suffix(orders.count))
     let daily = zip(days, orders).map { #"{ "day": "\#($0)", "signups": 2, "orders": \#($1) }"# }.joined(separator: ", ")
     let sales = sales30.map { #"{ "currency": "\#($0)", "minor": \#($1) }"# }.joined(separator: ", ")
-    var json = """
+    return try decode(AdminOverview.self, """
     { "accounts": { "total": 5120, "today": 14 },
       "brands": { "listed": 112, "pendingReview": \(pendingReview), "total": 140 },
       "orders": { "total": 4210, "last30": \(last30), "paid30": \(paid30) },
       "sales30": [\(sales)],
-      "daily": [\(daily)]
-    """
-    if let salesDaily {
-        let rows = salesDaily.map { #"{ "day": "\#($0)", "currency": "\#($1)", "minor": \#($2) }"# }.joined(separator: ", ")
-        json += #", "salesDaily": [\#(rows)]"#
-    }
-    json += " }"
-    return try decode(AdminOverview.self, json)
+      "daily": [\(daily)],
+      "salesDaily": [ { "day": "2026-11-30", "currency": "NGN", "minor": 10000 } ] }
+    """)
 }
 
-/// Mode A: platform sales by day. Today (11-30) NGN 10,000 and GBP 20,000; 11-28 has no entry
-/// (counts as 0); 11-23 and 11-01 are outside the week.
-private let adminSalesDaily: [(String, String, Int)] = [
-    ("2026-11-30", "NGN", 10_000), ("2026-11-30", "GBP", 20_000),
-    ("2026-11-29", "NGN", 2_000_000),
-    ("2026-11-27", "NGN", 500_000),
-    ("2026-11-26", "USD", 30_000),
-    ("2026-11-25", "GBP", 100_000),
-    ("2026-11-24", "NGN", 300_000),
-    ("2026-11-23", "NGN", 9_000_000),
-    ("2026-11-10", "GBP", 5_000),
-    ("2026-11-01", "NGN", 7_000_000),
-]
-
-/// The same sales as one total per currency (as the server sends `sales30`), plus a zero total.
+/// The 30-day sales per currency as the server sends them, a zero total included.
 private let adminSales30: [(String, Int)] = [("GBP", 125_000), ("EUR", 0), ("NGN", 18_810_000), ("USD", 30_000)]
 
-/// 30 days of orders, 3 today; the last 7 sum to 9 + 2 + 0 + 3 + 1 + 0 + 3 = 18.
+/// 30 days of orders, 3 today.
 private let adminOrders: [Int] = Array(repeating: 20, count: 23) + [9, 2, 0, 3, 1, 0, 3]
 
-final class AdminSalesWindowsTests: XCTestCase {
+final class AdminHomeHeroTests: XCTestCase {
     private func money(_ minor: Int, _ currency: String = "NGN") -> String { Formatters.price(minor: minor, currency: currency) }
 
-    func testDecodesSalesDailyAndToleratesItsAbsence() throws {
-        let withDays = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
-        XCTAssertEqual(withDays.salesDaily?.count, adminSalesDaily.count)
-        XCTAssertEqual(withDays.salesDaily?.first, AdminOverview.SalesDay(day: "2026-11-30", currency: "NGN", minor: 10_000))
-        let old = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
-        XCTAssertNil(old.salesDaily)
-        XCTAssertTrue(AdminHomeFigures.salesDaily(old).isEmpty)
+    func testPlatformSalesInTheLargestCurrency() throws {
+        let hero = try XCTUnwrap(AdminHomeFigures.hero(try adminOverview(orders: adminOrders, sales30: adminSales30)))
+        XCTAssertEqual(hero.label, "30-day platform sales")
+        XCTAssertEqual(hero.value, 18_810_000)
+        XCTAssertEqual(hero.currency, "NGN")
+        XCTAssertEqual(hero.amount, StudioHomeAmount.money(minor: 18_810_000, currency: "NGN"))
+        XCTAssertEqual(hero.also, [AdminOverview.Sales(currency: "GBP", minor: 125_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
+        XCTAssertEqual(hero.note, "Also \(money(125_000, "GBP")) · \(money(30_000, "USD"))")
+        // One currency: no "Also" line.
+        XCTAssertNil(AdminHomeFigures.hero(try adminOverview(orders: adminOrders, sales30: [("NGN", 18_810_000), ("GBP", 0)]))?.note)
     }
 
-    func testModeAOnlyWithSalesSalesByDayAndAWeekOfDays() throws {
-        XCTAssertTrue(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)))
-        // Missing or empty salesDaily: the older behaviour.
-        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)))
-        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: [])))
-        // No sales at all, or fewer than 7 days: no money windows.
-        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: adminOrders, sales30: [("NGN", 0)], salesDaily: adminSalesDaily)))
-        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(try adminOverview(orders: [1, 2, 3, 4, 5, 6], sales30: adminSales30, salesDaily: adminSalesDaily)))
-        XCTAssertFalse(AdminHomeFigures.hasSalesWindows(nil))
+    func testWithNoSalesOrdersAreTheFigure() throws {
+        let hero = try XCTUnwrap(AdminHomeFigures.hero(try adminOverview(orders: adminOrders, sales30: [("NGN", 0)])))
+        XCTAssertEqual(hero.label, "30-day orders")
+        XCTAssertEqual(hero.value, 661)
+        XCTAssertNil(hero.currency)
+        XCTAssertNil(hero.note)
+        XCTAssertEqual(hero.amount, StudioHomeAmount.count(661))
+        XCTAssertEqual(hero.amount.symbol, "")
     }
 
-    func testPeriodSumsPerCurrencyWithMissingDaysAsZero() {
-        let today: Set<String> = ["2026-11-30"]
-        let week = Set(adminDays.suffix(7))
-        XCTAssertEqual(AdminHomeFigures.sum(adminSalesDaily.map { AdminOverview.SalesDay(day: $0.0, currency: $0.1, minor: $0.2) }, currency: "NGN", days: today), 10_000)
-        let rows = adminSalesDaily.map { AdminOverview.SalesDay(day: $0.0, currency: $0.1, minor: $0.2) }
-        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "NGN", days: week), 2_810_000)
-        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "GBP", days: week), 120_000)
-        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "NGN", days: ["2026-11-28"]), 0)
-        XCTAssertEqual(AdminHomeFigures.sum(rows, currency: "EUR", days: week), 0)
-        XCTAssertEqual(AdminHomeFigures.others(rows, primary: "NGN", days: week),
-                       [AdminOverview.Sales(currency: "GBP", minor: 120_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
-        XCTAssertTrue(AdminHomeFigures.others(rows, primary: "NGN", days: ["2026-11-28"]).isEmpty)
-    }
-
-    func testTodayWeekAndMonthInTheLargestCurrency() throws {
-        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
-        XCTAssertEqual(AdminHomeFigures.ranges(o), StudioSalesRange.allCases)
-        XCTAssertEqual(AdminHomeFigures.defaultRange, .month)
-
-        let today = try XCTUnwrap(AdminHomeFigures.hero(o, range: .today))
-        XCTAssertEqual(today.label, "Platform sales")
-        XCTAssertEqual(today.spoken, "Platform sales today")
-        XCTAssertEqual(today.currency, "NGN")
-        // GBP sold more minor units today, but the currency stays the 30-day largest.
-        XCTAssertEqual(today.value, 10_000)
-        XCTAssertEqual(today.delta, "3 orders")
-        XCTAssertEqual(today.also, [AdminOverview.Sales(currency: "GBP", minor: 20_000)])
-        XCTAssertEqual(AdminHomeFigures.note(today), "Also \(money(20_000, "GBP"))")
-
-        let week = try XCTUnwrap(AdminHomeFigures.hero(o, range: .week))
-        XCTAssertEqual(week.label, "Platform sales")
-        XCTAssertEqual(week.spoken, "Platform sales, past 7 days")
-        XCTAssertEqual(week.currency, "NGN")
-        XCTAssertEqual(week.value, 2_810_000)
-        XCTAssertEqual(week.delta, "+\(money(10_000)) today")
-        XCTAssertEqual(AdminHomeFigures.note(week), "Also \(money(120_000, "GBP")) · \(money(30_000, "USD"))")
-
-        let month = try XCTUnwrap(AdminHomeFigures.hero(o, range: .month))
-        XCTAssertEqual(month.spoken, "Platform sales, past 30 days")
-        XCTAssertEqual(month.currency, "NGN")
-        // The month is the server's 30-day total for the primary currency.
-        XCTAssertEqual(month.value, 18_810_000)
-        XCTAssertEqual(month.value, AdminHomeFigures.sales(o).first?.minor)
-        XCTAssertEqual(month.delta, "+\(money(2_810_000)) past week")
-        XCTAssertEqual(month.also, [AdminOverview.Sales(currency: "GBP", minor: 125_000), AdminOverview.Sales(currency: "USD", minor: 30_000)])
-        XCTAssertEqual(AdminHomeFigures.amount(month), money(18_810_000))
-    }
-
-    func testTodayChipCountsOrders() throws {
-        func chip(_ ordersToday: Int) throws -> String? {
-            let o = try adminOverview(orders: Array(repeating: 2, count: 29) + [ordersToday], sales30: adminSales30, salesDaily: adminSalesDaily)
-            return AdminHomeFigures.hero(o, range: .today)?.delta
-        }
-        XCTAssertEqual(try chip(0), "No orders yet")
-        XCTAssertEqual(try chip(1), "1 order")
-        XCTAssertEqual(try chip(12), "12 orders")
-    }
-
-    func testQuietDaysSayNoSales() throws {
-        // Nothing in NGN today, nor in the last 7 days.
-        let quiet = adminSalesDaily.filter { $0.0 <= "2026-11-23" || $0.1 != "NGN" }
-        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: quiet)
-        XCTAssertEqual(AdminHomeFigures.hero(o, range: .today)?.value, 0)
-        XCTAssertEqual(AdminHomeFigures.hero(o, range: .week)?.value, 0)
-        XCTAssertEqual(AdminHomeFigures.hero(o, range: .week)?.delta, "No sales today")
-        XCTAssertEqual(AdminHomeFigures.hero(o, range: .month)?.delta, "No sales past week")
-        XCTAssertEqual(AdminHomeFigures.hero(o, range: .month)?.currency, "NGN")
-        // No other currency sold today: no "Also" line.
-        let ngnOnly = try adminOverview(orders: adminOrders, sales30: [("NGN", 18_810_000)], salesDaily: adminSalesDaily.filter { $0.1 == "NGN" })
-        XCTAssertNil(AdminHomeFigures.note(try XCTUnwrap(AdminHomeFigures.hero(ngnOnly, range: .today))))
-        XCTAssertNil(AdminHomeFigures.note(try XCTUnwrap(AdminHomeFigures.hero(ngnOnly, range: .month))))
-    }
-
-    func testWithoutSalesDailyHomeKeepsTheOlderFigures() throws {
-        // Mode B: exactly the 30-day total, an orders chip and no picker, whatever the window.
-        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
-        XCTAssertTrue(AdminHomeFigures.ranges(o).isEmpty)
-        for range in StudioSalesRange.allCases {
-            let h = try XCTUnwrap(AdminHomeFigures.hero(o, range: range))
-            XCTAssertEqual(h, AdminHomeFigures.hero(sales: AdminHomeFigures.sales(o), week: AdminHomeFigures.week(o), ordersToday: 3, orders30: 661, range: range))
-            XCTAssertEqual(h.label, "Platform sales, past 30 days")
-            XCTAssertEqual(h.spoken, "Platform sales, past 30 days")
-            XCTAssertEqual(h.value, 18_810_000)
-            XCTAssertEqual(h.delta, "+18 orders past week")
-        }
-        // Mode C: no sales, orders windowed.
-        let none = try adminOverview(orders: adminOrders, sales30: [], salesDaily: [])
-        XCTAssertEqual(AdminHomeFigures.ranges(none), StudioSalesRange.allCases)
-        XCTAssertEqual(AdminHomeFigures.hero(none, range: .today)?.label, "Orders")
-        XCTAssertEqual(AdminHomeFigures.hero(none, range: .week)?.value, 18)
-        XCTAssertEqual(AdminHomeFigures.hero(none, range: .month)?.value, 661)
-        XCTAssertNil(AdminHomeFigures.hero(none, range: .month)?.currency)
-        XCTAssertEqual(AdminHomeFigures.amount(try XCTUnwrap(AdminHomeFigures.hero(none, range: .week))), "18")
-        // Mode D: no overview, no figure and no picker.
-        XCTAssertNil(AdminHomeFigures.hero(nil, range: .month))
-        XCTAssertTrue(AdminHomeFigures.ranges(nil).isEmpty)
-    }
-
-    func testOrdersTileFollowsTheWindowOnlyWithSalesByDay() throws {
-        let o = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: adminSalesDaily)
-        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .today), .init(value: 3, caption: "Today", paid: nil))
-        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .week), .init(value: 18, caption: "Past 7 days", paid: nil))
-        XCTAssertEqual(AdminHomeFigures.ordersTile(o, range: .month), .init(value: 661, caption: "Past 30 days", paid: 604))
-        let old = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil)
-        for range in StudioSalesRange.allCases {
-            XCTAssertEqual(AdminHomeFigures.ordersTile(old, range: range), .init(value: 661, caption: "Past 30 days", paid: 604))
-        }
+    func testNoOverviewMeansNoFigure() {
+        XCTAssertNil(AdminHomeFigures.hero(nil))
     }
 }
 
@@ -812,7 +907,7 @@ final class AdminHomeQueuesTests: XCTestCase {
 
     func testOneSourcePerCountAndNilWhereTheRoleCantRead() throws {
         let counts = try decode(AdminQueueCounts.self, #"{ "support": 5, "delivery": 2, "golive": 1 }"#)
-        let overview = try adminOverview(orders: adminOrders, sales30: adminSales30, salesDaily: nil, pendingReview: 3)
+        let overview = try adminOverview(orders: adminOrders, sales30: adminSales30, pendingReview: 3)
         let finance = try decode(AdminFinanceOverview.self, #"{ "payoutQueue": [ { "status": "requested", "currency": "NGN", "n": 4 } ] }"#)
         let owner = AdminHomeFigures.queues(counts: counts, overview: overview, finance: finance, submittedBrands: 2, canReview: true, canSupport: true)
         XCTAssertEqual(owner, AdminQueueSnapshot(payoutsWaiting: 4, brandsWaiting: 2, supportUnread: 5, deliveryProblems: 2, claimedNotLive: 1))
@@ -885,16 +980,24 @@ final class AdminTabTests: XCTestCase {
 
 @MainActor
 final class AdminNavigationTests: XCTestCase {
-    private func signedIn(role: String = "owner", permissions: [String] = ["brands.founding", "brands.restrict", "support.manage", "abuse.view"]) async throws -> AdminStore {
-        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-navigation-tests") ?? .standard)
+    /// Nothing here reaches the server: `current` is what re-reading the session answers.
+    private func signedIn(role: String = "owner", permissions: [String] = ["brands.founding", "brands.restrict", "support.manage", "abuse.view"],
+                          current: AdminProfile? = nil) throws -> AdminStore {
+        let gateway = AdminGateway(
+            isSupported: false,
+            makeWebSession: { AdminWebAuthSession() },
+            exchange: { _, _ in nil },
+            currentAdmin: { current },
+            signOut: {}
+        )
+        let store = AdminStore(defaults: UserDefaults(suiteName: "admin-navigation-tests") ?? .standard, gateway: gateway)
         let quoted = permissions.map { "\"\($0)\"" }.joined(separator: ", ")
-        let profile = try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "\#(role)", "permissions": [\#(quoted)], "demo": false }"#)
-        await store.didSignIn(profile)
+        store.didSignIn(try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "\#(role)", "permissions": [\#(quoted)], "demo": false }"#))
         return store
     }
 
-    func testOpenSelectsTheTabOrPushesOnTheOpenTab() async throws {
-        let store = try await signedIn()
+    func testOpenSelectsTheTabOrPushesOnTheOpenTab() throws {
+        let store = try signedIn()
         XCTAssertEqual(store.tabs, [.home, .payouts, .review, .support, .me])
         XCTAssertEqual(store.selectedTab, .home)
         store.open(.payouts)
@@ -914,8 +1017,8 @@ final class AdminNavigationTests: XCTestCase {
         XCTAssertEqual(store.paths[.home], [.page(.users)])
     }
 
-    func testTappingTheOpenTabGoesBackToItsRoot() async throws {
-        let store = try await signedIn()
+    func testTappingTheOpenTabGoesBackToItsRoot() throws {
+        let store = try signedIn()
         store.select(.payouts)
         store.push(.payout(id: "po_1"))
         XCTAssertEqual(store.depth, 1)
@@ -931,8 +1034,9 @@ final class AdminNavigationTests: XCTestCase {
         XCTAssertEqual(store.paths[.support], [.supportCase(id: "sc_1")])
     }
 
-    func testOpeningAgainSignOutAndSessionEndForgetEverything() async throws {
-        let store = try await signedIn()
+    func testOpeningAgainKeepsHomesFiguresAndTheSessionsEndForgetsThem() async throws {
+        let store = try signedIn()
+        let home = store.home
         func dirty() {
             store.setQueues(AdminQueueSnapshot(payoutsWaiting: 4, supportUnread: 2))
             store.dismissCard("payouts")
@@ -942,48 +1046,49 @@ final class AdminNavigationTests: XCTestCase {
         dirty()
         XCTAssertEqual(store.badge(for: .payouts), 4)
         XCTAssertEqual(store.dismissedCards, ["payouts"])
-        store.present()
+        await store.openAdmin()
         XCTAssertEqual(store.selectedTab, .home)
         XCTAssertTrue(store.paths.isEmpty)
-        XCTAssertNil(store.queues)
         XCTAssertTrue(store.dismissedCards.isEmpty)
-        XCTAssertEqual(store.badge(for: .payouts), 0)
+        // Home shows what it had while it refreshes.
+        XCTAssertEqual(store.badge(for: .payouts), 4)
+        XCTAssertTrue(store.home === home)
 
-        // Already open (a second yard://admin): Home reloads what it forgot.
+        // Already open (a second yard://admin): Home reloads.
         dirty()
         let version = store.dataVersion
-        store.present()
+        await store.openAdmin()
         XCTAssertEqual(store.dataVersion, version + 1)
-        XCTAssertNil(store.queues)
+        XCTAssertEqual(store.selectedTab, .home)
 
         dirty()
         store.sessionEnded()
         XCTAssertNil(store.profile)
+        XCTAssertFalse(store.isPresented)
         XCTAssertEqual(store.selectedTab, .home)
         XCTAssertTrue(store.paths.isEmpty)
         XCTAssertNil(store.queues)
         XCTAssertTrue(store.dismissedCards.isEmpty)
-        store.dismiss()
+        XCTAssertFalse(store.home === home)
     }
 
     func testARoleWithoutTheOpenTabGoesBackHome() async throws {
-        let store = try await signedIn()
+        let support = try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "support", "permissions": ["support.manage", "abuse.view"], "demo": false }"#)
+        let store = try signedIn(current: support)
         store.select(.payouts)
-        let profile = try decode(AdminProfile.self, #"{ "id": "a_1", "name": "Jade Okafor", "role": "support", "permissions": ["support.manage", "abuse.view"], "demo": false }"#)
-        await store.didSignIn(profile)
+        await store.refresh()
         XCTAssertEqual(store.tabs, [.home, .support, .users, .me])
         XCTAssertEqual(store.selectedTab, .home)
     }
 
-    func testReadsOverviewOnlyWithAbuseView() async throws {
-        let owner = try await signedIn()
+    func testReadsOverviewOnlyWithAbuseView() throws {
+        let owner = try signedIn()
         XCTAssertTrue(owner.readsOverview)
-        let finance = try await signedIn(role: "finance", permissions: [])
+        let finance = try signedIn(role: "finance", permissions: [])
         XCTAssertFalse(finance.readsOverview)
         XCTAssertEqual(finance.tabs, [.home, .payouts, .me])
     }
 }
-
 
 // MARK: - Payouts
 

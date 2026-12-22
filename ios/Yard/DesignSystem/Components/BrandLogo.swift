@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A brand's logo, the same everywhere: a rounded square at every size, the logo filling the tile
 /// (scaled to fill, clipped) with a hairline edge. No logo, or one that fails to load: the
-/// brand's initials in acid on Yard black. Optional verified tick at the bottom right.
+/// brand's initials in acid on Yard black. Optional verified tick at the bottom right. `round` draws a
+/// circle instead: only for the account button on Studio Home's violet card.
 ///
 ///   BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 44, verified: brand.verified)
 ///   BrandLogo(name: "Acme")                                  // "AC" in acid on black
@@ -16,23 +17,27 @@ struct BrandLogo: View {
     var initials: String? = nil
     /// When `logoURL` is nil: the brand's id, to find its logo in `BrandLogoDirectory`.
     var brandId: String? = nil
+    var round: Bool = false
 
     @Environment(\.yardIconSet) private var iconSet
 
-    init(name: String, logoURL: URL? = nil, size: CGFloat = 40, verified: Bool = false, initials: String? = nil, brandId: String? = nil) {
+    init(name: String, logoURL: URL? = nil, size: CGFloat = 40, verified: Bool = false, initials: String? = nil, brandId: String? = nil, round: Bool = false) {
         self.name = name
         self.logoURL = logoURL
         self.size = size
         self.verified = verified
         self.initials = initials
         self.brandId = brandId
+        self.round = round
     }
 
     /// The tile's corner radius at `size` (same proportion at every size).
     static func cornerRadius(_ size: CGFloat) -> CGFloat { max(6, size * 0.26) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous)
+        let shape = round
+            ? RoundedRectangle(cornerRadius: size / 2, style: .circular)
+            : RoundedRectangle(cornerRadius: Self.cornerRadius(size), style: .continuous)
         let url: URL? = logoURL ?? (brandId == nil ? nil : BrandLogoDirectory.shared.logoURL(for: brandId))
         ZStack {
             if let url {

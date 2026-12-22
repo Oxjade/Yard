@@ -71,13 +71,10 @@ struct YardPalette: Sendable {
 
     // MARK: Studio Home ("wallet" look)
     // Derived from the brand tokens above, never new hues; same mapping as Android's
-    // `Color.yard.studio*`. Acid appears only as small traces (active tab, unread dot, the delta arrow).
+    // `Color.yard.studio*`. Acid appears only as small traces (active tab, unread dot).
 
-    /// The violet hero: the brand `studio` violet #9452FF (white on it 4.3:1; text there is large or semibold).
+    /// The violet card: the brand `studio` violet #9452FF (white on it 4.3:1; text there is large or semibold).
     var studioAccent: Color { studio }
-    /// The violet on a white disc or pill in the hero (first quick action, picked window, the sign-in
-    /// mark): halfway from `studio` #9452FF to brand `purple` #6D28D9 (#803DEC; on white 5.5:1).
-    var studioAccentDeep: Color { Color(light: UIColor(yardHex: 0x803DEC), dark: UIColor(yardHex: 0x803DEC)) }
     /// Text/icons on the violet: `onPhoto` (white).
     var onStudioAccent: Color { onPhoto }
     /// Studio Home's canvas: `bg` (#080808 / warm #F6F5F1).
@@ -86,7 +83,7 @@ struct YardPalette: Sendable {
     var studioTile: Color { surface }
     /// A disc or chip on a tile: `surface2` (#1A1A1A / #EFEDE7).
     var studioTile2: Color { surface2 }
-    /// The one contrast tile: `ink` (near-white in dark, near-black in light). Put `onStudioContrast` on it.
+    /// The main quick action's disc: `ink` (near-white in dark, near-black in light). Put `onStudioContrast` on it.
     var studioContrast: Color { ink }
     /// Text on `studioContrast`: `bg`.
     var onStudioContrast: Color { bg }

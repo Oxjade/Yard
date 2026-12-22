@@ -1,46 +1,31 @@
 import SwiftUI
 import Observation
 
-/// Which sales window the Home hero shows.
-enum StudioSalesRange: String, CaseIterable, Hashable, Sendable {
-    case today
-    case week
-    case month
-
-    var title: String {
-        switch self {
-        case .today: return "Today"
-        case .week: return "Week"
-        case .month: return "Month"
-        }
-    }
-
-    /// The Orders tile's caption.
-    var caption: String {
-        switch self {
-        case .today: return "Today"
-        case .week: return "Past 7 days"
-        case .month: return "Past 30 days"
-        }
-    }
-}
-
+/// What Studio Home shows. The store keeps it, so coming back to Home, or to Studio, shows the last
+/// figure at once while it refreshes.
 @Observable
 @MainActor
 final class StudioHomeModel {
+    /// The brand `dashboard` and `suggestions` are for: another brand's never show.
+    private(set) var brandId: String?
     private(set) var dashboard: StudioDashboard?
-    private(set) var loading: Bool = false
+    /// Why nothing could be read; a failed refresh keeps the last figure instead.
     private(set) var error: String?
     /// Suggestions from Yard waiting (the "Yard prepared N products for you" card).
     private(set) var suggestions: [StudioProposal] = []
 
-    /// The 7-day dashboard: its `sales` carries today / week / month, its series the Weekly activity bars.
-    func load(studio: StudioStore, force: Bool = false) async {
-        if !force, dashboard != nil { return }
-        loading = true
-        defer { loading = false }
+    /// The 7-day dashboard: its `sales` carries the past 30 days, its series the week's bars.
+    func load(studio: StudioStore) async {
+        let brand = studio.activeBrandId
+        if brand != brandId {
+            brandId = brand
+            dashboard = nil
+            suggestions = []
+            error = nil
+        }
         do {
             let next = try await studio.call { try await StudioAPI.dashboard(days: 7) }
+            guard studio.activeBrandId == brand, brandId == brand else { return }
             dashboard = next
             error = nil
             studio.brandCurrency = next.brand.currency
@@ -48,72 +33,71 @@ final class StudioHomeModel {
             studio.unreadCount = next.unreadMessages ?? 0
             studio.websitePieces = next.websitePieces
         } catch {
+            guard studio.activeBrandId == brand, brandId == brand else { return }
             if (error as? APIError)?.isCancelled != true {
                 self.error = APIError.message(for: error)
             }
         }
         if let list = try? await studio.call({ try await StudioAPI.suggestions(status: "pending") }) {
+            guard studio.activeBrandId == brand, brandId == brand else { return }
             suggestions = list.pending
             studio.suggestionsPending = list.pending.count
         }
     }
 }
 
-/// Studio Home, a wallet: the violet hero with the round quick actions, one card, the Orders and Weekly
-/// activity tiles, then the to-do rows and the shop's numbers. Data and navigation live here; the look is `StudioHomeContent`.
+/// Studio Home, a wallet: the violet card with the balance, the round quick actions, one prompt, the
+/// Orders and This week cards, then what to do and the shop's numbers. Data and navigation live here;
+/// the look is `StudioHomeContent`.
 @MainActor
 struct StudioHomeView: View {
     @Environment(StudioStore.self) private var studio
 
-    @State private var model = StudioHomeModel()
-    @State private var range: StudioSalesRange = .month
     @State private var dismissedCard: String = ""
     @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
 
     var body: some View {
+        let model = studio.home
         let brand = studio.activeBrand
-        let name = model.dashboard?.brand.name ?? brand?.name ?? "your shop"
-        let handle = model.dashboard?.brand.handle ?? brand?.handle ?? ""
-        // The violet runs up under the status bar: the backdrop paints it behind the scroll view
-        // (a scroll view insets its content below the status bar), and the content keeps its own
-        // canvas at least a screen tall so the violet only ever shows above the hero.
-        GeometryReader { geo in
-            ScrollView {
-                StudioHomeContent(
-                    brandName: name,
-                    initials: brand?.initials ?? String(name.prefix(1)).uppercased(),
-                    logoURL: brand.flatMap { ($0.isPrivateLogo && studio.profile == nil) ? nil : $0.logoURL },
-                    status: brand?.isRestricted == true ? .restricted : (brand?.isPending == true ? .inReview : .live),
-                    dashboard: model.dashboard,
-                    error: model.error,
-                    suggestions: model.suggestions.count,
-                    suggestionsAllNew: model.suggestions.allSatisfy { $0.isNew },
-                    showsPayouts: brand?.canSeePayouts ?? false,
-                    shareURL: handle.isEmpty ? nil : Config.webURL("/brands/\(handle)"),
-                    range: $range,
-                    dismissedCard: $dismissedCard,
-                    amountsHidden: $amountsHidden,
-                    hour: studioHomeCurrentHour(),
-                    onAction: perform,
-                    onRetry: { await model.load(studio: studio, force: true) },
-                    pickupBanner: AnyView(StudioCourierReadyBanner())
-                )
-                .frame(minHeight: geo.size.height, alignment: .top)
-                .background { Color.yard.studioCanvas }
-            }
-            .scrollIndicators(.hidden)
-            .studioHomeScrollBackdrop()
-            .toolbar(.hidden, for: .navigationBar)
-            .refreshable {
-                await model.load(studio: studio, force: true)
-                Haptics.success()
-            }
-            .task(id: "\(studio.activeBrandId ?? "")-\(studio.dataVersion)") {
-                await model.load(studio: studio, force: studio.dataVersion > 0)
-            }
-            .task(id: studio.activeBrandId) {
-                await studio.loadCourier()
-            }
+        let isLoaded = model.brandId == studio.activeBrandId
+        let dashboard: StudioDashboard? = isLoaded ? model.dashboard : nil
+        let suggestions: [StudioProposal] = isLoaded ? model.suggestions : []
+        let name = dashboard?.brand.name ?? brand?.name ?? "your shop"
+        let handle = dashboard?.brand.handle ?? brand?.handle ?? ""
+        StudioHomeScroll {
+            StudioHomeContent(
+                brandName: name,
+                initials: brand?.initials ?? String(name.prefix(1)).uppercased(),
+                logoURL: brand.flatMap { ($0.isPrivateLogo && studio.profile == nil) ? nil : $0.logoURL },
+                status: brand?.isRestricted == true ? .restricted : (brand?.isPending == true ? .inReview : .live),
+                dashboard: dashboard,
+                error: isLoaded ? model.error : nil,
+                suggestions: suggestions.count,
+                suggestionsAllNew: suggestions.allSatisfy { $0.isNew },
+                showsPayouts: brand?.canSeePayouts ?? false,
+                shareURL: handle.isEmpty ? nil : Config.webURL("/brands/\(handle)"),
+                dismissedCard: $dismissedCard,
+                amountsHidden: $amountsHidden,
+                onAction: perform,
+                onRetry: { await studio.home.load(studio: studio) },
+                pickupBanner: AnyView(StudioCourierReadyBanner())
+            )
+        }
+        .refreshable {
+            await studio.home.load(studio: studio)
+            Haptics.success()
+        }
+        // Also runs when a screen pushed on Home closes.
+        .task(id: "\(studio.activeBrandId ?? "")-\(studio.dataVersion)") {
+            await studio.home.load(studio: studio)
+        }
+        .task(id: studio.activeBrandId) {
+            await studio.loadCourier()
+        }
+        // The tab stays alive behind the others: coming back refreshes it quietly.
+        .onChange(of: studio.selectedTab) { _, tab in
+            guard tab == .home else { return }
+            Task { await studio.home.load(studio: studio) }
         }
     }
 
@@ -143,7 +127,7 @@ enum StudioHomeAction: Hashable {
 /// The brand's state as Home shows it.
 enum StudioHomeBrandStatus: Sendable { case live, inReview, restricted }
 
-/// The card under the hero: one thing worth doing now ("Get set up" in the wallet reference).
+/// The prompt under the quick actions: one thing worth doing now.
 struct StudioHomeCard: Equatable {
     enum Action: Equatable { case suggestions, add, share, support }
     let id: String
@@ -178,19 +162,6 @@ struct StudioHomeCard: Equatable {
     }
 }
 
-/// The pill under the amount: what the latest days added ("+₦300,000 past week").
-func studioHeroDelta(_ d: StudioDashboard, range: StudioSalesRange) -> String {
-    let currency = d.brand.currency
-    func signed(_ minor: Int) -> String { (minor < 0 ? "−" : "+") + Formatters.price(minor: abs(minor), currency: currency) }
-    switch range {
-    case .month: return d.sales.week.orders == 0 ? "No orders past week" : "\(signed(d.sales.week.netMinor)) past week"
-    case .week: return d.sales.today.orders == 0 ? "No orders today" : "\(signed(d.sales.today.netMinor)) today"
-    case .today:
-        let n = d.sales.today.orders
-        return n == 0 ? "No orders yet" : "\(n) \(n == 1 ? "order" : "orders")"
-    }
-}
-
 /// Studio Home's look, with no store: the snapshot tests render it from fixtures.
 struct StudioHomeContent: View {
     let brandName: String
@@ -203,17 +174,14 @@ struct StudioHomeContent: View {
     let suggestionsAllNew: Bool
     let showsPayouts: Bool
     let shareURL: URL?
-    @Binding var range: StudioSalesRange
     @Binding var dismissedCard: String
     /// "Hide amounts" (the device preference): every sum of money on Home blurs, counts stay.
     @Binding var amountsHidden: Bool
-    /// The hour of the day (0 to 23), for the greeting.
-    let hour: Int
     var onAction: (StudioHomeAction) -> Void
     var onRetry: () async -> Void
-    /// Snapshot tests pass false: no entrance animation, bars at full height.
+    /// Snapshot tests pass false: no light sweep, bars at full height.
     var animated: Bool = true
-    /// The courier readiness banner (Shipping), first under the hero.
+    /// The courier readiness banner (Shipping), first under the card.
     var pickupBanner: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -222,8 +190,7 @@ struct StudioHomeContent: View {
         brandName: String, initials: String, logoURL: URL?, status: StudioHomeBrandStatus,
         dashboard: StudioDashboard?, error: String?, suggestions: Int, suggestionsAllNew: Bool,
         showsPayouts: Bool, shareURL: URL?,
-        range: Binding<StudioSalesRange>, dismissedCard: Binding<String>,
-        amountsHidden: Binding<Bool> = .constant(false), hour: Int = 9,
+        dismissedCard: Binding<String>, amountsHidden: Binding<Bool> = .constant(false),
         onAction: @escaping (StudioHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true,
         pickupBanner: AnyView? = nil
     ) {
@@ -237,10 +204,8 @@ struct StudioHomeContent: View {
         self.suggestionsAllNew = suggestionsAllNew
         self.showsPayouts = showsPayouts
         self.shareURL = shareURL
-        self._range = range
         self._dismissedCard = dismissedCard
         self._amountsHidden = amountsHidden
-        self.hour = hour
         self.onAction = onAction
         self.onRetry = onRetry
         self.animated = animated
@@ -253,12 +218,13 @@ struct StudioHomeContent: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: StudioHomeSpacing.section) {
             hero
-            VStack(spacing: Spacing.s) {
+            VStack(spacing: StudioHomeSpacing.section) {
                 if let pickupBanner {
                     pickupBanner
                 }
+                quickActions
                 if let card {
                     promptCard(card)
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .move(edge: .top)))
@@ -266,36 +232,32 @@ struct StudioHomeContent: View {
                 if let d = dashboard {
                     HStack(alignment: .top, spacing: Spacing.s) {
                         ordersTile(d)
-                        weeklyTile(d)
+                        weekTile(d)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     todoRows(d)
                     yourShop(d)
                 } else if let error {
                     EmptyState.error(message: error) { await onRetry() }
-                        .padding(.top, Spacing.xl)
                 } else {
-                    skeleton
+                    StudioHomeSkeleton(animated: animated)
                 }
             }
             .padding(.horizontal, Spacing.gutter)
-            .padding(.top, Spacing.l)
             .padding(.bottom, Spacing.l)
+            .yardScrollEdgeProbe()
         }
-        .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: range)
         .animation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion), value: dismissedCard)
     }
 
-    // MARK: Hero
+    // MARK: Card
 
     private var hero: some View {
         StudioHomeHero {
-            StudioHomeGreeting(
+            StudioHomeTopRow(
                 initials: initials,
                 logoURL: logoURL,
-                isBrand: true,
-                line: studioHomeGreeting(hour: hour),
-                name: brandName,
+                brandName: brandName,
                 avatarLabel: "\(brandName), open Me",
                 onAvatar: { onAction(.avatar) }
             ) {
@@ -304,29 +266,13 @@ struct StudioHomeContent: View {
                     onAction(.inbox)
                 }
             }
-
-            let amount = dashboard.map { Formatters.price(minor: window($0).netMinor, currency: $0.brand.currency) }
-            StudioHomeHeroFigure(
-                label: "Your sales",
-                amount: amount,
-                spokenLabel: "Net sales, \(range.title.lowercased())",
-                delta: dashboard.map { studioHeroDelta($0, range: range) },
-                amountsHidden: $amountsHidden
-            ) {
-                StudioHomeRangePicker(selection: $range, options: StudioSalesRange.allCases) { $0.title }
-            }
-            .padding(.top, 28)
-
-            quickActions
-                .padding(.top, Spacing.xl)
-        }
-    }
-
-    private func window(_ d: StudioDashboard) -> StudioSalesWindow {
-        switch range {
-        case .today: return d.sales.today
-        case .week: return d.sales.week
-        case .month: return d.sales.month
+        } figure: {
+            StudioHomeFigure(
+                label: "30-day sales",
+                amount: dashboard.map { StudioHomeAmount.money(minor: $0.sales.month.netMinor, currency: $0.brand.currency) },
+                amountsHidden: $amountsHidden,
+                animated: animated && error == nil
+            )
         }
     }
 
@@ -353,15 +299,18 @@ struct StudioHomeContent: View {
         }
     }
 
-    /// Round buttons in equal columns, inside the violet.
+    // MARK: Quick actions
+
+    /// Share shop, Add product in the middle, Payouts. One that isn't available drops out.
     private var quickActions: some View {
-        HStack(alignment: .top, spacing: 0) {
+        StudioHomeQuickActions(count: 1 + (shareURL == nil ? 0 : 1) + (showsPayouts ? 1 : 0)) {
+            if let shareURL {
+                ShareLink(item: shareURL) { StudioHomeQuickAction(title: "Share shop", icon: .export) }
+                    .buttonStyle(PressableButtonStyle(scale: 0.95))
+                    .simultaneousGesture(TapGesture().onEnded { Haptics.impact(.light) })
+            }
             Button { Haptics.impact(.light); onAction(.add) } label: {
                 StudioHomeQuickAction(title: "Add product", icon: .plusBold, primary: true)
-            }
-            .buttonStyle(PressableButtonStyle(scale: 0.95))
-            Button { Haptics.impact(.light); onAction(.orders) } label: {
-                StudioHomeQuickAction(title: "Orders", icon: .package)
             }
             .buttonStyle(PressableButtonStyle(scale: 0.95))
             if showsPayouts {
@@ -370,41 +319,29 @@ struct StudioHomeContent: View {
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.95))
             }
-            if let shareURL {
-                ShareLink(item: shareURL) { StudioHomeQuickAction(title: "Share shop", icon: .export) }
-                    .buttonStyle(PressableButtonStyle(scale: 0.95))
-                    .simultaneousGesture(TapGesture().onEnded { Haptics.impact(.light) })
-            }
         }
     }
 
     // MARK: Tiles
 
-    /// The contrast tile (white in dark, black in light): orders in the picked window.
     private func ordersTile(_ d: StudioDashboard) -> some View {
-        let w = window(d)
+        let refunded = d.sales.month.refundedMinor
         return Button { Haptics.selection(); onAction(.orders) } label: {
-            StudioHomeContrastTile(
-                title: "Orders",
-                icon: .packageFill,
-                value: Formatters.count(w.orders),
-                caption: range.caption,
-                extra: w.refundedMinor > 0 ? "\(Formatters.price(minor: w.refundedMinor, currency: d.brand.currency)) refunded" : nil,
-                amountsHidden: amountsHidden
+            StudioHomeOrdersTile(
+                count: d.sales.month.orders,
+                spokenDetail: refunded > 0
+                    ? HiddenAmounts.spoken("\(Formatters.price(minor: refunded, currency: d.brand.currency)) refunded", hidden: amountsHidden)
+                    : nil
             )
         }
         .buttonStyle(PressableButtonStyle())
-        .accessibilityElement(children: .combine)
     }
 
-    /// "Weekly activity": seven thin rounded bars on faint tracks, today in violet.
-    private func weeklyTile(_ d: StudioDashboard) -> some View {
-        let orders = d.sales.week.orders
-        return StudioHomeActivityTile(
-            title: "Weekly activity",
-            caption: orders == 0 ? "No sales yet this week" : "\(orders) \(orders == 1 ? "order" : "orders") this week",
+    private func weekTile(_ d: StudioDashboard) -> some View {
+        StudioHomeWeekTile(
             values: d.series.points.suffix(7).map { max(0, $0.netMinor) },
-            accessibilityText: "Net sales each day of the last 7 days, today last",
+            orders: d.sales.week.orders,
+            spokenBars: "Net sales each day of the last 7 days, today last",
             animated: animated && !reduceMotion
         )
     }
@@ -442,24 +379,24 @@ struct StudioHomeContent: View {
         return items
     }
 
-    @ViewBuilder
     private func todoRows(_ d: StudioDashboard) -> some View {
         let items = todos(d)
-        if items.isEmpty {
-            StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon(.checkCircle))
-        } else {
-            ForEach(items) { item in
-                Button { Haptics.selection(); onAction(item.action) } label: {
-                    StudioHomeRow(title: item.title, detail: item.detail, leading: .icon(item.icon), value: Formatters.count(item.count), chevron: true)
+        return StudioHomeSection(title: "To do") {
+            if items.isEmpty {
+                StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon(.checkCircle))
+            } else {
+                ForEach(items) { item in
+                    Button { Haptics.selection(); onAction(item.action) } label: {
+                        StudioHomeRow(title: item.title, detail: item.detail, leading: .icon(item.icon), value: Formatters.count(item.count))
+                    }
+                    .buttonStyle(PressableButtonStyle())
                 }
-                .buttonStyle(PressableButtonStyle())
             }
         }
     }
 
     private func yourShop(_ d: StudioDashboard) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s) {
-            StudioHomeSectionTitle(title: "Your shop")
+        StudioHomeSection(title: "Your shop") {
             StudioHomeRow(
                 title: "Shop views",
                 detail: "\(Formatters.count(d.storeViews.today)) today · \(Formatters.count(d.storeViews.month)) in 30 days",
@@ -473,132 +410,11 @@ struct StudioHomeContent: View {
                 ForEach(d.topProducts) { p in
                     Button { Haptics.selection(); onAction(.product(p.productId)) } label: {
                         StudioHomeRow(title: p.title, detail: "\(p.units) sold", leading: .image(p.imageSrc),
-                                      value: Formatters.price(minor: p.revenueMinor, currency: p.currency), hidesValue: amountsHidden, chevron: true)
+                                      value: Formatters.price(minor: p.revenueMinor, currency: p.currency), hidesValue: amountsHidden)
                     }
                     .buttonStyle(PressableButtonStyle())
                 }
             }
-        }
-    }
-
-    // MARK: Loading
-
-    private var skeleton: some View {
-        StudioHomeSkeleton(animated: animated)
-    }
-}
-
-/// A full-width tile row: violet-tinted icon disc (or a product photo), title + detail, value, chevron.
-/// `tint` colours the icon and title (Sign out in red); `busy` swaps the chevron for a spinner;
-/// `hidesValue` blurs a `value` that is money while amounts are hidden.
-struct StudioHomeRow: View {
-    enum Leading { case icon(YardIcon), image(String?) }
-    let title: String
-    let detail: String?
-    var leading: Leading
-    var value: String? = nil
-    var valueCaption: String? = nil
-    var hidesValue: Bool = false
-    var chevron: Bool = false
-    var tint: Color? = nil
-    var busy: Bool = false
-
-    var body: some View {
-        HStack(spacing: Spacing.m) {
-            switch leading {
-            case .icon(let icon):
-                YardIconView(icon, size: 20)
-                    .foregroundStyle(tint ?? Color.yard.studioAccentInk)
-                    .frame(width: 40, height: 40)
-                    .background(tint?.opacity(0.14) ?? Color.yard.studioAccentTint, in: Circle())
-            case .image(let path):
-                RemoteImage(path: path, contentMode: .fill, maxPixelSize: 150)
-                    .frame(width: 40, height: 40)
-                    .background(Color.yard.studioTile2)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tint ?? Color.yard.ink)
-                    .lineLimit(2)
-                if let detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(Color.yard.ink2)
-                        .lineLimit(2)
-                }
-            }
-            Spacer(minLength: 0)
-            if let value {
-                VStack(alignment: .trailing, spacing: 1) {
-                    HideableAmount(amount: value, hidden: hidesValue)
-                        .font(.body.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.yard.ink)
-                        .lineLimit(1)
-                    if let valueCaption {
-                        Text(valueCaption)
-                            .font(.caption)
-                            .foregroundStyle(Color.yard.ink2)
-                    }
-                }
-            }
-            if busy {
-                ProgressView()
-                    .tint(tint ?? Color.yard.ink3)
-            } else if chevron {
-                YardIconView(.caretRightBold, size: 14)
-                    .foregroundStyle(Color.yard.ink3)
-            }
-        }
-        .padding(.horizontal, Spacing.l)
-        .padding(.vertical, Spacing.m)
-        .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-        .background(Color.yard.studioTile, in: RoundedRectangle(cornerRadius: StudioHomeRadius.tile, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: StudioHomeRadius.tile, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// Seven 8pt bars on faint full-height tracks; today (last) is violet. Grows in unless `animated` is false.
-struct StudioWeekBars: View {
-    let values: [Int]
-    var animated: Bool
-    @State private var grown: Bool
-
-    init(values: [Int], animated: Bool = true) {
-        self.values = values
-        self.animated = animated
-        _grown = State(initialValue: !animated)
-    }
-
-    var body: some View {
-        let slots = 7
-        let padded = Array(repeating: Int?.none, count: max(0, slots - values.count)) + values.suffix(slots).map { Optional($0) }
-        let maxValue = max(1, values.max() ?? 1)
-        GeometryReader { geo in
-            let w: CGFloat = 8
-            let gap = (geo.size.width - w * CGFloat(slots)) / CGFloat(slots - 1)
-            ZStack(alignment: .bottomLeading) {
-                ForEach(0..<slots, id: \.self) { i in
-                    let isToday = i == slots - 1
-                    let v = padded[i] ?? 0
-                    let h = v > 0 ? w + (geo.size.height - w) * CGFloat(v) / CGFloat(maxValue) * (grown ? 1 : 0) : 0
-                    ZStack(alignment: .bottom) {
-                        Capsule().fill(isToday ? Color.yard.studioAccent.opacity(0.22) : Color.yard.ink.opacity(0.07))
-                        if v > 0 {
-                            Capsule().fill(isToday ? Color.yard.studioAccent : Color.yard.ink).frame(height: max(w, h))
-                        }
-                    }
-                    .frame(width: w, height: geo.size.height)
-                    .offset(x: CGFloat(i) * (w + gap))
-                }
-            }
-        }
-        .onAppear {
-            guard !grown else { return }
-            withAnimation(.spring(response: 0.7, dampingFraction: 0.85)) { grown = true }
         }
     }
 }

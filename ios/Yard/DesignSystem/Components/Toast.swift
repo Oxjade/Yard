@@ -126,7 +126,7 @@ struct ToastView: View {
                 .font(.yardCallout.weight(.semibold))
                 .foregroundStyle(Color.yard.ink)
                 .multilineTextAlignment(.leading)
-                .lineLimit(3)
+                .lineLimit(5)
         }
         .padding(.horizontal, Spacing.l)
         .padding(.vertical, Spacing.m)

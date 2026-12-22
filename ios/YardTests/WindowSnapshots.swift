@@ -31,36 +31,40 @@ struct SnapshotPixels {
         let i = (min(max(y, 0), height - 1) * width + min(max(x, 0), width - 1)) * 4
         return (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
     }
+
+    /// The Studio violet (#9452FF), give or take `tolerance` per channel.
+    func isViolet(_ x: Int, _ y: Int, tolerance: Int = 12) -> Bool {
+        let c = rgb(x, y)
+        return abs(c.r - 0x94) <= tolerance && abs(c.g - 0x52) <= tolerance && abs(c.b - 0xFF) <= tolerance
+    }
 }
 
-/// Draws a full screen in a real window of a 393x852 phone (a scroll view and a safe area don't draw
-/// in ImageRenderer), at the default text size.
+/// Draws a full screen in a real window (a scroll view and a safe area don't draw in ImageRenderer),
+/// a 393x852 phone unless `size` says otherwise, at the default text size.
 @MainActor
 enum WindowSnapshot {
-    /// Where the hero's violet must end, from the top of a 393x852 screen with a 59 pt status bar.
-    static let homeLevel: ClosedRange<CGFloat> = 396...412
-    static let size = CGSize(width: 393, height: 852)
-    static let statusBar: CGFloat = 59
+    /// Where the violet card must end, from the top of a 393x852 screen.
+    nonisolated static let homeLevel: ClosedRange<CGFloat> = 396...412
+    nonisolated static let size = CGSize(width: 393, height: 852)
+    nonisolated static let statusBar: CGFloat = 59
 
     struct Frame {
         let image: UIImage
+        /// The screen it was drawn on, in points.
+        let size: CGSize
         /// The top safe area it was drawn with (59 pt, or more on a simulator whose status bar is taller).
         let safeTop: CGFloat
 
-        /// The last row of the hero's violet (#9452FF) at the middle of the screen, in points from the
-        /// top, as on a phone with a 59 pt status bar.
+        /// The last row of the card's violet at the middle of the screen, in points from the top.
         @MainActor
         func violetLevel() throws -> CGFloat {
             let pixels = try XCTUnwrap(SnapshotPixels(image))
-            let scale = CGFloat(pixels.width) / WindowSnapshot.size.width
-            let x = Int(196 * scale)
-            var last: Int?
-            for y in 0..<min(pixels.height, Int(600 * scale)) {
-                let c = pixels.rgb(x, y)
-                if abs(c.r - 0x94) <= 12, abs(c.g - 0x52) <= 12, abs(c.b - 0xFF) <= 12 { last = y }
-            }
+            let scale = CGFloat(pixels.width) / size.width
+            let x = Int(size.width / 2 * scale)
+            // Above the tiles: today's bar is the same violet.
+            let last = (0..<Int(size.height * 0.6 * scale)).last { pixels.isViolet(x, $0) }
             let row = try XCTUnwrap(last, "no violet at the middle of the screen")
-            return CGFloat(row + 1) / scale - safeTop + WindowSnapshot.statusBar
+            return CGFloat(row + 1) / scale
         }
 
         func write(_ name: String, to dir: URL) throws {
@@ -70,23 +74,25 @@ enum WindowSnapshot {
         }
     }
 
-    /// A Home's content in the scroll view Studio and Admin give it.
+    /// A Home's content in the scroll view Studio and Admin give it, over the fade its shell draws.
     static func homeScreen<Content: View>(_ content: Content) -> some View {
         NavigationStack {
-            GeometryReader { geo in
-                ScrollView {
-                    content
-                        .frame(minHeight: geo.size.height, alignment: .top)
-                        .background { Color.yard.studioCanvas }
-                }
-                .scrollIndicators(.hidden)
-                .studioHomeScrollBackdrop()
-                .toolbar(.hidden, for: .navigationBar)
-            }
+            StudioHomeScroll { content }
+                .safeAreaPadding(.bottom, Spacing.tabPillClearance)
+        }
+        .overlay { YardTabBarFade() }
+    }
+
+    static func image(of window: UIWindow) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
     }
 
-    static func frame<V: View>(_ view: V, scheme: ColorScheme) throws -> Frame {
+    static func frame<V: View>(_ view: V, scheme: ColorScheme, size: CGSize = WindowSnapshot.size, statusBar: CGFloat = WindowSnapshot.statusBar) throws -> Frame {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             throw XCTSkip("No window scene in the test host")
         }
@@ -112,12 +118,6 @@ enum WindowSnapshot {
         )
         window.layoutIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        return Frame(image: image, safeTop: host.view.safeAreaInsets.top)
+        return Frame(image: image(of: window), size: size, safeTop: host.view.safeAreaInsets.top)
     }
 }
