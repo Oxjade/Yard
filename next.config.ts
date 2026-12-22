@@ -3,15 +3,15 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { HTML_LIMITED_BOTS } from "./src/lib/seo/bots";
 import { PRIVATE_PAGE_PREFIXES } from "./src/lib/seo/meta";
 
+/** Public pages that no longer exist, and where each one's visitors (and its search listing) go. */
+const RETIRED_PAGES: readonly (readonly [from: string, to: string])[] = [["/alternatives", "/sell"]]
+
 /**
  * A production build never carries the demo switches (hosting plan C.5): they are runtime-only
  * (`npm run start:demo` sets them when it starts the server, not when it builds), so a build that
  * reaches a server can't have demo sign-in or demo data baked into a prerendered page.
  */
-/** Public pages that no longer exist, and where each one's visitors (and its search listing) go. */
-const RETIRED_PAGES: readonly (readonly [from: string, to: string])[] = [["/alternatives", "/sell"]]
-
-const DEMO_FLAGS =["YARD_SEED_DEMO", "YARD_DEMO_AUTH", "YARD_DEMO_ADMIN"] as const;
+const DEMO_FLAGS = ["YARD_SEED_DEMO", "YARD_DEMO_AUTH", "YARD_DEMO_ADMIN"] as const;
 
 function assertNoDemoFlags() {
   const on = DEMO_FLAGS.filter((k) => (process.env[k] ?? "").trim() !== "" && process.env[k]!.trim() !== "0");
