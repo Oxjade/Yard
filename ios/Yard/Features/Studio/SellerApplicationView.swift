@@ -270,7 +270,7 @@ struct SellerApplicationView: View {
                 // in (a tap jumps to the first one); no success before the server's answer.
                 SlideToConfirm(
                     model.form.isComplete ? "Slide to apply" : "Add the missing details to apply",
-                    systemImage: "paperplane.fill",
+                    icon: .paperPlaneTilt,
                     isLoading: model.submitting,
                     isEnabled: model.form.isComplete,
                     celebratesOnComplete: false,

@@ -228,18 +228,20 @@ struct UseMyLocationRow: View {
     var isEnabled: Bool = true
     let onStart: () -> Void
 
+    @Environment(\.yardIconSet) private var iconSet
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            YardButton("Use my current location", systemImage: "location", style: .secondary, size: .small, isLoading: state.isBusy, fullWidth: false, action: onStart)
+            startButton
                 .disabled(!isEnabled)
             if let line {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                     switch line.tone {
                     case .warn:
-                        Image(systemName: "exclamationmark.circle")
+                        mark(.warningCircle, symbol: "exclamationmark.circle")
                             .foregroundStyle(Color.yard.danger)
                     case .ok:
-                        Image(systemName: "checkmark.circle")
+                        mark(.checkCircle, symbol: "checkmark.circle")
                             .foregroundStyle(Color.yard.violet)
                     case .muted:
                         EmptyView()
@@ -255,6 +257,23 @@ struct UseMyLocationRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(Motion.snappy, value: state)
+    }
+
+    private var startButton: YardButton {
+        let title = "Use my current location"
+        if iconSet == .yard {
+            return YardButton(title, icon: .navigationArrowFill, style: .secondary, size: .small, isLoading: state.isBusy, fullWidth: false, action: onStart)
+        }
+        return YardButton(title, systemImage: "location", style: .secondary, size: .small, isLoading: state.isBusy, fullWidth: false, action: onStart)
+    }
+
+    @ViewBuilder
+    private func mark(_ icon: YardIcon, symbol: String) -> some View {
+        if iconSet == .yard {
+            YardIconView(icon, size: 16, scalesWithText: true)
+        } else {
+            Image(systemName: symbol)
+        }
     }
 
     private enum Tone { case muted, warn, ok }

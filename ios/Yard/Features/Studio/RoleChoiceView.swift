@@ -24,6 +24,7 @@ struct RoleChoiceView: View {
                 }
         }
         .tint(Color.yard.ink)
+        .environment(\.yardIconSet, .yard)
     }
 
     private var content: some View {

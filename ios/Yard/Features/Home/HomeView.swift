@@ -126,6 +126,7 @@ struct HomeView: View {
             NavigationStack {
                 SellerApplicationView(onClose: { offerDestination = nil })
             }
+            .environment(\.yardIconSet, .yard)
         case .web(let url):
             YouSafariView(url: url)
                 .ignoresSafeArea()

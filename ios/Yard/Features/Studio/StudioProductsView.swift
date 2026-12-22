@@ -528,7 +528,7 @@ struct StudioProductDetailView: View {
                             .font(.yardCallout)
                             .foregroundStyle(Color.yard.ink2)
                     } else {
-                        SlideToConfirm("Slide to publish", systemImage: "sparkles", isLoading: model.publishing) {
+                        SlideToConfirm("Slide to publish", icon: .sparkle, isLoading: model.publishing) {
                             Task { @MainActor in
                                 if await model.setStatus("publish", studio: studio) {
                                     toast.show("Live on Yard", style: .success)
@@ -755,7 +755,7 @@ struct StudioWebsitePiecesView: View {
             case .success(let result):
                 if !result.accepted.isEmpty {
                     Haptics.success()
-                    toast.show(StudioBatchCopy.result("Added", result), style: .success, systemImage: "checkmark")
+                    toast.show(StudioBatchCopy.result("Added", result), style: .success, icon: .checkBold)
                 } else {
                     Haptics.warning()
                     toast.show(StudioBatchCopy.result("Added", result), style: .info)

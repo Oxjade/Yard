@@ -207,7 +207,7 @@ struct StudioSuggestionsView: View {
                 .font(.yardCallout.weight(.semibold))
                 .foregroundStyle(Color.yard.violet)
             } else {
-                SlideToConfirm(StudioBatchCopy.acceptAll(n), systemImage: "checkmark", isLoading: model.busy == .accept, isEnabled: model.busy == nil) {
+                SlideToConfirm(StudioBatchCopy.acceptAll(n), icon: .checkBold, isLoading: model.busy == .accept, isEnabled: model.busy == nil) {
                     accept(nil)
                 }
                 .overlay(
@@ -346,7 +346,7 @@ struct StudioSuggestionsView: View {
     private func report(_ verb: String, _ result: StudioBatchResult) {
         if !result.accepted.isEmpty {
             Haptics.success()
-            toast.show(StudioBatchCopy.result(verb, result), style: .success, systemImage: "checkmark")
+            toast.show(StudioBatchCopy.result(verb, result), style: .success, icon: .checkBold)
         } else {
             Haptics.warning()
             toast.show(StudioBatchCopy.result(verb, result), style: .info)

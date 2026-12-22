@@ -907,9 +907,19 @@ struct CheckoutFieldMessage: View {
     let error: String?
     let hint: String?
 
+    @Environment(\.yardIconSet) private var iconSet
+
     var body: some View {
         if let error {
-            Label(error, systemImage: "exclamationmark.circle")
+            Label {
+                Text(error)
+            } icon: {
+                if iconSet == .yard {
+                    YardIconView(.warningCircle, size: 16, scalesWithText: true)
+                } else {
+                    Image(systemName: "exclamationmark.circle")
+                }
+            }
                 .font(.yardCaption)
                 .foregroundStyle(Color.yard.danger)
                 .fixedSize(horizontal: false, vertical: true)

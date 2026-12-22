@@ -49,8 +49,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   couldn't open". If Apple gives no such text it shows as closed. Refusals keep `AdminHandoff.messages`.
 - **Icons**: Studio and Admin draw `YardIcon` (Phosphor, `scripts/app-icons`): regular at 20 to 22pt, bold only
   for small glyphs, fill only for the selected tab and status marks. Shared components draw their own marks
-  (error state, sheet close, toast, slider, verified tick, bank and photo placeholders) from the set in
-  `\.yardIconSet`, which the Studio and Admin roots set to `.yard`; the shopper app keeps SF Symbols.
+  (error state, sheet close, toast, slider, verified tick, field error, "Use my current location", bank and
+  photo placeholders) from the set in `\.yardIconSet`, which the Studio and Admin roots, the shop application
+  and the "What brings you to Yard?" screen set to `.yard`; the shopper app keeps SF Symbols.
 - **Money actions** (cancel/refund): a 403 `fields.reauth` shows an inline re-confirm: password
   (`POST /api/auth/reauth?as=brand`) or the provider via `ASWebAuthenticationSession` on
   `app-start?client=ios&actor=brand` + `app-exchange`, then `POST /api/auth/brand/switch` back to the

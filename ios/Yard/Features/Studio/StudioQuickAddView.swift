@@ -419,7 +419,7 @@ struct StudioQuickAddView: View {
         VStack(spacing: Spacing.s) {
             if model.step == .review {
                 if canPublish {
-                    SlideToConfirm("Slide to publish", systemImage: "sparkles", isLoading: model.publishing) {
+                    SlideToConfirm("Slide to publish", icon: .sparkle, isLoading: model.publishing) {
                         Task { @MainActor in
                             if !(await model.create(studio: studio, publish: true)) { Haptics.error() }
                         }

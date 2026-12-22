@@ -222,7 +222,7 @@ struct StudioHomeHeroFigure<Accessory: View>: View {
             .padding(.top, Spacing.s)
             if amount == nil {
                 StudioHomeDeltaPill(text: "000,000 past week")
-                    .hidden()
+                    .opacity(0)
                     .accessibilityHidden(true)
                     .overlay { Capsule().fill(Color.yard.onStudioAccent.opacity(0.14)) }
                     .padding(.top, 10)
