@@ -275,15 +275,14 @@ class StudioDashboardParsingTest {
         assertEquals("NGN", d.brand.currency)
         assertEquals(7, d.series.points.size)
         assertEquals("2026-11-21", d.series.points.last().date)
-        assertEquals(1_100_000L, d.window(StudioRange.Week).netMinor)
-        assertEquals(300_000L, d.window(StudioRange.Today).grossMinor)
-        assertEquals(9, d.window(StudioRange.Month).orders)
+        assertEquals(1_100_000L, d.sales.week.netMinor)
+        assertEquals(300_000L, d.sales.today.grossMinor)
+        assertEquals(9, d.sales.month.orders)
         assertEquals(3, d.toShip.total)
         assertNull(d.unreadMessages)
         assertEquals(5, d.websitePieces)
         assertNull(d.topProducts[1].image)
-        assertEquals(310, d.views(StudioRange.Month))
-        assertEquals(30, StudioRange.Month.days)
+        assertEquals(310, d.storeViews.month)
     }
 
     @Test fun decodesOrderDetailWithFreeFormAddress() {

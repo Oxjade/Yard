@@ -30,15 +30,16 @@ object WebPages {
      * compared with the sign-in page it comes from (Chrome's same-host rule).
      * androidx.browser 1.9's `setEphemeralBrowsingEnabled` needs compileSdk 36, so this sends the same
      * extra and makes the same support check (`CustomTabsClient.isEphemeralBrowsingSupported`) itself.
+     * False when no browser could open the page.
      */
-    fun openEphemeral(context: Context, url: String, darkTheme: Boolean = true) {
+    fun openEphemeral(context: Context, url: String, darkTheme: Boolean = true): Boolean {
         val intent = builder(darkTheme).build()
         val browser = runCatching { CustomTabsClient.getPackageName(context, null) }.getOrNull()
         if (browser != null && supportsEphemeral(context, browser)) {
             intent.intent.setPackage(browser)
             intent.intent.putExtra(EXTRA_ENABLE_EPHEMERAL_BROWSING, true)
         }
-        launch(context, Uri.parse(url), intent)
+        return launch(context, Uri.parse(url), intent)
     }
 
     /** `androidx.browser.customtabs.CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING` (browser 1.9). */
@@ -63,11 +64,12 @@ object WebPages {
             .setShowTitle(true)
     }
 
-    private fun launch(context: Context, uri: Uri, intent: CustomTabsIntent) {
+    /** False when nothing on the phone opens a web page. */
+    private fun launch(context: Context, uri: Uri, intent: CustomTabsIntent): Boolean =
         try {
             intent.launchUrl(context, uri)
+            true
         } catch (_: ActivityNotFoundException) {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         }
-    }
 }

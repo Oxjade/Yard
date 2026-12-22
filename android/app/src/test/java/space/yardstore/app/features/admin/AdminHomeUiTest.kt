@@ -5,7 +5,6 @@ import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.LaunchedEffect
@@ -30,9 +29,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import space.yardstore.app.designsystem.YardTheme
-import space.yardstore.app.features.studio.HomeHeroCard
-import space.yardstore.app.features.studio.HomeRangePicker
-import space.yardstore.app.features.studio.StudioRange
+import space.yardstore.app.designsystem.YardIcons
+import space.yardstore.app.features.studio.HomeActionCard
+import space.yardstore.app.features.studio.HomeStatusBarIcons
 
 /** Admin Home's touch targets (Compose's 48dp expansion) and the status-bar icon rule across a theme change. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,42 +39,22 @@ import space.yardstore.app.features.studio.StudioRange
 class AdminHomeUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun rangeSegmentsAnswerAcrossA48dpTarget() {
-        var picked by mutableStateOf(StudioRange.Month)
-        compose.setContent {
-            YardTheme(darkTheme = true) {
-                Box(Modifier.padding(100.dp)) { HomeRangePicker(StudioRange.entries.toList(), picked, { it.title }) { picked = it } }
-            }
-        }
-        // A segment is drawn 30dp tall; 23dp above and below its centre still picks it (a 48dp target).
-        compose.onNode(hasContentDescription("Week") and hasClickAction()).performTouchInput { click(Offset(center.x, center.y - 23.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals(StudioRange.Week, picked)
-        compose.onNode(hasContentDescription("Today") and hasClickAction()).performTouchInput { click(Offset(center.x, center.y + 23.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals(StudioRange.Today, picked)
-        // Well outside the target: nothing.
-        compose.onNode(hasContentDescription("Month") and hasClickAction()).performTouchInput { click(Offset(center.x, center.y - 40.dp.toPx())) }
-        compose.waitForIdle()
-        assertEquals(StudioRange.Today, picked)
-    }
-
     @Test fun cardCloseAnswersA48dpTarget() {
         var closed = 0
         var opened = 0
         compose.setContent {
             YardTheme(darkTheme = false) {
                 Column(Modifier.padding(16.dp)) {
-                    HomeHeroCard("4 payouts waiting for approval", "Check each one on Payouts before you approve it.", "Open payouts", slide = false, onOpen = { opened++ }, onClose = { closed++ })
+                    HomeActionCard("4 payouts waiting for approval", "Check each one on Payouts before you approve it.", "Open payouts", YardIcons.Wallet, onOpen = { opened++ }, onClose = { closed++ })
                 }
             }
         }
         val close = compose.onNode(hasContentDescription("Close") and hasClickAction())
-        // The X is drawn 26dp; 10dp beyond its right edge and 10dp above it still close the card.
-        close.performTouchInput { click(Offset(width + 10.dp.toPx(), center.y)) }
+        // The X is drawn 28dp; 23dp right of its centre and 23dp above it still close the card.
+        close.performTouchInput { click(Offset(center.x + 23.dp.toPx(), center.y)) }
         compose.waitForIdle()
         assertEquals(1, closed)
-        close.performTouchInput { click(Offset(center.x, -10.dp.toPx())) }
+        close.performTouchInput { click(Offset(center.x, center.y - 23.dp.toPx())) }
         compose.waitForIdle()
         assertEquals(2, closed)
         assertEquals(0, opened)
@@ -91,7 +70,7 @@ class AdminHomeUiTest {
                 val style = if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT) else SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 compose.activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            YardTheme(darkTheme = dark) { AdminStatusBarIcons(homeVisible = homeVisible, heroUnderStatusBar = heroUnder) }
+            YardTheme(darkTheme = dark) { HomeStatusBarIcons(homeVisible = homeVisible, onViolet = heroUnder) }
         }
         fun lightIcons(): Boolean {
             compose.waitForIdle()

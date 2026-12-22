@@ -43,6 +43,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.util.concurrent.CountDownLatch
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,15 +58,15 @@ import org.robolectric.annotation.GraphicsMode
  * colour is the window's real `isAppearanceLightStatusBars`, the same scrolled, and a landscape
  * window wider than the 640dp cap with a 48dp side cutout.
  *
- *   ./gradlew :app:testDebugUnitTest --tests 'space.yardstore.app.screenshots.AdminHome*' -Proborazzi.test.record=true
+ *   ./gradlew :app:testDebugUnitTest --tests 'space.yardstore.app.screenshots.*Home*' -Proborazzi.test.record=true
  *
  * PNGs land in `app/build/outputs/roborazzi/admin-home-v2/`.
  */
 @OptIn(ExperimentalRoborazziApi::class)
 object AdminHomeShots {
-    /** The YardScreens keys: owner with salesDaily (admin-home), owner on an older server, the roles, loading, error, Me. */
+    /** The YardScreens keys: the owner (admin-home), the owner with no sales, the roles, loading, error, Me. */
     val variants = listOf(
-        "admin-home", "admin-home-owner-b", "admin-home-finance", "admin-home-support",
+        "admin-home", "admin-home-orders", "admin-home-finance", "admin-home-support",
         "admin-home-nopages", "admin-home-loading", "admin-home-error", "admin-me",
     )
 
@@ -83,14 +84,32 @@ object AdminHomeShots {
         else -> null
     }
 
+    /** System insets (dp) for the window [view] is in: Robolectric has none of its own. */
+    fun injectInsets(view: View, statusBar: Int, cutoutStart: Int = 0, navigationBar: Int = 0) {
+        val d = view.resources.displayMetrics.density
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (statusBar * d).toInt(), 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (navigationBar * d).toInt()))
+            .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of((cutoutStart * d).toInt(), 0, 0, 0))
+            .build()
+        // Robolectric re-dispatches its own (empty) insets when the status-bar icon colour
+        // changes, as a device re-dispatches the real ones: keep answering with these.
+        val host = view.parent as View
+        ViewCompat.setOnApplyWindowInsetsListener(host) { _, _ -> insets }
+        ViewCompat.dispatchApplyWindowInsets(host, insets)
+    }
+
     /**
      * Renders [screen] and saves `admin-home-v2/[name].png`. [statusBar] and [cutoutStart] (dp)
      * are injected as window insets; [scrolled] scrolls Home well past its hero first.
      */
-    fun capture(compose: ComposeContentTestRule, screen: String, name: String, dark: Boolean, statusBar: Int = 0, cutoutStart: Int = 0, scrolled: Boolean = false, fontScale: Float = 1f) {
+    fun capture(compose: ComposeContentTestRule, screen: String, name: String, dark: Boolean, statusBar: Int = 0, cutoutStart: Int = 0, navigationBar: Int = 0, scrolled: Boolean = false, fontScale: Float = 1f) {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = YardScreens.brandsFor(screen)
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
+        if (screen == "studio-home-new") FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.NewShop
+        val gate = CountDownLatch(1)
+        FakeYardBackend.gate = gate
         val server = FakeYardBackend.start(context)
         FakeImages.install(context)
         var view: View? = null
@@ -106,20 +125,12 @@ object AdminHomeShots {
                     }
                 }
             }
+            compose.waitForIdle()
+            gate.countDown()
             settle(compose, 4)
             if (statusBar > 0 || cutoutStart > 0) {
                 compose.runOnIdle {
-                    val v = view!!
-                    val d = v.resources.displayMetrics.density
-                    val insets = WindowInsetsCompat.Builder()
-                        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (statusBar * d).toInt(), 0, 0))
-                        .setInsets(WindowInsetsCompat.Type.displayCutout(), Insets.of((cutoutStart * d).toInt(), 0, 0, 0))
-                        .build()
-                    // Robolectric re-dispatches its own (empty) insets when the status-bar icon colour
-                    // changes, as a device re-dispatches the real ones: keep answering with these.
-                    val host = v.parent as View
-                    ViewCompat.setOnApplyWindowInsetsListener(host) { _, _ -> insets }
-                    ViewCompat.dispatchApplyWindowInsets(host, insets)
+                    injectInsets(view!!, statusBar, cutoutStart, navigationBar)
                 }
             }
             settle(compose, 12)
@@ -137,8 +148,11 @@ object AdminHomeShots {
             }
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/admin-home-v2/$name.png")
         } finally {
+            gate.countDown()
+            FakeYardBackend.gate = null
             server.shutdown()
-            AdminFixtures.variant = AdminFixtures.Variant.OwnerDaily
+            FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.Normal
+            AdminFixtures.variant = AdminFixtures.Variant.Owner
         }
     }
 }
@@ -223,7 +237,7 @@ class AdminHomeInsetScreenshotTest(private val frame: String, private val dark: 
 }
 
 /**
- * Landscape, wider than the 640dp cap, with a 48dp side cutout: violet full width, content capped and clear of the cutout.
+ * Landscape, wider than the 640dp cap, with a 48dp side cutout: the violet card and the content capped and clear of the cutout.
  * Scrolled, the hero has left the status bar: the canvas strip fills it and the icons turn dark in the light theme.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
@@ -249,7 +263,7 @@ class AdminHomeWideScreenshotTest(private val dark: Boolean, private val scrolle
     )
 }
 
-/** Font scale 2.0: no overlap, and the amount and its chip are not clipped. */
+/** Font scale 2.0: no overlap, and the amount is not clipped. */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w390dp-h844dp-port-xhdpi")
@@ -269,5 +283,69 @@ class AdminHomeFontScaleScreenshotTest(private val screen: String, private val d
         name = "$screen-font2-w390-${if (dark) "dark" else "light"}",
         dark = dark,
         fontScale = 2f,
+    )
+}
+
+/**
+ * Both Homes as the mockups frame them (393x852 under a 59dp status bar: the violet card ends at
+ * about 404dp) and on a 320dp phone: shown, hidden, hidden below Android 12 (dots), loading, no
+ * sales yet. Saved with the rest.
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-port-xhdpi")
+class HomeFrameScreenshotTest(private val screen: String, private val narrow: Boolean, private val dark: Boolean) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-narrow-{1}-{2}")
+        fun params(): List<Array<Any>> = listOf(
+            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-loading", "studio-home-new",
+            "admin-home", "admin-home-hidden", "admin-home-orders", "admin-home-loading",
+        ).flatMap { s ->
+            listOf(false, true).flatMap { n -> listOf(arrayOf<Any>(s, n, true), arrayOf<Any>(s, n, false)) }
+        }
+    }
+
+    @get:Rule(order = 0) val size = object : org.junit.rules.ExternalResource() {
+        override fun before() {
+            if (narrow) RuntimeEnvironment.setQualifiers("w320dp-h640dp-port-xhdpi")
+        }
+    }
+
+    @get:Rule(order = 1) val compose = createComposeRule()
+
+    @Test fun renders() = AdminHomeShots.capture(
+        compose,
+        screen = screen,
+        name = "$screen-${if (narrow) "w320" else "w393"}-inset-${if (dark) "dark" else "light"}",
+        dark = dark,
+        statusBar = if (narrow) 24 else 59,
+        navigationBar = if (narrow) 0 else 24,
+    )
+}
+
+/** Both Homes in a window tall enough for everything under the fold: the two cards, To do and Your shop. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h1500dp-port-xhdpi")
+class HomeTallScreenshotTest(private val screen: String, private val fontScale: Float, private val dark: Boolean) {
+    companion object {
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-tall-{1}-{2}")
+        fun params(): List<Array<Any>> = listOf("studio-home", "studio-home-hidden", "admin-home").flatMap { s ->
+            listOf(arrayOf<Any>(s, 1f, true), arrayOf<Any>(s, 1f, false), arrayOf<Any>(s, 2f, true))
+        }
+    }
+
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun renders() = AdminHomeShots.capture(
+        compose,
+        screen = screen,
+        name = "$screen-tall${if (fontScale > 1f) "-font2" else ""}-${if (dark) "dark" else "light"}",
+        dark = dark,
+        statusBar = 59,
+        navigationBar = 24,
+        fontScale = fontScale,
     )
 }

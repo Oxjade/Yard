@@ -18,6 +18,8 @@ import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import kotlinx.serialization.encodeToString
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -208,10 +210,20 @@ object FakeYardBackend {
     }
 
     /** Starts a server and points `Config.baseUrl` (hence every `APIClient`) at it. */
+    /**
+     * Answers wait for this when set: open it once the first frame is laid out. The first test of a
+     * cold JVM takes seconds to compose, and an answer resumes on the network's own thread, which
+     * would draw a frame while the main thread is still measuring that one.
+     */
+    @Volatile var gate: CountDownLatch? = null
+
     fun start(context: Context): MockWebServer {
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = respond(request)
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                gate?.await(30, TimeUnit.SECONDS)
+                return respond(request)
+            }
         }
         server.start()
         Config.init(context)

@@ -62,30 +62,23 @@ data class YardColors(
     /** True for the dark set. */
     val isDark: Boolean,
 ) {
-    // Studio Home ("wallet" look). Derived from the brand tokens above, never new hues; same mapping
-    // on iOS (`YardPalette.studio*`). Acid appears only as small traces (active tab, unread dot,
-    // the Accept all arrow, the delta arrow).
+    // Studio Home. Derived from the brand tokens above, never new hues; same mapping on iOS
+    // (`YardPalette.studio*`). Acid appears only as small traces (active tab, unread dot).
 
-    /** The violet hero: the brand [violetFill] #9452FF (white on it 4.3:1; text there is large or semibold). */
+    /** The violet card: the brand [violetFill] #9452FF (white on it 4.3:1; text there is large or semibold). */
     val studioAccent: Color get() = violetFill
-    /** The hero's inset card: halfway from [violetFill] to brand [purple] (#803DEC; white on it 5.5:1). */
-    val studioAccentDeep: Color get() = Color(0xFF803DEC)
     /** Text/icons on the violet: [onVioletFill] (white). */
     val onStudioAccent: Color get() = onVioletFill
     /** Studio Home's canvas: [bg] (#080808 / warm #F6F5F1). */
     val studioCanvas: Color get() = bg
-    /** Tiles and rows: [surface] (#121212 / #FFFFFF). */
+    /** Cards: [surface] (#121212 / #FFFFFF). */
     val studioTile: Color get() = surface
-    /** A disc or chip on a tile: [surface2] (#1A1A1A / #EFEDE7). */
+    /** A disc on the canvas or a card: [surface2] (#1A1A1A / #EFEDE7). */
     val studioTile2: Color get() = surface2
-    /** The one contrast tile: [ink] (near-white in dark, near-black in light). Put [onStudioContrast] on it. */
+    /** The main quick action's circle: [ink] (near-white in dark, near-black in light). Put [onStudioContrast] on it. */
     val studioContrast: Color get() = ink
     /** Text on [studioContrast]: [bg]. */
     val onStudioContrast: Color get() = bg
-    /** Violet-tinted icon disc on a tile: [violetFill] at 16%. */
-    val studioAccentTint: Color get() = violetFill.copy(alpha = 0.16f)
-    /** A violet icon on [studioAccentTint]: [violet] (#A78BFA / #6D28D9). */
-    val studioAccentInk: Color get() = violet
 
     companion object {
         val Light = YardColors(

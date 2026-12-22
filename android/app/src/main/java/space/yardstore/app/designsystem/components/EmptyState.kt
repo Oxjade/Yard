@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -25,6 +23,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import space.yardstore.app.core.networking.APIError
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
@@ -43,7 +42,7 @@ fun EmptyState(
     title: String,
     modifier: Modifier = Modifier,
     message: String? = null,
-    icon: ImageVector = Icons.Outlined.AutoAwesome,
+    icon: ImageVector = LocalYardGlyphs.current.empty,
     actionTitle: String? = null,
     action: (() -> Unit)? = null,
 ) {
@@ -81,7 +80,7 @@ object EmptyState {
             title = "Couldn't load this",
             modifier = modifier,
             message = message,
-            icon = Icons.Outlined.CloudOff,
+            icon = LocalYardGlyphs.current.failed,
             actionTitle = "Try again",
             action = { scope.launch { retry() } },
         )

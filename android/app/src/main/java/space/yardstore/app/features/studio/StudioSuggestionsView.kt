@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +47,7 @@ import kotlinx.coroutines.launch
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
@@ -302,7 +299,7 @@ internal fun StudioSuggestionsScreen(model: StudioSuggestionsModel, focusAcceptA
                 "No suggestions yet",
                 Modifier.weight(1f),
                 message = "When the Yard team suggests a product or a change, it shows here and you get a notification.",
-                icon = Icons.Outlined.AutoAwesome,
+                icon = YardIcons.Sparkle,
             )
             else -> LazyColumn(
                 Modifier.weight(1f),
@@ -409,7 +406,7 @@ private fun AcceptAllCard(model: StudioSuggestionsModel, waiting: List<StudioPro
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(Color.yard.violetFill, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color.yard.onVioletFill, modifier = Modifier.size(20.dp))
+                Icon(YardIcons.Sparkle, contentDescription = null, tint = Color.yard.onVioletFill, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(title, style = YardFonts.headline, color = Color.yard.ink, modifier = Modifier.semantics { heading() })
@@ -424,7 +421,7 @@ private fun AcceptAllCard(model: StudioSuggestionsModel, waiting: List<StudioPro
         if (model.partial) {
             YardButton(
                 "Accept selected (${model.chosen.size})",
-                icon = Icons.Filled.Check,
+                icon = YardIcons.CheckBold,
                 style = YardButtonStyle.Secondary,
                 isLoading = model.busy == StudioBatchKind.Selected,
                 enabled = !busy,
@@ -495,7 +492,7 @@ internal fun StudioTick(on: Boolean, modifier: Modifier = Modifier) {
             .border(1.5.dp, if (on) Color.yard.acid else Color.yard.line, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(16.dp))
+        if (on) Icon(YardIcons.CheckBold, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -537,7 +534,7 @@ private fun SuggestionRow(p: StudioProposal, reason: String?, selecting: Boolean
                     Modifier.padding(top = 2.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Color.yard.danger, modifier = Modifier.size(14.dp).padding(top = 1.dp))
+                    Icon(YardIcons.Warning, contentDescription = null, tint = Color.yard.danger, modifier = Modifier.size(14.dp).padding(top = 1.dp))
                     Text(reason, style = YardFonts.caption, color = Color.yard.danger)
                 }
             }

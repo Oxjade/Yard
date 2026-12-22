@@ -107,7 +107,12 @@ data class BrandMember(
 
     fun can(permission: String): Boolean = permission in permissions
     /** Payouts are visible to roles owner, admin and finance only. */
-    val seesPayouts: Boolean get() = role == "owner" || role == "admin" || role == "finance"
+    val seesPayouts: Boolean get() = seesPayouts(role)
     /** Refunds: `orders.fulfil` and role owner/admin. */
     val canRefund: Boolean get() = can("orders.fulfil") && (role == "owner" || role == "admin")
+
+    companion object {
+        /** [seesPayouts] for a role known before the brand session is open (`shopper.brands`). */
+        fun seesPayouts(role: String?): Boolean = role == "owner" || role == "admin" || role == "finance"
+    }
 }

@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -31,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.yard
 
@@ -159,7 +158,7 @@ fun BankLogo(
         if (image != null) {
             Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
         } else {
-            Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(size * 0.5f))
+            Icon(YardIcons.Bank, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(size * 0.5f))
         }
     }
 }

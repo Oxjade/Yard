@@ -34,7 +34,6 @@ object AdminFixtures {
     private val dailyOrders = listOf(19, 22, 17, 25, 21, 18, 24, 20, 23, 19, 26, 22, 18, 21, 25, 20, 17, 23, 24, 19, 22, 21, 26, 24, 18, 27, 22, 29, 31, 18)
     private fun day(i: Int) = java.time.LocalDate.of(2026, 11, 3).plusDays(i.toLong()).toString()
 
-    /** An older server's overview: sales only as one 30-day total per currency (no salesDaily). */
     val overview = AdminOverview(
         brands = AdminOverview.Brands(listed = 112, pendingReview = 3, total = 140),
         orders = AdminOverview.Orders(total = 4_210, last30 = 661, paid30 = 604),
@@ -42,36 +41,24 @@ object AdminFixtures {
         daily = dailyOrders.mapIndexed { i, n -> AdminOverview.Day(day(i), orders = n) },
     )
 
-    /**
-     * Today's server: the same overview plus salesDaily, whose sum per currency equals sales30
-     * (₦7,300 an order, ₦300 less on the first day; £5,000, £4,500 and £3,000 on three days).
-     */
-    val overviewDaily = overview.copy(
-        salesDaily = dailyOrders.mapIndexed { i, n -> AdminOverview.SalesDay(day(i), "NGN", n * 730_000L - if (i == 0) 30_000L else 0L) } + listOf(
-            AdminOverview.SalesDay(day(17), "GBP", 500_000),
-            AdminOverview.SalesDay(day(26), "GBP", 450_000),
-            AdminOverview.SalesDay(day(29), "GBP", 300_000),
-        ),
-    )
-
     /** Who Admin Home's screenshots are signed in as, and what the fake backend answers for them. */
-    enum class Variant { OwnerDaily, OwnerOld, Finance, Support, NoPages, Error }
+    enum class Variant { Owner, OwnerNoSales, Finance, Support, NoPages, Error }
 
     /** The variant [respond] serves (reset after every capture). */
-    @Volatile var variant: Variant = Variant.OwnerDaily
+    @Volatile var variant: Variant = Variant.Owner
 
     /** The variant a screenshot key asks for ("admin-home-finance" → Finance). */
     fun variantFor(screen: String): Variant = when (screen.removePrefix("admin-home-").substringBefore("-inset").substringBefore("-cutout").substringBefore("-scrolled")) {
-        "owner-b" -> Variant.OwnerOld
+        "orders" -> Variant.OwnerNoSales
         "finance" -> Variant.Finance
         "support" -> Variant.Support
         "nopages" -> Variant.NoPages
         "error" -> Variant.Error
-        else -> Variant.OwnerDaily
+        else -> Variant.Owner
     }
 
     fun profileFor(v: Variant): AdminProfile = when (v) {
-        Variant.OwnerDaily, Variant.OwnerOld, Variant.Error -> profile
+        Variant.Owner, Variant.OwnerNoSales, Variant.Error -> profile
         Variant.Finance -> AdminProfile("adm_2", "Tunde Bello", "finance", emptyList())
         Variant.Support -> AdminProfile("adm_3", "Jade Mensah", "support", listOf("support.manage", "abuse.view"))
         Variant.NoPages -> AdminProfile("adm_4", "Sam Reid", "ads_ops", emptyList())
@@ -85,8 +72,8 @@ object AdminFixtures {
 
     /** The variant's answer for Home's four sources (null: the shared fixtures below). */
     private fun homeSource(path: String): MockResponse? = when (variant) {
-        Variant.OwnerDaily -> if (path == "/api/admin/overview") json(overviewDaily) else null
-        Variant.OwnerOld -> null
+        Variant.Owner -> null
+        Variant.OwnerNoSales -> if (path == "/api/admin/overview") json(overview.copy(sales30 = emptyList())) else null
         Variant.Error -> when (path) {
             "/api/admin/queues/counts", "/api/admin/overview", "/api/admin/finance/overview", "/api/admin/catalog/onboardings" ->
                 refusal(503, "Yard Admin can't be reached right now. Try again in a moment.")

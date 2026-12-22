@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.Radius
 import space.yardstore.app.designsystem.YardWindow
@@ -38,7 +39,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -246,7 +246,7 @@ fun YardSheetHeader(title: String, modifier: Modifier = Modifier, subtitle: Stri
             Text(title, style = YardFonts.title, color = Color.yard.ink)
             if (subtitle != null) Text(subtitle, style = YardFonts.caption, color = Color.yard.ink2)
         }
-        GlassIconButton(Icons.Filled.Close, "Close", size = 34.dp, onClick = onClose)
+        GlassIconButton(LocalYardGlyphs.current.close, "Close", size = 34.dp, onClick = onClose)
     }
 }
 

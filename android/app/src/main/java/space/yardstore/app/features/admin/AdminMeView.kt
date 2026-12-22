@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +32,7 @@ import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.components.LocalToastCenter
 import space.yardstore.app.designsystem.components.Toast
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.studio.StudioGroup
@@ -83,7 +81,7 @@ fun AdminMeView() {
             pages.filter { it !in tabbed }.forEach { page ->
                 StudioRow(AdminHome.toolTitle(page), page.detail(), page.icon()) { nav.push(page.route()) }
             }
-            StudioRow("Yard Admin on the web", "Every admin page, in the browser", Icons.AutoMirrored.Outlined.OpenInNew) {
+            StudioRow("Yard Admin on the web", "Every admin page, in the browser", YardIcons.ArrowSquareOut) {
                 WebPages.open(context, Config.webUrl("/admin"), darkTheme = dark)
             }
         }
@@ -92,7 +90,7 @@ fun AdminMeView() {
             StudioRow(
                 "Sign out of Admin",
                 "Studio and shopping stay signed in",
-                Icons.AutoMirrored.Filled.Logout,
+                YardIcons.SignOut,
                 tint = Color.yard.danger,
                 trailing = if (signingOut) ({ CircularProgressIndicator(color = Color.yard.danger, strokeWidth = 2.dp, modifier = Modifier.size(18.dp)) }) else null,
             ) {

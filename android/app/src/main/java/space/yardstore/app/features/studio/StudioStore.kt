@@ -174,6 +174,9 @@ class StudioStore(
     /** Has the open profile [permission]? Unknown (no switch yet) → true, the server still decides. */
     fun can(permission: String): Boolean = profile?.can(permission) ?: true
 
+    /** Whether the person's role may open Payouts (by role, not by permission; the server still decides). */
+    val seesPayouts: Boolean get() = profile?.seesPayouts ?: BrandMember.seesPayouts(activeBrand?.role)
+
     /**
      * Applies the remembered mode once per signed-in account (launch, sign-in). Signed out:
      * shopping, nothing open.

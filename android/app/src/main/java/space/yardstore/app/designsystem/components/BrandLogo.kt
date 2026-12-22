@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -48,8 +49,10 @@ fun BrandLogo(
     /** The brand's own 1–3 letter mark when the server has one; else [BrandCard.monogram]. */
     initials: String? = null,
     contentDescription: String? = name,
+    /** A circle instead of the rounded square: only on Studio Home's hero. */
+    round: Boolean = false,
 ) {
-    val shape = logoTileShape(size)
+    val shape = if (round) CircleShape else logoTileShape(size)
     val semantics = if (contentDescription != null) Modifier.clearAndSetSemantics { this.contentDescription = contentDescription } else Modifier.clearAndSetSemantics { }
     val letters = initials?.trim()?.ifEmpty { null }?.take(3) ?: BrandCard.monogram(name)
     val px = with(LocalDensity.current) { (size * 3).roundToPx() }.coerceAtMost(512)

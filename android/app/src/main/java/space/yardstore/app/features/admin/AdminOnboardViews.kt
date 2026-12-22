@@ -39,15 +39,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Storefront
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +77,7 @@ import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.components.BackAction
@@ -209,10 +201,10 @@ fun AdminOnboardView() {
             Text("Yard sets the store up, then the owner claims it with a single-use link.", style = YardFonts.callout, color = Color.yard.ink2)
             StudioGroup(null) {
                 if (AdminRules.canScanWebsite(admin.profile)) {
-                    StudioRow("From their website", "Paste a link. Yard finds the name, logo, photos and products.", Icons.Outlined.Language, titleLines = 2) { nav.push(AdminRoute.FromWebsite) }
+                    StudioRow("From their website", "Paste a link. Yard finds the name, logo, photos and products.", YardIcons.GlobeSimple, titleLines = 2) { nav.push(AdminRoute.FromWebsite) }
                 }
-                StudioRow("By hand", "Name, handle, city, logo and banner", Icons.Outlined.EditNote) { nav.push(AdminRoute.ByHand) }
-                StudioRow("Founding brands", "Send or resend claim links", Icons.Outlined.Storefront) { nav.push(AdminRoute.FoundingBrands) }
+                StudioRow("By hand", "Name, handle, city, logo and banner", YardIcons.NotePencil) { nav.push(AdminRoute.ByHand) }
+                StudioRow("Founding brands", "Send or resend claim links", YardIcons.Storefront) { nav.push(AdminRoute.FoundingBrands) }
             }
         }
     }
@@ -413,7 +405,7 @@ internal fun AdminFromWebsiteScreen(model: AdminFromWebsiteModel) {
                             YardSwitch(model.consent, { haptics.tick(); model.consent = it; model.problem = null })
                         }
                         model.problem?.let { Text(it, style = YardFonts.callout, color = Color.yard.danger) }
-                        YardButton("Scan their website", icon = Icons.Outlined.Language, isLoading = model.busy) {
+                        YardButton("Scan their website", icon = YardIcons.GlobeSimple, isLoading = model.busy) {
                             haptics.click()
                             scope.launch { if (model.start()) haptics.confirm() else haptics.reject() }
                         }
@@ -465,7 +457,7 @@ private fun WebsiteReview(model: AdminFromWebsiteModel, onCreate: () -> Unit) {
             Modifier.fillMaxWidth().background(Color.yard.danger.copy(alpha = 0.10f), YardShapes.card).padding(Spacing.l),
             horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
-            Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = Color.yard.danger)
+            Icon(YardIcons.Warning, contentDescription = null, tint = Color.yard.danger, modifier = Modifier.size(22.dp))
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Text(if (s.duplicates.size == 1) "Yard may already have this brand" else "Yard may already have this brand: check these first", style = YardFonts.headline, color = Color.yard.ink)
                 s.duplicates.forEach { d ->
@@ -526,7 +518,7 @@ private fun WebsiteReview(model: AdminFromWebsiteModel, onCreate: () -> Unit) {
         ToggleRow("Show Founding brand badge", "On its storefront, product pages and brand cards.", model.foundingBadge) { haptics.tick(); model.foundingBadge = it }
     }
     model.problem?.let { Text(it, style = YardFonts.callout, color = Color.yard.danger) }
-    YardButton("Create store", icon = Icons.Outlined.Storefront, isLoading = model.busy, onClick = onCreate)
+    YardButton("Create store", icon = YardIcons.Storefront, isLoading = model.busy, onClick = onCreate)
 }
 
 @Composable
@@ -697,7 +689,7 @@ internal fun AdminByHandScreen(model: AdminByHandModel) {
             }
             model.working?.let { Text(it, style = YardFonts.caption, color = Color.yard.ink2) }
             model.problem?.let { Text(it, style = YardFonts.callout, color = Color.yard.danger) }
-            YardButton("Create brand", icon = Icons.Outlined.Storefront, isLoading = model.working != null) {
+            YardButton("Create brand", icon = YardIcons.Storefront, isLoading = model.working != null) {
                 haptics.click()
                 scope.launch {
                     val b = model.create()
@@ -734,7 +726,7 @@ private fun PhotoSlot(label: String, image: ImageBitmap?, modifier: Modifier, on
             Image(image, contentDescription = label, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = Color.yard.ink2)
+                Icon(YardIcons.Images, contentDescription = null, tint = Color.yard.ink2, modifier = Modifier.size(22.dp))
                 Text(label, style = YardFonts.captionEmphasis, color = Color.yard.ink2)
             }
         }
@@ -783,7 +775,7 @@ internal fun AdminFoundingBrandsScreen(model: AdminFoundingModel) {
         when {
             list == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.load() }
             list == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { repeat(4) { Skeleton(Modifier.fillMaxWidth().height(80.dp)) } }
-            list.isEmpty() -> EmptyState("No founding brands yet", Modifier.weight(1f), message = "Brands Yard sets up for their owners show here with their claim link.", icon = Icons.Outlined.Storefront)
+            list.isEmpty() -> EmptyState("No founding brands yet", Modifier.weight(1f), message = "Brands Yard sets up for their owners show here with their claim link.", icon = YardIcons.Storefront)
             else -> LazyColumn(Modifier.weight(1f).navigationBarsPadding(), contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 items(list, key = { it.id }) { b ->
                     val st = AdminOnboardRules.claimState(b)
@@ -953,12 +945,12 @@ internal fun AdminClaimLinkScreen(model: AdminClaimLinkModel) {
                     AdminCard("Send it to the owner") {
                         Text(url, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            YardButton("Copy link", icon = Icons.Outlined.ContentCopy, style = YardButtonStyle.Secondary, modifier = Modifier.weight(1f)) {
+                            YardButton("Copy link", icon = YardIcons.Copy, style = YardButtonStyle.Secondary, modifier = Modifier.weight(1f)) {
                                 copyText(context, "Claim link", url, sensitive = true)
                                 haptics.success()
                                 toast.show("Link copied", Toast.Style.Success)
                             }
-                            YardButton("Share", icon = Icons.Outlined.IosShare, modifier = Modifier.weight(1f)) {
+                            YardButton("Share", icon = YardIcons.Export, modifier = Modifier.weight(1f)) {
                                 haptics.click()
                                 shareText(context, "Claim ${b.name} on Yard", AdminOnboardRules.shareText(b.name, url))
                             }
@@ -975,7 +967,7 @@ internal fun AdminClaimLinkScreen(model: AdminClaimLinkModel) {
                 AdminCard("Email it") {
                     Text("Yard emails the owner the link from Yard. Each send replaces the earlier link.", style = YardFonts.callout, color = Color.yard.ink2)
                     StudioTextField(model.email, { model.email = it.take(254); model.problem = null }, "Owner's email", keyboardType = KeyboardType.Email, capitalization = KeyboardCapitalization.None, error = model.problem)
-                    YardButton(if (url != null) "Resend link" else AdminOnboardRules.actionTitle(st.action), icon = Icons.Outlined.MailOutline, isLoading = model.busy) {
+                    YardButton(if (url != null) "Resend link" else AdminOnboardRules.actionTitle(st.action), icon = YardIcons.EnvelopeSimple, isLoading = model.busy) {
                         haptics.click()
                         scope.launch {
                             val to = model.send()

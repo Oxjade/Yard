@@ -14,6 +14,8 @@ import space.yardstore.app.core.networking.CookieNames.ADMIN_COOKIES
 import space.yardstore.app.core.networking.HTTPMethod
 import space.yardstore.app.core.networking.MultipartPart
 import space.yardstore.app.core.stores.SessionStore
+import space.yardstore.app.designsystem.components.Toast
+import space.yardstore.app.designsystem.components.ToastCenter
 import space.yardstore.app.features.auth.AuthPkce
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.UUID
@@ -89,8 +91,8 @@ data class AdminQueueSnapshot(
     val claimedNotLive: Int? = null,
 )
 
-/** Thrown by [AdminStore.call] when the admin session is gone (401): Admin asks to sign in again. */
-class AdminSignedOut : Exception("Your admin session ended. Sign in again.")
+/** Thrown by [AdminStore.call] when the admin session is gone (401): Admin has closed. */
+class AdminSignedOut : Exception(AdminHandoff.SIGNED_OUT)
 
 /** Nothing about Admin is kept on the phone: clears the "known admin" flags an earlier build saved. */
 class AdminPrefs(private val prefsProvider: () -> SharedPreferences? = { Config.preferences }) {
@@ -109,7 +111,8 @@ class AdminPrefs(private val prefsProvider: () -> SharedPreferences? = { Config.
  *
  * - [refresh] reads the `admin` profile from GET /api/session (null: no admin session).
  * - [call] runs an admin request; a 401 drops the profile and throws [AdminSignedOut].
- * - [open] shows admin mode (or the sign-in sheet first), [close] goes back to Studio / shopping.
+ * - [open] shows admin mode, or starts the website sign-in first (there is no sign-in screen in the
+ *   app); [close] goes back to Studio / shopping.
  */
 class AdminStore(
     internal val api: APIClient,
@@ -122,8 +125,16 @@ class AdminStore(
         private set
     var showing: Boolean by mutableStateOf(false)
         private set
-    /** The Admin sign-in sheet is showing. */
-    var showsSignIn: Boolean by mutableStateOf(false)
+
+    /** A short message for whoever is looking at the app: [AdminOverlay] shows it as a toast. */
+    data class Notice(val message: String, val isError: Boolean = false)
+
+    var notice: Notice? by mutableStateOf(null)
+        private set
+
+    fun noticeShown() {
+        notice = null
+    }
 
     internal fun p(path: String): String = baseOverride?.let { it.trimEnd('/') + path } ?: path
 
@@ -189,24 +200,19 @@ class AdminStore(
     /** The shopper last seen by [sessionChanged] (null: none yet, or signed out). */
     private var lastShopperId: String? = null
 
-    /** Where the website sign-in stands (the sign-in sheet shows it). */
-    sealed interface WebSignIn {
-        data object Idle : WebSignIn
-        /** The Custom Tab is open at the Control Center sign-in; waiting for the https callback (App Link). */
-        data object Waiting : WebSignIn
+    /** Where the website sign-in stands. */
+    enum class WebSignIn {
+        Idle,
+        /** The Custom Tab is open at Yard's sign-in page; waiting for the https callback (App Link). */
+        Waiting,
         /** Exchanging the code for the admin session. */
-        data object Exchanging : WebSignIn
-        data class Failed(val message: String) : WebSignIn
+        Exchanging,
     }
 
     var webSignIn: WebSignIn by mutableStateOf(WebSignIn.Idle)
         private set
 
-    /**
-     * The sheet should open the Control Center right away: only after the shopper sign-in refused a
-     * team account and the person tapped "Sign in to Yard Admin" (`open(startSignIn = true)`).
-     * `yard://admin` never sets it. Taken by the sheet.
-     */
+    /** The sign-in page should open now. Taken by [AdminOverlay], which has a context to open it with. */
     var startRequested: Boolean by mutableStateOf(false)
         private set
 
@@ -229,19 +235,18 @@ class AdminStore(
 
     /**
      * yard://admin (or "Sign in to Yard Admin" after the shopper sign-in refused a team account):
-     * straight in with a live admin session, else the sign-in sheet. The sheet has neutral words and
-     * opens nothing until its button is tapped (anyone can open `yard://admin`), unless [startSignIn]
-     * (the person already tapped "Sign in to Yard Admin").
+     * straight in with a live admin session, else Yard's own sign-in page opens at once in the
+     * private browser window (the owner's decision: no screen in between). One at a time: nothing
+     * happens while a sign-in is running.
      */
-    fun open(startSignIn: Boolean = false) {
+    fun open() {
         if (profile != null) {
             startVisit()
             showing = true
             return
         }
-        webSignIn = WebSignIn.Idle
-        startRequested = startSignIn
-        showsSignIn = true
+        if (startRequested || webSignIn != WebSignIn.Idle) return
+        startRequested = true
     }
 
     /**
@@ -256,37 +261,71 @@ class AdminStore(
         return AdminHandoff.startUrl(AuthPkce.challenge(verifier), startBase)
     }
 
-    /** The sheet closed: forget the sign-in in flight. */
-    fun cancelWebSignIn() {
+    /**
+     * Back in Yard and no callback: the page was closed, or (not [left]) it never took Yard's place
+     * on screen, which isn't worth a word. The verifier stays: a callback that still arrives (the page
+     * left open) finishes as usual.
+     */
+    fun webSignInUnfinished(left: Boolean) {
+        if (webSignIn != WebSignIn.Waiting) return
+        webSignIn = WebSignIn.Idle
+        if (left) notice = Notice(AdminHandoff.UNFINISHED)
+    }
+
+    /** Nothing on this phone could open the sign-in page. */
+    fun webSignInCouldNotOpen() {
+        cancelWebSignIn()
+        notice = Notice(AdminHandoff.NO_BROWSER, isError = true)
+    }
+
+    /** Android doesn't hand the site's links to Yard: the sign-in could never come back, so it doesn't start. */
+    fun webSignInNotLinked() {
+        cancelWebSignIn()
+        notice = Notice(AdminHandoff.notLinked(signInHost), isError = true)
+    }
+
+    /** The website the sign-in opens. */
+    val signInHost: String get() = startBase.host
+
+    /** Forgets the sign-in in flight. */
+    private fun cancelWebSignIn() {
         pendingVerifier = null
         startRequested = false
         webSignIn = WebSignIn.Idle
-        showsSignIn = false
+    }
+
+    private fun webSignInFailed(message: String) {
+        webSignIn = WebSignIn.Idle
+        notice = Notice(message, isError = true)
     }
 
     /**
      * `https://<site>/app/admin/complete…` came back: the verified App Link the Custom Tab hands to
      * the app (only this app can receive it; the retired `yard://admin/complete` never parses).
-     * Ignored when no sign-in is waiting. A link without a code (a refusal) ends the
-     * flow on screen with the app's own words, but leaves the verifier unspent: a forged refusal
+     * Ignored when no sign-in is waiting. A link without a code (a refusal) shows the app's own words
+     * and leaves the verifier unspent: a forged refusal
      * can't cancel a real sign-in still open in the tab. Only a code spends the verifier (once),
      * then is exchanged; on success Admin opens.
      */
     suspend fun completeWebSignIn(url: String) {
         val callback = AdminHandoffCallback.parse(url, startBase) ?: return
         val verifier = pendingVerifier ?: return
-        showsSignIn = true
         if (!callback.isSuccess) {
-            webSignIn = WebSignIn.Failed(callback.failureMessage)
+            webSignInFailed(callback.failureMessage)
             return
         }
         pendingVerifier = null
         webSignIn = WebSignIn.Exchanging
         try {
             val r: AdminExchangeResult = api.post(p(AdminHandoff.EXCHANGE_PATH), AdminExchangeBody(callback.code.orEmpty(), verifier))
+            // The shopper signed out meanwhile: so does Admin.
+            if (webSignIn != WebSignIn.Exchanging) {
+                signOut()
+                return
+            }
             if (r.profile == null) refresh() else profile = r.profile
             if (profile == null) {
-                webSignIn = WebSignIn.Failed(AdminHandoff.FALLBACK)
+                webSignInFailed(AdminHandoff.FALLBACK)
                 return
             }
             webSignIn = WebSignIn.Idle
@@ -294,12 +333,12 @@ class AdminStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: APIError) {
-            webSignIn = WebSignIn.Failed(
+            webSignInFailed(
                 if (e.status == 400 || e.code == "invalid_code") AdminHandoff.failureMessage("expired")
                 else e.message.ifEmpty { AdminHandoff.FALLBACK },
             )
         } catch (e: Exception) {
-            webSignIn = WebSignIn.Failed(APIError.messageFor(APIError.network(e)))
+            webSignInFailed(APIError.messageFor(APIError.network(e)))
         }
     }
 
@@ -311,7 +350,6 @@ class AdminStore(
     /** Signed in (password + code) and the server confirmed an admin account: show admin mode. */
     fun didSignIn(p: AdminProfile?) {
         profile = p
-        showsSignIn = false
         if (p != null) startVisit()
         showing = p != null
     }
@@ -328,7 +366,11 @@ class AdminStore(
         val now = session.shopper?.id
         val was = lastShopperId
         lastShopperId = now
-        if (was != null && now == null && (profile != null || api.hasCookie(ADMIN_COOKIES))) shopperSignedOut()
+        if (was != null && now == null && (profile != null || api.hasCookie(ADMIN_COOKIES))) {
+            val wasShowing = showing
+            shopperSignedOut()
+            if (wasShowing) notice = Notice(AdminHandoff.SIGNED_OUT)
+        }
     }
 
     /** The shopper signed out: sign out of Admin (server and locally) and close it. */
@@ -370,7 +412,7 @@ class AdminStore(
 
     // endregion
 
-    /** Runs an admin request. A 401 means the admin session is gone: forget it and ask to sign in. */
+    /** Runs an admin request. A 401 means the admin session is gone: forget it, close Admin and say so. */
     suspend fun <T> call(block: suspend (api: APIClient) -> T): T {
         try {
             return block(api)
@@ -378,8 +420,9 @@ class AdminStore(
             throw e
         } catch (e: APIError) {
             if (e.isUnauthorized) {
+                val wasShowing = showing
                 sessionEnded()
-                showsSignIn = true
+                if (wasShowing) notice = Notice(AdminHandoff.SIGNED_OUT)
                 throw AdminSignedOut()
             }
             throw e
@@ -400,6 +443,11 @@ internal fun adminMessage(e: Throwable): String = when (e) {
     is AdminSignedOut -> e.message.orEmpty()
     is APIError -> APIError.messageFor(e)
     else -> APIError.messageFor(APIError.network(e))
+}
+
+/** An admin action's failure as a toast; nothing when Admin just closed (its own toast already says why). */
+internal fun ToastCenter.showAdminError(e: Throwable) {
+    if (e !is AdminSignedOut) show(adminMessage(e), Toast.Style.Error)
 }
 
 // region API

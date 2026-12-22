@@ -20,9 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,6 +56,7 @@ import space.yardstore.app.core.networking.HTTPMethod
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.or
@@ -316,7 +314,7 @@ private fun StudioProgressLine(order: StudioOrderDetail) {
                             .border(2.dp, if (done) Color.yard.acid else white.copy(alpha = 0.3f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (done) androidx.compose.material3.Icon(Icons.Filled.Check, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(14.dp))
+                        if (done) androidx.compose.material3.Icon(YardIcons.CheckBold, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -407,7 +405,7 @@ private fun ShipComposer(model: StudioOrderDetailModel) {
     ComposerCard("Ship it") {
         StudioTextField(carrier, { carrier = it.take(80); problem = null }, "Carrier (e.g. your courier)", label = "Carrier", capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next)
         StudioTextField(tracking, { tracking = it.take(80); problem = null }, "Tracking number (optional)", label = "Tracking number", capitalization = KeyboardCapitalization.Characters, error = problem)
-        YardButton("Mark shipped", icon = Icons.Outlined.LocalShipping, isLoading = model.busy == "ship") {
+        YardButton("Mark shipped", icon = YardIcons.Truck, isLoading = model.busy == "ship") {
             scope.launch {
                 val p = model.ship(carrier, tracking)
                 when {

@@ -29,11 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -75,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
@@ -265,6 +261,7 @@ fun SlideToComplete(
     val reduce = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val glyphs = LocalYardGlyphs.current
     val complete by rememberUpdatedState(onComplete)
     val loadingNow by rememberUpdatedState(isLoading)
     val thumbSize = 56.dp
@@ -457,13 +454,13 @@ fun SlideToComplete(
                 if (!idleHint) {
                     // Faint chevrons pointing the way; they fade as the knob moves.
                     val fade = (1f - progress * 2.2f).coerceIn(0f, 1f)
-                    Row(horizontalArrangement = Arrangement.spacedBy((-11).dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy((-11).dp * glyphs.caretScale), verticalAlignment = Alignment.CenterVertically) {
                         listOf(0.14f, 0.26f, 0.42f).forEach { a ->
                             Icon(
-                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                glyphs.caret,
                                 contentDescription = null,
                                 tint = light.copy(alpha = a * fade),
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(22.dp * glyphs.caretScale),
                             )
                         }
                     }
@@ -523,22 +520,22 @@ fun SlideToComplete(
             val iconTint = if (enabled || dark) knobIcon else Color.yard.surface2
             when {
                 isLoading -> CircularProgressIndicator(color = knobIcon, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-                locked -> Icon(Icons.Filled.Lock, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
-                done && celebrate -> Icon(Icons.Filled.Check, contentDescription = null, tint = knobIcon, modifier = Modifier.size(24.dp))
-                idleHint -> Row(horizontalArrangement = Arrangement.spacedBy((-13).dp), verticalAlignment = Alignment.CenterVertically) {
+                locked -> Icon(glyphs.lock, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                done && celebrate -> Icon(glyphs.check, contentDescription = null, tint = knobIcon, modifier = Modifier.size(24.dp))
+                idleHint -> Row(horizontalArrangement = Arrangement.spacedBy((-13).dp * glyphs.caretScale), verticalAlignment = Alignment.CenterVertically) {
                     // "»": dark chevrons on the white knob, lighting up in turn with the hint.
                     repeat(2) { index ->
                         Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            glyphs.caret,
                             contentDescription = null,
                             tint = iconTint,
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(24.dp * glyphs.caretScale)
                                 .graphicsLayer { alpha = hintClock?.let { SlideToCompleteMath.hintChevron(index, it.value) } ?: 1f },
                         )
                     }
                 }
-                else -> Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+                else -> Icon(glyphs.forward, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
             }
         }
     }

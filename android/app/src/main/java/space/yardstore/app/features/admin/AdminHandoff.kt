@@ -37,7 +37,22 @@ object AdminHandoff {
             .build()
             .toString()
 
-    const val FALLBACK = "Admin sign-in could not be completed. Try again."
+    /** No browser on the phone could open the sign-in page. */
+    const val NO_BROWSER = "No browser could open the sign-in page. Turn one on, then try again."
+
+    // Every word here can show to someone who isn't signed in to Admin (anyone can open yard://admin),
+    // so none of it names Admin.
+
+    /** The person came back without finishing. */
+    const val UNFINISHED = "Sign-in wasn't finished."
+
+    /** The session ended while Admin was open (not the person's own sign-out). */
+    const val SIGNED_OUT = "You've been signed out."
+
+    const val FALLBACK = "Sign-in could not be completed. Try again."
+
+    /** Android doesn't hand [host]'s links to this copy of the app. */
+    fun notLinked(host: String): String = "Your phone hasn't linked Yard to $host yet. Update or reinstall the app, then try again."
 
     /**
      * The app's own words per refusal (the callback carries only `result`; any other parameter,
@@ -45,9 +60,9 @@ object AdminHandoff {
      */
     val MESSAGES: Map<String, String> = mapOf(
         "expired" to "This sign-in took too long or was already used. Try again.",
-        "not_signed_in" to "You weren't signed in to the Control Center. Try again.",
+        "not_signed_in" to "You weren't signed in. Try again.",
         "reauth_required" to "Enter a fresh authenticator code. Try again.",
-        "not_allowed" to "This account can't use Yard Admin.",
+        "not_allowed" to "This account can't sign in here.",
         "rate_limited" to "Too many sign-in attempts. Wait a few minutes, then try again.",
         "error" to FALLBACK,
     )

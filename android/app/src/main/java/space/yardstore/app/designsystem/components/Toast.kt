@@ -3,7 +3,9 @@ package space.yardstore.app.designsystem.components
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.scaleIn
 import space.yardstore.app.designsystem.GlassStyle
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
+import space.yardstore.app.designsystem.YardGlyphs
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.yardGlass
 import androidx.compose.animation.AnimatedVisibility
@@ -26,10 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,12 +76,12 @@ data class Toast(
 ) {
     enum class Style { Info, Success, Error }
 
-    val resolvedIcon: ImageVector
-        get() = icon ?: when (style) {
-            Style.Info -> Icons.Filled.Info
-            Style.Success -> Icons.Filled.CheckCircle
-            Style.Error -> Icons.Filled.Warning
-        }
+    /** [icon], else the style's own from the app's side it shows on ([glyphs]). */
+    fun resolvedIcon(glyphs: YardGlyphs): ImageVector = icon ?: when (style) {
+        Style.Info -> glyphs.toastInfo
+        Style.Success -> glyphs.toastSuccess
+        Style.Error -> glyphs.toastError
+    }
 }
 
 /**
@@ -144,7 +144,7 @@ fun ToastView(toast: Toast, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(toast.resolvedIcon, contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
+        Icon(toast.resolvedIcon(LocalYardGlyphs.current), contentDescription = null, tint = iconColor, modifier = Modifier.size(18.dp))
         Text(toast.message, style = YardFonts.callout.copy(fontWeight = FontWeight.SemiBold), color = Color.yard.ink, maxLines = 3)
     }
 }

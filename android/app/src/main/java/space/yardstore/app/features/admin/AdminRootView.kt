@@ -25,31 +25,17 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.ManageAccounts
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.SupportAgent
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.SupportAgent
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -59,30 +45,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.AppLinkStatus
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.networking.APIError
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
-import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardGlyphs
+import space.yardstore.app.designsystem.YardIcons
+import space.yardstore.app.designsystem.components.LocalToastCenter
+import space.yardstore.app.designsystem.components.Toast
+import space.yardstore.app.designsystem.components.YardButton
+import space.yardstore.app.designsystem.components.YardFloatingTabBar
+import space.yardstore.app.designsystem.components.YardSheet
+import space.yardstore.app.designsystem.components.YardSheetHeader
+import space.yardstore.app.designsystem.components.adaptiveContentWidth
 import space.yardstore.app.designsystem.glassBackdropSource
 import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberGlassBackdrop
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
-import space.yardstore.app.designsystem.components.YardButton
-import space.yardstore.app.designsystem.components.YardButtonStyle
-import space.yardstore.app.designsystem.components.YardFloatingTabBar
-import space.yardstore.app.designsystem.components.YardSheet
-import space.yardstore.app.designsystem.components.YardSheetHeader
-import space.yardstore.app.designsystem.components.adaptiveContentWidth
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.features.studio.HomeStatusBarIcons
 import space.yardstore.app.features.studio.StudioTextField
-import kotlin.coroutines.cancellation.CancellationException
 
 // region Navigation
 
@@ -115,12 +107,12 @@ enum class AdminTab(val title: String, val page: AdminPage?) {
 
     /** Outlined, and filled when selected. */
     fun icon(selected: Boolean): ImageVector = when (this) {
-        Home -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-        Payouts -> if (selected) Icons.Filled.AccountBalanceWallet else Icons.Outlined.AccountBalanceWallet
-        Review -> if (selected) Icons.Filled.FactCheck else Icons.Outlined.FactCheck
-        Support -> if (selected) Icons.Filled.SupportAgent else Icons.Outlined.SupportAgent
-        Users -> if (selected) Icons.Filled.ManageAccounts else Icons.Outlined.ManageAccounts
-        Me -> if (selected) Icons.Filled.Person else Icons.Outlined.Person
+        Home -> if (selected) YardIcons.HouseFill else YardIcons.House
+        Payouts -> if (selected) YardIcons.WalletFill else YardIcons.Wallet
+        Review -> if (selected) YardIcons.SealCheckFill else YardIcons.SealCheck
+        Support -> if (selected) YardIcons.LifebuoyFill else YardIcons.Lifebuoy
+        Users -> if (selected) YardIcons.UsersFill else YardIcons.Users
+        Me -> if (selected) YardIcons.UserFill else YardIcons.User
     }
 }
 
@@ -142,13 +134,6 @@ object AdminTabs {
         AdminTab.Support -> queues?.supportUnread
         else -> null
     } ?: 0
-
-    /**
-     * Light status-bar icons: always in the dark theme; in the light theme only while Home's violet
-     * hero is behind the status bar (dark icons once it scrolls away, on other tabs and pushed screens).
-     */
-    fun lightStatusIcons(dark: Boolean, homeVisible: Boolean, heroUnderStatusBar: Boolean): Boolean =
-        dark || (homeVisible && heroUnderStatusBar)
 }
 
 /** Admin navigation: the selected tab and one stack per tab. Plain state (no NavHost), like Studio's. */
@@ -159,8 +144,8 @@ class AdminNav {
     /** Set when the last action was a pop (screens slide the other way). */
     var popping: Boolean by mutableStateOf(false)
         private set
-    /** Home's violet hero is behind the status bar (Home sets it while it scrolls). */
-    var heroUnderStatusBar: Boolean by mutableStateOf(true)
+    /** The status bar's icons sit on Home's violet card (Home sets it while it scrolls). */
+    var heroUnderStatusBar: Boolean by mutableStateOf(false)
 
     fun stack(t: AdminTab): SnapshotStateList<AdminRoute> = stacks.getValue(t)
     /** The selected tab's stack. */
@@ -241,8 +226,8 @@ internal fun AdminPage.route(): AdminRoute = when (this) {
 
 /**
  * Admin mode, full screen: a stack per tab and the floating glass bar (Studio's), shown at each
- * tab's root. Home's violet runs under the status bar and edge to edge; every screen's content is
- * capped at 640dp and centred on wide windows, the violet and the bar are not.
+ * tab's root. Home's violet card runs under the status bar; every screen's content is capped at
+ * 640dp and centred on wide windows, the bar is not.
  */
 @Composable
 fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
@@ -252,7 +237,7 @@ fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
     // A tab the role no longer has falls back to Home.
     LaunchedEffect(tabs) { if (nav.tab !in tabs) nav.select(AdminTab.Home) }
     BackHandler { if (!nav.back()) admin.close() }
-    CompositionLocalProvider(LocalAdminNav provides nav) {
+    CompositionLocalProvider(LocalAdminNav provides nav, LocalYardGlyphs provides YardGlyphs.Studio) {
         val backdrop = rememberGlassBackdrop()
         var visited by remember { mutableStateOf(setOf(AdminTab.Home)) }
         LaunchedEffect(nav.tab) { visited = visited + nav.tab }
@@ -291,7 +276,7 @@ fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
                 )
             }
         }
-        AdminStatusBarIcons(homeVisible = nav.tab == AdminTab.Home && nav.depth == 0, heroUnderStatusBar = nav.heroUnderStatusBar)
+        HomeStatusBarIcons(homeVisible = nav.tab == AdminTab.Home && nav.depth == 0, onViolet = nav.heroUnderStatusBar)
     }
 }
 
@@ -308,7 +293,7 @@ private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
             },
         ) {
             if (tab == AdminTab.Home) {
-                // Home caps its own content: its violet runs the full width.
+                // Home caps its own content: its page scrolls and refreshes across the full width.
                 AdminHomeView()
             } else {
                 Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
@@ -351,7 +336,7 @@ private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
     }
 }
 
-/** Admin's readable column on wide windows (content only: never the violet or the bar). */
+/** Admin's readable column on wide windows (never the bar). */
 internal val AdminContentMaxWidth = 640.dp
 
 @Composable
@@ -371,79 +356,6 @@ private fun AdminRouteView(route: AdminRoute) {
         is AdminRoute.User -> AdminUserView(route.id)
     }
 }
-
-/**
- * The status-bar icons while Admin shows ([AdminTabs.lightStatusIcons]). A LaunchedEffect, so it
- * runs after MainActivity's own `LaunchedEffect(dark)` (enableEdgeToEdge) when the theme changes;
- * the theme's own icons come back when Admin closes.
- */
-@Composable
-internal fun AdminStatusBarIcons(homeVisible: Boolean, heroUnderStatusBar: Boolean) {
-    val view = LocalView.current
-    val dark = Color.yard.isDark
-    val controller = remember(view) { view.context.adminActivity()?.window?.let { WindowCompat.getInsetsController(it, view) } }
-    val light = AdminTabs.lightStatusIcons(dark, homeVisible, heroUnderStatusBar)
-    LaunchedEffect(controller, light, dark) { controller?.isAppearanceLightStatusBars = !light }
-    val darkNow by rememberUpdatedState(dark)
-    DisposableEffect(controller) { onDispose { controller?.isAppearanceLightStatusBars = !darkNow } }
-}
-
-// region Sign-in
-
-/**
- * Admin sign-in: the Control Center's own sign-in on the website (password + authenticator code),
- * opened in an ephemeral Custom Tab where the browser supports one, then back here through the
- * verified App Link `https://<site>/app/admin/complete` ([AdminStore.completeWebSignIn]). No password or code is typed in the app.
- * Neutral words, and nothing opens until "Continue on the website" is tapped (anyone can open
- * `yard://admin`); only `open(startSignIn = true)` (after "Sign in to Yard Admin") opens it straight
- * away. "Try again" starts a new sign-in.
- */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-fun AdminSignInSheet(onDismiss: () -> Unit) {
-    val admin = LocalAdminStore.current
-    val haptics = rememberYardHaptics()
-    val context = LocalContext.current
-    val isDark = Color.yard.isDark
-    val state = admin.webSignIn
-
-    fun openWebsite() {
-        WebPages.openEphemeral(context, admin.beginWebSignIn(), darkTheme = isDark)
-    }
-
-    LaunchedEffect(admin.startRequested) {
-        if (admin.startRequested) openWebsite()
-    }
-
-    YardSheet(onDismissRequest = onDismiss, skipPartiallyExpanded = true, dismissOnScrimTap = false) {
-        YardSheetHeader(
-            "Sign in",
-            subtitle = "Continue on the Yard website to sign in.",
-            onClose = onDismiss,
-        )
-        Column(Modifier.fillMaxWidth().padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            when (state) {
-                AdminStore.WebSignIn.Idle -> {
-                    YardButton("Continue on the website") { haptics.click(); openWebsite() }
-                }
-                AdminStore.WebSignIn.Waiting -> {
-                    Text("Finish signing in on the website. You'll come back here when you're done.", style = YardFonts.callout, color = Color.yard.ink2)
-                    YardButton("Try again", style = YardButtonStyle.Secondary) { haptics.click(); openWebsite() }
-                }
-                AdminStore.WebSignIn.Exchanging -> {
-                    YardButton("Signing in…", isLoading = true, enabled = false) {}
-                }
-                is AdminStore.WebSignIn.Failed -> {
-                    Text(state.message, style = YardFonts.callout, color = Color.yard.danger)
-                    YardButton("Try again") { haptics.click(); openWebsite() }
-                }
-            }
-            Box(Modifier.width(1.dp).height(Spacing.s))
-        }
-    }
-}
-
-// endregion
 
 // region Re-confirm (authenticator code)
 
@@ -496,7 +408,7 @@ fun AdminCodeSheet(request: AdminCodeRequest, onDone: (Boolean) -> Unit) {
 
 // endregion
 
-/** The admin layer over the app: admin mode when showing, and the sign-in sheet when asked for. */
+/** The admin layer over the app: admin mode when showing, and the website sign-in that comes before it. */
 @Composable
 fun AdminOverlay() {
     val admin = LocalAdminStore.current
@@ -512,8 +424,88 @@ fun AdminOverlay() {
         key(admin.visit) { AdminRootView() }
     }
     AdminSecureWindow(secure = admin.showing)
-    if (admin.showsSignIn) AdminSignInSheet(onDismiss = { admin.cancelWebSignIn() })
+    AdminWebSignIn()
 }
+
+/**
+ * Signing in to Admin: Yard's own sign-in on the website (password + authenticator code), opened in
+ * an ephemeral Custom Tab where the browser supports one, then back here through the verified App
+ * Link `https://<site>/app/admin/complete` ([AdminStore.completeWebSignIn]). No password or code is
+ * typed in the app, and there is no screen for it: the page opens at once over whatever is showing,
+ * and everything worth saying is a toast, in words that never name Admin.
+ *
+ * When Android hasn't linked Yard to the site ([AppLinkStatus]) the callback would stay in the
+ * browser, so the page doesn't open and the toast says what to do.
+ */
+@Composable
+private fun AdminWebSignIn() {
+    val admin = LocalAdminStore.current
+    val toast = LocalToastCenter.current
+    val context = LocalContext.current
+    val dark = Color.yard.isDark
+    var resumed by remember { mutableStateOf(false) }
+    var left by remember { mutableStateOf(false) }
+    var visits by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(admin.startRequested) {
+        if (!admin.startRequested) return@LaunchedEffect
+        left = false
+        if (AppLinkStatus.isLinked(context, admin.signInHost) == false) {
+            admin.webSignInNotLinked()
+        } else if (!WebPages.openEphemeral(context, admin.beginWebSignIn(), darkTheme = dark)) {
+            admin.webSignInCouldNotOpen()
+        }
+    }
+
+    // Back in Yard while still waiting: a callback arrives with the app's return, so after a short
+    // moment without one the page was closed. If Yard never left (the page opened beside it), later.
+    // Counted, not only on or off: leaving and coming back can both happen before the next frame.
+    LifecycleResumeEffect(Unit) {
+        resumed = true
+        visits++
+        onPauseOrDispose {
+            resumed = false
+            left = true
+        }
+    }
+    val waiting = admin.webSignIn == AdminStore.WebSignIn.Waiting
+    LaunchedEffect(waiting, visits) {
+        if (!waiting) return@LaunchedEffect
+        delay(if (left) SIGN_IN_RETURN_MS else SIGN_IN_OPEN_MS)
+        // Still in the browser: the next return decides.
+        if (resumed) admin.webSignInUnfinished(left)
+    }
+
+    val exchanging = admin.webSignIn == AdminStore.WebSignIn.Exchanging
+    LaunchedEffect(exchanging) {
+        if (!exchanging) return@LaunchedEffect
+        val signingIn = Toast("Signing you in…")
+        toast.show(signingIn, durationMillis = SIGNING_IN_TOAST_MS)
+        try {
+            awaitCancellation()
+        } finally {
+            if (toast.current?.id == signingIn.id) toast.dismiss()
+        }
+    }
+    val notice = admin.notice
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        toast.show(notice.message, if (notice.isError) Toast.Style.Error else Toast.Style.Info, durationMillis = if (notice.isError) ERROR_TOAST_MS else 2600)
+        admin.noticeShown()
+    }
+}
+
+/** How long after coming back to Yard a missing callback means the page was closed. */
+private const val SIGN_IN_RETURN_MS = 700L
+
+/** The same when Yard never left the screen (the page opened in another window). */
+private const val SIGN_IN_OPEN_MS = 8_000L
+
+/** Longer than an exchange takes: the toast leaves when it is done. */
+private const val SIGNING_IN_TOAST_MS = 30_000L
+
+/** A failed sign-in's words are a sentence or two: time to read them. */
+private const val ERROR_TOAST_MS = 5_000L
 
 /**
  * While Admin is open the window is FLAG_SECURE: no screenshots or screen recording, and a blank

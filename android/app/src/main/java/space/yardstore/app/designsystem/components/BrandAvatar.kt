@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -20,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.yard
 
@@ -44,7 +43,7 @@ fun BrandAvatar(
         if (verified) {
             val badge = maxOf(10.dp, size * 0.3f)
             Icon(
-                Icons.Filled.Verified,
+                LocalYardGlyphs.current.verified,
                 contentDescription = null,
                 tint = Color.yard.violet,
                 modifier = Modifier
