@@ -187,7 +187,7 @@ struct SellerApplicationView: View {
                             removal: .opacity
                         ))
                     if let problem = model.problem {
-                        Label(problem, systemImage: "exclamationmark.circle.fill")
+                        Label { Text(problem) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
                             .font(.yardCallout)
                             .foregroundStyle(Color.yard.danger)
                             .fixedSize(horizontal: false, vertical: true)
@@ -209,12 +209,12 @@ struct SellerApplicationView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(spacing: Spacing.s) {
-                GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close", size: 40) {
+                GlassIconButton(icon: .xBold, accessibilityLabel: "Close", size: 40) {
                     Haptics.impact(.light)
                     onClose()
                 }
                 if model.step != .name {
-                    GlassIconButton(systemImage: "chevron.left", accessibilityLabel: "Back", size: 40) {
+                    GlassIconButton(icon: .caretLeftBold, accessibilityLabel: "Back", size: 40) {
                         Haptics.selection()
                         withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) { model.back() }
                     }
@@ -299,7 +299,7 @@ struct SellerApplicationView: View {
                     } label: {
                         HStack(spacing: Spacing.s) {
                             Text("Continue").font(.yardBodyEmphasis)
-                            Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold))
+                            YardIconView(.arrowRightBold, size: 18)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 56)
@@ -389,12 +389,11 @@ struct SellerApplicationView: View {
             Text("Add one or both. Yard's team looks at them to review your shop.")
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
-            field("Instagram, like @yourshop", text: $model.form.instagram, icon: "at", keyboard: .twitter)
-            field("Website, like yourshop.com", text: $model.form.website, icon: "globe", keyboard: .URL)
+            field("Instagram, like @yourshop", text: $model.form.instagram, icon: .instagramLogo, keyboard: .twitter)
+            field("Website, like yourshop.com", text: $model.form.website, icon: .globeSimple, keyboard: .URL)
             if model.form.hasWebsite {
                 HStack(alignment: .top, spacing: Spacing.m) {
-                    Image(systemName: "sparkle.magnifyingglass")
-                        .font(.system(size: 18, weight: .semibold))
+                    YardIconView(.magnifyingGlass, size: 22)
                         .foregroundStyle(Color.yard.studio)
                     Text("Yard will scan your website so reviewers see your products ready. Nothing is created or published by the scan.")
                         .font(.yardCallout)
@@ -410,10 +409,9 @@ struct SellerApplicationView: View {
         .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: model.form.hasWebsite)
     }
 
-    private func field(_ placeholder: String, text: Binding<String>, icon: String, keyboard: UIKeyboardType) -> some View {
+    private func field(_ placeholder: String, text: Binding<String>, icon: YardIcon, keyboard: UIKeyboardType) -> some View {
         HStack(spacing: Spacing.m) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .semibold))
+            YardIconView(icon, size: 20)
                 .foregroundStyle(Color.yard.ink2)
                 .frame(width: 24)
             TextField(placeholder, text: text)
@@ -459,7 +457,7 @@ struct SellerApplicationView: View {
 
     private var locationStep: some View {
         VStack(alignment: .leading, spacing: Spacing.l) {
-            field("City", text: $model.form.city, icon: "mappin.and.ellipse", keyboard: .default)
+            field("City", text: $model.form.city, icon: .mapPin, keyboard: .default)
                 .textInputAutocapitalization(.words)
             VStack(alignment: .leading, spacing: Spacing.s) {
                 Text("Country")
@@ -528,8 +526,7 @@ struct SellerApplicationView: View {
                 }
                 Spacer(minLength: 0)
                 if status == .complete {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 13, weight: .semibold))
+                    YardIconView(.pencilSimple, size: 16)
                         .foregroundStyle(Color.yard.ink3)
                 } else {
                     Text(status.actionTitle)
@@ -554,11 +551,11 @@ struct SellerApplicationView: View {
                 .fixedSize(horizontal: false, vertical: true)
             switch refusal.action {
             case .openWebsite:
-                YardButton("Open the website", systemImage: "safari", style: .secondary, size: .medium) {
+                YardButton("Open the website", icon: .arrowSquareOut, style: .secondary, size: .medium) {
                     webPage = YouWebPage(url: Config.webURL("/studio/onboarding"))
                 }
             case .openStudio:
-                YardButton("Open Studio", systemImage: "storefront", style: .primary, size: .medium) {
+                YardButton("Open Studio", icon: .storefront, style: .primary, size: .medium) {
                     Task { @MainActor in
                         await session.refresh()
                         studio.enterStudio()

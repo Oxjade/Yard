@@ -123,7 +123,7 @@ struct RoleChoiceCard: View {
                     .multilineTextAlignment(.leading)
                 HStack(spacing: Spacing.s) {
                     Text(cta).font(.yardBodyEmphasis)
-                    Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold))
+                    YardIconView(.arrowRightBold, size: 18)
                 }
                 .foregroundStyle(Color.yard.onPhoto)
                 .padding(.horizontal, Spacing.l)

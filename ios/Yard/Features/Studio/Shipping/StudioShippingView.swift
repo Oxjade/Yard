@@ -74,7 +74,7 @@ struct StudioShippingView: View {
         EmptyState(
             title: "Shipping isn't set up yet",
             message: "\(error.message) Set your dispatch, zones and prices on yardstore.space; they show here once saved.",
-            systemImage: "truck.box",
+            icon: .truck,
             actionTitle: "Set up on yardstore.space",
             action: openWeb
         )
@@ -138,13 +138,13 @@ struct StudioShippingEditor: View {
         let errors = self.errors
         VStack(alignment: .leading, spacing: Spacing.l) {
             if !canManage {
-                infoNote("Your role can't change shipping settings. You can read these settings.", systemImage: "lock")
+                infoNote("Your role can't change shipping settings. You can read these settings.", icon: .lockSimple)
             }
             if submitted && !errors.isEmpty {
-                infoNote(errors.count == 1 ? "One field needs attention." : "\(errors.count) fields need attention.", systemImage: "exclamationmark.circle", danger: true)
+                infoNote(errors.count == 1 ? "One field needs attention." : "\(errors.count) fields need attention.", icon: .warningCircleFill, danger: true)
             }
             ForEach(otherErrors, id: \.self) { message in
-                infoNote(message, systemImage: "exclamationmark.circle", danger: true)
+                infoNote(message, icon: .warningCircleFill, danger: true)
             }
             dispatch(errors)
             handling(errors)
@@ -421,7 +421,7 @@ struct StudioShippingEditor: View {
                     .font(.yardCaptionEmphasis)
                     .foregroundStyle(Color.yard.ink2)
                 if data.closures.isEmpty {
-                    Label("No closures. Every working day counts.", systemImage: "calendar.badge.minus")
+                    Label { Text("No closures. Every working day counts.") } icon: { YardIconView(.calendarBlank, size: 20, scalesWithText: true) }
                         .font(.yardCallout)
                         .foregroundStyle(Color.yard.ink2)
                 } else {
@@ -448,7 +448,7 @@ struct StudioShippingEditor: View {
     private var providers: some View {
         card("Delivery providers", detail: "Where your rates and estimates come from, and where couriers collect.") {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-                Image(systemName: "truck.box")
+                YardIconView(.truck, size: 20, scalesWithText: true)
                     .foregroundStyle(Color.yard.violet)
                 Text("Your rates are active. Prices and transit times come from the zones above. Never guaranteed: shoppers always see estimates. When a courier prices an order, checkout offers the courier instead, and falls back to these whenever the courier can't answer.")
                     .font(.yardCaption)
@@ -463,7 +463,7 @@ struct StudioShippingEditor: View {
 
     private var saveRow: some View {
         VStack(spacing: Spacing.s) {
-            YardButton("Save shipping", systemImage: "checkmark", style: .primary, isLoading: saving) {
+            YardButton("Save shipping", icon: .checkBold, style: .primary, isLoading: saving) {
                 Task { @MainActor in await save() }
             }
             .disabled(!dirty || saving)
@@ -579,7 +579,7 @@ struct StudioShippingEditor: View {
     private func webLink(_ text: String) -> some View {
         Button(action: onWeb) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                Image(systemName: "safari")
+                YardIconView(.arrowSquareOut, size: 16, scalesWithText: true)
                 Text(text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -590,9 +590,9 @@ struct StudioShippingEditor: View {
         .buttonStyle(.plain)
     }
 
-    private func infoNote(_ text: String, systemImage: String, danger: Bool = false) -> some View {
+    private func infoNote(_ text: String, icon: YardIcon, danger: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-            Image(systemName: systemImage)
+            YardIconView(icon, size: 20, scalesWithText: true)
                 .foregroundStyle(danger ? Color.yard.danger : Color.yard.ink2)
             Text(text)
                 .foregroundStyle(danger ? Color.yard.ink : Color.yard.ink2)
@@ -619,7 +619,7 @@ struct StudioShippingPickupRow: View {
             Haptics.selection()
             studio.push(.courierPickup)
         } label: {
-            SettingsRow("Courier pickup address", systemImage: "mappin.and.ellipse", value: value)
+            SettingsRow("Courier pickup address", icon: .mapPin, value: value)
                 .padding(.horizontal, Spacing.m)
                 .background(Color.yard.surface2.opacity(0.6), in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
         }

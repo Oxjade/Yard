@@ -134,7 +134,7 @@ struct AdminPayoutsView: View {
         } else if let error = model.error, model.items.isEmpty {
             EmptyState.error(message: error) { await model.load(admin: admin, filter: filter) }
         } else if model.items.isEmpty {
-            EmptyState(title: filter.emptyTitle, message: "New requests from approved brands appear here.", systemImage: "banknote")
+            EmptyState(title: filter.emptyTitle, message: "New requests from approved brands appear here.", icon: .wallet)
         } else {
             LazyVStack(spacing: Spacing.s) {
                 ForEach(model.items) { payout in
@@ -388,12 +388,12 @@ struct AdminPayoutDetailView: View {
         if canApprove || canReject {
             HStack(spacing: Spacing.s) {
                 if canApprove {
-                    YardButton("Approve", systemImage: "checkmark", style: composer == .approve ? .inverted : .secondary, size: .medium) {
+                    YardButton("Approve", icon: .checkBold, style: composer == .approve ? .inverted : .secondary, size: .medium) {
                         toggle(.approve)
                     }
                 }
                 if canReject {
-                    YardButton("Reject", systemImage: "xmark", style: composer == .reject ? .inverted : .secondary, size: .medium) {
+                    YardButton("Reject", icon: .xBold, style: composer == .reject ? .inverted : .secondary, size: .medium) {
                         toggle(.reject)
                     }
                 }
@@ -425,7 +425,7 @@ struct AdminPayoutDetailView: View {
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
                 .fixedSize(horizontal: false, vertical: true)
-            AdminField(decision == .approve ? "Note (optional)" : "Reason", text: $text, icon: "text.bubble", axis: .vertical)
+            AdminField(decision == .approve ? "Note (optional)" : "Reason", text: $text, icon: .chatText, axis: .vertical)
             YardButton(decision == .approve ? "Record approval" : "Reject payout", style: decision == .approve ? .primary : .destructive, isLoading: model.busy) {
                 Haptics.impact(.medium)
                 Task { @MainActor in

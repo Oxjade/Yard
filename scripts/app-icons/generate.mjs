@@ -72,6 +72,7 @@ ${entries.map((e) => (e.id === e.file ? `    case ${e.id}` : `    case ${e.id} =
 
 /// One icon at \`size\` points, in the foreground style. Decorative: the control around it carries
 /// the label. A \`scalesWithText\` icon grows with Dynamic Type, for a glyph set beside body text.
+/// On a text baseline (a \`Label\`, a baseline-aligned row) it sits centred on the capitals, as a symbol does.
 struct YardIconView: View {
     let icon: YardIcon
     var size: CGFloat
@@ -90,6 +91,8 @@ struct YardIconView: View {
             .resizable()
             .scaledToFit()
             .frame(width: side, height: side)
+            .alignmentGuide(.firstTextBaseline) { dimensions in dimensions.height * 0.8 }
+            .alignmentGuide(.lastTextBaseline) { dimensions in dimensions.height * 0.8 }
             .accessibilityHidden(true)
     }
 }

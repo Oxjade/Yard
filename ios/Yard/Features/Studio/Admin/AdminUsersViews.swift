@@ -34,7 +34,7 @@ struct AdminUsersView: View {
                 } else if let error, items.isEmpty {
                     EmptyState.error(message: error) { await load() }
                 } else if items.isEmpty {
-                    EmptyState(title: committed.isEmpty ? "No accounts yet" : "No one matches", message: committed.isEmpty ? nil : "Try a name or a full email address.", systemImage: "person.2")
+                    EmptyState(title: committed.isEmpty ? "No accounts yet" : "No one matches", message: committed.isEmpty ? nil : "Try a name or a full email address.", icon: .users)
                 } else {
                     LazyVStack(spacing: Spacing.s) {
                         ForEach(items) { user in
@@ -67,7 +67,7 @@ struct AdminUsersView: View {
 
     private var searchField: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.yard.ink3)
+            YardIconView(.magnifyingGlass, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3)
             TextField("Name or email", text: $search)
                 .font(.yardBody)
                 .textInputAutocapitalization(.never)
@@ -80,7 +80,7 @@ struct AdminUsersView: View {
                     search = ""
                     committed = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.yard.ink3)
+                    YardIconView(.xCircleFill, size: 22, scalesWithText: true).foregroundStyle(Color.yard.ink3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Clear search"))
@@ -121,8 +121,7 @@ struct AdminUsersView: View {
                 Tag(user.status.capitalized, style: .danger)
             }
             if admin.can(.support) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                YardIconView(.caretRightBold, size: 14)
                     .foregroundStyle(Color.yard.ink3)
             }
         }
@@ -161,18 +160,18 @@ struct AdminUserDetailView: View {
                 if let help {
                     summary(help)
                     StudioGroup("How they sign in") {
-                        SettingsRow("Email", systemImage: "envelope", value: help.email, showsChevron: false)
+                        SettingsRow("Email", icon: .envelopeSimple, value: help.email, showsChevron: false)
                         divider
-                        SettingsRow("Password", systemImage: "key", value: help.password.set ? "Set" : "Not set", showsChevron: false)
+                        SettingsRow("Password", icon: .key, value: help.password.set ? "Set" : "Not set", showsChevron: false)
                         divider
-                        SettingsRow("Other sign-in", systemImage: "person.badge.key", value: help.providers.isEmpty ? "None" : help.providers.map(\.label).joined(separator: ", "), showsChevron: false)
+                        SettingsRow("Other sign-in", icon: .identificationCard, value: help.providers.isEmpty ? "None" : help.providers.map(\.label).joined(separator: ", "), showsChevron: false)
                         divider
-                        SettingsRow("Email verified", systemImage: "checkmark.seal", value: help.emailVerified ? "Yes" : "No", showsChevron: false)
+                        SettingsRow("Email verified", icon: .sealCheck, value: help.emailVerified ? "Yes" : "No", showsChevron: false)
                         divider
-                        SettingsRow("Last sign-in", systemImage: "clock", value: help.lastSignInAt.map { Formatters.relative($0) } ?? "Never", showsChevron: false)
+                        SettingsRow("Last sign-in", icon: .clock, value: help.lastSignInAt.map { Formatters.relative($0) } ?? "Never", showsChevron: false)
                         if let locked = help.lockedUntil, let date = YardDate.parse(locked), date > Date() {
                             divider
-                            SettingsRow("Locked until", systemImage: "lock", value: Formatters.dateTime(date), tint: Color.yard.danger, showsChevron: false)
+                            SettingsRow("Locked until", icon: .lockSimple, value: Formatters.dateTime(date), tint: Color.yard.danger, showsChevron: false)
                         }
                     }
                     resetCard(help)
@@ -201,7 +200,7 @@ struct AdminUserDetailView: View {
 
     private func summary(_ help: AdminSignInHelp) -> some View {
         let tint: Color = help.summary.tone == "danger" ? Color.yard.danger : (help.summary.tone == "warn" ? Color.yard.violet : Color.yard.success)
-        return Label(help.summary.text, systemImage: help.summary.tone == "ok" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        return Label { Text(help.summary.text) } icon: { YardIconView(help.summary.tone == "ok" ? .checkCircleFill : .warningFill, size: 20, scalesWithText: true) }
             .font(.yardCallout)
             .foregroundStyle(tint)
             .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +221,7 @@ struct AdminUserDetailView: View {
             if let sendError {
                 AdminErrorLine(message: sendError)
             }
-            YardButton("Send password reset email", systemImage: "envelope.badge", style: .secondary, isLoading: sending) {
+            YardButton("Send password reset email", icon: .envelopeSimple, style: .secondary, isLoading: sending) {
                 send()
             }
             .disabled(!help.canSend.ok)

@@ -85,12 +85,12 @@ struct StudioCourierPickupForm: View {
         VStack(alignment: .leading, spacing: Spacing.l) {
             header
             if !canManage {
-                note("Your role can't change shipping settings. You can read the pickup address.", systemImage: "lock")
+                note("Your role can't change shipping settings. You can read the pickup address.", icon: .lockSimple)
             }
             if !otherErrors.isEmpty {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     ForEach(otherErrors, id: \.self) { message in
-                        Label(message, systemImage: "exclamationmark.circle")
+                        Label { Text(message) } icon: { YardIconView(.warningCircleFill, size: 16, scalesWithText: true) }
                             .font(.yardCaption)
                             .foregroundStyle(Color.yard.danger)
                             .fixedSize(horizontal: false, vertical: true)
@@ -101,7 +101,7 @@ struct StudioCourierPickupForm: View {
             addressFields
             parcelFields
             if canManage {
-                YardButton(data.available ? "Save and verify pickup address" : "Save pickup address", systemImage: "checkmark", style: .primary, isLoading: saving) {
+                YardButton(data.available ? "Save and verify pickup address" : "Save pickup address", icon: .checkBold, style: .primary, isLoading: saving) {
                     Task { @MainActor in await save() }
                 }
                 .disabled(saving)
@@ -114,12 +114,10 @@ struct StudioCourierPickupForm: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(alignment: .top, spacing: Spacing.m) {
-                Image(systemName: "truck.box")
-                    .font(.system(size: 18, weight: .semibold))
+                YardIconView(.truck, size: 22)
                     .foregroundStyle(data.available ? Color.yard.violet : Color.yard.ink3)
                     .frame(width: 40, height: 40)
                     .background(Color.yard.surface2, in: Circle())
-                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     Text(data.provider.map { "Courier pickup with \($0.label)" } ?? "Courier pickup")
                         .font(.yardHeadline)
@@ -134,18 +132,18 @@ struct StudioCourierPickupForm: View {
                 .foregroundStyle(Color.yard.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             if data.provider?.sandbox == true {
-                note("Test mode: bookings go to the courier service's sandbox. No courier collects and nothing is charged.", systemImage: "testtube.2")
+                note("Test mode: bookings go to the courier service's sandbox. No courier collects and nothing is charged.", icon: .flask)
             }
             if let notice = data.notice, !notice.isEmpty {
-                note(notice, systemImage: "exclamationmark.triangle")
+                note(notice, icon: .warning)
             }
             if let point = data.settings?.cityPoint {
-                note("Your deliveries start from Yard's \(point.city) pickup point (\(point.address)) for now: riders collect there. Tap \"Use my current location\" at your shop and save, so riders collect from you.", systemImage: "exclamationmark.circle")
+                note("Your deliveries start from Yard's \(point.city) pickup point (\(point.address)) for now: riders collect there. Tap \"Use my current location\" at your shop and save, so riders collect from you.", icon: .warningCircle)
             } else if let blocker = data.blocker, !blocker.isEmpty, data.available {
-                note(blocker, systemImage: "exclamationmark.circle")
+                note(blocker, icon: .warningCircle)
             } else if let s = data.settings, s.verified, let formatted = s.formattedAddress, !formatted.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                    Image(systemName: "checkmark.circle.fill")
+                    YardIconView(.checkCircleFill, size: 16, scalesWithText: true)
                         .foregroundStyle(Color.yard.violet)
                     Text("Couriers collect from \(formatted).")
                         .foregroundStyle(Color.yard.ink2)
@@ -176,9 +174,9 @@ struct StudioCourierPickupForm: View {
         }
     }
 
-    private func note(_ text: String, systemImage: String) -> some View {
+    private func note(_ text: String, icon: YardIcon) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.s) {
-            Image(systemName: systemImage)
+            YardIconView(icon, size: 16, scalesWithText: true)
                 .foregroundStyle(Color.yard.ink2)
             Text(text)
                 .foregroundStyle(Color.yard.ink2)
@@ -215,7 +213,7 @@ struct StudioCourierPickupForm: View {
             CheckoutTextField(label: "City", text: text(\.city), error: errors["city"], contentType: .addressCity, capitalization: .words)
             CheckoutTextField(label: "State", text: text(\.state), error: errors["state"], optional: true, contentType: .addressState, capitalization: .words)
             if draft.lat != nil && draft.lng != nil {
-                Label("Your location goes with this address, so the courier finds it exactly.", systemImage: "location.fill")
+                Label { Text("Your location goes with this address, so the courier finds it exactly.") } icon: { YardIconView(.navigationArrowFill, size: 16, scalesWithText: true) }
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
                     .fixedSize(horizontal: false, vertical: true)

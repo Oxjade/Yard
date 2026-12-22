@@ -215,8 +215,7 @@ struct StudioOrderDetailView: View {
                                     Circle().fill(i <= current ? Color.yard.acid : Color.yard.scrim)
                                     Circle().strokeBorder(i <= current ? Color.yard.acid : Color.yard.onPhoto.opacity(0.3), lineWidth: 2)
                                     if i <= current {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .black))
+                                        YardIconView(.checkBold, size: 13)
                                             .foregroundStyle(Color.yard.onAcid)
                                     }
                                 }
@@ -240,8 +239,7 @@ struct StudioOrderDetailView: View {
                 .accessibilityLabel(Text("Status: \(StudioOrderState.steps[current])"))
             } else {
                 HStack(spacing: Spacing.m) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .font(.system(size: 22))
+                    YardIconView(.xCircleFill, size: 28)
                         .foregroundStyle(Color.yard.danger)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(StudioOrderState.label(order.summary.merchantState))
@@ -301,7 +299,7 @@ struct StudioOrderDetailView: View {
                 }
                 if let phone = order.shipTo?.phone, !phone.isEmpty, let url = URL(string: "tel:\(phone.filter { $0.isNumber || $0 == "+" })") {
                     Link(destination: url) {
-                        Label(phone, systemImage: "phone.fill")
+                        Label { Text(phone) } icon: { YardIconView(.phone, size: 19, scalesWithText: true) }
                             .font(.yardCallout.weight(.semibold))
                     }
                     .tint(Color.yard.ink)
@@ -359,7 +357,7 @@ struct StudioOrderDetailView: View {
             }
         }
         if let error = model.actionError {
-            Label(error, systemImage: "exclamationmark.circle.fill")
+            Label { Text(error) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.danger)
                 .fixedSize(horizontal: false, vertical: true)
@@ -393,7 +391,7 @@ struct StudioOrderDetailView: View {
                 .font(.yardHeadline)
                 .foregroundStyle(Color.yard.ink)
             if state == "paid" {
-                YardButton("Mark as processing", systemImage: "clock", style: .secondary, size: .medium, isLoading: model.busy == .processing) {
+                YardButton("Mark as processing", icon: .clock, style: .secondary, size: .medium, isLoading: model.busy == .processing) {
                     Haptics.impact(.light)
                     Task { @MainActor in
                         if await model.markProcessing(studio: studio) {
@@ -405,10 +403,10 @@ struct StudioOrderDetailView: View {
                     }
                 }
             }
-            inputField("Carrier (optional)", text: $carrier, icon: "truck.box")
-            inputField("Tracking number (optional)", text: $tracking, icon: "number")
+            inputField("Carrier (optional)", text: $carrier, icon: .truck)
+            inputField("Tracking number (optional)", text: $tracking, icon: .barcode)
                 .textInputAutocapitalization(.characters)
-            YardButton("Mark shipped", systemImage: "shippingbox.fill", isLoading: model.busy == .ship) {
+            YardButton("Mark shipped", icon: .package, isLoading: model.busy == .ship) {
                 Task { @MainActor in
                     if await model.ship(studio: studio, carrier: carrier, tracking: tracking) {
                         toast.show("Marked as shipped. The customer is notified.", style: .success)
@@ -427,7 +425,7 @@ struct StudioOrderDetailView: View {
             Text(order.summary.paymentState == "paid" ? "The customer is refunded in full." : "The order is cancelled before it ships.")
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
-            inputField("Reason (the customer sees it)", text: $reason, icon: "text.bubble")
+            inputField("Reason (the customer sees it)", text: $reason, icon: .chatText)
             Toggle(isOn: $restock) {
                 Text("Put the items back in stock").font(.yardBody).foregroundStyle(Color.yard.ink)
             }
@@ -456,9 +454,9 @@ struct StudioOrderDetailView: View {
             Text("Up to \(Formatters.price(minor: order.refundableMinor, currency: order.summary.currency)) can be refunded.")
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
-            inputField("Amount", text: $refundAmount, icon: "banknote")
+            inputField("Amount", text: $refundAmount, icon: .wallet)
                 .keyboardType(.decimalPad)
-            inputField("Reason", text: $reason, icon: "text.bubble")
+            inputField("Reason", text: $reason, icon: .chatText)
             YardButton("Refund", style: .destructive, isLoading: model.busy == .refund) {
                 Haptics.impact(.medium)
                 Task { @MainActor in
@@ -477,11 +475,11 @@ struct StudioOrderDetailView: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    private func inputField(_ placeholder: String, text: Binding<String>, icon: String) -> some View {
+    private func inputField(_ placeholder: String, text: Binding<String>, icon: YardIcon) -> some View {
         HStack(spacing: Spacing.m) {
-            Image(systemName: icon)
+            YardIconView(icon, size: 20, scalesWithText: true)
                 .foregroundStyle(Color.yard.ink3)
-                .frame(width: 22)
+                .frame(minWidth: 22)
             TextField(placeholder, text: text)
                 .font(.yardBody)
                 .autocorrectionDisabled()
@@ -518,7 +516,7 @@ struct StudioReauthPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack {
-                Label("Confirm it's you", systemImage: "lock.shield.fill")
+                Label { Text("Confirm it's you") } icon: { YardIconView(.shieldCheckFill, size: 22, scalesWithText: true) }
                     .font(.yardHeadline)
                     .foregroundStyle(Color.yard.ink)
                 Spacer()
@@ -541,7 +539,7 @@ struct StudioReauthPanel: View {
                     .disabled(password.isEmpty)
             }
             if request.provider != nil {
-                YardButton("Continue with \(request.providerLabel)", systemImage: "person.badge.key", style: request.usesPassword ? .secondary : .primary, isLoading: busy) {
+                YardButton("Continue with \(request.providerLabel)", icon: .identificationCard, style: request.usesPassword ? .secondary : .primary, isLoading: busy) {
                     confirmProvider()
                 }
             }

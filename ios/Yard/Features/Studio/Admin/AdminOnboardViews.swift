@@ -52,10 +52,10 @@ struct AdminOnboardHubView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
                 HStack(spacing: Spacing.s) {
-                    startTile("From website", detail: "Paste a link", systemImage: "globe", accent: true) {
+                    startTile("From website", detail: "Paste a link", icon: .globeSimple, accent: true) {
                         admin.push(.onboardWebsite)
                     }
-                    startTile("By hand", detail: "Name, logo, photos", systemImage: "square.and.pencil") {
+                    startTile("By hand", detail: "Name, logo, photos", icon: .notePencil) {
                         admin.push(.onboardByHand)
                     }
                 }
@@ -79,14 +79,13 @@ struct AdminOnboardHubView: View {
         .task(id: admin.dataVersion) { await model.load(admin: admin) }
     }
 
-    private func startTile(_ title: String, detail: String, systemImage: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
+    private func startTile(_ title: String, detail: String, icon: YardIcon, accent: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.impact(.light)
             action()
         } label: {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 17, weight: .medium))
+                YardIconView(icon, size: 20)
                     .foregroundStyle(accent ? Color.yard.onStudioAccent : Color.yard.ink)
                     .frame(width: 38, height: 38)
                     .background(accent ? Color.yard.studioAccent : Color.yard.studioTile2, in: Circle())
@@ -112,7 +111,7 @@ struct AdminOnboardHubView: View {
         } else if let error = model.error, model.items.isEmpty {
             EmptyState.error(message: error) { await model.load(admin: admin) }
         } else if model.items.isEmpty {
-            EmptyState(title: "No founding brands yet", message: "Brands you set up for their owners show here with their claim link.", systemImage: "storefront")
+            EmptyState(title: "No founding brands yet", message: "Brands you set up for their owners show here with their claim link.", icon: .storefront)
         } else {
             LazyVStack(spacing: Spacing.s) {
                 ForEach(model.items) { brand in
@@ -155,8 +154,7 @@ struct AdminFoundingRow: View {
             }
             Spacer(minLength: Spacing.s)
             Tag(state.label, style: state.style.tag)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
+            YardIconView(.caretRightBold, size: 14)
                 .foregroundStyle(Color.yard.ink3)
         }
         .padding(Spacing.m)
@@ -229,19 +227,19 @@ struct AdminBrandForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            AdminField("Brand name", text: $draft.name, icon: "textformat")
+            AdminField("Brand name", text: $draft.name, icon: .storefront)
                 .onChange(of: draft.name) { _, name in
                     if !draft.handleEdited { draft.handle = AdminHandle.slug(from: name) }
                 }
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(spacing: Spacing.m) {
-                    Image(systemName: "at").foregroundStyle(Color.yard.ink3).frame(width: 22)
+                    YardIconView(.at, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3).frame(minWidth: 22)
                     TextField("handle", text: Binding(get: { draft.handle }, set: { draft.handle = $0.lowercased(); draft.handleEdited = true }))
                         .font(.yardBody)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     if handleOK {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.yard.success)
+                        YardIconView(.checkCircleFill, size: 22, scalesWithText: true).foregroundStyle(Color.yard.success)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -261,9 +259,9 @@ struct AdminBrandForm: View {
                     Button(c.name) { draft.category = c.slug }
                 }
             } label: {
-                pickerLabel(icon: "square.grid.2x2", value: categories.first { $0.slug == draft.category }?.name ?? "Category")
+                pickerLabel(icon: .squaresFour, value: categories.first { $0.slug == draft.category }?.name ?? "Category")
             }
-            AdminField("City", text: $draft.city, icon: "mappin.and.ellipse")
+            AdminField("City", text: $draft.city, icon: .mapPin)
             HStack(spacing: Spacing.s) {
                 Menu {
                     ForEach(AdminMarkets.countries) { c in
@@ -273,39 +271,38 @@ struct AdminBrandForm: View {
                         }
                     }
                 } label: {
-                    pickerLabel(icon: "globe", value: AdminMarkets.country(draft.country)?.name ?? "Country")
+                    pickerLabel(icon: .globeSimple, value: AdminMarkets.country(draft.country)?.name ?? "Country")
                 }
                 Menu {
                     ForEach(AdminMarkets.currencies, id: \.self) { code in
                         Button(code) { draft.currency = code }
                     }
                 } label: {
-                    pickerLabel(icon: "banknote", value: draft.currency)
+                    pickerLabel(icon: .wallet, value: draft.currency)
                 }
                 .frame(maxWidth: 130)
             }
-            AdminField("Story (optional)", text: $draft.story, icon: "text.alignleft", axis: .vertical)
+            AdminField("Story (optional)", text: $draft.story, icon: .fileText, axis: .vertical)
             HStack(spacing: Spacing.s) {
-                AdminField("Instagram", text: $draft.instagram, icon: "camera")
+                AdminField("Instagram", text: $draft.instagram, icon: .instagramLogo)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                AdminField("TikTok", text: $draft.tiktok, icon: "music.note")
+                AdminField("TikTok", text: $draft.tiktok, icon: .tiktokLogo)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             }
         }
     }
 
-    private func pickerLabel(icon: String, value: String) -> some View {
+    private func pickerLabel(icon: YardIcon, value: String) -> some View {
         HStack(spacing: Spacing.m) {
-            Image(systemName: icon).foregroundStyle(Color.yard.ink3).frame(width: 22)
+            YardIconView(icon, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3).frame(minWidth: 22)
             Text(value)
                 .font(.yardBody)
                 .foregroundStyle(Color.yard.ink)
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 12, weight: .semibold))
+            YardIconView(.caretUpDownBold, size: 16)
                 .foregroundStyle(Color.yard.ink3)
         }
         .padding(.horizontal, Spacing.m)
@@ -478,7 +475,7 @@ struct AdminWebsiteOnboardView: View {
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
                 .fixedSize(horizontal: false, vertical: true)
-            AdminField("https://brand.com", text: $url, icon: "link")
+            AdminField("https://brand.com", text: $url, icon: .linkSimple)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -489,7 +486,7 @@ struct AdminWebsiteOnboardView: View {
             }
             .tint(Color.yard.acid)
             .onChange(of: consent) { _, _ in Haptics.selection() }
-            YardButton("Scan website", systemImage: "sparkle.magnifyingglass", isLoading: model.starting) {
+            YardButton("Scan website", icon: .magnifyingGlass, isLoading: model.starting) {
                 Task { @MainActor in await model.start(url: url, admin: admin) }
             }
             .disabled(!consent || url.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -505,7 +502,7 @@ struct AdminWebsiteOnboardView: View {
             if scan.isScanning {
                 ProgressView().tint(Color.yard.ink)
             } else {
-                Image(systemName: scan.scanImport.status == "failed" ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                YardIconView(scan.scanImport.status == "failed" ? .warningFill : .checkCircleFill, size: 22, scalesWithText: true)
                     .foregroundStyle(scan.scanImport.status == "failed" ? Color.yard.danger : Color.yard.success)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -528,7 +525,7 @@ struct AdminWebsiteOnboardView: View {
     private func review(_ scan: AdminWebsiteScan) -> some View {
         if let duplicates = scan.duplicates, !duplicates.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Label("This may already be on Yard", systemImage: "exclamationmark.triangle.fill")
+                Label { Text("This may already be on Yard") } icon: { YardIconView(.warningFill, size: 22, scalesWithText: true) }
                     .font(.yardHeadline)
                     .foregroundStyle(Color.yard.danger)
                 ForEach(duplicates) { d in
@@ -563,7 +560,7 @@ struct AdminWebsiteOnboardView: View {
             Divider().overlay(Color.yard.line).padding(.leading, Spacing.m)
             toggleRow("Founding badge", isOn: $model.foundingBadge)
         }
-        YardButton("Create brand", systemImage: "storefront.fill", isLoading: model.creating) {
+        YardButton("Create brand", icon: .storefront, isLoading: model.creating) {
             Haptics.impact(.medium)
             Task { @MainActor in
                 if let brand = await model.create(admin: admin) {
@@ -652,8 +649,7 @@ struct AdminWebsiteOnboardView: View {
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 0)
-                            Image(systemName: model.ticked.contains(p.key) ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 20))
+                            YardIconView(model.ticked.contains(p.key) ? .checkCircleFill : .circle, size: 26)
                                 .foregroundStyle(model.ticked.contains(p.key) ? Color.yard.studio : Color.yard.ink3)
                         }
                         .padding(.horizontal, Spacing.m)
@@ -788,7 +784,7 @@ struct AdminManualOnboardView: View {
                 if let error = model.error {
                     AdminErrorLine(message: error)
                 }
-                YardButton("Create brand", systemImage: "storefront.fill", isLoading: model.saving) {
+                YardButton("Create brand", icon: .storefront, isLoading: model.saving) {
                     Haptics.impact(.medium)
                     Task { @MainActor in
                         if let brand = await model.create(admin: admin) {
@@ -842,8 +838,7 @@ struct AdminManualOnboardView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
             } else {
                 VStack(spacing: Spacing.xs) {
-                    Image(systemName: "photo.badge.plus")
-                        .font(.system(size: 20, weight: .medium))
+                    YardIconView(.image, size: 24)
                     Text(title)
                         .font(.yardCaptionEmphasis)
                 }

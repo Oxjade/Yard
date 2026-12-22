@@ -556,12 +556,12 @@ struct StudioPayoutAccountView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack(spacing: Spacing.s) {
-                GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close", size: 40) {
+                GlassIconButton(icon: .xBold, accessibilityLabel: "Close", size: 40) {
                     Haptics.impact(.light)
                     close()
                 }
                 if model.step != .bank {
-                    GlassIconButton(systemImage: "chevron.left", accessibilityLabel: "Back", size: 40) {
+                    GlassIconButton(icon: .caretLeftBold, accessibilityLabel: "Back", size: 40) {
                         Haptics.selection()
                         focus = nil
                         withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) { model.back() }
@@ -621,10 +621,8 @@ struct StudioPayoutAccountView: View {
 
     private var searchField: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .semibold))
+            YardIconView(.magnifyingGlass, size: 20)
                 .foregroundStyle(Color.yard.ink3)
-                .accessibilityHidden(true)
             TextField("Search banks", text: $model.query)
                 .font(.yardBody)
                 .foregroundStyle(Color.yard.ink)
@@ -638,8 +636,7 @@ struct StudioPayoutAccountView: View {
                     Haptics.selection()
                     model.query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
+                    YardIconView(.xCircleFill, size: 22)
                         .foregroundStyle(Color.yard.ink3)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
@@ -724,17 +721,13 @@ struct StudioPayoutAccountView: View {
                 }
                 Spacer(minLength: Spacing.s)
                 if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 12, weight: .black))
+                    YardIconView(.checkBold, size: 15)
                         .foregroundStyle(Color.yard.onAcid)
                         .frame(width: 26, height: 26)
                         .background(Color.yard.acid, in: Circle())
-                        .accessibilityHidden(true)
                 } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
+                    YardIconView(.caretRightBold, size: 14)
                         .foregroundStyle(Color.yard.ink3)
-                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, Spacing.m)
@@ -782,7 +775,7 @@ struct StudioPayoutAccountView: View {
                     if let error = model.saveError {
                         errorLabel(error)
                     }
-                    Label(StudioPayoutAccountLogic.cooldownExplainer, systemImage: "lock.shield")
+                    Label { Text(StudioPayoutAccountLogic.cooldownExplainer) } icon: { YardIconView(.shieldCheck, size: 16, scalesWithText: true) }
                         .font(.yardCaption)
                         .foregroundStyle(Color.yard.ink3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -817,8 +810,7 @@ struct StudioPayoutAccountView: View {
                     .font(.yardCallout.weight(.semibold))
                     .foregroundStyle(Color.yard.ink)
                     .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .bold))
+                YardIconView(.caretDownBold, size: 13)
                     .foregroundStyle(Color.yard.ink3)
             }
             .padding(.leading, Spacing.xs)
@@ -906,7 +898,7 @@ struct StudioPayoutAccountView: View {
         case .retryable(let message):
             VStack(alignment: .leading, spacing: Spacing.s) {
                 errorLabel(message)
-                YardButton("Try again", systemImage: "arrow.clockwise", style: .secondary, size: .small, fullWidth: false) {
+                YardButton("Try again", icon: .arrowCounterClockwise, style: .secondary, size: .small, fullWidth: false) {
                     Haptics.impact(.light)
                     model.retryLookup(studio: studio)
                 }
@@ -923,8 +915,7 @@ struct StudioPayoutAccountView: View {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 HStack(spacing: Spacing.s) {
                     BankLogo(code: bankCode, name: bankName, size: 28)
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                    YardIconView(.sealCheckFill, size: 22)
                         .foregroundStyle(Color.yard.acid)
                     Text("Confirmed by \(bankName)")
                         .font(.yardCaptionEmphasis)
@@ -981,7 +972,7 @@ struct StudioPayoutAccountView: View {
     }
 
     private func errorLabel(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.circle.fill")
+        Label { Text(message) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
             .font(.yardCallout)
             .foregroundStyle(Color.yard.danger)
             .fixedSize(horizontal: false, vertical: true)

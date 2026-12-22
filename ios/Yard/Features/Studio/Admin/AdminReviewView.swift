@@ -104,7 +104,7 @@ struct AdminReviewView: View {
                 } else if let error = model.error, model.items.isEmpty {
                     EmptyState.error(message: error) { await model.load(admin: admin) }
                 } else if model.items.isEmpty {
-                    EmptyState(title: "No brands waiting", message: "New applications land here for review.", systemImage: "checkmark.seal")
+                    EmptyState(title: "No brands waiting", message: "New applications land here for review.", icon: .sealCheck)
                 } else {
                     LazyVStack(spacing: Spacing.s) {
                         ForEach(model.items) { item in
@@ -157,8 +157,7 @@ struct AdminReviewView: View {
                     if item.risk?.level == "high" {
                         Tag("Risky", style: .danger)
                     }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
+                    YardIconView(.caretDownBold, size: 14)
                         .foregroundStyle(Color.yard.ink3)
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
@@ -198,7 +197,7 @@ struct AdminReviewView: View {
             }
         }
         if let reasons = item.risk?.reasons, item.risk?.level == "high", !reasons.isEmpty {
-            Label(reasons.joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
+            Label { Text(reasons.joined(separator: " · ")) } icon: { YardIconView(.warningFill, size: 16, scalesWithText: true) }
                 .font(.yardCaption)
                 .foregroundStyle(Color.yard.danger)
                 .fixedSize(horizontal: false, vertical: true)
@@ -219,7 +218,7 @@ struct AdminReviewView: View {
                     .font(.yardCallout)
                     .foregroundStyle(Color.yard.ink2)
                     .fixedSize(horizontal: false, vertical: true)
-                AdminField(placeholder(composer), text: $text, icon: "text.bubble", axis: .vertical)
+                AdminField(placeholder(composer), text: $text, icon: .chatText, axis: .vertical)
                 YardButton(confirmTitle(composer), style: composer == .approve ? .primary : .destructive, isLoading: model.busyId == item.id) {
                     Haptics.impact(.medium)
                     Task { @MainActor in

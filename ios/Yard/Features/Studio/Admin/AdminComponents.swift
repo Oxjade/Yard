@@ -31,10 +31,10 @@ enum AdminPayoutStyle {
 struct AdminField: View {
     let placeholder: String
     @Binding var text: String
-    var icon: String
+    var icon: YardIcon
     var axis: Axis = .horizontal
 
-    init(_ placeholder: String, text: Binding<String>, icon: String, axis: Axis = .horizontal) {
+    init(_ placeholder: String, text: Binding<String>, icon: YardIcon, axis: Axis = .horizontal) {
         self.placeholder = placeholder
         self._text = text
         self.icon = icon
@@ -43,9 +43,9 @@ struct AdminField: View {
 
     var body: some View {
         HStack(alignment: axis == .vertical ? .top : .center, spacing: Spacing.m) {
-            Image(systemName: icon)
+            YardIconView(icon, size: 20, scalesWithText: true)
                 .foregroundStyle(Color.yard.ink3)
-                .frame(width: 22)
+                .frame(minWidth: 22)
                 .padding(.top, axis == .vertical ? 14 : 0)
             TextField(placeholder, text: $text, axis: axis)
                 .font(.yardBody)
@@ -63,7 +63,7 @@ struct AdminErrorLine: View {
     let message: String
 
     var body: some View {
-        Label(message, systemImage: "exclamationmark.circle.fill")
+        Label { Text(message) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
             .font(.yardCallout)
             .foregroundStyle(Color.yard.danger)
             .fixedSize(horizontal: false, vertical: true)
@@ -90,7 +90,7 @@ struct AdminReauthPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack {
-                Label("Confirm it's you", systemImage: "lock.shield.fill")
+                Label { Text("Confirm it's you") } icon: { YardIconView(.shieldCheckFill, size: 22, scalesWithText: true) }
                     .font(.yardHeadline)
                     .foregroundStyle(Color.yard.ink)
                 Spacer()

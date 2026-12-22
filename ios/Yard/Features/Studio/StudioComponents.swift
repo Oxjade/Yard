@@ -50,13 +50,12 @@ extension View {
 /// `Button` or a `ShareLink`.
 struct StudioQuickActionLabel: View {
     let title: String
-    let systemImage: String
+    let icon: YardIcon
     var badge: Int = 0
 
     var body: some View {
         VStack(spacing: Spacing.s) {
-            Image(systemName: systemImage)
-                .font(.system(size: 20, weight: .semibold))
+            YardIconView(icon, size: 24)
                 .foregroundStyle(Color.yard.ink)
                 .frame(width: 60, height: 60)
                 .background(Color.yard.surface, in: Circle())

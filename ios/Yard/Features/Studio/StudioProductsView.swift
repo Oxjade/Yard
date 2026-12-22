@@ -93,7 +93,7 @@ struct StudioProductsView: View {
                         .yardDisplay(40)
                         .foregroundStyle(Color.yard.ink)
                     Spacer()
-                    GlassIconButton(systemImage: "plus", accessibilityLabel: "Add a product") {
+                    GlassIconButton(icon: .plusBold, accessibilityLabel: "Add a product") {
                         Haptics.impact(.light)
                         studio.isQuickAddPresented = true
                     }
@@ -145,7 +145,7 @@ struct StudioProductsView: View {
                     withAnimation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion)) { filter = f }
                 }
             }
-            Chip("Low stock", systemImage: "exclamationmark.triangle", isSelected: lowStock) {
+            Chip("Low stock", icon: .warning, isSelected: lowStock) {
                 Haptics.selection()
                 lowStock.toggle()
             }
@@ -154,7 +154,7 @@ struct StudioProductsView: View {
 
     private var searchField: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.yard.ink3)
+            YardIconView(.magnifyingGlass, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3)
             TextField("Search your products", text: $search)
                 .font(.yardBody)
                 .autocorrectionDisabled()
@@ -174,8 +174,7 @@ struct StudioProductsView: View {
             studio.push(.suggestions(focusAcceptAll: false))
         } label: {
             HStack(spacing: Spacing.m) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 18, weight: .semibold))
+                YardIconView(.sparkle, size: 22)
                     .foregroundStyle(Color.yard.onAcid)
                     .frame(width: 40, height: 40)
                     .background(Color.yard.acid, in: Circle())
@@ -189,7 +188,7 @@ struct StudioProductsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Color.yard.ink3)
+                YardIconView(.caretRightBold, size: 16, scalesWithText: true).foregroundStyle(Color.yard.ink3)
             }
             .padding(Spacing.m)
             .yardCard()
@@ -203,8 +202,7 @@ struct StudioProductsView: View {
             studio.push(.websitePieces)
         } label: {
             HStack(spacing: Spacing.m) {
-                Image(systemName: "globe")
-                    .font(.system(size: 18, weight: .semibold))
+                YardIconView(.globeSimple, size: 22)
                     .foregroundStyle(Color.yard.onPhoto)
                     .frame(width: 40, height: 40)
                     .background(Color.yard.studio, in: Circle())
@@ -217,7 +215,7 @@ struct StudioProductsView: View {
                         .foregroundStyle(Color.yard.ink2)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Color.yard.ink3)
+                YardIconView(.caretRightBold, size: 16, scalesWithText: true).foregroundStyle(Color.yard.ink3)
             }
             .padding(Spacing.m)
             .yardCard()
@@ -236,13 +234,13 @@ struct StudioProductsView: View {
                 EmptyState(
                     title: "No products here yet",
                     message: "Add your first product with a photo, a name and a price.",
-                    systemImage: "square.grid.2x2",
+                    icon: .squaresFour,
                     actionTitle: "Add a product"
                 ) {
                     studio.isQuickAddPresented = true
                 }
             } else {
-                EmptyState(title: "Nothing matches “\(query)”", systemImage: "magnifyingglass")
+                EmptyState(title: "Nothing matches “\(query)”", icon: .magnifyingGlass)
             }
         } else {
             LazyVStack(spacing: Spacing.s) {
@@ -413,7 +411,7 @@ struct StudioProductDetailView: View {
             if let product = model.product, product.isLive {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: Config.webURL("/products/\(product.slug)")) {
-                        Image(systemName: "square.and.arrow.up")
+                        YardIconView(.export, size: 22)
                     }
                     .accessibilityLabel(Text("Share"))
                 }
@@ -507,13 +505,13 @@ struct StudioProductDetailView: View {
         if studio.can(StudioPermission.contentPublish) {
             VStack(alignment: .leading, spacing: Spacing.m) {
                 if let error = model.actionError {
-                    Label(error, systemImage: "exclamationmark.circle.fill")
+                    Label { Text(error) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
                         .font(.yardCallout)
                         .foregroundStyle(Color.yard.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if product.isLive {
-                    YardButton("Unpublish", systemImage: "eye.slash", style: .secondary, isLoading: model.publishing) {
+                    YardButton("Unpublish", icon: .eyeSlash, style: .secondary, isLoading: model.publishing) {
                         Haptics.impact(.medium)
                         Task { @MainActor in
                             if await model.setStatus("unpublish", studio: studio) {
@@ -554,7 +552,7 @@ struct StudioStockStepper: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            button("minus", delta: -1, label: "Remove one")
+            button(.minusBold, delta: -1, label: "Remove one")
                 .disabled(value <= 0)
             Text("\(value)")
                 .font(.yardNumber(17))
@@ -562,7 +560,7 @@ struct StudioStockStepper: View {
                 .frame(minWidth: 36)
                 .contentTransition(.numericText(value: Double(value)))
                 .animation(Motion.snappy, value: value)
-            button("plus", delta: 1, label: "Add one")
+            button(.plusBold, delta: 1, label: "Add one")
         }
         .padding(3)
         .background(Color.yard.surface2, in: Capsule())
@@ -571,13 +569,12 @@ struct StudioStockStepper: View {
         .accessibilityValue(Text("\(value) available"))
     }
 
-    private func button(_ icon: String, delta: Int, label: String) -> some View {
+    private func button(_ icon: YardIcon, delta: Int, label: String) -> some View {
         Button {
             if delta > 0 { Haptics.impact(.light) } else { Haptics.selection() }
             onChange(delta)
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .bold))
+            YardIconView(icon, size: 16)
                 .foregroundStyle(Color.yard.ink)
                 .frame(width: 36, height: 36)
                 .background(Color.yard.surface, in: Circle())
@@ -682,7 +679,7 @@ struct StudioWebsitePiecesView: View {
                     }
                     let open = data.items.filter { !$0.taken }
                     if open.isEmpty {
-                        EmptyState(title: "You're up to date", message: "New products from your website show here.", systemImage: "globe")
+                        EmptyState(title: "You're up to date", message: "New products from your website show here.", icon: .globeSimple)
                     } else {
                         if data.mayAdd {
                             batchActions(open)
@@ -727,7 +724,7 @@ struct StudioWebsitePiecesView: View {
         let picked = open.filter { model.selected.contains($0.id) }.map(\.id)
         VStack(alignment: .leading, spacing: Spacing.s) {
             if selecting {
-                YardButton("Add selected (\(picked.count))", systemImage: "plus", style: .primary, size: .medium, isLoading: model.addingAll) {
+                YardButton("Add selected (\(picked.count))", icon: .plusBold, style: .primary, size: .medium, isLoading: model.addingAll) {
                     Haptics.impact(.medium)
                     addAll(picked)
                 }
@@ -740,7 +737,7 @@ struct StudioWebsitePiecesView: View {
                 .font(.yardCallout.weight(.semibold))
                 .foregroundStyle(Color.yard.violet)
             } else {
-                YardButton(StudioBatchCopy.addAll(open.count), systemImage: "plus.square.on.square", style: .primary, isLoading: model.addingAll) {
+                YardButton(StudioBatchCopy.addAll(open.count), icon: .plusSquare, style: .primary, isLoading: model.addingAll) {
                     Haptics.impact(.medium)
                     addAll(nil)
                 }
@@ -812,7 +809,7 @@ struct StudioWebsitePiecesView: View {
                 Spacer()
             }
             if let reason = model.reason(for: piece), !reason.isEmpty {
-                Label(reason, systemImage: "exclamationmark.circle.fill")
+                Label { Text(reason) } icon: { YardIconView(.warningCircleFill, size: 16, scalesWithText: true) }
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -823,7 +820,7 @@ struct StudioWebsitePiecesView: View {
                         Haptics.selection()
                         act(piece, "skip")
                     }
-                    YardButton("Add", systemImage: "plus", style: .primary, size: .small, isLoading: model.working.contains(piece.id)) {
+                    YardButton("Add", icon: .plusBold, style: .primary, size: .small, isLoading: model.working.contains(piece.id)) {
                         Haptics.impact(.medium)
                         act(piece, "add")
                     }
