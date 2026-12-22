@@ -66,10 +66,12 @@ struct StudioCourierBannerCard: View {
             Button(action: onDismiss) {
                 YardIconView(.xBold, size: 16)
                     .foregroundStyle(Color.yard.ink3)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // The 44pt hit area reaches into the card's padding; the X keeps its place.
+            .padding(-6)
             .accessibilityLabel(Text("Dismiss for now"))
         }
         .padding(Spacing.l)

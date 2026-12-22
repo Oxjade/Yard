@@ -144,7 +144,7 @@ final class AdminStore {
         guard let url = AdminHandoff.startURL(challenge: StudioPKCE.challenge(for: verifier)),
               let host = AdminHandoff.callbackHost()
         else {
-            webSignIn = .failed(AdminHandoff.fallbackMessage)
+            webSignIn = .failed(AdminHandoff.unfinishedMessage)
             return
         }
         webSession?.cancel()
@@ -176,7 +176,7 @@ final class AdminStore {
             } else if failure == .couldNotStart {
                 webSignIn = .failed("Couldn't open the sign-in page. Try again.")
             } else {
-                webSignIn = .failed(AdminHandoff.fallbackMessage)
+                webSignIn = .failed(AdminHandoff.unfinishedMessage)
             }
         }
         if webSession === session { webSession = nil }
@@ -184,11 +184,11 @@ final class AdminStore {
 
     /// The web session ended on `url` (its completion handler only: the same https link arriving as
     /// a Universal Link never gets here, and the retired `yard://admin/complete` never parses).
-    /// `verifier` is the sign-in's, already dropped from the store. On success exchanges the code and opens Admin Home; otherwise the sign-in
-    /// screen shows the app's own words for why.
+    /// `verifier` is the sign-in's, already dropped from the store. On success exchanges the code and
+    /// shows Admin Home; otherwise the sign-in screen shows the app's own words for why.
     func finishWebSignIn(_ url: URL, verifier: String?) async {
         guard let verifier, let callback = AdminHandoffCallback.parse(url) else {
-            webSignIn = .failed(AdminHandoff.fallbackMessage)
+            webSignIn = .failed(AdminHandoff.unfinishedMessage)
             return
         }
         guard callback.isSuccess, let code = callback.code else {
@@ -200,11 +200,11 @@ final class AdminStore {
             let result = try await AdminAPI.exchange(code: code, verifier: verifier)
             await didSignIn(result.profile)
             if profile == nil {
-                webSignIn = .failed(AdminHandoff.fallbackMessage)
+                webSignIn = .failed(AdminHandoff.unfinishedMessage)
             } else {
                 webSignIn = .idle
                 resetNavigation()
-                isPresented = true
+                // Never presents: closed while the code was being exchanged, it stays closed.
             }
         } catch let error as APIError where error.status == 400 || error.code == "invalid_code" {
             webSignIn = .failed(AdminHandoff.failureMessage(result: "expired"))

@@ -202,7 +202,9 @@ struct AdminSignInContent: View {
                     Text(title)
                         .font(.yardBodyEmphasis)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
+                .padding(.horizontal, Spacing.l)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .contentShape(Capsule())
             }

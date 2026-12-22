@@ -93,6 +93,7 @@ struct StudioHomeGreeting<Trailing: View>: View {
                     .font(.footnote)
                     .foregroundStyle(on.opacity(0.8))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text(name)
                     .font(.headline)
                     .foregroundStyle(on)
@@ -229,6 +230,13 @@ struct StudioHomeHeroFigure<Accessory: View>: View {
             } else if delta != nil || showsNote {
                 pillRow
                     .padding(.top, 10)
+            } else {
+                // Nothing to add ("Orders", today): the pill's line stays, so the violet keeps its level
+                // from one window to the next.
+                StudioHomeDeltaPill(text: "0")
+                    .opacity(0)
+                    .accessibilityHidden(true)
+                    .padding(.top, 10)
             }
         }
     }
@@ -254,6 +262,7 @@ struct StudioHomeHeroFigure<Accessory: View>: View {
                 .font(.footnote)
                 .foregroundStyle(Color.yard.onStudioAccent.opacity(0.9))
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
             if let amountsHidden {
                 AmountsEyeButton(hidden: amountsHidden)
             }
@@ -318,6 +327,7 @@ struct StudioHomeDeltaPill: View {
     let hidden: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(text: String, hidden: Bool = false) {
         self.text = text
@@ -344,6 +354,8 @@ struct StudioHomeDeltaPill: View {
         .padding(.vertical, 6)
         .background(Color.yard.onStudioAccent.opacity(0.2), in: Capsule())
         .fixedSize(horizontal: !large, vertical: true)
+        // The pill's width follows the decoy with the blur.
+        .animation(reduceMotion ? nil : Motion.spring, value: hidden)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(HiddenAmounts.spoken(text, hidden: hidden)))
     }
@@ -365,6 +377,9 @@ struct StudioHomeRangePicker<Value: Hashable>: View {
                 } label: {
                     Text(title(r))
                         .font(.caption.weight(.semibold))
+                        // The largest text sizes shrink to the screen's width instead of breaking a word.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .foregroundStyle(selection == r ? Color.yard.studioAccentDeep : on.opacity(0.85))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -391,6 +406,8 @@ struct StudioHomeQuickAction: View {
     let icon: YardIcon
     var primary: Bool = false
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         let on = Color.yard.onStudioAccent
         VStack(spacing: Spacing.s) {
@@ -398,13 +415,16 @@ struct StudioHomeQuickAction: View {
                 .foregroundStyle(primary ? Color.yard.studioAccentDeep : on)
                 .frame(width: 52, height: 52)
                 .background(primary ? on : on.opacity(0.18), in: Circle())
-            // Two lines at large text sizes ("Add / product") rather than an ellipsis.
+            // One line up to the default size, where "Onboard brand" fills its column (a second line
+            // would push the violet down); two above it ("Add / product") rather than an ellipsis.
+            // The four columns hold a word up to the first accessibility size: the label stops there.
             Text(title)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(on)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.85)
+                .lineLimit(dynamicTypeSize > .large ? 2 : 1)
+                .minimumScaleFactor(0.8)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(.horizontal, 2)
         .frame(maxWidth: .infinity, alignment: .top)
@@ -480,6 +500,7 @@ struct StudioHomeCTALabel: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.yard.bg)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Spacing.s)
                 YardIconView(.caretDoubleRightBold, size: 16)
@@ -495,6 +516,8 @@ struct StudioHomeCTALabel: View {
                 .font(.body.weight(.semibold))
                 .foregroundStyle(Color.yard.bg)
                 .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, Spacing.l)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(Color.yard.ink, in: Capsule())
                 .contentShape(Capsule())

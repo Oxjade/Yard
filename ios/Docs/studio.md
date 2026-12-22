@@ -32,9 +32,10 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   round quick actions (first one a white disc). Its bottom edge sits about 404pt from the top of a 393x852
   phone at the default text size and stays there while loading, with no sales and with amounts hidden:
   loading blocks keep the height of the words they stand for (`testHeroEndsAtOneLevel` accepts 396 to 412).
-  An Admin role with no figure or fewer than two pages gets a shorter hero. Under it, 16pt down: the
-  pickup banner, the one card (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and
-  Weekly activity, the to-do rows, Your shop, best sellers.
+  An Admin role with no figure or fewer than two pages gets a shorter hero; a figure with nothing in its
+  pill (orders, today) keeps the pill's line. Under it, 16pt down: the pickup banner, the one card
+  (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and Weekly activity, the to-do
+  rows, Your shop, best sellers.
 - **Hide amounts** (`HiddenAmount.swift`): one device preference, `yard.amountsHidden` (default shown), for
   Studio Home, Me's balance card, the Payouts screen and Admin Home. `AmountsEyeButton` flips it. While
   hidden the real figure is not in the view: `HideableAmount` draws a blurred decoy of constant length
@@ -46,7 +47,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   page is neutral ("Sign-in wasn't finished"). When the site's apple-app-site-association doesn't name the
   app, iOS closes the page at once and still reports `canceledLogin`: `AdminHandoff.isNotLinked` reads the
   error's texts ("associated", "webcredentials", also in underlying errors) and the screen says "Sign-in
-  couldn't open". If Apple gives no such text it shows as closed. Refusals keep `AdminHandoff.messages`.
+  couldn't open". If Apple gives no such text it shows as closed. Refusals keep `AdminHandoff.messages`;
+  the screen's own words, and the app's own failures, never say "Admin". Closing it while the code is being
+  exchanged keeps it closed.
 - **Icons**: Studio and Admin draw `YardIcon` (Phosphor, `scripts/app-icons`): regular at 20 to 22pt, bold only
   for small glyphs, fill only for the selected tab and status marks. Shared components draw their own marks
   (error state, sheet close, toast, slider, verified tick, field error, "Use my current location", bank and

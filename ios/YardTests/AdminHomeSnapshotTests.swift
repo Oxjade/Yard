@@ -323,13 +323,30 @@ final class AdminHomeSnapshotTests: XCTestCase {
         }
     }
 
-    /// Admin Home's violet ends at Studio Home's level for an owner: loading, loaded and hidden.
+    /// A platform with no sales yet: orders are the number, and Today has no pill.
+    private func overviewWithoutSales() throws -> AdminOverview {
+        let days = (1...30).map { String(format: "2026-11-%02d", $0) }
+        let daily = days.map { #"{ "day": "\#($0)", "signups": 1, "orders": 2 }"# }.joined(separator: ",")
+        let json = """
+        { "accounts": { "total": 12, "today": 1 },
+          "brands": { "listed": 2, "pendingReview": 0, "total": 3 },
+          "orders": { "total": 60, "last30": 60, "paid30": 0 },
+          "sales30": [], "daily": [\(daily)] }
+        """
+        return try JSONDecoder().decode(AdminOverview.self, from: Data(json.utf8))
+    }
+
+    /// Admin Home's violet ends at Studio Home's level for an owner: loading, loaded, hidden, and with
+    /// no sales in any window.
     func testHeroEndsAtHomesLevel() throws {
         let withDays = try overview(salesDaily: true)
+        let noSales = try overviewWithoutSales()
         let states: [Variant] = [
             Variant(name: "loaded", role: "Owner", pages: Self.ownerPages, overview: withDays, queues: AdminQueueSnapshot(payoutsWaiting: 4)),
             Variant(name: "loading", role: "Owner", pages: Self.ownerPages, loaded: false),
             Variant(name: "hidden", role: "Owner", pages: Self.ownerPages, overview: withDays, amountsHidden: true),
+            Variant(name: "no sales, month", role: "Owner", pages: Self.ownerPages, overview: noSales),
+            Variant(name: "no sales, today", role: "Owner", pages: Self.ownerPages, overview: noSales, range: .today),
         ]
         for state in states {
             let frame = try WindowSnapshot.frame(WindowSnapshot.homeScreen(content(state)), scheme: .dark)

@@ -336,8 +336,12 @@ struct StudioBalanceCard<Footer: View>: View {
                             .padding(.horizontal, Spacing.m)
                             .frame(height: 30)
                             .background(Color.yard.acid, in: Capsule())
+                            // A 44pt hit area around the 30pt pill.
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
+                    .padding(.vertical, -7)
                 }
                 if let balance {
                     StudioBalanceFigure(minor: balance.availableMinor, currency: balance.currency, hidden: amountsHidden)

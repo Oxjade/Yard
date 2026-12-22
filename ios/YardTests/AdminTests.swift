@@ -262,7 +262,7 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertFalse(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 17, minorVersion: 3, patchVersion: 9)))
         XCTAssertTrue(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0)))
         XCTAssertTrue(AdminHandoff.isSupported(OperatingSystemVersion(majorVersion: 18, minorVersion: 0, patchVersion: 0)))
-        XCTAssertEqual(AdminHandoff.updateMessage, "Update to iOS 17.4 or later to use Yard Admin.")
+        XCTAssertEqual(AdminHandoff.updateMessage, "Update to iOS 17.4 or later to sign in here.")
         XCTAssertEqual(AdminHandoff.isSupportedHere, AdminHandoff.isSupported(ProcessInfo.processInfo.operatingSystemVersion))
     }
 
@@ -335,7 +335,7 @@ final class AdminSignInTests: XCTestCase {
         }
         XCTAssertNil(AdminSignInStatus.unsupported.buttonTitle)
         // Anyone can open the link: until something was refused, the screen never says "Admin".
-        for state in [AdminSignInStatus.closed, .notLinked] {
+        for state in [AdminSignInStatus.closed, .notLinked, .unsupported, .failed(AdminHandoff.unfinishedMessage)] {
             let notice = try XCTUnwrap(state.notice(host: host))
             XCTAssertFalse((notice.title + notice.text).contains("Admin"))
         }
@@ -347,7 +347,7 @@ final class AdminSignInTests: XCTestCase {
     func testCallbackWithoutAVerifierExchangesNothing() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
         await store.finishWebSignIn(try u("https://yardstore.space/app/admin/complete?code=abc&result=signed_in"), verifier: nil)
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
         XCTAssertNil(store.profile)
     }
 
@@ -363,7 +363,7 @@ final class AdminSignInTests: XCTestCase {
     func testRetiredCustomSchemeCallbackFinishesNothing() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
         await store.finishWebSignIn(try u("yard://admin/complete?code=abc&result=signed_in"), verifier: "v")
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
         XCTAssertNil(store.profile)
     }
 
@@ -371,7 +371,7 @@ final class AdminSignInTests: XCTestCase {
     func testSessionEndingOnAnotherURLFails() async throws {
         let store = AdminStore(defaults: UserDefaults(suiteName: "admin-handoff-tests") ?? .standard)
         await store.finishWebSignIn(try u("yard://auth/complete?code=abc&result=signed_in"), verifier: "v")
-        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.fallbackMessage))
+        XCTAssertEqual(store.webSignIn, .failed(AdminHandoff.unfinishedMessage))
         XCTAssertNil(store.profile)
     }
 

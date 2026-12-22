@@ -261,7 +261,7 @@ struct StudioHomeContent: View {
                 }
                 if let card {
                     promptCard(card)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .move(edge: .top)))
                 }
                 if let d = dashboard {
                     HStack(alignment: .top, spacing: Spacing.s) {

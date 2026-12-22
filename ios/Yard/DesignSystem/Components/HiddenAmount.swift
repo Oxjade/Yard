@@ -114,7 +114,8 @@ struct HideableAmount: View {
     }
 }
 
-/// A line with an amount in it ("₦30,000 refunded"): only the money hides.
+/// A line with an amount in it ("₦30,000 refunded"): only the money hides. Where the line doesn't fit
+/// (large text sizes) its words go under the amount, so a figure never breaks in two.
 struct HideableAmountLine: View {
     let text: String
     let hidden: Bool
@@ -125,18 +126,24 @@ struct HideableAmountLine: View {
     }
 
     var body: some View {
-        let parts = HiddenAmounts.parts(text)
-        HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                if part.isMoney {
-                    HideableAmount(amount: part.text, hidden: hidden)
-                } else {
-                    Text(part.text)
-                }
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) { pieces }
+            VStack(alignment: .leading, spacing: 0) { pieces }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(HiddenAmounts.spoken(text, hidden: hidden)))
+    }
+
+    private var pieces: some View {
+        ForEach(Array(HiddenAmounts.parts(text).enumerated()), id: \.offset) { _, part in
+            if part.isMoney {
+                HideableAmount(amount: part.text, hidden: hidden)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            } else {
+                Text(part.text)
+            }
+        }
     }
 }
 
@@ -160,12 +167,12 @@ struct AmountsEyeButton: View {
                 .foregroundStyle(color)
                 .frame(width: 28, height: 28)
                 .background(color.opacity(0.16), in: Circle())
-                // Padded out to 44 for the hit shape, then back in, so the disc keeps its place.
+                // Padded out to 44 for the hit shape; the negative padding below puts the disc back.
                 .padding(8)
                 .contentShape(Circle())
-                .padding(-8)
         }
         .buttonStyle(PressableButtonStyle(scale: 0.92))
+        .padding(-8)
         .accessibilityLabel(Text(HiddenAmounts.toggleLabel(hidden: hidden)))
     }
 }

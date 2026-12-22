@@ -24,7 +24,10 @@ enum AdminHandoff {
 
     /// ASWebAuthenticationSession's https callback (`Callback.https(host:path:)`) needs iOS 17.4.
     static let minimumOS = OperatingSystemVersion(majorVersion: 17, minorVersion: 4, patchVersion: 0)
-    static let updateMessage = "Update to iOS 17.4 or later to use Yard Admin."
+    /// Anyone can open the sign-in screen: its own words never say "Admin".
+    static let updateMessage = "Update to iOS 17.4 or later to sign in here."
+    /// When it fails on the app's side, with no refusal from the website: just as neutral.
+    static let unfinishedMessage = "Sign-in could not be completed. Try again."
 
     /// Whether Admin sign-in can run on `version` (there is no custom-scheme fallback below 17.4).
     static func isSupported(_ version: OperatingSystemVersion) -> Bool {
@@ -166,21 +169,23 @@ final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContex
     }
 
     private var session: ASWebAuthenticationSession?
+    private var continuation: CheckedContinuation<URL, Error>?
 
     @MainActor
     func run(_ url: URL, callbackHost host: String) async throws -> URL {
         guard #available(iOS 17.4, *) else { throw Failure.unsupported }
         defer { session = nil }
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+            self.continuation = continuation
             let auth = ASWebAuthenticationSession(url: url, callback: .https(host: host, path: AdminHandoff.callbackPath)) { callbackURL, error in
                 if let callbackURL {
-                    continuation.resume(returning: callbackURL)
+                    self.finish(.success(callbackURL))
                 } else if let error, AdminHandoff.isNotLinked(error as NSError) {
-                    continuation.resume(throwing: Failure.notLinked)
+                    self.finish(.failure(Failure.notLinked))
                 } else if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
-                    continuation.resume(throwing: Failure.cancelled)
+                    self.finish(.failure(Failure.cancelled))
                 } else {
-                    continuation.resume(throwing: Failure.failed)
+                    self.finish(.failure(Failure.failed))
                 }
             }
             auth.presentationContextProvider = self
@@ -189,13 +194,22 @@ final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContex
             auth.prefersEphemeralWebBrowserSession = true
             session = auth
             if !auth.start() {
-                continuation.resume(throwing: Failure.couldNotStart)
+                self.finish(.failure(Failure.couldNotStart))
             }
         }
     }
 
+    /// The first answer counts: a start that fails can also call the completion handler, and
+    /// `cancel()` may or may not.
+    private func finish(_ result: Result<URL, Error>) {
+        guard let waiting = continuation else { return }
+        continuation = nil
+        waiting.resume(with: result)
+    }
+
     func cancel() {
         session?.cancel()
+        finish(.failure(Failure.cancelled))
     }
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {

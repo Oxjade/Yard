@@ -95,6 +95,10 @@ final class StudioHomeSnapshotTests: XCTestCase {
             try write(screen(nil, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0), name: "studio-home-loading", scheme: scheme, to: dir)
             try write(screen(fresh, name: "Ember Goods", initials: "EG", status: .inReview, suggestions: 0), name: "studio-home-new", scheme: scheme, to: dir)
         }
+        // Large text: for the eye, no word may break or run off the screen.
+        let large = screen(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0)
+        try write(large.environment(\.dynamicTypeSize, .accessibility3), name: "studio-home-large-text", scheme: .dark, to: dir)
+        try write(large.environment(\.dynamicTypeSize, .accessibility5), name: "studio-home-largest-text", scheme: .dark, to: dir)
     }
 
     /// The screen as `StudioHomeView` builds it, with the bar over it, in a real window.
