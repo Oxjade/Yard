@@ -152,10 +152,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLink(url: String) {
-        // yard://admin: Yard Admin's sign-in sheet, neutral and waiting for a tap (nothing opens on
-        // its own; there is no Studio/Admin switch).
+        // yard://admin: Admin, or Yard's sign-in page in the browser first (there is no Studio/Admin
+        // switch).
         if (AppLinkRouting.isAdminLink(url)) {
-            container.admin.open(startSignIn = false)
+            container.admin.open()
             return
         }
         // yard://studio/… (and https://<site>/studio/…): Studio mode.

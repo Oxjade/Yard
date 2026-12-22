@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +43,7 @@ import space.yardstore.app.core.models.MoneyFormatter
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
@@ -193,7 +190,7 @@ internal fun StudioShippingScreen(model: StudioShippingModel, showsBanner: Boole
                 "Couldn't load your shipping settings.",
                 Modifier.weight(1f),
                 message = "${model.loadError} Nothing can be saved until they load.",
-                icon = Icons.Outlined.LocalShipping,
+                icon = YardIcons.Truck,
                 actionTitle = "Retry",
             ) { scope.launch { model.load() } }
             d == null || f == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
@@ -277,7 +274,7 @@ private fun ShippingSection(title: String, description: String?, content: @Compo
 
 @Composable
 private fun WebLink(text: String, onOpen: () -> Unit) {
-    YardButton(text, icon = Icons.Outlined.OpenInNew, style = YardButtonStyle.Ghost, size = YardButtonSize.Small, fullWidth = false) { onOpen() }
+    YardButton(text, icon = YardIcons.ArrowSquareOut, style = YardButtonStyle.Ghost, size = YardButtonSize.Small, fullWidth = false) { onOpen() }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -488,8 +485,8 @@ private fun ProvidersSection(onCourier: () -> Unit) {
         Text("Delivery providers", style = YardFonts.title, color = Color.yard.ink)
         Text("Where your rates and estimates come from, and where couriers collect.", style = YardFonts.caption, color = Color.yard.ink3)
         Column(Modifier.fillMaxWidth().background(Color.yard.surface, YardShapes.card).padding(vertical = Spacing.xs)) {
-            StudioRow("Your rates — active", "Prices and transit times come from the zones above. Never guaranteed: shoppers always see estimates.", Icons.Outlined.Storefront, titleLines = 2, onClick = null)
-            StudioRow("Courier pickup", "Where couriers collect, and your usual parcel", Icons.Outlined.LocalShipping, onClick = onCourier)
+            StudioRow("Your rates — active", "Prices and transit times come from the zones above. Never guaranteed: shoppers always see estimates.", YardIcons.Storefront, titleLines = 2, onClick = null)
+            StudioRow("Courier pickup", "Where couriers collect, and your usual parcel", YardIcons.Truck, onClick = onCourier)
         }
     }
 }

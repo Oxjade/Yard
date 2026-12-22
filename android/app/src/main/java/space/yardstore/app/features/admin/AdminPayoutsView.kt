@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -44,6 +42,7 @@ import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.rememberYardHaptics
@@ -165,7 +164,7 @@ internal fun AdminPayoutsScreen(model: AdminPayoutsModel) {
                         if (model.filter == AdminPayoutRules.Filter.Waiting) "No payouts waiting" else "No payouts here",
                         Modifier.fillMaxSize(),
                         message = "New requests from approved brands appear here.",
-                        icon = Icons.Outlined.AccountBalanceWallet,
+                        icon = YardIcons.Wallet,
                     )
                     else -> LazyColumn(Modifier.fillMaxSize().adminNavigationBarsPadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                         items(list, key = { it.id }) { p -> PayoutRow(p) { nav.push(AdminRoute.Payout(p.id)) } }

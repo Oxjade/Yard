@@ -150,27 +150,7 @@ data class StudioDashboard(
     val websitePieces: Int = 0,
     val topProducts: List<StudioTopProduct> = emptyList(),
     val storeViews: StudioStoreViews = StudioStoreViews(),
-) {
-    /** The sales window for a Home toggle. */
-    fun window(range: StudioRange): StudioSalesWindow = when (range) {
-        StudioRange.Today -> sales.today
-        StudioRange.Week -> sales.week
-        StudioRange.Month -> sales.month
-    }
-
-    fun views(range: StudioRange): Int = when (range) {
-        StudioRange.Today -> storeViews.today
-        StudioRange.Week -> storeViews.week
-        StudioRange.Month -> storeViews.month
-    }
-}
-
-/** Home's sales toggle. Today and week chart the 7-day series; month charts `days=30`. */
-enum class StudioRange(val title: String, val days: Int) {
-    Today("Today", 7),
-    Week("Week", 7),
-    Month("Month", 30),
-}
+)
 
 // endregion
 

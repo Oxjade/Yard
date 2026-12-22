@@ -1,5 +1,8 @@
 package space.yardstore.app.features.admin
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -13,8 +16,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.networking.APIClient
+import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.PersistentCookieJar
 import space.yardstore.app.core.stores.SessionStore
 import space.yardstore.app.features.auth.AuthPkce
@@ -39,11 +44,11 @@ class AdminHandoffTest {
     @Test fun parsesEachRefusal() {
         val defaults = mapOf(
             "expired" to "This sign-in took too long or was already used. Try again.",
-            "not_signed_in" to "You weren't signed in to the Control Center. Try again.",
+            "not_signed_in" to "You weren't signed in. Try again.",
             "reauth_required" to "Enter a fresh authenticator code. Try again.",
-            "not_allowed" to "This account can't use Yard Admin.",
+            "not_allowed" to "This account can't sign in here.",
             "rate_limited" to "Too many sign-in attempts. Wait a few minutes, then try again.",
-            "error" to "Admin sign-in could not be completed. Try again.",
+            "error" to "Sign-in could not be completed. Try again.",
         )
         for ((result, words) in defaults) {
             val bare = AdminHandoffCallback.parse("$callback?result=$result", site)!!
@@ -57,7 +62,7 @@ class AdminHandoffTest {
             assertEquals(words, AdminHandoff.failureMessage(result))
         }
         // Unknown result, a missing result, and "signed_in" without a code.
-        assertEquals("Admin sign-in could not be completed. Try again.", AdminHandoffCallback.parse("$callback?result=new_thing", site)!!.failureMessage)
+        assertEquals("Sign-in could not be completed. Try again.", AdminHandoffCallback.parse("$callback?result=new_thing", site)!!.failureMessage)
         assertEquals("error", AdminHandoffCallback.parse(callback, site)!!.result)
         assertFalse(AdminHandoffCallback.parse("$callback?result=signed_in", site)!!.isSuccess)
         assertFalse(AdminHandoffCallback.parse("$callback?result=expired&code=abc", site)!!.isSuccess)
@@ -204,22 +209,10 @@ class AdminHandoffTest {
         assertNull(store.profile)
     }
 
-    @Test fun adminLinkOpensTheSheetWithoutStartingTheSignIn() {
-        store.open(startSignIn = false)
-        assertTrue(store.showsSignIn)
-        assertFalse(store.startRequested)
-        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
-        assertFalse(store.hasPendingSignIn)
-        // The default is the link's: no auto-launch.
-        store.cancelWebSignIn()
+    @Test fun openingAdminWithoutASessionStartsTheWebsiteSignIn() {
         store.open()
-        assertFalse(store.startRequested)
-    }
-
-    @Test fun teamAccountButtonStartsTheWebsiteSignIn() {
-        store.open(startSignIn = true)
-        assertTrue(store.showsSignIn)
         assertTrue(store.startRequested)
+        assertFalse(store.showing)
         val url = store.beginWebSignIn().toHttpUrl()
         assertFalse(store.startRequested)
         assertEquals("/api/auth/admin/app-start", url.encodedPath)
@@ -227,6 +220,31 @@ class AdminHandoffTest {
         assertEquals("android", url.queryParameter("client"))
         assertTrue(AdminHandoff.isValidChallenge(url.queryParameter("challenge")!!))
         assertEquals(AdminStore.WebSignIn.Waiting, store.webSignIn)
+        assertFalse(store.showing)
+    }
+
+    @Test fun openingAdminWithASessionGoesStraightIn() = runBlocking {
+        signIn()
+        store.close()
+        store.open()
+        assertTrue(store.showing)
+        assertFalse(store.startRequested)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+    }
+
+    @Test fun oneSignInAtATime() = runBlocking {
+        store.open()
+        val challenge = store.beginWebSignIn().toHttpUrl().queryParameter("challenge")!!
+        // A second yard://admin while the page is open: no second page, and the first sign-in still finishes.
+        store.open()
+        assertFalse(store.startRequested)
+        assertEquals(AdminStore.WebSignIn.Waiting, store.webSignIn)
+        server.enqueue(json("""{"status":"signed_in","actor":"admin","profile":$profileJson}"""))
+        store.completeWebSignIn("$cb?code=the-code&result=signed_in")
+        val verifier = Regex("\"verifier\":\"([^\"]+)\"").find(server.takeRequest().body.readUtf8())!!.groupValues[1]
+        assertEquals(challenge, AuthPkce.challenge(verifier))
+        assertTrue(store.showing)
+        assertNull(store.notice)
     }
 
     @Test fun successExchangesOnceAndOpensAdmin() = runBlocking {
@@ -242,7 +260,6 @@ class AdminHandoffTest {
         assertEquals(challenge, AuthPkce.challenge(verifier))
         assertEquals("a1", store.profile?.id)
         assertTrue(store.showing)
-        assertFalse(store.showsSignIn)
         assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
         // The verifier was used up: a replayed link does nothing.
         store.completeWebSignIn("$cb?code=the-code&result=signed_in")
@@ -253,16 +270,17 @@ class AdminHandoffTest {
         store.beginWebSignIn()
         store.completeWebSignIn("$cb?result=not_allowed&message=Forged%20words")
         assertEquals(0, server.requestCount)
-        assertEquals(AdminStore.WebSignIn.Failed("This account can't use Yard Admin."), store.webSignIn)
-        assertTrue(store.showsSignIn)
+        assertEquals(AdminStore.Notice("This account can't sign in here.", isError = true), store.notice)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+        assertFalse(store.showing)
         assertNull(store.profile)
     }
 
     @Test fun callbackWithoutACodeLeavesTheVerifierUnspent() = runBlocking {
         val challenge = store.beginWebSignIn().toHttpUrl().queryParameter("challenge")!!
-        // A forged (or real) refusal ends the flow on screen…
+        // A forged (or real) refusal is only said…
         store.completeWebSignIn("$cb?result=expired")
-        assertEquals(AdminStore.WebSignIn.Failed("This sign-in took too long or was already used. Try again."), store.webSignIn)
+        assertEquals(AdminStore.Notice("This sign-in took too long or was already used. Try again.", isError = true), store.notice)
         store.completeWebSignIn("$cb")
         store.completeWebSignIn("$cb?result=signed_in")
         assertEquals(0, server.requestCount)
@@ -344,6 +362,8 @@ class AdminHandoffTest {
         store.signOut()
         assertNull(store.profile)
         assertFalse(store.showing)
+        // The person's own sign-out: nothing to explain.
+        assertNull(store.notice)
         assertEquals(listOf("yard_cart"), jar.all().map { it.name })
     }
 
@@ -374,7 +394,80 @@ class AdminHandoffTest {
         val thrown = runCatching { store.queueCounts() }.exceptionOrNull()
         assertTrue(thrown is AdminSignedOut)
         assertNull(store.profile)
+        // Admin closes with one neutral line, and no sign-in page opens by itself.
+        assertFalse(store.showing)
+        assertEquals(AdminStore.Notice("You've been signed out."), store.notice)
+        assertFalse(store.startRequested)
         assertEquals(listOf("yard_cart"), jar.all().map { it.name })
+    }
+
+    @Test fun aSessionThatEndedBeforeAdminOpenedGoesToTheSignInPage() = runBlocking {
+        signIn()
+        store.close()
+        store.open()
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Sign in."}}""", 401))
+        assertTrue(runCatching { store.queueCounts() }.exceptionOrNull() is AdminSignedOut)
+        assertFalse(store.showing)
+        assertNull(store.notice)
+        assertTrue(store.startRequested)
+        assertNull(store.profile)
+        assertEquals(listOf("yard_cart"), jar.all().map { it.name })
+    }
+
+    @Test fun aSessionTheServerAcceptedThisTimeEndsWithOneLine() = runBlocking {
+        signIn()
+        store.close()
+        store.open()
+        server.enqueue(json("""{"support":1}"""))
+        store.queueCounts()
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Sign in."}}""", 401))
+        runCatching { store.queueCounts() }
+        assertEquals(AdminStore.Notice("You've been signed out."), store.notice)
+        assertFalse(store.startRequested)
+    }
+
+    @Test fun ownSignOutSaysNothingWhenARequestWasUnderWay() = runBlocking {
+        signIn()
+        // The sign-out reaches the server while Home's request is out, which then answers 401.
+        val thrown = runCatching {
+            store.call<Unit> {
+                server.enqueue(json("{}"))
+                store.signOut()
+                throw APIError(status = 401, code = "unauthorized", message = "Sign in.")
+            }
+        }.exceptionOrNull()
+        assertTrue(thrown is AdminSignedOut)
+        assertNull(store.notice)
+        assertFalse(store.startRequested)
+        assertFalse(store.showing)
+    }
+
+    @Test fun signingOutDuringTheExchangeWinsEvenWhenItFails() = runBlocking {
+        store.beginWebSignIn()
+        server.enqueue(json("""{"error":{"code":"server","message":"Down."}}""", 500).setBodyDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(json("{}"))
+        server.enqueue(json("{}"))
+        val exchange = launch(Dispatchers.Default) { store.completeWebSignIn("$cb?code=c&result=signed_in") }
+        while (server.requestCount == 0) delay(10)
+        store.shopperSignedOut()
+        exchange.join()
+        assertNull(store.notice)
+        assertNull(store.profile)
+        assertFalse(store.showing)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+    }
+
+    @Test fun aSignInLostWithTheProcessIsOnlySaidWhenNothingElseIs() = runBlocking {
+        store.webSignInLost()
+        assertEquals(AdminStore.Notice("Sign-in wasn't finished."), store.notice)
+        store.noticeShown()
+        // Still waiting (only the activity was rebuilt): it can finish.
+        store.beginWebSignIn()
+        store.webSignInLost()
+        assertNull(store.notice)
+        store.webSignInUnfinished(left = false)
+        store.webSignInLost()
+        assertNull(store.notice)
     }
 
     @Test fun modelKeysFollowTheAdmin() = runBlocking {
@@ -394,7 +487,7 @@ class AdminHandoffTest {
         store.beginWebSignIn()
         server.enqueue(json("""{"error":{"code":"invalid_code","message":"That sign-in code is invalid."}}""", 400))
         store.completeWebSignIn("$cb?code=old&result=signed_in")
-        assertEquals(AdminStore.WebSignIn.Failed("This sign-in took too long or was already used. Try again."), store.webSignIn)
+        assertEquals(AdminStore.Notice("This sign-in took too long or was already used. Try again.", isError = true), store.notice)
         assertNull(store.profile)
         assertFalse(store.showing)
     }
@@ -414,12 +507,78 @@ class AdminHandoffTest {
         assertTrue(store.hasPendingSignIn)
     }
 
-    @Test fun closingTheSheetForgetsTheSignIn() = runBlocking {
+    @Test fun comingBackUnfinishedSaysSoAndStillTakesALateCallback() = runBlocking {
+        // Nothing in flight: nothing to say.
+        store.webSignInUnfinished(left = true)
+        assertNull(store.notice)
         store.beginWebSignIn()
-        store.cancelWebSignIn()
+        store.webSignInUnfinished(left = true)
+        assertEquals(AdminStore.Notice("Sign-in wasn't finished."), store.notice)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+        assertFalse(store.showing)
+        assertTrue(store.hasPendingSignIn)
+        server.enqueue(json("""{"status":"signed_in","actor":"admin","profile":$profileJson}"""))
         store.completeWebSignIn("$cb?code=c&result=signed_in")
-        assertEquals(0, server.requestCount)
-        assertFalse(store.showsSignIn)
+        assertEquals("a1", store.profile?.id)
+        assertTrue(store.showing)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+    }
+
+    @Test fun pageThatOpenedBesideYardIsLetGoQuietly() {
+        store.beginWebSignIn()
+        store.webSignInUnfinished(left = false)
+        assertNull(store.notice)
+        // Opening again starts over.
+        store.open()
+        assertTrue(store.startRequested)
+    }
+
+    @Test fun comingBackNeverHidesARefusal() = runBlocking {
+        store.beginWebSignIn()
+        store.completeWebSignIn("$cb?result=not_allowed")
+        store.webSignInUnfinished(left = true)
+        assertEquals(AdminStore.Notice("This account can't sign in here.", isError = true), store.notice)
+    }
+
+    @Test fun noBrowserSaysSo() {
+        store.open()
+        store.beginWebSignIn()
+        store.webSignInCouldNotOpen()
+        assertEquals(AdminStore.Notice(AdminHandoff.NO_BROWSER, isError = true), store.notice)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+        assertFalse(store.hasPendingSignIn)
+    }
+
+    @Test fun phoneNotLinkedToTheSiteSaysWhatToDoAndStartsNothing() {
+        store.open()
+        store.webSignInNotLinked()
+        val host = server.url("/").host
+        assertEquals(
+            AdminStore.Notice("Your phone hasn't linked Yard to $host yet. Update or reinstall the app, then try again.", isError = true),
+            store.notice,
+        )
+        assertFalse(store.startRequested)
+        assertFalse(store.hasPendingSignIn)
+        store.noticeShown()
+        assertNull(store.notice)
+    }
+
+    @Test fun shopperSigningOutForgetsTheSignIn() = runBlocking {
+        store.beginWebSignIn()
+        server.enqueue(json("{}"))
+        store.shopperSignedOut()
+        val sent = server.requestCount
+        store.completeWebSignIn("$cb?code=c&result=signed_in")
+        assertEquals(sent, server.requestCount)
+        assertFalse(store.showing)
+        assertNull(store.notice)
+    }
+
+    @Test fun wordsShownBeforeSigningInNeverNameAdmin() {
+        val words = AdminHandoff.MESSAGES.values + listOf(
+            AdminHandoff.UNFINISHED, AdminHandoff.SIGNED_OUT, AdminHandoff.FALLBACK, AdminHandoff.NO_BROWSER, AdminHandoff.notLinked("yardstore.space"),
+        )
+        for (w in words) assertFalse(w, w.contains("admin", ignoreCase = true) || w.contains("control center", ignoreCase = true))
     }
 
     // endregion

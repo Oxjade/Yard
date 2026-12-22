@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
 import space.yardstore.app.designsystem.GlassBackdrop
+import space.yardstore.app.designsystem.LocalYardGlyphs
+import space.yardstore.app.designsystem.YardGlyphs
 import space.yardstore.app.designsystem.glassBackdropSource
 import space.yardstore.app.designsystem.rememberGlassBackdrop
 import space.yardstore.app.designsystem.rememberReducedMotion
@@ -198,7 +200,9 @@ fun RootView(container: AppContainer) {
             // this source, never inside it.
             val backdrop = rememberGlassBackdrop()
             val studioShowing = studio.isStudio
-            YardToastHost(toast, Modifier.fillMaxSize().background(Color.yard.bg)) {
+            // Toasts wear the icons of the side they show over (Studio's screens provide their own too).
+            CompositionLocalProvider(LocalYardGlyphs provides if (studioShowing || admin.showing) YardGlyphs.Studio else YardGlyphs.Shopping) {
+             YardToastHost(toast, Modifier.fillMaxSize().background(Color.yard.bg)) {
               // Shopping and Studio: the shopping shell stays composed (its tabs keep their state)
               // but is neither placed nor drawn while Studio shows.
               Box(Modifier.fillMaxSize().hiddenWhen(studioShowing)) {
@@ -252,6 +256,7 @@ fun RootView(container: AppContainer) {
                 }
                 // Admin mode: above Studio and shopping, opened from yard://admin and the admin sign-in (no switch).
                 AdminOverlay()
+             }
             }
 
             RouteSheetHost(router)
@@ -278,6 +283,12 @@ fun RootView(container: AppContainer) {
     // admin profile (Admin opens only through its own sign-in).
     LaunchedEffect(session.shopper?.id ?: "signed-out", session.hasLoaded) {
         admin.sessionChanged()
+    }
+    // Sheets are their own windows, above everything: Admin takes their place instead of opening behind one.
+    LaunchedEffect(admin.showing) {
+        if (!admin.showing) return@LaunchedEffect
+        router.dismissSheet()
+        studio.showsBrandPicker = false
     }
     // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out),
     // only once the first session answer is in: a bag request started under "signed-out" was

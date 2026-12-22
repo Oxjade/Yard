@@ -33,7 +33,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- yard://brands/acme, yard://drops/abc …, yard://admin (Admin's sign-in screen) and
+            <!-- yard://brands/acme, yard://drops/abc …, yard://admin (Admin, or its sign-in) and
                  yard://auth/complete (social sign-in hand-off). The admin sign-in never comes back on
                  yard:// (any app can claim a scheme): see the verified filter below. -->
             <intent-filter>

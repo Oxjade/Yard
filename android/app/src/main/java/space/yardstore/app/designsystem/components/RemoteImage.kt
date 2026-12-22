@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +29,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import space.yardstore.app.core.Config
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.yard
@@ -41,7 +40,7 @@ import space.yardstore.app.designsystem.yard
  *
  *   RemoteImage(product.coverUrl, Modifier.fillMaxWidth().aspectRatio(0.8f).clip(YardShapes.image))   // tile
  *   RemoteImage(brand.logoSrc, Modifier.size(80.dp), contentScale = ContentScale.Fit)                  // relative path OK
- *   RemoteImage(url, Modifier.size(60.dp)) { Icon(Icons.Outlined.Image, null) }                        // custom failure
+ *   RemoteImage(url, Modifier.size(60.dp)) { Icon(LocalYardGlyphs.current.image, null) }                        // custom failure
  *
  * [url] may be absolute or an API path (`/api/media/…`): it is resolved with [Config.url].
  * [maxPixelSize] caps the decoded size (pixels, longest side): ~700 for grid tiles, 1600 for
@@ -91,7 +90,7 @@ fun RemoteImage(
 /** The default failure placeholder: a muted photo glyph. */
 @Composable
 fun RemoteImageFallback() {
-    Icon(Icons.Outlined.Image, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(22.dp))
+    Icon(LocalYardGlyphs.current.image, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(22.dp))
 }
 
 @Preview(name = "RemoteImage — dark")

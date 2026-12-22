@@ -18,6 +18,8 @@ import coil3.request.ImageResult
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import kotlinx.serialization.encodeToString
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -126,8 +128,14 @@ object FakeYardBackend {
     /** The signed-in shopper's brand memberships (`shopper.brands`), per screen. */
     @Volatile var sessionBrands: List<ShopperBrand> = emptyList()
 
-    /** Studio Home's dashboard for this screen: normal, or a brand-new shop. */
-    enum class StudioDashboardMode { Normal, NewShop }
+    /** Studio Home's dashboard for this screen: normal, a brand-new shop, or one that doesn't load. */
+    enum class StudioDashboardMode { Normal, NewShop, Down }
+
+    fun dashboardModeFor(screen: String): StudioDashboardMode = when (screen) {
+        "studio-home-new" -> StudioDashboardMode.NewShop
+        "studio-home-error" -> StudioDashboardMode.Down
+        else -> StudioDashboardMode.Normal
+    }
     @Volatile var dashboardMode: StudioDashboardMode = StudioDashboardMode.Normal
 
     fun respond(request: RecordedRequest): MockResponse {
@@ -181,6 +189,7 @@ object FakeYardBackend {
         path == "/api/studio/dashboard" -> when (dashboardMode) {
             StudioDashboardMode.Normal -> json(StudioFixtures.dashboard(if (url.queryParameter("days") == "30") 30 else 7))
             StudioDashboardMode.NewShop -> json(StudioFixtures.newShopDashboard)
+            StudioDashboardMode.Down -> MockResponse().setResponseCode(500).setHeader("Content-Type", "application/json").setBody("""{"error":{"code":"server","message":"Something went wrong. Try again."}}""")
         }
         path == "/api/studio/orders" -> {
             val f = url.queryParameter("fulfilment")
@@ -208,10 +217,20 @@ object FakeYardBackend {
     }
 
     /** Starts a server and points `Config.baseUrl` (hence every `APIClient`) at it. */
+    /**
+     * Answers wait for this when set: open it once the first frame is laid out. The first test of a
+     * cold JVM takes seconds to compose, and an answer resumes on the network's own thread, which
+     * would draw a frame while the main thread is still measuring that one.
+     */
+    @Volatile var gate: CountDownLatch? = null
+
     fun start(context: Context): MockWebServer {
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = respond(request)
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                gate?.await(30, TimeUnit.SECONDS)
+                return respond(request)
+            }
         }
         server.start()
         Config.init(context)

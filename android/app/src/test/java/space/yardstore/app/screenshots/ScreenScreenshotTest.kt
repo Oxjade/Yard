@@ -17,6 +17,9 @@ import space.yardstore.app.app.LegalPage
 import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.components.BackAction
 import space.yardstore.app.designsystem.components.LocalBackAction
+import space.yardstore.app.features.studio.AmountPrivacy
+import space.yardstore.app.features.studio.LocalAmountPrivacy
+import space.yardstore.app.features.studio.LocalBlurSupported
 import space.yardstore.app.features.you.LegalView
 import space.yardstore.app.features.you.NotificationSettingsView
 import org.junit.Rule
@@ -105,7 +108,6 @@ import space.yardstore.app.features.studio.LocalStudioNav
 import space.yardstore.app.features.admin.AdminNav
 import space.yardstore.app.features.admin.AdminRootView
 import space.yardstore.app.features.admin.AdminRoute
-import space.yardstore.app.features.admin.AdminSignInSheet
 import space.yardstore.app.features.admin.LocalAdminStore
 import space.yardstore.app.features.admin.LocalAdminHomePreview
 import space.yardstore.app.features.admin.AdminHomeModel
@@ -179,10 +181,7 @@ object ScreenshotHarness {
     fun capture(compose: ComposeContentTestRule, screen: String, size: String, dark: Boolean) {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = YardScreens.brandsFor(screen)
-        FakeYardBackend.dashboardMode = when (screen) {
-            "studio-home-new" -> FakeYardBackend.StudioDashboardMode.NewShop
-            else -> FakeYardBackend.StudioDashboardMode.Normal
-        }
+        FakeYardBackend.dashboardMode = FakeYardBackend.dashboardModeFor(screen)
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
         // Home's seen record lives as long as the test process: start every screen without one, so
         // Home's order doesn't depend on which screen ran before.
@@ -206,7 +205,7 @@ object ScreenshotHarness {
         } finally {
             server.shutdown()
             FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.Normal
-            AdminFixtures.variant = AdminFixtures.Variant.OwnerDaily
+            AdminFixtures.variant = AdminFixtures.Variant.Owner
             // The push center is process-wide: never leave a soft prompt up for the next screen.
             YardPushCenter.acceptPriming()
         }
@@ -238,9 +237,9 @@ object YardScreens {
         "sell-name", "sell-presence", "sell-category", "sell-location", "sell-review", "sell-success",
         "sell-skip", "sell-review-missing",
         "you-pending", "you-studio",
-        "studio-home", "studio-home-loading", "studio-home-new", "studio-orders", "studio-order-detail",
+        "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-loading", "studio-home-new", "studio-orders", "studio-order-detail",
         "studio-add-photos", "studio-add-name", "studio-add-price", "studio-add-options", "studio-add-review", "studio-add-success",
-        "studio-products", "studio-product-detail", "studio-me", "studio-payouts", "studio-inbox", "studio-thread",
+        "studio-products", "studio-product-detail", "studio-me", "studio-payouts", "studio-payouts-hidden", "studio-inbox", "studio-thread",
         "studio-payout-bank", "studio-payout-checking", "studio-payout-confirmed", "studio-payout-failed", "studio-payout-name",
     )
 
@@ -248,7 +247,7 @@ object YardScreens {
     val admin = listOf(
         "studio-me-admin", "admin-home", "admin-me", "admin-onboard", "admin-founding", "admin-claim-link",
         "admin-payouts", "admin-payout-detail", "admin-brand-review", "admin-support", "admin-support-thread",
-        "admin-user", "admin-sign-in-sheet",
+        "admin-user", "admin-home-hidden", "admin-home-orders",
     )
 
     /** `shopper.brands` the fake backend serves for [screen]. */
@@ -266,7 +265,7 @@ object YardScreens {
     }
 
     /** Screens drawn in a dialog window (sheets). */
-    val windowed = setOf("sign-in-sheet", "admin-sign-in-sheet", "order-confirmation-prompt", "offers-prompt")
+    val windowed get() = setOf("sign-in-sheet", "order-confirmation-prompt", "offers-prompt")
 
     private const val F = "space.yardstore.app.features"
 
@@ -278,7 +277,13 @@ object YardScreens {
             YardTheme(darkTheme = dark) { RootView(container) }
             return
         }
-        YardPreview(darkTheme = dark, signedIn = screen != "sign-in" && screen != "sign-in-sheet") { Screen(screen) }
+        YardPreview(darkTheme = dark, signedIn = screen != "sign-in" && screen != "sign-in-sheet") {
+            CompositionLocalProvider(
+                // The same words whatever the hour, and amounts shown or hidden by the screen's name.
+                LocalAmountPrivacy provides remember { AmountPrivacy { null }.also { if ("-hidden" in screen) it.toggle() } },
+                LocalBlurSupported provides !screen.endsWith("-dots"),
+            ) { Screen(screen) }
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -427,7 +432,7 @@ object YardScreens {
                 {}, {},
             )
             "you-pending", "you-studio" -> StudioHarness(enter = false) { YouView() }
-            "studio-home", "studio-home-new" -> StudioHarness(enter = true) { StudioRootView() }
+            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-new", "studio-home-error" -> StudioHarness(enter = true) { StudioRootView() }
             // Home before its dashboard arrives: the hero stays, tiles and rows as skeletons.
             "studio-home-loading" -> StudioHarness(enter = true) {
                 CompositionLocalProvider(LocalStudioHomePreview provides remember { StudioHomeModel(null) }) { StudioRootView() }
@@ -437,7 +442,7 @@ object YardScreens {
             "studio-products" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.select(StudioTab.Products) } }) }
             "studio-product-detail" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Product("p_1")) } }) }
             "studio-me" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } }) }
-            "studio-payouts" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Payouts) } }) }
+            "studio-payouts", "studio-payouts-hidden" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Payouts) } }) }
             "studio-inbox" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Inbox) } }) }
             "studio-thread" -> StudioHarness(enter = true) { StudioRootView(remember { StudioNav().also { it.show(StudioLink.Conversation("cv_1")) } }) }
             "studio-add-photos", "studio-add-name", "studio-add-price", "studio-add-options", "studio-add-review", "studio-add-success" -> StudioHarness(enter = true) {
@@ -517,16 +522,12 @@ object YardScreens {
                 remember { admin.didSignIn(AdminFixtures.profile); admin.close() }
                 StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } })
             }
-            "admin-sign-in-sheet" -> StudioHarness(enter = true) {
-                StudioRootView(remember { StudioNav().also { it.select(StudioTab.Me) } })
-                AdminSignInSheet(onDismiss = {})
-            }
             "admin-home-loading" -> StudioHarness(enter = true) {
                 val admin = LocalAdminStore.current
                 remember { admin.didSignIn(AdminFixtures.profile) }
                 CompositionLocalProvider(LocalAdminHomePreview provides remember { AdminHomeModel(null) }) { AdminRootView(remember { AdminNav() }) }
             }
-            "admin-home", "admin-home-owner-b", "admin-home-finance", "admin-home-support", "admin-home-nopages", "admin-home-error", "admin-me",
+            "admin-home", "admin-home-hidden", "admin-home-orders", "admin-home-finance", "admin-home-support", "admin-home-nopages", "admin-home-error", "admin-me",
             "admin-onboard", "admin-founding", "admin-claim-link", "admin-payouts", "admin-payout-detail",
             "admin-brand-review", "admin-support", "admin-support-thread", "admin-user" -> StudioHarness(enter = true) {
                 val admin = LocalAdminStore.current

@@ -35,16 +35,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.outlined.AccountBalance
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -85,6 +75,7 @@ import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
@@ -171,7 +162,7 @@ internal fun StudioPayoutAccountScreen(model: StudioPayoutAccountModel, onClose:
                         if (!model.back()) onClose()
                     },
                 contentAlignment = Alignment.Center,
-            ) { Icon(if (first) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.yard.ink) }
+            ) { Icon(if (first) YardIcons.XBold else YardIcons.CaretLeftBold, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(18.dp)) }
             Spacer(Modifier.width(Spacing.m))
             StudioProgressBar(
                 model.progress,
@@ -312,7 +303,7 @@ private fun BankSearchField(query: String, enabled: Boolean, onChange: (String) 
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-                Icon(Icons.Outlined.Search, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(20.dp))
+                Icon(YardIcons.MagnifyingGlass, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(20.dp))
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) Text("Search banks", style = YardFonts.body, color = Color.yard.ink3, maxLines = 1)
                     inner()
@@ -324,7 +315,7 @@ private fun BankSearchField(query: String, enabled: Boolean, onChange: (String) 
                             .semantics { contentDescription = "Clear search" }
                             .pressableClick(onClickLabel = "Clear search") { onChange("") },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Close, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(18.dp)) }
+                    ) { Icon(YardIcons.XBold, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(18.dp)) }
                 }
             }
         },
@@ -344,7 +335,7 @@ private fun BankRow(bank: StudioPayoutBank, selected: Boolean, onClick: () -> Un
     ) {
         BankLogo(bank.code, bank.name, size = 40.dp, contentDescription = null)
         Text(bank.name, style = YardFonts.body, color = Color.yard.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (selected) Icon(Icons.Filled.Check, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
+        if (selected) Icon(YardIcons.CheckBold, contentDescription = null, tint = Color.yard.ink, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -433,7 +424,7 @@ private fun NumberStep(model: StudioPayoutAccountModel, onChangeBank: () -> Unit
                         verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
                     ) {
-                        Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = Color.yard.danger, modifier = Modifier.padding(top = 2.dp).size(18.dp))
+                        Icon(YardIcons.WarningCircleFill, contentDescription = null, tint = Color.yard.danger, modifier = Modifier.padding(top = 2.dp).size(18.dp))
                         Text(state.message, style = YardFonts.callout, color = Color.yard.danger, modifier = Modifier.weight(1f))
                     }
                     if (state.canRetry) {
@@ -468,7 +459,7 @@ private fun NumberStep(model: StudioPayoutAccountModel, onChangeBank: () -> Unit
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.Top) {
-            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.padding(top = 1.dp).size(14.dp))
+            Icon(YardIcons.LockSimple, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.padding(top = 1.dp).size(14.dp))
             Text(
                 "For your safety, payout requests pause for 24 hours after the account changes.",
                 style = YardFonts.caption,
@@ -547,7 +538,7 @@ private fun ConfirmedNameCard(account: StudioPayoutLookup, bankName: String?, ba
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
         Box(Modifier.size(44.dp).background(Color.yard.acid, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Verified, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(24.dp))
+            Icon(YardIcons.SealCheckFill, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(24.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("NAME ON THE ACCOUNT", style = YardFonts.micro.copy(letterSpacing = 1.sp), color = white.copy(alpha = 0.55f))
@@ -586,9 +577,9 @@ internal fun StudioPayoutAccountGroup(payouts: StudioPayouts?, canEdit: Boolean,
             account == null && canEdit -> StudioRow(
                 "Add a payout account",
                 "Pick your bank and type the account number",
-                Icons.Outlined.AccountBalance,
+                YardIcons.Bank,
             ) { onEdit(null) }
-            account == null -> StudioRow("No payout account yet", "Only the owner can change where payouts go", Icons.Outlined.Lock, onClick = null)
+            account == null -> StudioRow("No payout account yet", "Only the owner can change where payouts go", YardIcons.LockSimple, onClick = null)
             else -> Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -621,9 +612,9 @@ internal fun StudioPayoutAccountGroup(payouts: StudioPayouts?, canEdit: Boolean,
                                 Text(it, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (account.verified) {
-                                Tag("Verified", style = TagStyle.Success, icon = Icons.Filled.Verified, modifier = Modifier.padding(top = 4.dp))
+                                Tag("Verified", style = TagStyle.Success, icon = YardIcons.SealCheckFill, modifier = Modifier.padding(top = 4.dp))
                             } else {
-                                Tag("Being checked", style = TagStyle.Neutral, icon = Icons.Outlined.Schedule, modifier = Modifier.padding(top = 4.dp))
+                                Tag("Being checked", style = TagStyle.Neutral, icon = YardIcons.Clock, modifier = Modifier.padding(top = 4.dp))
                             }
                         }
                     }
@@ -641,13 +632,13 @@ internal fun StudioPayoutAccountGroup(payouts: StudioPayouts?, canEdit: Boolean,
                 }
                 StudioPayoutAccountRules.cooldownNote(account.cooldownUntil)?.let { note ->
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Outlined.Schedule, contentDescription = null, tint = Color.yard.ink2, modifier = Modifier.padding(top = 1.dp).size(14.dp))
+                        Icon(YardIcons.Clock, contentDescription = null, tint = Color.yard.ink2, modifier = Modifier.padding(top = 1.dp).size(14.dp))
                         Text(note, style = YardFonts.caption, color = Color.yard.ink2)
                     }
                 }
                 if (!canEdit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.padding(top = 1.dp).size(14.dp))
+                        Icon(YardIcons.LockSimple, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.padding(top = 1.dp).size(14.dp))
                         Text("Only the owner can change where payouts go", style = YardFonts.caption, color = Color.yard.ink3)
                     }
                 }

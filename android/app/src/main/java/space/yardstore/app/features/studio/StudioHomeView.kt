@@ -3,60 +3,21 @@ package space.yardstore.app.features.studio
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.LocalShipping
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,22 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -94,48 +44,40 @@ import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.EmptyState
-import space.yardstore.app.designsystem.components.YardButton
-import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.RemoteImage
 import space.yardstore.app.designsystem.components.pressableClick
-import space.yardstore.app.designsystem.components.shimmering
 import space.yardstore.app.designsystem.monospacedDigits
+import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Studio Home's data: the 7-day dashboard (its `sales` already carries today / week / month). */
+/** Studio Home's data: the 7-day dashboard (its `sales` also carries the last 30 days). */
 class StudioHomeModel(private val store: StudioStore?, preview: StudioDashboard? = null, previewSuggestions: List<StudioProposal> = emptyList()) : ViewModel() {
-    var week by mutableStateOf(preview)
+    /** The last dashboard: it stays on screen while a newer one loads, and when that fails. */
+    var dashboard by mutableStateOf(preview)
         private set
     /** Suggestions from Yard still waiting (the to-do "Yard prepared N products for you"). */
     var suggestions by mutableStateOf(previewSuggestions)
         private set
-    /** The hero's window. Month first, so "+₦… past week" reads like a wallet's balance and delta. */
-    var range by mutableStateOf(StudioRange.Month)
-    var isLoading by mutableStateOf(preview == null)
-        private set
     var error by mutableStateOf<String?>(null)
         private set
 
-    suspend fun load(force: Boolean = false) {
+    suspend fun load() {
         val store = store ?: return
-        if (!force && week != null) return
-        isLoading = week == null
         try {
             val d = store.dashboard(7)
-            week = d
+            dashboard = d
             store.brandCurrency = d.brand.currency
             error = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = APIError.messageFor(if (e is APIError) e else APIError.network(e))
-        } finally {
-            isLoading = false
         }
         // Not on the dashboard: a failure only hides the to-do row.
         try {
@@ -144,10 +86,6 @@ class StudioHomeModel(private val store: StudioStore?, preview: StudioDashboard?
             throw e
         } catch (_: Exception) {
         }
-    }
-
-    fun pick(r: StudioRange) {
-        range = r
     }
 }
 
@@ -162,22 +100,26 @@ internal fun shareShop(context: Context, handle: String, name: String) {
     runCatching { context.startActivity(Intent.createChooser(send, "Share $name").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-/** Screenshots only: a model to show instead of loading (e.g. `StudioHomeModel(null)` = the skeleton). */
+/** Screenshots only: a model to show instead of loading (e.g. `StudioHomeModel(null)` = loading). */
 val LocalStudioHomePreview = staticCompositionLocalOf<StudioHomeModel?> { null }
 
 @Composable
 fun StudioHomeView() {
     LocalStudioHomePreview.current?.let { StudioHomeScreen(it); return }
     val studio = LocalStudioStore.current
+    val nav = LocalStudioNav.current
+    // Kept per brand for as long as the app runs: coming back to Home (its tab, nothing pushed) or to
+    // Studio shows the last figures at once and reads them again behind them.
     val model: StudioHomeModel = viewModel(key = "studio-home-${studio.generation}") { StudioHomeModel(studio) }
-    LaunchedEffect(model) { model.load() }
+    val onTop = nav.tab == StudioTab.Home && nav.stack(StudioTab.Home).isEmpty()
+    LaunchedEffect(model, onTop) { if (onTop) model.load() }
     StudioHomeScreen(model)
 }
 
 /**
- * Studio Home, a wallet: the violet hero (greeting, sales for the picked window, the "+… past week"
- * pill and one inset action card), four action tiles, the contrast Orders tile beside Weekly
- * activity, then the to-do rows and the shop's numbers, on pure black (off-white in light).
+ * Studio Home: the violet card with the shop's icon, messages and the last 30 days' sales (the eye
+ * hides every amount), three round actions, the one card worth acting on, Orders beside This week,
+ * then what to do and the shop's numbers as plain rows.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -186,51 +128,79 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
     val nav = LocalStudioNav.current
     val context = LocalContext.current
     val haptics = rememberYardHaptics()
+    val reduce = rememberReducedMotion()
     var refreshing by remember { mutableStateOf(false) }
     val brand = studio.activeBrand
-    val d = model.week
+    val d = model.dashboard
     val brandName = d?.brand?.name?.ifBlank { null } ?: brand?.name ?: "your shop"
     val handle = d?.brand?.handle?.ifBlank { null } ?: brand?.handle.orEmpty()
-    // The inset card the seller closed (this visit only): closing it moves the to-do into the rows.
+    // The card the seller closed (this visit only): closing it moves the to-do into the rows.
     var dismissed by rememberSaveable { mutableStateOf("") }
 
     val onSuggestions = { nav.push(StudioRoute.Suggestions(focusAcceptAll = true), StudioTab.Products) }
     val onShare = { shareShop(context, handle, brandName) }
     val card = homeCard(brand, d, model.suggestions, brandName).takeIf { it?.id != dismissed }
-    val refreshState = rememberPullToRefreshState()
 
-    PullToRefreshBox(
-        isRefreshing = refreshing,
+    HomePage(
+        refreshing = refreshing,
         onRefresh = {
             refreshing = true
             haptics.tick()
             model.viewModelScope.launch {
-                model.load(force = true)
+                model.load()
                 refreshing = false
             }
         },
-        modifier = Modifier.fillMaxSize().background(Color.yard.studioCanvas),
-        state = refreshState,
-        // The spinner comes down below the status bar, not under it (the hero runs under it).
-        indicator = { PullToRefreshDefaults.Indicator(refreshState, refreshing, Modifier.align(Alignment.TopCenter).statusBarsPadding()) },
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = StudioPillClearance + Spacing.l),
-        ) {
-            HomeHero(
-                model = model,
-                brand = brand,
-                brandName = brandName,
-                card = card,
-                onAvatar = {
-                    haptics.tick()
-                    if (studio.studioBrands.size > 1) studio.showsBrandPicker = true else nav.select(StudioTab.Me)
+        onHeroUnderStatusBar = { nav.heroUnderStatusBar = it },
+        hero = { pull ->
+            HomeHeroSurface(
+                pull,
+                refreshing,
+                leading = {
+                    val switches = studio.studioBrands.size > 1
+                    HomeShopIcon(brandName, brand?.mark ?: brandName.take(1).uppercase(), brand?.logoSrc, clickLabel = if (switches) "Switch brand" else "Me") {
+                        haptics.tick()
+                        if (switches) studio.showsBrandPicker = true else nav.select(StudioTab.Me)
+                    }
                 },
-                onInbox = { nav.push(StudioRoute.Inbox, StudioTab.Me) },
-                onCard = { c ->
+                trailing = {
+                    val unread = d?.unreadMessages ?: 0
+                    HomeHeroButton(
+                        YardIcons.ChatCircleDots,
+                        label = "Inbox",
+                        description = if (unread > 0) "Inbox, $unread unread" else "Inbox",
+                        dot = unread > 0,
+                    ) { nav.push(StudioRoute.Inbox, StudioTab.Me) }
+                },
+                figure = {
+                    // Failed with nothing to show yet: the bars stay, still; the error is under the card.
+                    val failed = d == null && model.error != null
+                    HomeBalance(
+                        "30-day sales",
+                        d?.let { HomeFigure(it.sales.month.netMinor, it.brand.currency) },
+                        loadingLabel = if (failed) "Sales didn't load" else "Loading sales",
+                        still = failed,
+                    )
+                },
+            )
+        },
+    ) {
+        StudioCourierReadyBanner(Modifier.padding(bottom = HomeGroupGap)) { nav.push(StudioRoute.CourierPickup, StudioTab.Me) }
+        HomeQuickActions(
+            listOfNotNull(
+                HomeAction("Share shop", YardIcons.Export, onClick = onShare).takeIf { handle.isNotBlank() },
+                HomeAction("Add product", YardIcons.PlusBold, main = true) { nav.select(StudioTab.Add) },
+                HomeAction("Payouts", YardIcons.Wallet) { nav.push(StudioRoute.Payouts, StudioTab.Me) }.takeIf { studio.seesPayouts },
+            ),
+        )
+        HomeCardSlot(card) { c ->
+            HomeActionCard(
+                c.lead,
+                c.text,
+                c.cta,
+                c.action.icon,
+                slide = c.action == HomeCardAction.Suggestions,
+                onOpen = {
                     when (c.action) {
                         HomeCardAction.Suggestions -> onSuggestions()
                         HomeCardAction.Add -> nav.select(StudioTab.Add)
@@ -238,62 +208,68 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
                         HomeCardAction.Support -> nav.push(StudioRoute.Support, StudioTab.Me)
                     }
                 },
-                onDismissCard = { c -> haptics.tick(); dismissed = c.id },
+                onClose = { haptics.tick(); dismissed = c.id },
             )
-            Column(
-                Modifier.padding(horizontal = Spacing.gutter).padding(top = Spacing.l),
-                verticalArrangement = Arrangement.spacedBy(Spacing.s),
-            ) {
-                StudioCourierReadyBanner(Modifier.padding(bottom = Spacing.xs)) { nav.push(StudioRoute.CourierPickup, StudioTab.Me) }
-                QuickActions(
-                    onAdd = { nav.select(StudioTab.Add) },
-                    onOrders = { nav.select(StudioTab.Orders) },
-                    onPayouts = { nav.push(StudioRoute.Payouts, StudioTab.Me) },
-                    onShare = onShare,
-                )
-                AnimatedContent(
-                    targetState = when {
-                        d != null -> "data"
-                        model.error != null -> "error"
-                        else -> "loading"
-                    },
-                    transitionSpec = { fadeIn(Motion.crossfade()) togetherWith fadeOut(Motion.crossfade()) },
-                    label = "studio-home",
-                ) { state ->
-                    when (state) {
-                        "loading" -> HomeSkeleton()
-                        "error" -> Box(Modifier.padding(top = Spacing.xl)) { EmptyState.Error(model.error.orEmpty()) { model.load(force = true) } }
-                        else -> Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                            val data = model.week ?: return@Column
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                                OrdersTile(data, model.range, Modifier.weight(1f).fillMaxHeight()) {
-                                    nav.select(StudioTab.Orders)
-                                }
-                                WeeklyActivityTile(data, Modifier.weight(1f).fillMaxHeight())
-                            }
-                            TodoRows(
-                                d = data,
-                                suggestions = if (card?.action == HomeCardAction.Suggestions) emptyList() else model.suggestions,
-                                onSuggestions = onSuggestions,
-                                onShip = { nav.ordersTab = StudioOrdersTab.New; nav.select(StudioTab.Orders) },
-                                onLowStock = { nav.productsFilter = StudioProductFilter.LowStock; nav.select(StudioTab.Products) },
-                                onMessages = { nav.push(StudioRoute.Inbox, StudioTab.Me) },
-                                onWebsite = { nav.push(StudioRoute.WebsitePieces, StudioTab.Products) },
-                            )
-                            YourShop(data) { id -> nav.push(StudioRoute.Product(id), StudioTab.Products) }
-                        }
+        }
+        AnimatedContent(
+            targetState = when {
+                d != null -> HomeState.Data
+                model.error != null -> HomeState.Error
+                else -> HomeState.Loading
+            },
+            modifier = Modifier.padding(top = HomeGroupGap),
+            transitionSpec = { fadeIn(Motion.or(reduce) { Motion.crossfade() }) togetherWith fadeOut(Motion.or(reduce) { Motion.crossfade() }) },
+            label = "studio-home",
+        ) { state ->
+            when (state) {
+                HomeState.Loading -> HomeSkeleton()
+                HomeState.Error -> Box(Modifier.fillMaxWidth()) { EmptyState.Error(model.error.orEmpty()) { model.load() } }
+                HomeState.Data -> Column {
+                    val data = model.dashboard ?: return@Column
+                    HomeCardPair {
+                        val month = data.sales.month
+                        HomeCountCard(
+                            "Orders",
+                            YardIcons.Package,
+                            value = Formatters.count(month.orders),
+                            caption = "Past 30 days",
+                            detail = if (month.refundedMinor > 0) "${studioMoney(month.refundedMinor, data.brand.currency)} refunded" else null,
+                        ) { nav.select(StudioTab.Orders) }
+                        HomeWeekCard(
+                            data.series.points.takeLast(7).map { it.netMinor.coerceAtLeast(0L).toFloat() },
+                            description = "Net sales each day of the last 7 days, today last",
+                            count = ordersThisWeek(data.sales.week.orders),
+                        )
                     }
+                    TodoRows(
+                        d = data,
+                        suggestions = if (card?.action == HomeCardAction.Suggestions) emptyList() else model.suggestions,
+                        onSuggestions = onSuggestions,
+                        onShip = { nav.ordersTab = StudioOrdersTab.New; nav.select(StudioTab.Orders) },
+                        onLowStock = { nav.productsFilter = StudioProductFilter.LowStock; nav.select(StudioTab.Products) },
+                        onMessages = { nav.push(StudioRoute.Inbox, StudioTab.Me) },
+                        onWebsite = { nav.push(StudioRoute.WebsitePieces, StudioTab.Products) },
+                    )
+                    YourShop(data) { id -> nav.push(StudioRoute.Product(id), StudioTab.Products) }
                 }
             }
         }
     }
 }
 
-// region Hero
+/** What a Home shows under its quick actions. */
+internal enum class HomeState { Loading, Error, Data }
 
-private enum class HomeCardAction { Suggestions, Add, Share, Support }
+// region The card worth acting on
 
-/** The hero's inset card: one thing worth doing now ("Get set up" in the wallet inspo). */
+private enum class HomeCardAction(val icon: ImageVector) {
+    Suggestions(YardIcons.Sparkle),
+    Add(YardIcons.Storefront),
+    Share(YardIcons.Export),
+    Support(YardIcons.Warning),
+}
+
+/** The card under the quick actions: one thing worth doing now. */
 private data class HomeCard(val id: String, val lead: String, val text: String, val cta: String, val action: HomeCardAction)
 
 private fun homeCard(brand: ShopperBrand?, d: StudioDashboard?, suggestions: List<StudioProposal>, brandName: String): HomeCard? = when {
@@ -316,117 +292,6 @@ private fun homeCard(brand: ShopperBrand?, d: StudioDashboard?, suggestions: Lis
     else -> null
 }
 
-/** The pill beside the amount: what the latest days added ("+₦300,000 past week"). */
-internal fun heroDelta(d: StudioDashboard, range: StudioRange): String {
-    val currency = d.brand.currency
-    fun signed(minor: Long) = (if (minor < 0) "−" else "+") + studioMoney(kotlin.math.abs(minor), currency)
-    return when (range) {
-        StudioRange.Month -> if (d.sales.week.orders == 0) "No orders past week" else "${signed(d.sales.week.netMinor)} past week"
-        StudioRange.Week -> if (d.sales.today.orders == 0) "No orders today" else "${signed(d.sales.today.netMinor)} today"
-        StudioRange.Today -> d.sales.today.orders.let { if (it == 0) "No orders yet" else "$it ${if (it == 1) "order" else "orders"}" }
-    }
-}
-
-
-
-@Composable
-private fun HomeHero(
-    model: StudioHomeModel,
-    brand: ShopperBrand?,
-    brandName: String,
-    card: HomeCard?,
-    onAvatar: () -> Unit,
-    onInbox: () -> Unit,
-    onCard: (HomeCard) -> Unit,
-    onDismissCard: (HomeCard) -> Unit,
-) {
-    val d = model.week
-    val switches = brand != null && LocalStudioStore.current.studioBrands.size > 1
-    HomeHeroSurface {
-        // Avatar, "Hello 👋 / Shop name", inbox.
-        HomeGreeting(
-            initials = brand?.mark ?: brandName.take(1).uppercase(),
-            imageSrc = brand?.logoSrc,
-            name = brandName,
-            brandName = brandName,
-            avatarLabel = if (switches) "Switch brand" else "Me",
-            onAvatar = onAvatar,
-        ) {
-            val unread = d?.unreadMessages ?: 0
-            HomeHeroButton(
-                Icons.Outlined.ChatBubbleOutline,
-                label = "Inbox",
-                description = if (unread > 0) "Inbox, $unread unread" else "Inbox",
-                dot = unread > 0,
-                onClick = onInbox,
-            )
-        }
-
-        Spacer(Modifier.height(Spacing.xl))
-        val amount = d?.let { studioMoney(it.window(model.range).netMinor, it.brand.currency) }
-        HomeHeroFigure(
-            label = "Your sales",
-            amount = amount,
-            amountDescription = "Net sales, ${model.range.title.lowercase()}: ${amount.orEmpty()}",
-            delta = d?.let { heroDelta(it, model.range) },
-            picker = { HomeRangePicker(StudioRange.entries, model.range, { it.title }, model::pick) },
-        )
-
-        AnimatedVisibility(card != null, exit = fadeOut() + shrinkVertically()) {
-            val c = card ?: return@AnimatedVisibility
-            HomeHeroCard(c.lead, c.text, c.cta, slide = c.action == HomeCardAction.Suggestions, onOpen = { onCard(c) }, onClose = { onDismissCard(c) })
-        }
-    }
-}
-
-// endregion
-
-// region Tiles
-
-
-private fun rangeCaption(r: StudioRange) = when (r) {
-    StudioRange.Today -> "Today"
-    StudioRange.Week -> "Past 7 days"
-    StudioRange.Month -> "Past 30 days"
-}
-
-@Composable
-private fun QuickActions(onAdd: () -> Unit, onOrders: () -> Unit, onPayouts: () -> Unit, onShare: () -> Unit) {
-    HomeQuickActions(listOf(
-        HomeTile("Add product", Icons.Filled.Add, accent = true, onClick = onAdd),
-        HomeTile("Orders", Icons.AutoMirrored.Outlined.ReceiptLong, onClick = onOrders),
-        HomeTile("Payouts", Icons.Outlined.AccountBalanceWallet, onClick = onPayouts),
-        HomeTile("Share shop", Icons.Outlined.IosShare, onClick = onShare),
-    ))
-}
-
-/** The white contrast tile (black in light): orders in the picked window. */
-@Composable
-private fun OrdersTile(d: StudioDashboard, range: StudioRange, modifier: Modifier, onClick: () -> Unit) {
-    val w = d.window(range)
-    HomeContrastTile(
-        "Orders",
-        Icons.AutoMirrored.Outlined.ReceiptLong,
-        value = Formatters.count(w.orders),
-        caption = rangeCaption(range),
-        modifier = modifier,
-        extra = if (w.refundedMinor > 0) "${studioMoney(w.refundedMinor, d.brand.currency)} refunded" else null,
-        onClick = onClick,
-    )
-}
-
-/** "Weekly activity": seven thin rounded bars, today in violet. */
-@Composable
-private fun WeeklyActivityTile(d: StudioDashboard, modifier: Modifier) {
-    HomeActivityTile(
-        "Weekly activity",
-        d.sales.week.orders.let { if (it == 0) "No sales yet this week" else "$it ${if (it == 1) "order" else "orders"} this week" },
-        d.series.points.takeLast(7).map { it.netMinor.coerceAtLeast(0L).toFloat() },
-        description = "Net sales each day of the last 7 days, today last",
-        modifier = modifier,
-    )
-}
-
 // endregion
 
 // region Rows
@@ -437,16 +302,17 @@ private fun TodoRows(d: StudioDashboard, suggestions: List<StudioProposal>, onSu
     val items = buildList {
         if (suggestions.isNotEmpty()) {
             val (title, detail) = StudioBatch.preparedLine(suggestions)
-            add(Todo(title, detail, suggestions.size, Icons.Outlined.AutoAwesome, onSuggestions))
+            add(Todo(title, detail, suggestions.size, YardIcons.Sparkle, onSuggestions))
         }
-        if (d.toShip.total > 0) add(Todo("Orders to ship", "${d.toShip.paid} new · ${d.toShip.processing} preparing", d.toShip.total, Icons.Outlined.LocalShipping, onShip))
-        if (d.lowStock.variants > 0) add(Todo("Low stock", "${d.lowStock.products} ${if (d.lowStock.products == 1) "product" else "products"} at ${d.lowStock.threshold} or fewer", d.lowStock.variants, Icons.Outlined.WarningAmber, onLowStock))
-        d.unreadMessages?.takeIf { it > 0 }?.let { add(Todo("Unread messages", "Customers waiting for a reply", it, Icons.Outlined.ChatBubbleOutline, onMessages)) }
-        if (d.websitePieces > 0) add(Todo("New from your website", "Ready to add to Yard", d.websitePieces, Icons.Outlined.Language, onWebsite))
+        if (d.toShip.total > 0) add(Todo("Orders to ship", "${d.toShip.paid} new · ${d.toShip.processing} preparing", d.toShip.total, YardIcons.Truck, onShip))
+        if (d.lowStock.variants > 0) add(Todo("Low stock", "${d.lowStock.products} ${if (d.lowStock.products == 1) "product" else "products"} at ${d.lowStock.threshold} or fewer", d.lowStock.variants, YardIcons.Warning, onLowStock))
+        d.unreadMessages?.takeIf { it > 0 }?.let { add(Todo("Unread messages", "Customers waiting for a reply", it, YardIcons.ChatCircleDots, onMessages)) }
+        if (d.websitePieces > 0) add(Todo("New from your website", "Ready to add to Yard", d.websitePieces, YardIcons.GlobeSimple, onWebsite))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    Column {
+        HomeSectionTitle("To do")
         if (items.isEmpty()) {
-            HomeRow("All caught up", "Nothing is waiting on you right now", Icons.Outlined.CheckCircle, onClick = null)
+            HomeRow("All caught up", "Nothing is waiting on you right now", YardIcons.CheckCircle, onClick = null)
         } else {
             items.forEach { t -> HomeRow(t.title, t.detail, t.icon, value = Formatters.count(t.count), onClick = t.action) }
         }
@@ -456,32 +322,26 @@ private fun TodoRows(d: StudioDashboard, suggestions: List<StudioProposal>, onSu
 /** "Your shop": store views and the best sellers, as the same rows. */
 @Composable
 private fun YourShop(d: StudioDashboard, onOpen: (String) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    Column {
         HomeSectionTitle("Your shop")
         HomeRow(
             "Shop views",
             "${Formatters.count(d.storeViews.today)} today · ${Formatters.count(d.storeViews.month)} in 30 days",
-            Icons.Outlined.Visibility,
+            YardIcons.Storefront,
             value = Formatters.count(d.storeViews.week),
             valueCaption = "7 days",
             onClick = null,
         )
         if (d.topProducts.isEmpty()) {
-            HomeRow("Best sellers", "Your top products of the last ${d.series.days} days show here after your first sales", Icons.Outlined.Inventory2, onClick = null)
+            HomeRow("Best sellers", "Your top products of the last ${d.series.days} days show here after your first sales", YardIcons.Package, onClick = null)
         } else {
             d.topProducts.forEach { p ->
                 HomeRow(
                     p.title,
                     "${p.units} sold",
                     value = studioMoney(p.revenueMinor, p.currency),
-                    leading = {
-                        RemoteImage(
-                            Config.url(p.image?.src),
-                            Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color.yard.studioTile2),
-                            maxPixelSize = 160,
-                            contentDescription = p.image?.alt,
-                        )
-                    },
+                    valueCurrency = p.currency,
+                    image = { disc -> RemoteImage(Config.url(p.image?.src), disc, maxPixelSize = 160) },
                     onClick = { onOpen(p.productId) },
                 )
             }
@@ -529,7 +389,7 @@ fun StudioRow(
             )
         }
         if (trailing != null) trailing()
-        if (onClick != null && trailing == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.yard.ink3)
+        if (onClick != null && trailing == null) Icon(YardIcons.CaretRightBold, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(16.dp))
     }
 }
 

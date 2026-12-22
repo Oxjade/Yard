@@ -4,13 +4,17 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.yardstore.app.features.studio.StudioPillStyle
-import space.yardstore.app.features.studio.StudioRange
+import space.yardstore.app.features.studio.HomeFigure
+import space.yardstore.app.features.studio.homeIconsSitOnHero
+import space.yardstore.app.features.studio.homeLightStatusIcons
+import space.yardstore.app.features.studio.studioMoney
 import java.time.Instant
 
 class AdminRulesTest {
@@ -183,7 +187,7 @@ class AdminRulesTest {
         assertEquals(5, d.brandsWaiting)
         assertEquals(3, d.supportOpen)
         assertEquals(1, d.deliveryProblems)
-        assertEquals(7, d.ordersToday)
+        assertEquals(listOf(2, 7), d.week)
         val none = AdminHomeData.from(null, null, null, null)
         assertTrue(none.isEmpty)
         assertNull(none.orders30)
@@ -209,14 +213,13 @@ class AdminRulesTest {
     }
 
     @Test fun badgeRefreshKeepsTheFiguresAndAnyCountThatDidntLoad() {
-        val shown = AdminHomeData(payoutsWaiting = 4, brandsWaiting = 3, supportOpen = 5, deliveryProblems = 2, ordersToday = 7, orders30 = 40)
+        val shown = AdminHomeData(payoutsWaiting = 4, brandsWaiting = 3, supportOpen = 5, deliveryProblems = 2, orders30 = 40)
         val fresh = AdminHomeData(payoutsWaiting = 3, supportOpen = null, deliveryProblems = 0)
         val next = shown.withQueues(fresh)
         assertEquals(3, next.payoutsWaiting)
         assertEquals(3, next.brandsWaiting)
         assertEquals(5, next.supportOpen)
         assertEquals(0, next.deliveryProblems)
-        assertEquals(7, next.ordersToday)
         assertEquals(40, next.orders30)
     }
 
@@ -234,48 +237,28 @@ class AdminRulesTest {
         assertEquals(listOf(2, 0, 3, 1, 0, 4, 5), d.week)
         assertEquals(38, d.orders30)
         assertEquals(31, d.paid30)
-        assertEquals(5, d.ordersToday)
         // Zero totals dropped, largest first.
         assertEquals(listOf("NGN", "GBP"), d.sales30.map { it.currency })
     }
 
-    @Test fun salesHeroIsTheThirtyDayTotalWithNoMadeUpWindows() {
-        val d = AdminHomeData(ordersToday = 5, sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000)), orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5))
-        // Sales come as one 30-day total: no Today/Week to pick.
-        assertTrue(AdminHome.ranges(d).isEmpty())
-        val h = AdminHome.hero(d, StudioRange.Today)!!
-        assertEquals("Platform sales, past 30 days", h.label)
-        assertEquals(482_500_000L, h.value)
-        assertEquals("NGN", h.currency)
-        // The pill counts orders (the overview has no sales per day), never a money delta.
-        assertEquals("+15 orders past week", h.delta)
-        assertEquals(listOf("GBP"), h.also.map { it.currency })
+    @Test fun balanceIsTheThirtyDaySalesInTheLargestCurrency() {
+        val sales = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000), AdminOverview.Sales("USD", 30_000))
+        val h = AdminHome.hero(AdminHomeData(sales30 = sales, orders30 = 661))!!
+        assertEquals("30-day platform sales", h.label)
+        assertEquals(HomeFigure(482_500_000, "NGN", listOf(HomeFigure(1_250_000, "GBP"), HomeFigure(30_000, "USD"))), h.figure)
+        // One currency sold: no "Also" line.
+        assertEquals(emptyList<HomeFigure>(), AdminHome.hero(AdminHomeData(sales30 = sales.take(1), orders30 = 661))!!.figure.also)
     }
 
-    @Test fun withNoSalesOrdersAreTheNumberAndCanBeWindowed() {
-        val d = AdminHomeData(ordersToday = 5, orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5))
-        assertEquals(StudioRange.entries.toList(), AdminHome.ranges(d))
-        val today = AdminHome.hero(d, StudioRange.Today)!!
-        assertEquals(5L, today.value)
-        assertNull(today.currency)
-        assertNull(today.delta)
-        val week = AdminHome.hero(d, StudioRange.Week)!!
-        assertEquals(15L, week.value)
-        assertEquals("+5 orders today", week.delta)
-        val month = AdminHome.hero(d, StudioRange.Month)!!
-        assertEquals(38L, month.value)
-        assertEquals("+15 orders past week", month.delta)
-        assertEquals("No orders today", AdminHome.hero(d.copy(ordersToday = 0), StudioRange.Week)!!.delta)
+    @Test fun withNoSalesTheBalanceIsTheOrdersAndIsNotMoney() {
+        val h = AdminHome.hero(AdminHomeData(orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5)))!!
+        assertEquals("30-day orders", h.label)
+        assertEquals(HomeFigure(38, null), h.figure)
+        assertEquals("38", h.figure.spoken)
     }
 
-    @Test fun noOverviewMeansNoHeroNumberAndNoDelta() {
-        assertNull(AdminHome.hero(AdminHomeData(payoutsWaiting = 2), StudioRange.Month))
-        assertTrue(AdminHome.ranges(AdminHomeData()).isEmpty())
-        assertNull(AdminHome.weekDelta(listOf(1, 2)))
-        assertEquals("No orders past week", AdminHome.weekDelta(List(7) { 0 }))
-        assertEquals("+1 order past week", AdminHome.weekDelta(listOf(0, 0, 0, 0, 0, 0, 1)))
-        assertEquals("No orders yet this week", AdminHome.weekCaption(List(7) { 0 }))
-        assertEquals("1 order this week", AdminHome.weekCaption(listOf(0, 0, 0, 0, 0, 0, 1)))
+    @Test fun noOverviewMeansNoBalance() {
+        assertNull(AdminHome.hero(AdminHomeData(payoutsWaiting = 2)))
     }
 
     @Test fun quickTilesPutPagesWithoutATabFirstAndHideALoneTile() {
@@ -318,7 +301,7 @@ class AdminRulesTest {
         // A queue whose page the role can't open has no row (no dead end), as it has no tile.
         assertTrue(AdminHome.attention(AdminHomeData(brandsWaiting = 2), pages, null).isEmpty())
         assertTrue(AdminHome.readsAnyQueue(AdminHomeData(supportOpen = 0)))
-        assertFalse(AdminHome.readsAnyQueue(AdminHomeData(ordersToday = 3)))
+        assertFalse(AdminHome.readsAnyQueue(AdminHomeData(orders30 = 3)))
     }
 
     // region Tabs, shell and store (Admin Home v2)
@@ -387,16 +370,15 @@ class AdminRulesTest {
     }
 
     @Test fun lightStatusIconsOnlyOverTheVioletInTheLightTheme() {
-        assertTrue(AdminTabs.lightStatusIcons(dark = true, homeVisible = false, heroUnderStatusBar = false))
-        assertTrue(AdminTabs.lightStatusIcons(dark = false, homeVisible = true, heroUnderStatusBar = true))
-        assertFalse(AdminTabs.lightStatusIcons(dark = false, homeVisible = true, heroUnderStatusBar = false))
-        assertFalse(AdminTabs.lightStatusIcons(dark = false, homeVisible = false, heroUnderStatusBar = true))
-    }
-
-    @Test fun greetingLabelSkipsTheEmoji() {
-        assertEquals("Hello, Jade, Owner", space.yardstore.app.features.studio.homeGreetingLabel("Jade", "Owner"))
-        assertEquals("Hello, Jade", space.yardstore.app.features.studio.homeGreetingLabel("Jade", null))
-        assertEquals("Hello, Jade", space.yardstore.app.features.studio.homeGreetingLabel("Jade", " "))
+        assertTrue(homeLightStatusIcons(dark = true, homeVisible = false, onViolet = false))
+        assertTrue(homeLightStatusIcons(dark = false, homeVisible = true, onViolet = true))
+        assertFalse(homeLightStatusIcons(dark = false, homeVisible = true, onViolet = false))
+        assertFalse(homeLightStatusIcons(dark = false, homeVisible = false, onViolet = true))
+        // Under a short status bar the card's round corners leave the clock on the canvas; on a wide
+        // window the card doesn't reach the icons at all.
+        assertTrue(homeIconsSitOnHero(59.dp, isWide = false))
+        assertFalse(homeIconsSitOnHero(24.dp, isWide = false))
+        assertFalse(homeIconsSitOnHero(59.dp, isWide = true))
     }
 
     @Test fun tabBarButtonsNarrowOnlyWhenTheyMustAndNeverBelow48() {
@@ -417,119 +399,10 @@ class AdminRulesTest {
 
     // region Figures (Admin Home v2)
 
-    /** Seven UTC days, today last. */
-    private val week7 = (24..30).map { "2026-11-$it" }
-
-    private fun salesDay(day: String, currency: String, minor: Long) = AdminOverview.SalesDay(day, currency, minor)
-
-    /** Owner data with salesDaily: NGN on most days (none on the 26th), GBP twice, USD once a month ago. */
-    private val withDaily = AdminHomeData(
-        ordersToday = 12,
-        sales30 = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000), AdminOverview.Sales("USD", 30_000)),
-        orders30 = 661,
-        paid30 = 604,
-        week = listOf(19, 22, 17, 25, 21, 18, 12),
-        days = (1..23).map { "2026-11-${"%02d".format(it)}" } + week7,
-        salesDaily = listOf(
-            salesDay("2026-11-01", "NGN", 400_000_000),
-            salesDay("2026-11-01", "USD", 30_000),
-            salesDay("2026-11-24", "NGN", 20_000_000),
-            salesDay("2026-11-25", "NGN", 15_000_000),
-            // 26th: no row (counts as 0).
-            salesDay("2026-11-27", "NGN", 10_000_000),
-            salesDay("2026-11-28", "GBP", 1_000_000),
-            salesDay("2026-11-29", "NGN", 25_000_000),
-            salesDay("2026-11-30", "NGN", 12_500_000),
-            salesDay("2026-11-30", "GBP", 250_000),
-        ),
-    )
-
-    @Test fun salesDailyIsOptionalAndDecodesWhenSent() {
-        val old = space.yardstore.app.core.models.YardJson.decodeFromString(AdminOverview.serializer(), """{"sales30":[{"currency":"NGN","minor":100}]}""")
-        assertTrue(old.salesDaily.isEmpty())
-        val new = space.yardstore.app.core.models.YardJson.decodeFromString(AdminOverview.serializer(),
-            """{"sales30":[{"currency":"NGN","minor":3000000000}],"salesDaily":[{"day":"2026-11-30","currency":"NGN","minor":3000000000}]}""")
-        assertEquals(listOf(salesDay("2026-11-30", "NGN", 3_000_000_000)), new.salesDaily)
-        val d = AdminHomeData.from(AdminQueueCounts(golive = 2), new, null, null)
-        assertEquals(new.salesDaily, d.salesDaily)
-        assertEquals(2, d.claimedNotLive)
-    }
-
-    @Test fun modesPickTheFirstThatHolds() {
-        assertEquals(AdminHome.Mode.MoneyWindows, AdminHome.mode(withDaily))
-        // Fewer than 7 days, or no salesDaily (an older server): the 30-day total.
-        assertEquals(AdminHome.Mode.MoneyTotal, AdminHome.mode(withDaily.copy(days = week7.take(6))))
-        assertEquals(AdminHome.Mode.MoneyTotal, AdminHome.mode(withDaily.copy(salesDaily = emptyList())))
-        assertEquals(AdminHome.Mode.Orders, AdminHome.mode(AdminHomeData(ordersToday = 3)))
-        assertEquals(AdminHome.Mode.None, AdminHome.mode(AdminHomeData(payoutsWaiting = 1)))
-        assertEquals(StudioRange.entries.toList(), AdminHome.ranges(withDaily))
-        assertTrue(AdminHome.ranges(withDaily.copy(salesDaily = emptyList())).isEmpty())
-    }
-
-    @Test fun moneyWindowsSumSalesDailyInTheLargestCurrency() {
-        val today = AdminHome.hero(withDaily, StudioRange.Today)!!
-        assertEquals("Platform sales", today.label)
-        assertEquals("Platform sales today", today.amountLabel)
-        assertEquals(12_500_000L, today.value)
-        assertEquals("NGN", today.currency)
-        assertEquals("12 orders", today.delta)
-        assertEquals(listOf(AdminOverview.Sales("GBP", 250_000)), today.also)
-
-        val week = AdminHome.hero(withDaily, StudioRange.Week)!!
-        // 20m + 15m + 0 (no row on the 26th) + 10m + 25m + 12.5m.
-        assertEquals(82_500_000L, week.value)
-        assertEquals("NGN", week.currency)
-        assertEquals("Platform sales, past 7 days", week.amountLabel)
-        assertEquals("+${space.yardstore.app.features.studio.studioMoney(12_500_000, "NGN")} today", week.delta)
-        assertEquals(listOf(AdminOverview.Sales("GBP", 1_250_000)), week.also)
-
-        val month = AdminHome.hero(withDaily, StudioRange.Month)!!
-        // The Month amount is sales30's own total, the same currency in every window.
-        assertEquals(482_500_000L, month.value)
-        assertEquals("NGN", month.currency)
-        assertEquals("Platform sales, past 30 days", month.amountLabel)
-        assertEquals("+${space.yardstore.app.features.studio.studioMoney(82_500_000, "NGN")} past week", month.delta)
-        assertEquals(listOf("GBP", "USD"), month.also.map { it.currency })
-        // Month is the default window.
-        assertEquals(StudioRange.Month, AdminHomeModel(null).range)
-    }
-
-    @Test fun moneyChipsSayWhenNothingSold() {
-        val quiet = withDaily.copy(ordersToday = 0, salesDaily = listOf(salesDay("2026-11-01", "NGN", 482_500_000)))
-        assertEquals("No orders yet", AdminHome.hero(quiet, StudioRange.Today)!!.delta)
-        assertEquals("1 order", AdminHome.hero(quiet.copy(ordersToday = 1), StudioRange.Today)!!.delta)
-        assertEquals("No sales today", AdminHome.hero(quiet, StudioRange.Week)!!.delta)
-        assertEquals("No sales past week", AdminHome.hero(quiet, StudioRange.Month)!!.delta)
-        assertEquals(0L, AdminHome.hero(quiet, StudioRange.Today)!!.value)
-        assertTrue(AdminHome.hero(quiet, StudioRange.Week)!!.also.isEmpty())
-    }
-
-    @Test fun withoutSalesDailyTheHeroIsExactlyTheOldOne() {
-        val old = withDaily.copy(salesDaily = emptyList())
-        for (r in StudioRange.entries) {
-            val h = AdminHome.hero(old, r)!!
-            assertEquals("Platform sales, past 30 days", h.label)
-            assertEquals(h.label, h.amountLabel)
-            assertEquals(482_500_000L, h.value)
-            assertEquals("+134 orders past week", h.delta)
-            assertEquals(listOf("GBP", "USD"), h.also.map { it.currency })
-        }
-    }
-
-    @Test fun ordersTileFollowsTheWindowOnlyWithMoneyWindows() {
-        assertEquals(AdminHome.OrdersTile(12, "Today", null), AdminHome.ordersTile(withDaily, StudioRange.Today))
-        assertEquals(AdminHome.OrdersTile(134, "Past 7 days", null), AdminHome.ordersTile(withDaily, StudioRange.Week))
-        assertEquals(AdminHome.OrdersTile(661, "Past 30 days", "604 paid"), AdminHome.ordersTile(withDaily, StudioRange.Month))
-        // Older server: always the 30 days.
-        assertEquals(AdminHome.OrdersTile(661, "Past 30 days", "604 paid"), AdminHome.ordersTile(withDaily.copy(salesDaily = emptyList()), StudioRange.Today))
-        // No overview: no tile.
-        assertNull(AdminHome.ordersTile(AdminHomeData(payoutsWaiting = 1), StudioRange.Month))
-    }
-
     @Test fun bigTotalsAreNotCapped() {
-        val shown = space.yardstore.app.features.studio.studioMoney(3_000_000_000, "NGN")
+        val shown = studioMoney(3_000_000_000, "NGN")
         assertTrue(shown, shown.filter { it.isDigit() }.startsWith("30000000"))
-        val capped = space.yardstore.app.features.studio.studioMoney(Int.MAX_VALUE.toLong(), "NGN")
+        val capped = studioMoney(Int.MAX_VALUE.toLong(), "NGN")
         assertFalse(shown == capped)
     }
 
@@ -579,7 +452,7 @@ class AdminRulesTest {
         // Nothing waiting in any queue the role reads: caught up.
         assertTrue(AdminHome.caughtUp(d.copy(payoutsWaiting = 0), finance, null))
         // No queue the role reads: nothing to say.
-        assertFalse(AdminHome.caughtUp(AdminHomeData(ordersToday = 3), finance, null))
+        assertFalse(AdminHome.caughtUp(AdminHomeData(orders30 = 3), finance, null))
     }
 
     @Test fun meToolTitlesMatchIos() {

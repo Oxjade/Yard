@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -76,39 +77,49 @@ fun Skeleton(modifier: Modifier = Modifier, cornerRadius: Dp = Radius.image, sha
 /** Sweeps a soft highlight across the content, clipped to what it draws (off when animations are disabled). */
 fun Modifier.shimmering(active: Boolean = true): Modifier = composed {
     if (!active) return@composed this
+    val phase = rememberShimmerPhase() ?: return@composed this
+    val highlight = Color.yard.ink
+    this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            shimmerSweep(phase.value, highlight, 0.07f, BlendMode.SrcAtop)
+        }
+}
+
+/** The sweep's place, -1 to 1 and round again; null when animations are disabled. */
+@Composable
+internal fun rememberShimmerPhase(): State<Float>? {
     val context = LocalContext.current
     val reduceMotion = remember {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
     }
-    if (reduceMotion) return@composed this
-    val highlight = Color.yard.ink
+    if (reduceMotion) return null
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val phase by transition.animateFloat(
+    return transition.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart),
         label = "shimmer-phase",
     )
-    this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            val w = size.width
-            val bandWidth = w * 0.6f
-            val startX = phase * w * 1.6f
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(highlight.copy(alpha = 0f), highlight.copy(alpha = 0.07f), highlight.copy(alpha = 0f)),
-                    startX = startX,
-                    endX = startX + bandWidth,
-                ),
-                topLeft = Offset.Zero,
-                size = size,
-                blendMode = BlendMode.SrcAtop,
-            )
-        }
+}
+
+/** One frame of the sweep: a band of [highlight], [alpha] at its middle, across the whole size. */
+internal fun DrawScope.shimmerSweep(phase: Float, highlight: Color, alpha: Float, blendMode: BlendMode = BlendMode.SrcOver) {
+    val bandWidth = size.width * 0.6f
+    val startX = phase * size.width * 1.6f
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = listOf(highlight.copy(alpha = 0f), highlight.copy(alpha = alpha), highlight.copy(alpha = 0f)),
+            startX = startX,
+            endX = startX + bandWidth,
+        ),
+        topLeft = Offset.Zero,
+        size = size,
+        blendMode = blendMode,
+    )
 }
 
 /**

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Text
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
@@ -85,7 +85,7 @@ fun YardTopBar(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) {
                 GlassIconButton(
-                    if (back.isClose) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
+                    if (back.isClose) LocalYardGlyphs.current.close else LocalYardGlyphs.current.back,
                     contentDescription = if (back.isClose) "Close" else "Back",
                     size = 38.dp,
                     onClick = back.perform,

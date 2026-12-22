@@ -21,11 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.FactCheck
-import androidx.compose.material.icons.outlined.ManageAccounts
-import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -62,6 +57,7 @@ import space.yardstore.app.core.Formatters
 import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.components.BrandLogo
@@ -164,7 +160,7 @@ internal fun AdminBrandReviewScreen(model: AdminReviewModel) {
         when {
             list == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.load() }
             list == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { repeat(3) { Skeleton(Modifier.fillMaxWidth().height(110.dp)) } }
-            list.isEmpty() -> EmptyState("No brands waiting", Modifier.weight(1f), message = "New applications from Studio and the app land here.", icon = Icons.Outlined.FactCheck)
+            list.isEmpty() -> EmptyState("No brands waiting", Modifier.weight(1f), message = "New applications from Studio and the app land here.", icon = YardIcons.SealCheck)
             else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding().imePadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 items(list, key = { it.id }) { a -> ApplicationCard(model, AdminApplicationRow.of(a)) }
             }
@@ -271,7 +267,7 @@ internal fun AdminSupportScreen(model: AdminSupportModel) {
         when {
             l == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.load() }
             l == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { repeat(4) { Skeleton(Modifier.fillMaxWidth().height(64.dp)) } }
-            l.items.isEmpty() -> EmptyState(if (model.filter == "open") "No open tickets" else "Nothing closed yet", Modifier.weight(1f), message = "Shoppers and brands write to Yard Support from the app and Studio.", icon = Icons.Outlined.SupportAgent)
+            l.items.isEmpty() -> EmptyState(if (model.filter == "open") "No open tickets" else "Nothing closed yet", Modifier.weight(1f), message = "Shoppers and brands write to Yard Support from the app and Studio.", icon = YardIcons.Lifebuoy)
             else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 items(l.items, key = { it.id }) { c ->
                     val unread = c.unread > 0
@@ -381,7 +377,7 @@ fun AdminSupportThreadView(id: String) {
                                 throw e
                             } catch (e: Exception) {
                                 haptics.reject()
-                                toast.show(adminMessage(e), Toast.Style.Error)
+                                toast.showAdminError(e)
                             } finally {
                                 closing = false
                             }
@@ -394,7 +390,7 @@ fun AdminSupportThreadView(id: String) {
             when {
                 !loaded -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { repeat(3) { Skeleton(Modifier.fillMaxWidth(0.7f).height(44.dp)) } }
                 thread == null && error != null -> EmptyState.Error(error.orEmpty(), Modifier.fillMaxSize()) { load() }
-                messages.isEmpty() -> EmptyState("No messages", Modifier.fillMaxSize(), icon = Icons.Outlined.SupportAgent)
+                messages.isEmpty() -> EmptyState("No messages", Modifier.fillMaxSize(), icon = YardIcons.Lifebuoy)
                 else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                     items(messages, key = { it.id }) { m -> SupportBubble(m) }
                 }
@@ -433,7 +429,7 @@ fun AdminSupportThreadView(id: String) {
                                 throw e
                             } catch (e: Exception) {
                                 haptics.reject()
-                                toast.show(adminMessage(e), Toast.Style.Error)
+                                toast.showAdminError(e)
                             } finally {
                                 sending = false
                             }
@@ -444,7 +440,7 @@ fun AdminSupportThreadView(id: String) {
                 if (sending) {
                     CircularProgressIndicator(color = Color.yard.onAcid, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 } else {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = if (draft.isBlank()) Color.yard.ink3 else Color.yard.onAcid)
+                    Icon(YardIcons.PaperPlaneTilt, contentDescription = null, tint = if (draft.isBlank()) Color.yard.ink3 else Color.yard.onAcid, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -529,10 +525,10 @@ internal fun AdminUsersScreen(model: AdminUsersModel) {
         )
         val list = model.items
         when {
-            model.query.trim().length < 2 -> EmptyState("Find an account", Modifier.weight(1f), message = "Search by name or email to see how they sign in, or send a password reset email.", icon = Icons.Outlined.ManageAccounts)
+            model.query.trim().length < 2 -> EmptyState("Find an account", Modifier.weight(1f), message = "Search by name or email to see how they sign in, or send a password reset email.", icon = YardIcons.Users)
             list == null && model.error != null -> EmptyState.Error(model.error.orEmpty(), Modifier.weight(1f)) { model.search() }
             list == null -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { repeat(3) { Skeleton(Modifier.fillMaxWidth().height(64.dp)) } }
-            list.isEmpty() -> EmptyState("No one matches", Modifier.weight(1f), message = "Try part of their email.", icon = Icons.Outlined.ManageAccounts)
+            list.isEmpty() -> EmptyState("No one matches", Modifier.weight(1f), message = "Try part of their email.", icon = YardIcons.Users)
             else -> LazyColumn(Modifier.weight(1f).adminNavigationBarsPadding().imePadding(), contentPadding = adminListPadding(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 items(list, key = { it.id }) { u ->
                     Row(
@@ -645,7 +641,7 @@ internal fun AdminUserScreen(model: AdminUserModel) {
                                 throw e
                             } catch (e: Exception) {
                                 haptics.reject()
-                                toast.show(adminMessage(e), Toast.Style.Error)
+                                toast.showAdminError(e)
                             }
                         }
                     }

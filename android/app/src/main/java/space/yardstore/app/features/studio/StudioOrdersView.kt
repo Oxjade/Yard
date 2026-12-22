@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -53,6 +51,7 @@ import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.rememberYardHaptics
@@ -261,7 +260,7 @@ internal fun StudioOrdersScreen(model: StudioOrdersModel) {
                             StudioOrdersTab.ToShip -> "Orders you start preparing wait here until they ship."
                             else -> null
                         },
-                        icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                        icon = YardIcons.Package,
                         modifier = Modifier.fillMaxSize(),
                     )
                     else -> LazyColumn(

@@ -115,30 +115,68 @@ header (+), both `nav.select(StudioTab.Add)` as before. One stack per tab (plain
 (instant under reduced motion), system back pops, then goes Home, then backgrounds the app. Tablets:
 a centered readable column.
 
-### Home (`StudioHomeView`) — wallet style
+### Home (`StudioHomeView`, `StudioHomeHero.kt`, `StudioHomeParts.kt`)
 
-Tokens `Color.yard.studio*` (Theme.kt; same mapping in iOS `Theme.swift`) are derived from the
-brand tokens: hero = `violetFill` #9452FF, inset card #803DEC (halfway to `purple`), canvas `bg`,
-tiles `surface`, discs `surface2`, contrast tile `ink`. Acid only as traces: the active tab pill,
-the unread dot, the Accept all arrow and the delta arrow. One `GET /api/studio/dashboard?days=7`
-(its `sales` has today / week / month).
+One `GET /api/studio/dashboard?days=7`. Colours are tokens only (`Color.yard.studio*` in Theme.kt): card =
+`violetFill` #9452FF, canvas `bg`, cards `surface`, discs `surface2`, the main action `ink`. Acid only as
+traces: the active tab and the unread dot. No range picker, no greeting, no change pill.
 
-- Violet hero, edge to edge from the status bar, 32dp bottom corners: avatar (logo or initials),
-  "Hello 👋 / {shop}", inbox button (dot when `unreadMessages > 0`); "Your sales" with Today / Week /
-  Month (Month first), the net amount, and a pill: Month "+₦… past week", Week "+₦… today", Today
-  "N orders" ("No orders …" at zero).
-- Inset card (one, closable for the visit): restricted → Message Yard Support; suggestions waiting →
-  "Yard prepared N products for you" + Accept all; in review → Add a product; no orders in 30 days →
-  Share shop. Only Accept all keeps the slide look (black disc with an acid ›, »); the others are a
-  plain white pill.
-- Four action tiles: Add product (violet disc), Orders, Payouts, Share shop.
-- Orders tile (contrast) for the picked window with refunds; Weekly activity: 7 bars on faint tracks,
-  today violet, grows in (instant under reduced motion).
-- To-do rows (violet-tinted icon disc, count, chevron): suggestions (when the card is closed or shows
-  something else), orders to ship, low stock, unread messages, new from your website; "All caught up"
-  when empty. "Your shop": shop views and top products.
-- Loading keeps the hero (amount as soft blocks) and shows tile/row skeletons in place. Error with
-  retry, pull to refresh. Screenshots: `studio-home`, `studio-home-loading`, `studio-home-new`.
+- **The violet card** (`HomeHeroSurface`): inset 8dp left, right and top, corners 47dp (28dp when the status
+  bar is 24dp or less, as such screens have squarer corners). On it only the shop's round avatar (opens Me, or the brand picker with several shops),
+  a bare 28dp message icon (dot when `unreadMessages > 0`; no disc behind it, 44dp to touch) and, centred,
+  "30-day sales" with a bare 18dp eye over the net amount.
+- **The level:** the card ends 47.4% down the window, clamped to 300..440dp (`homeHeroLevel`): 404dp on
+  393x852. It is the same while loading, with no sales, hidden, when loading failed, and in Admin. `HomeScreensUiTest` measures it
+  (`HOME_HERO_TAG`). For an Admin role with no figure, or when Admin's figures failed, it is the top row alone.
+- **The amount** (`HeroAmount`): 52sp semibold in whole units, never the kobo (`HomeFigure.drawn`). It shrinks
+  as one piece to fit its line. Text scale on the card stops at 1.3. TalkBack reads the exact amount. A tap on
+  it does what the eye does.
+- **Quick actions** under the card: Share shop (not without a handle), Add product (the contrast disc),
+  Payouts (owner, admin and finance: `BrandMember.seesPayouts`). Four (Admin) go two by two when a word would
+  no longer fit its column (`homeActionGrid`).
+- **One card** (`HomeActionCard`, closable for the visit): restricted → Message Yard Support; suggestions
+  waiting → "Yard prepared N products for you" + Accept all; in review → Add a product; no orders in 30 days
+  → Share shop. Only Accept all keeps the slide look; the others are a plain ink pill.
+- **Two equal cards**: Orders (past 30 days; opens Orders; TalkBack also reads the refunds) and This week
+  (seven bars, today violet, a day with nothing is a faint dot; they grow in, instantly under reduced
+  motion).
+- **To do**: plain rows (suggestions when the card is closed or shows something else, orders to ship, low
+  stock, unread messages, new from your website), "All caught up" when empty. **Your shop**: shop views and
+  top products.
+- The page fades into the canvas under the floating tabs (`HomeBottomFade`).
+- **Loading** (`HomeBalance`): two bars where the label and the amount go, the rest as skeletons. A refresh
+  keeps what is on screen and shows a white ring on the card. Error with retry (the bars stay, still), pull
+  to refresh.
+- **Status bar icons** (`HomeStatusBarIcons`): white in the light theme only while the violet is behind them,
+  the status bar is 40dp or taller and the window isn't wide. Under a short bar the round corners leave the
+  clock on the canvas, so the icons stay dark there.
+
+Admin Home is the same page from the same parts: initials and a bare close icon on the card, "30-day platform
+sales" (other currencies on one line under it: "Also £12,500 · $300 and 2 more"), or "30-day orders" when
+nothing was sold, the role's pages as quick actions.
+
+### Hidden amounts (`AmountPrivacy.kt`)
+
+The eye button next to the two Homes' balance and "Available balance" hides money, as bank apps do. One
+preference on the phone (`yard.amountsHidden`, shown by default) for all of them.
+
+- Hidden: Studio Home (balance, refunds, best sellers), Admin Home (balance, other currencies), the balance
+  card and payout amounts on Me and Payouts. Counts (orders, views) stay. Admin's own Payouts screens stay
+  readable: approving needs the figure.
+- The real figure is **not composed** while hidden. What is drawn is the currency symbol and a fixed
+  stand-in (`000,000`, always the same length) under a blur, so neither digits nor size show.
+  `Modifier.blur` does nothing below Android 12, so there it is six dots (`LocalBlurSupported`), never
+  digits.
+- TalkBack reads "Amount hidden" (a line: "Amount hidden, refunded"). The button says "Hide amounts" / "Show
+  amounts" and has 44dp to touch.
+- New money on these screens goes through `PrivateAmount` (an amount) or `PrivateLine` ("₦… pending").
+
+### Icons
+
+Studio and Admin draw only `YardIcons` (Phosphor, as on the website): regular, bold for small marks
+(arrows, ×, +), fill for the selected tab and status marks. Shared components (`YardSheet`, `YardTopBar`,
+`EmptyState`, `Toast`, …) take theirs from `LocalYardGlyphs` (`YardGlyphs.kt`): the shopper's icons by
+default, `YardGlyphs.Studio` inside `StudioRootView` and the admin layer.
 
 ### Orders (`StudioOrdersView`, `StudioOrderDetailView`) — tracking style
 
@@ -193,7 +231,7 @@ open the list with Accept all in focus; the dashboard has no count, so both call
 
 ### Me (`StudioMeView`) — grouped rows
 
-Balance card (available, pending, on its way, hold reason), then the **Payout account** group (also on
+Balance card (available with the eye button, pending, on its way, hold reason), then the **Payout account** group (also on
 Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
 (`/api/studio/support/…`). View shop (Custom Tab) and Share shop. Notification switches
@@ -259,6 +297,32 @@ payout account), the readiness banner (Home, top of Shipping) and the links `/st
 - Tests: `StudioShippingTest`; screenshots `StudioShippingScreenshotTest` (`studio-pickup*`,
   `studio-shipping*`, `studio-courier-banners`).
 
+### Admin sign-in (`AdminStore`, `AdminWebSignIn` in `AdminRootView.kt`)
+
+There is no sign-in screen. `AdminStore.open()` shows Admin when the person is signed in; otherwise the
+website's sign-in page opens at once in an ephemeral Custom Tab, and the verified App Link brings them back
+into Admin Home (`connect.md` › Admin sign-in callback). A second `open()` while one runs does nothing. The
+app only ever says something in a toast, and before signing in no words name Admin:
+
+| What happened | Toast |
+|---|---|
+| Exchanging the code | "Signing you in…" |
+| Page closed | "Sign-in wasn't finished." |
+| Refused, expired, or failed | the reason (`AdminHandoff.MESSAGES`), as an error |
+| No browser | "No browser could open the sign-in page. Turn one on, then try again." |
+| This phone doesn't hand yardstore.space links to Yard | "Your phone hasn't linked Yard to yardstore.space yet. Update or reinstall the app, then try again." The page isn't opened: it could never come back. |
+| Android ended Yard while the page was open | "Sign-in wasn't finished.": the verifier went with it |
+| Session ended while in Admin | "You've been signed out." and Admin closes |
+
+- Page closed: back in Yard with no callback 700 ms after the resume. The verifier stays, so a late callback
+  still completes. If Yard never left the screen (a page opened beside it) the wait is 8 s and silent.
+- `AppLinkStatus.isLinked` asks `DomainVerificationManager` (Android 12+). Unknown, and Android 11 and below:
+  the page opens as usual.
+- Signing out as a shopper forgets a sign-in that is still open, or whose code is being exchanged.
+- A session that had already ended when Admin opened (the first answer is a 401) goes to the sign-in page, as
+  if there were none. The person's own sign-out closes Admin without a word.
+- Admin closes the root's sheet and the brand picker when it opens: a sheet is a window of its own, above it.
+
 ## 4. Push and deep links
 
 - `POST /api/devices` carries `studio: true` while the account is a brand member.
@@ -294,6 +358,13 @@ virtual time (one check after the debounce, cancel on change, no repeat for an a
 typed name, 429 pause, reauth then the same PUT, non-owner 403). Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`
 `YardScreens.studio` (FakeYardBackend serves the Studio endpoints from `StudioFixtures`); `sell-skip`
 and `sell-review-missing` show Skip and the review with Missing / Check this rows and the locked slider.
+`AmountPrivacyTest.kt`: the preference, the stand-in, the amount as drawn and as read, the card's level and
+corners, the quick-action grid, the App Link rule. `HomeScreensUiTest.kt`: the card's level on the real
+screens (shown, loading, failed, no sales, hidden, dots, Admin, a small phone), large text, and the eye button (no
+money left in the semantics tree). `AdminHandoffTest.kt` and `AdminOpeningUiTest.kt`: opening Admin, one
+sign-in at a time, the toasts. Home pictures (`AdminHomeScreenshotTest.kt`, into
+`build/outputs/roborazzi/admin-home-v2/`): `*-inset-*` under a status bar at 393dp and 320dp, `*-tall-*` the
+whole page, also at 2x text.
 
 ## Contract gaps / notes
 
