@@ -18,7 +18,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -81,12 +82,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -267,10 +267,10 @@ internal fun homeHeroRadius(statusBar: Dp): Dp = if (statusBar > 24.dp) 47.dp el
 
 /**
  * The violet card, inset from the screen's edges and running under the status bar. It holds three
- * things and nothing else: the shop's or person's icon ([leading]), one round button ([trailing])
+ * things and nothing else: the shop's or person's icon ([leading]), one bare icon button ([trailing])
  * and the balance ([figure]), centred in the room left under them. It ends at [homeHeroLevel], and
- * grows past it only when large text needs the room. Without a figure (Admin, for a role with none;
- * a page that failed to load) it is only as tall as its top row.
+ * grows past it only when large text needs the room. Without a figure (Admin, for a role with none
+ * or a page that failed to load) it is only as tall as its top row.
  *
  * Pulling to refresh shows a white ring in the top row, between the two.
  */
@@ -384,23 +384,24 @@ internal fun HomePersonIcon(name: String, initials: String, imageSrc: String?, c
     }
 }
 
-/** The card's round button (Studio: messages; Admin: close), with an acid dot when something is new. */
+/** The card's icon button (Studio: messages; Admin: close): a bare 28dp icon 20dp from the card's edge, with an acid dot on it when something is new. */
 @Composable
 internal fun HomeHeroButton(icon: ImageVector, label: String, description: String = label, dot: Boolean = false, onClick: () -> Unit) {
-    val on = Color.yard.onStudioAccent
     val haptics = rememberYardHaptics()
     Box(
         Modifier
+            .padding(end = Spacing.xs)
             .size(44.dp)
-            .background(on.copy(alpha = 0.14f), CircleShape)
-            .border(1.dp, on.copy(alpha = 0.16f), CircleShape)
             .semantics { contentDescription = description }
             .pressableClick(pressedScale = 0.92f, onClickLabel = label) { haptics.click(); onClick() },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.CenterEnd,
     ) {
-        Icon(icon, contentDescription = null, tint = on, modifier = Modifier.size(22.dp))
-        if (dot) {
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color.yard.acid, CircleShape))
+        Box(Modifier.size(28.dp)) {
+            Icon(icon, contentDescription = null, tint = Color.yard.onStudioAccent, modifier = Modifier.fillMaxSize())
+            if (dot) {
+                // A ring of the violet sets the dot apart from the icon's line.
+                Box(Modifier.align(Alignment.TopEnd).size(13.dp).background(Color.yard.studioAccent, CircleShape).padding(2.dp).background(Color.yard.acid, CircleShape))
+            }
         }
     }
 }
@@ -414,49 +415,36 @@ internal fun HomeHeroButton(icon: ImageVector, label: String, description: Strin
  * orders: no eye). [also] is the same figure in other currencies.
  */
 internal data class HomeFigure(val value: Long, val currency: String?, val also: List<HomeFigure> = emptyList()) {
-    /** What TalkBack reads: one normal amount, or the count. */
+    /** What TalkBack reads: the exact amount as it is written everywhere else, or the count. */
     val spoken: String get() = if (currency != null) studioMoney(value, currency) else Formatters.count(value.toInt())
-    val parts: AmountParts get() = if (currency != null) AmountParts.of(value, currency) else AmountParts(spoken)
-}
 
-/** An amount cut where its minor units start: "₦1,150,000" + ".00" (and " €" after, for the euro). */
-internal data class AmountParts(val whole: String, val fraction: String = "", val suffix: String = "") {
-    companion object {
-        /** The real minor units, always written out; no [fraction] for a currency without them. */
-        fun of(minor: Long, currency: String): AmountParts {
-            val text = MoneyFormatter.format(minor, currency, showCents = true)
-            val digits = MoneyFormatter.info(currency).minor
-            val end = text.indexOfLast(Char::isDigit) + 1
-            if (digits == 0 || end <= digits + 1) return AmountParts(text.take(end), suffix = text.drop(end))
-            val cut = end - digits - 1
-            return AmountParts(text.take(cut), text.substring(cut, end), text.drop(end))
+    /** What is drawn: whole units only ("₦1,150,000"), never the kobo. */
+    val drawn: String get() = if (currency != null) studioMoney(wholeUnits(value, currency), currency) else spoken
+
+    /** "Also £1,250 · $300": the two largest at most, then "and 2 more", so it stays one small line. */
+    val alsoLine: String?
+        get() = if (also.isEmpty()) null else {
+            "Also " + also.take(2).joinToString(" · ") { it.drawn } + if (also.size > 2) " and ${also.size - 2} more" else ""
         }
-    }
 }
 
-/** The size one line of the amount is drawn at, and whether its minor units still fit. */
-internal data class AmountFit(val size: Float, val showsFraction: Boolean)
-
-/**
- * Fits the amount on one line as one piece. [full] and [short] are its widths at the largest size
- * [max], with and without the minor units. They go first, when keeping them would take the whole
- * under [keepFractionFrom]; then the rest shrinks, down to [min].
- */
-internal fun fitAmount(full: Float, short: Float, room: Float, max: Float, keepFractionFrom: Float, min: Float): AmountFit {
-    fun sized(width: Float) = if (width <= room) max else max * room / width
-    val whole = sized(full)
-    if (whole >= minOf(max, keepFractionFrom)) return AmountFit(whole, true)
-    return AmountFit(sized(short).coerceAtLeast(min), false)
+/** [minor] without its minor units (toward zero). */
+private fun wholeUnits(minor: Long, currency: String): Long {
+    var unit = 1L
+    repeat(MoneyFormatter.info(currency).minor) { unit *= 10 }
+    return minor - minor % unit
 }
 
 /**
- * The card's balance, centred: its [label] with the eye right after it, the amount on one line, and
- * "Also …" under it. [figure] null is loading: a soft bar where the label will be and one where the
- * amount will be, so nothing moves when it lands. TalkBack reads that as [loadingLabel].
+ * The card's balance, centred: its [label] with the eye right after it, the amount on one line (a tap
+ * on it does what the eye does), and "Also …" under it. [figure] null is loading: a soft bar where the
+ * label will be and one where the amount will be, so nothing moves when it lands. TalkBack reads that
+ * as [loadingLabel]; [still] stops the bars' sweep (nothing is loading any more).
  */
 @Composable
-internal fun HomeBalance(label: String, figure: HomeFigure?, loadingLabel: String = "Loading sales") {
+internal fun HomeBalance(label: String, figure: HomeFigure?, loadingLabel: String = "Loading sales", still: Boolean = false) {
     val on = Color.yard.onStudioAccent
+    val soft = on.copy(alpha = 0.78f)
     val reduce = rememberReducedMotion()
     val fontScale = LocalDensity.current.fontScale
     val scale = minOf(fontScale, HERO_MAX_FONT_SCALE)
@@ -469,38 +457,42 @@ internal fun HomeBalance(label: String, figure: HomeFigure?, loadingLabel: Strin
             // Each line keeps the same room whatever is in it.
             Box(Modifier.heightIn(min = 20.dp * scale), contentAlignment = Alignment.Center) {
                 if (loading) {
-                    HeroBar(120.dp, 12.dp)
+                    HeroBar(120.dp, 12.dp, still)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(
                             label,
                             style = YardFonts.callout.copy(fontSize = 15.sp * capped, lineHeight = 20.sp * capped),
-                            color = on.copy(alpha = 0.78f),
+                            color = soft,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (figure?.currency != null) AmountEyeButton(tint = on.copy(alpha = 0.86f))
+                        if (figure?.currency != null) AmountEyeButton(tint = soft)
                     }
                 }
             }
-            Spacer(Modifier.height(Spacing.s))
-            Box(Modifier.fillMaxWidth().height(56.dp * scale), contentAlignment = Alignment.Center) {
-                if (loading) HeroBar(224.dp, 42.dp) else figure?.let { HeroAmount(it, on) }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(62.dp * scale), contentAlignment = Alignment.Center) {
+                if (loading) HeroBar(224.dp, 42.dp, still) else figure?.let { HeroAmount(it, on) }
             }
-            if (!loading) figure?.also?.takeIf { it.isNotEmpty() }?.let { HomeAlso(it) }
+            if (!loading) figure?.alsoLine?.let { HomeAlso(it, figure.also.first().currency.orEmpty(), capped) }
         }
     }
 }
 
-/** The big amount: shrinks as one piece, drops its minor units first, hides with the eye button. */
+/** The big amount: shrinks as one piece to fit, hides with the eye button or a tap on it. */
 @Composable
 private fun HeroAmount(figure: HomeFigure, color: Color) {
     val reduce = rememberReducedMotion()
-    val hidden = LocalAmountPrivacy.current.hidden && figure.currency != null
+    val haptics = rememberYardHaptics()
+    val privacy = LocalAmountPrivacy.current
+    val isMoney = figure.currency != null
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val room = constraints.maxWidth.toFloat()
         PrivateContent(
-            hidden,
+            privacy.hidden && isMoney,
+            // No semantics of its own: TalkBack has the eye button for this, and reads the amount as text.
+            modifier = if (isMoney) Modifier.pointerInput(privacy) { detectTapGestures { haptics.tick(); privacy.toggle() } } else Modifier,
             blur = HiddenBlur.big,
             alignment = Alignment.Center,
             shown = {
@@ -511,15 +503,9 @@ private fun HeroAmount(figure: HomeFigure, color: Color) {
                     contentAlignment = Alignment.Center,
                     label = "home-amount",
                 ) { f ->
-                    val parts = f.parts
-                    val (style, fraction) = heroAmountStyle(parts.whole + parts.fraction + parts.suffix, parts.whole + parts.suffix, room)
                     Text(
-                        buildAnnotatedString {
-                            append(parts.whole)
-                            if (fraction) withStyle(SpanStyle(color = color.copy(alpha = 0.5f))) { append(parts.fraction) }
-                            append(parts.suffix)
-                        },
-                        style = style,
+                        f.drawn,
+                        style = heroAmountStyle(f.drawn, room),
                         color = color,
                         maxLines = 1,
                         softWrap = false,
@@ -529,35 +515,32 @@ private fun HeroAmount(figure: HomeFigure, color: Color) {
             },
             decoy = {
                 val currency = figure.currency.orEmpty()
-                val stand = hiddenAmount(currency)
-                val (style) = heroAmountStyle(stand.whole, stand.whole, room)
-                HiddenAmount(currency, style, color, HiddenBlur.big)
+                HiddenAmount(currency, heroAmountStyle(hiddenAmount(currency).whole, room), color, HiddenBlur.big)
             },
         )
     }
 }
 
-/** The amount's style at the size that fits [room], and whether the minor units stay ([fitAmount]). */
+/** The amount's style, at 52sp (its scale capped) or the smaller size at which [text] fits [room]. */
 @Composable
-private fun heroAmountStyle(full: String, short: String, room: Float): Pair<androidx.compose.ui.text.TextStyle, Boolean> {
+private fun heroAmountStyle(text: String, room: Float): TextStyle {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    return remember(full, short, room, density, measurer) {
+    return remember(text, room, density, measurer) {
         with(density) {
-            fun style(px: Float) = YardFonts.number(px.toSp()).copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.0174).em, lineHeight = (px * 56f / 46f).toSp())
-            val max = 46.dp.toPx() * minOf(fontScale, HERO_MAX_FONT_SCALE)
-            fun width(s: String) = measurer.measure(s, style(max), maxLines = 1, softWrap = false).size.width + 1f
-            val fit = fitAmount(width(full), width(short), room, max, keepFractionFrom = 34.dp.toPx(), min = 16.dp.toPx())
-            style(fit.size) to fit.showsFraction
+            fun style(px: Float) = YardFonts.number(px.toSp()).copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2f / 52f).em, lineHeight = (px * 62f / 52f).toSp())
+            val max = 52.dp.toPx() * minOf(fontScale, HERO_MAX_FONT_SCALE)
+            val width = measurer.measure(text, style(max), maxLines = 1, softWrap = false).size.width + 1f
+            style(if (width <= room) max else (max * room / width).coerceAtLeast(16.dp.toPx()))
         }
     }
 }
 
 /** A soft white bar on the violet while a figure loads, with the light sweep (still under reduced motion). */
 @Composable
-private fun HeroBar(width: Dp, height: Dp) {
+private fun HeroBar(width: Dp, height: Dp, still: Boolean) {
     val on = Color.yard.onStudioAccent
-    val phase = rememberShimmerPhase()
+    val phase = if (still) null else rememberShimmerPhase()
     Box(
         Modifier
             .width(width)
@@ -570,14 +553,13 @@ private fun HeroBar(width: Dp, height: Dp) {
 }
 
 /**
- * "Also £1,200 · $300": the other currencies, hanging just under the amount without moving it.
- * Hidden, one stand-in, so not even their number shows.
+ * The other currencies' [line] ([HomeFigure.alsoLine]), hanging just under the amount without moving
+ * it. Hidden, one stand-in in the first one's [currency], so not even their number shows.
  */
 @Composable
-private fun HomeAlso(also: List<HomeFigure>) {
+private fun HomeAlso(line: String, currency: String, capped: Float) {
     val on = Color.yard.onStudioAccent.copy(alpha = 0.78f)
-    val style = YardFonts.caption.copy(fontSize = 13.sp, lineHeight = 18.sp).monospacedDigits()
-    val hidden = LocalAmountPrivacy.current.hidden
+    val style = YardFonts.caption.copy(fontSize = 13.sp * capped, lineHeight = 18.sp * capped).monospacedDigits()
     Box(
         Modifier.layout { measurable, constraints ->
             val p = measurable.measure(constraints)
@@ -585,15 +567,14 @@ private fun HomeAlso(also: List<HomeFigure>) {
         },
     ) {
         PrivateContent(
-            hidden,
+            LocalAmountPrivacy.current.hidden,
             alignment = Alignment.Center,
             hiddenLabel = "$HIDDEN_AMOUNT_LABEL in other currencies",
-            shown = { Text("Also ${also.joinToString(" · ") { it.spoken }}", style = style, color = on, textAlign = TextAlign.Center, maxLines = 2) },
+            shown = { Text(line, style = style, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             decoy = {
                 Row {
                     Text("Also ", style = style, color = on)
-                    // The first one's symbol; how many others there are stays hidden too.
-                    HiddenAmount(also.first().currency.orEmpty(), style, on)
+                    HiddenAmount(currency, style, on)
                 }
             },
         )

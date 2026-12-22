@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -84,6 +85,28 @@ class AdminOpeningUiTest {
         assertEquals(Toast.Style.Info, toast.current?.style)
         assertEquals(AdminStore.WebSignIn.Idle, admin.webSignIn)
         assertFalse(admin.showing)
+    }
+
+    /** Android ended Yard while the page was open: the verifier is gone, so whatever comes back can't finish. */
+    @Test fun aSignInLostWithTheProcessSaysSo() {
+        val restore = StateRestorationTester(compose)
+        var current = admin
+        restore.setContent {
+            YardTheme(darkTheme = true) {
+                CompositionLocalProvider(LocalAdminStore provides current, LocalToastCenter provides toast) {
+                    YardToastHost(toast, Modifier.fillMaxSize()) { AdminOverlay() }
+                }
+            }
+        }
+        compose.runOnIdle { admin.open() }
+        compose.waitForIdle()
+        assertNotNull(nextPage())
+        current = AdminStore(api, SessionStore(api), AdminPrefs { null })
+        restore.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals("Sign-in wasn't finished.", toast.current?.message)
+        assertFalse(current.showing)
+        assertNull(nextPage())
     }
 
     @Test fun aRefusalIsAnErrorToast() {

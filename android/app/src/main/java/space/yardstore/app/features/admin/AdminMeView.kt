@@ -30,8 +30,6 @@ import space.yardstore.app.core.WebPages
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
-import space.yardstore.app.designsystem.components.LocalToastCenter
-import space.yardstore.app.designsystem.components.Toast
 import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.yard
@@ -49,7 +47,6 @@ fun AdminMeView() {
     val admin = LocalAdminStore.current
     val nav = LocalAdminNav.current
     val context = LocalContext.current
-    val toast = LocalToastCenter.current
     val haptics = rememberYardHaptics()
     val scope = rememberCoroutineScope()
     val dark = Color.yard.isDark
@@ -100,7 +97,6 @@ fun AdminMeView() {
                 scope.launch {
                     admin.signOut()
                     signingOut = false
-                    toast.show("Signed out of Admin", Toast.Style.Info)
                 }
             }
         }

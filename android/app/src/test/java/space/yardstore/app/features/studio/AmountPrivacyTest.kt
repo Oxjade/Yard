@@ -45,35 +45,30 @@ class AmountPrivacyTest {
         assertEquals("000,000\u00a0€", hiddenAmount("EUR").whole)
     }
 
-    @Test fun amountIsCutWhereItsMinorUnitsStart() {
-        assertEquals(AmountParts("₦1,150,000", ".00"), AmountParts.of(115_000_000, "NGN"))
-        // The real minor units, never a made-up ".00".
-        assertEquals(AmountParts("₦1,150,000", ".45"), AmountParts.of(115_000_045, "NGN"))
-        assertEquals(AmountParts("₦0", ".00"), AmountParts.of(0, "NGN"))
-        assertEquals(AmountParts("₦30,000,000", ".00"), AmountParts.of(3_000_000_000, "NGN"))
-        assertEquals(AmountParts("1.200", ",50", "\u00a0€"), AmountParts.of(120_050, "EUR"))
-        // No minor units in this currency.
-        assertEquals("", AmountParts.of(1_200, "JPY").fraction)
-        assertEquals("1200", AmountParts.of(1_200, "JPY").whole.filter(Char::isDigit))
-        assertEquals("-₦45", AmountParts.of(-4_500, "NGN").whole)
-    }
-
-    @Test fun balanceIsReadAsOneNormalAmount() {
+    @Test fun balanceIsDrawnInWholeUnitsAndReadExactly() {
+        assertEquals("₦1,150,000", HomeFigure(115_000_000, "NGN").drawn)
         assertEquals("₦1,150,000", HomeFigure(115_000_000, "NGN").spoken)
-        assertEquals("₦1,150,000.45", HomeFigure(115_000_045, "NGN").spoken)
+        // The kobo is read, never drawn, and never rounds the amount up.
+        assertEquals("₦1,150,000", HomeFigure(115_000_099, "NGN").drawn)
+        assertEquals("₦1,150,000.99", HomeFigure(115_000_099, "NGN").spoken)
+        assertEquals("₦0", HomeFigure(0, "NGN").drawn)
+        assertEquals("₦30,000,000", HomeFigure(3_000_000_000, "NGN").drawn)
+        assertEquals("1.200\u00a0€", HomeFigure(120_050, "EUR").drawn)
+        assertEquals("-₦45", HomeFigure(-4_599, "NGN").drawn)
+        // No minor units in this currency.
+        assertEquals("1200", HomeFigure(1_200, "JPY").drawn.filter(Char::isDigit))
+        // A count of orders.
+        assertEquals("661", HomeFigure(661, null).drawn)
         assertEquals("661", HomeFigure(661, null).spoken)
-        assertEquals(AmountParts("661"), HomeFigure(661, null).parts)
     }
 
-    @Test fun amountShrinksAsOnePieceAndDropsItsMinorUnitsFirst() {
-        fun fit(full: Float, short: Float) = fitAmount(full, short, room = 300f, max = 46f, keepFractionFrom = 34f, min = 16f)
-        assertEquals(AmountFit(46f, true), fit(280f, 230f))
-        // A little too wide: everything shrinks together.
-        assertEquals(AmountFit(40f, true), fit(345f, 280f))
-        // It would go under 34: the minor units go, and the rest has room again.
-        assertEquals(AmountFit(46f, false), fit(420f, 290f))
-        assertEquals(AmountFit(30f, false), fit(560f, 460f))
-        assertEquals(AmountFit(16f, false), fit(2_000f, 1_800f))
+    @Test fun otherCurrenciesStayOneShortLine() {
+        val gbp = HomeFigure(125_050, "GBP")
+        val usd = HomeFigure(30_000, "USD")
+        assertNull(HomeFigure(1, "NGN").alsoLine)
+        assertEquals("Also £1,250", HomeFigure(1, "NGN", listOf(gbp)).alsoLine)
+        assertEquals("Also £1,250 · $300", HomeFigure(1, "NGN", listOf(gbp, usd)).alsoLine)
+        assertEquals("Also £1,250 · $300 and 2 more", HomeFigure(1, "NGN", listOf(gbp, usd, usd, usd)).alsoLine)
     }
 
     @Test fun cardLevelIsJustUnderHalfTheScreen() {

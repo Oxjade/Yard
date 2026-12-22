@@ -223,7 +223,7 @@ internal fun PrivateLine(line: String, currency: String?, style: TextStyle, colo
 }
 
 /**
- * The eye: hides or shows every amount. Bare (a 19dp icon, on Home's violet card) or on a 28dp
+ * The eye: hides or shows every amount. Bare (an 18dp icon, on Home's violet card) or on a 28dp
  * [disc] in the colours of the surface it sits on, with a 44dp hit area that takes no room (it
  * reaches past the icon into the space around it).
  */
@@ -233,7 +233,7 @@ internal fun AmountEyeButton(tint: Color, modifier: Modifier = Modifier, disc: C
     val haptics = rememberYardHaptics()
     val reduce = rememberReducedMotion()
     val label = if (privacy.hidden) "Show amounts" else "Hide amounts"
-    val seen = if (disc != null) 28.dp else 19.dp
+    val seen = if (disc != null) 28.dp else 18.dp
     Box(modifier.size(seen), contentAlignment = Alignment.Center) {
         Box(
             Modifier
@@ -248,7 +248,7 @@ internal fun AmountEyeButton(tint: Color, modifier: Modifier = Modifier, disc: C
                         disc == null -> if (hidden) YardIcons.EyeSlash else YardIcons.Eye
                         else -> if (hidden) YardIcons.EyeSlashBold else YardIcons.EyeBold
                     }
-                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (disc != null) 16.dp else 19.dp))
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (disc != null) 16.dp else 18.dp))
                 }
             }
         }

@@ -284,6 +284,12 @@ fun RootView(container: AppContainer) {
     LaunchedEffect(session.shopper?.id ?: "signed-out", session.hasLoaded) {
         admin.sessionChanged()
     }
+    // Sheets are their own windows, above everything: Admin takes their place instead of opening behind one.
+    LaunchedEffect(admin.showing) {
+        if (!admin.showing) return@LaunchedEffect
+        router.dismissSheet()
+        studio.showsBrandPicker = false
+    }
     // Reload the shopper's data whenever who is signed in changes (launch, sign in, sign out),
     // only once the first session answer is in: a bag request started under "signed-out" was
     // cancelled when the shopper id arrived, and if it carried the server's cookie renewal the new

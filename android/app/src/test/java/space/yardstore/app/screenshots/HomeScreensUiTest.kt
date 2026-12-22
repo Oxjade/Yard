@@ -17,7 +17,9 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
@@ -44,7 +46,7 @@ class HomeScreensUiTest {
     private fun withScreen(screen: String, statusBar: Int = 0, fontScale: Float = 1f, block: () -> Unit) {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = YardScreens.brandsFor(screen)
-        if (screen == "studio-home-new") FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.NewShop
+        FakeYardBackend.dashboardMode = FakeYardBackend.dashboardModeFor(screen)
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
         val server = FakeYardBackend.start(context)
         FakeImages.install(context)
@@ -101,6 +103,7 @@ class HomeScreensUiTest {
     @Test fun studioLevelWithSales() = assertLevel("studio-home")
     @Test fun studioLevelWhileLoading() = assertLevel("studio-home-loading")
     @Test fun studioLevelForANewShop() = assertLevel("studio-home-new")
+    @Test fun studioLevelWhenLoadingFailed() = assertLevel("studio-home-error")
     @Test fun studioLevelWhileHidden() = assertLevel("studio-home-hidden")
     @Test fun studioLevelWithDots() = assertLevel("studio-home-hidden-dots")
     @Test fun adminLevelWithSales() = assertLevel("admin-home")
@@ -128,10 +131,36 @@ class HomeScreensUiTest {
     /** The figure lands where its bar was, and only three things are on the violet. */
     @Test fun studioHomeSaysWhatTheSpecSays() = withScreen("studio-home", statusBar = 59) {
         val said = words()
-        assertTrue("$said", "Sales, past 30 days" in said && "₦1,150,000" in said)
+        assertTrue("$said", "30-day sales" in said && "₦1,150,000" in said)
         for (gone in listOf("Good ", "past week", "Month", "Weekly activity")) assertTrue(gone, said.none { gone in it })
         for (title in listOf("Share shop", "Add product", "Payouts")) compose.onAllNodes(hasText(title) and hasClickAction())[0].assertIsDisplayed()
         assertTrue(said.any { it.endsWith("orders this week") })
+        // The refunds are only read out, with the Orders card.
+        assertTrue("$said", "₦30,000 refunded" in said)
+        assertTrue(compose.onAllNodes(hasText("refunded", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        // The message icon is bare: 28dp with its edge 20dp from the card's, at the end of its 44dp touch area.
+        val card = compose.onNodeWithTag(HOME_HERO_TAG).getUnclippedBoundsInRoot()
+        val inbox = compose.onAllNodesWithContentDescription("Inbox", substring = true)[0].getUnclippedBoundsInRoot()
+        assertEquals(20f, (card.right - inbox.right).value, 0.5f)
+        assertEquals(44f, (inbox.right - inbox.left).value, 0.5f)
+        assertEquals(63f, inbox.top.value, 0.5f)
+    }
+
+    /** Nothing loaded: the card says so, and the reason with a retry is under it. */
+    @Test fun aFailedHomeSaysSo() = withScreen("studio-home-error") {
+        val said = words()
+        assertTrue("$said", "Sales didn't load" in said && "Something went wrong. Try again." in said && "Loading sales" !in said)
+        assertTrue(said.none { "₦" in it })
+    }
+
+    /** A tap on the amount does what the eye does. */
+    @Test fun tappingTheAmountHidesIt() = withScreen("studio-home") {
+        compose.onAllNodes(hasText("₦1,150,000"), useUnmergedTree = true)[0].performTouchInput { click() }
+        settle(6)
+        assertNoMoney()
+        compose.onAllNodes(hasText("Amount hidden"), useUnmergedTree = true)[0].performTouchInput { click() }
+        settle(6)
+        assertTrue("₦1,150,000" in words())
     }
 
     /** The screen on top comes first (the tabs behind it stay composed, unplaced). */

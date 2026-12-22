@@ -128,8 +128,14 @@ object FakeYardBackend {
     /** The signed-in shopper's brand memberships (`shopper.brands`), per screen. */
     @Volatile var sessionBrands: List<ShopperBrand> = emptyList()
 
-    /** Studio Home's dashboard for this screen: normal, or a brand-new shop. */
-    enum class StudioDashboardMode { Normal, NewShop }
+    /** Studio Home's dashboard for this screen: normal, a brand-new shop, or one that doesn't load. */
+    enum class StudioDashboardMode { Normal, NewShop, Down }
+
+    fun dashboardModeFor(screen: String): StudioDashboardMode = when (screen) {
+        "studio-home-new" -> StudioDashboardMode.NewShop
+        "studio-home-error" -> StudioDashboardMode.Down
+        else -> StudioDashboardMode.Normal
+    }
     @Volatile var dashboardMode: StudioDashboardMode = StudioDashboardMode.Normal
 
     fun respond(request: RecordedRequest): MockResponse {
@@ -183,6 +189,7 @@ object FakeYardBackend {
         path == "/api/studio/dashboard" -> when (dashboardMode) {
             StudioDashboardMode.Normal -> json(StudioFixtures.dashboard(if (url.queryParameter("days") == "30") 30 else 7))
             StudioDashboardMode.NewShop -> json(StudioFixtures.newShopDashboard)
+            StudioDashboardMode.Down -> MockResponse().setResponseCode(500).setHeader("Content-Type", "application/json").setBody("""{"error":{"code":"server","message":"Something went wrong. Try again."}}""")
         }
         path == "/api/studio/orders" -> {
             val f = url.queryParameter("fulfilment")

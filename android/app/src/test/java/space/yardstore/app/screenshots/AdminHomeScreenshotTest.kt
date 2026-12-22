@@ -107,7 +107,7 @@ object AdminHomeShots {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = YardScreens.brandsFor(screen)
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
-        if (screen == "studio-home-new") FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.NewShop
+        FakeYardBackend.dashboardMode = FakeYardBackend.dashboardModeFor(screen)
         val gate = CountDownLatch(1)
         FakeYardBackend.gate = gate
         val server = FakeYardBackend.start(context)
@@ -289,7 +289,7 @@ class AdminHomeFontScaleScreenshotTest(private val screen: String, private val d
 /**
  * Both Homes as the mockups frame them (393x852 under a 59dp status bar: the violet card ends at
  * about 404dp) and on a 320dp phone: shown, hidden, hidden below Android 12 (dots), loading, no
- * sales yet. Saved with the rest.
+ * sales yet, failed. Saved with the rest.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -299,7 +299,7 @@ class HomeFrameScreenshotTest(private val screen: String, private val narrow: Bo
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-narrow-{1}-{2}")
         fun params(): List<Array<Any>> = listOf(
-            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-loading", "studio-home-new",
+            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-loading", "studio-home-new", "studio-home-error",
             "admin-home", "admin-home-hidden", "admin-home-orders", "admin-home-loading",
         ).flatMap { s ->
             listOf(false, true).flatMap { n -> listOf(arrayOf<Any>(s, n, true), arrayOf<Any>(s, n, false)) }

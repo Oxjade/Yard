@@ -1,5 +1,8 @@
 package space.yardstore.app.features.admin
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -13,8 +16,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.networking.APIClient
+import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.PersistentCookieJar
 import space.yardstore.app.core.stores.SessionStore
 import space.yardstore.app.features.auth.AuthPkce
@@ -394,6 +399,75 @@ class AdminHandoffTest {
         assertEquals(AdminStore.Notice("You've been signed out."), store.notice)
         assertFalse(store.startRequested)
         assertEquals(listOf("yard_cart"), jar.all().map { it.name })
+    }
+
+    @Test fun aSessionThatEndedBeforeAdminOpenedGoesToTheSignInPage() = runBlocking {
+        signIn()
+        store.close()
+        store.open()
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Sign in."}}""", 401))
+        assertTrue(runCatching { store.queueCounts() }.exceptionOrNull() is AdminSignedOut)
+        assertFalse(store.showing)
+        assertNull(store.notice)
+        assertTrue(store.startRequested)
+        assertNull(store.profile)
+        assertEquals(listOf("yard_cart"), jar.all().map { it.name })
+    }
+
+    @Test fun aSessionTheServerAcceptedThisTimeEndsWithOneLine() = runBlocking {
+        signIn()
+        store.close()
+        store.open()
+        server.enqueue(json("""{"support":1}"""))
+        store.queueCounts()
+        server.enqueue(json("""{"error":{"code":"unauthorized","message":"Sign in."}}""", 401))
+        runCatching { store.queueCounts() }
+        assertEquals(AdminStore.Notice("You've been signed out."), store.notice)
+        assertFalse(store.startRequested)
+    }
+
+    @Test fun ownSignOutSaysNothingWhenARequestWasUnderWay() = runBlocking {
+        signIn()
+        // The sign-out reaches the server while Home's request is out, which then answers 401.
+        val thrown = runCatching {
+            store.call<Unit> {
+                server.enqueue(json("{}"))
+                store.signOut()
+                throw APIError(status = 401, code = "unauthorized", message = "Sign in.")
+            }
+        }.exceptionOrNull()
+        assertTrue(thrown is AdminSignedOut)
+        assertNull(store.notice)
+        assertFalse(store.startRequested)
+        assertFalse(store.showing)
+    }
+
+    @Test fun signingOutDuringTheExchangeWinsEvenWhenItFails() = runBlocking {
+        store.beginWebSignIn()
+        server.enqueue(json("""{"error":{"code":"server","message":"Down."}}""", 500).setBodyDelay(400, TimeUnit.MILLISECONDS))
+        server.enqueue(json("{}"))
+        server.enqueue(json("{}"))
+        val exchange = launch(Dispatchers.Default) { store.completeWebSignIn("$cb?code=c&result=signed_in") }
+        while (server.requestCount == 0) delay(10)
+        store.shopperSignedOut()
+        exchange.join()
+        assertNull(store.notice)
+        assertNull(store.profile)
+        assertFalse(store.showing)
+        assertEquals(AdminStore.WebSignIn.Idle, store.webSignIn)
+    }
+
+    @Test fun aSignInLostWithTheProcessIsOnlySaidWhenNothingElseIs() = runBlocking {
+        store.webSignInLost()
+        assertEquals(AdminStore.Notice("Sign-in wasn't finished."), store.notice)
+        store.noticeShown()
+        // Still waiting (only the activity was rebuilt): it can finish.
+        store.beginWebSignIn()
+        store.webSignInLost()
+        assertNull(store.notice)
+        store.webSignInUnfinished(left = false)
+        store.webSignInLost()
+        assertNull(store.notice)
     }
 
     @Test fun modelKeysFollowTheAdmin() = runBlocking {

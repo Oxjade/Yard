@@ -244,7 +244,7 @@ class AdminRulesTest {
     @Test fun balanceIsTheThirtyDaySalesInTheLargestCurrency() {
         val sales = listOf(AdminOverview.Sales("NGN", 482_500_000), AdminOverview.Sales("GBP", 1_250_000), AdminOverview.Sales("USD", 30_000))
         val h = AdminHome.hero(AdminHomeData(sales30 = sales, orders30 = 661))!!
-        assertEquals("Platform sales, past 30 days", h.label)
+        assertEquals("30-day platform sales", h.label)
         assertEquals(HomeFigure(482_500_000, "NGN", listOf(HomeFigure(1_250_000, "GBP"), HomeFigure(30_000, "USD"))), h.figure)
         // One currency sold: no "Also" line.
         assertEquals(emptyList<HomeFigure>(), AdminHome.hero(AdminHomeData(sales30 = sales.take(1), orders30 = 661))!!.figure.also)
@@ -252,7 +252,7 @@ class AdminRulesTest {
 
     @Test fun withNoSalesTheBalanceIsTheOrdersAndIsNotMoney() {
         val h = AdminHome.hero(AdminHomeData(orders30 = 38, week = listOf(2, 0, 3, 1, 0, 4, 5)))!!
-        assertEquals("Orders, past 30 days", h.label)
+        assertEquals("30-day orders", h.label)
         assertEquals(HomeFigure(38, null), h.figure)
         assertEquals("38", h.figure.spoken)
     }

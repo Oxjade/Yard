@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -444,9 +445,12 @@ private fun AdminWebSignIn() {
     val context = LocalContext.current
     val dark = Color.yard.isDark
     var resumed by remember { mutableStateOf(false) }
-    var left by remember { mutableStateOf(false) }
+    // Saved: Android can rebuild the activity (or end the app) while the page is open.
+    var left by rememberSaveable { mutableStateOf(false) }
+    var pageOpen by rememberSaveable { mutableStateOf(false) }
     var visits by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(Unit) { if (pageOpen) admin.webSignInLost() }
     LaunchedEffect(admin.startRequested) {
         if (!admin.startRequested) return@LaunchedEffect
         left = false
@@ -469,6 +473,7 @@ private fun AdminWebSignIn() {
         }
     }
     val waiting = admin.webSignIn == AdminStore.WebSignIn.Waiting
+    LaunchedEffect(waiting) { pageOpen = waiting }
     LaunchedEffect(waiting, visits) {
         if (!waiting) return@LaunchedEffect
         delay(if (left) SIGN_IN_RETURN_MS else SIGN_IN_OPEN_MS)

@@ -172,10 +172,16 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
                         dot = unread > 0,
                     ) { nav.push(StudioRoute.Inbox, StudioTab.Me) }
                 },
-                // Failed with nothing to show yet: no figure at all rather than one that never comes.
-                figure = if (d == null && model.error != null) null else ({
-                    HomeBalance("Sales, past 30 days", d?.let { HomeFigure(it.sales.month.netMinor, it.brand.currency) })
-                }),
+                figure = {
+                    // Failed with nothing to show yet: the bars stay, still; the error is under the card.
+                    val failed = d == null && model.error != null
+                    HomeBalance(
+                        "30-day sales",
+                        d?.let { HomeFigure(it.sales.month.netMinor, it.brand.currency) },
+                        loadingLabel = if (failed) "Sales didn't load" else "Loading sales",
+                        still = failed,
+                    )
+                },
             )
         },
     ) {
@@ -227,8 +233,7 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
                             YardIcons.Package,
                             value = Formatters.count(month.orders),
                             caption = "Past 30 days",
-                            extra = if (month.refundedMinor > 0) "${studioMoney(month.refundedMinor, data.brand.currency)} refunded" else null,
-                            extraCurrency = data.brand.currency,
+                            detail = if (month.refundedMinor > 0) "${studioMoney(month.refundedMinor, data.brand.currency)} refunded" else null,
                         ) { nav.select(StudioTab.Orders) }
                         HomeWeekCard(
                             data.series.points.takeLast(7).map { it.netMinor.coerceAtLeast(0L).toFloat() },

@@ -212,6 +212,12 @@ class AdminStore(
     var webSignIn: WebSignIn by mutableStateOf(WebSignIn.Idle)
         private set
 
+    /** Counts admin sessions, so a 401 that belongs to an earlier one (or to a sign-out under way) ends nothing. */
+    private var sessionNumber = 0
+
+    /** The server has accepted the session since Admin last opened. */
+    private var confirmed = false
+
     /** The sign-in page should open now. Taken by [AdminOverlay], which has a context to open it with. */
     var startRequested: Boolean by mutableStateOf(false)
         private set
@@ -242,6 +248,7 @@ class AdminStore(
     fun open() {
         if (profile != null) {
             startVisit()
+            confirmed = false
             showing = true
             return
         }
@@ -270,6 +277,14 @@ class AdminStore(
         if (webSignIn != WebSignIn.Waiting) return
         webSignIn = WebSignIn.Idle
         if (left) notice = Notice(AdminHandoff.UNFINISHED)
+    }
+
+    /**
+     * Android ended Yard while the sign-in page was open: the verifier went with it, so that sign-in
+     * can't finish any more.
+     */
+    fun webSignInLost() {
+        if (webSignIn == WebSignIn.Idle && !startRequested && !hasPendingSignIn && !showing && notice == null) notice = Notice(AdminHandoff.UNFINISHED)
     }
 
     /** Nothing on this phone could open the sign-in page. */
@@ -318,11 +333,7 @@ class AdminStore(
         webSignIn = WebSignIn.Exchanging
         try {
             val r: AdminExchangeResult = api.post(p(AdminHandoff.EXCHANGE_PATH), AdminExchangeBody(callback.code.orEmpty(), verifier))
-            // The shopper signed out meanwhile: so does Admin.
-            if (webSignIn != WebSignIn.Exchanging) {
-                signOut()
-                return
-            }
+            if (signedOutMeanwhile()) return
             if (r.profile == null) refresh() else profile = r.profile
             if (profile == null) {
                 webSignInFailed(AdminHandoff.FALLBACK)
@@ -333,13 +344,22 @@ class AdminStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: APIError) {
+            if (signedOutMeanwhile()) return
             webSignInFailed(
                 if (e.status == 400 || e.code == "invalid_code") AdminHandoff.failureMessage("expired")
                 else e.message.ifEmpty { AdminHandoff.FALLBACK },
             )
         } catch (e: Exception) {
+            if (signedOutMeanwhile()) return
             webSignInFailed(APIError.messageFor(APIError.network(e)))
         }
+    }
+
+    /** The shopper signed out while the code was exchanged: so does Admin, even if the exchange failed (it can have opened a session first). */
+    private suspend fun signedOutMeanwhile(): Boolean {
+        if (webSignIn == WebSignIn.Exchanging) return false
+        signOut()
+        return true
     }
 
     /** Back to Studio / shopping. The visit's counts and closed cards go once Admin has left the screen ([endVisit]). */
@@ -349,6 +369,8 @@ class AdminStore(
 
     /** Signed in (password + code) and the server confirmed an admin account: show admin mode. */
     fun didSignIn(p: AdminProfile?) {
+        sessionNumber++
+        confirmed = true
         profile = p
         if (p != null) startVisit()
         showing = p != null
@@ -392,6 +414,8 @@ class AdminStore(
      * cookie (only that one) and forgets the profile.
      */
     suspend fun signOut() {
+        // From here on a 401 is this sign-out, not a session that ended by itself.
+        sessionNumber++
         try {
             api.send(HTTPMethod.POST, p("/api/auth/sign-out"), query = listOf("actor" to "admin"))
         } catch (e: CancellationException) {
@@ -404,6 +428,7 @@ class AdminStore(
 
     /** The admin session is over: delete its cookie locally and forget the profile. */
     private fun sessionEnded() {
+        sessionNumber++
         api.deleteCookies(ADMIN_COOKIES)
         profile = null
         showing = false
@@ -412,17 +437,25 @@ class AdminStore(
 
     // endregion
 
-    /** Runs an admin request. A 401 means the admin session is gone: forget it, close Admin and say so. */
+    /**
+     * Runs an admin request. A 401 means the admin session is gone: forget it, close Admin and say so,
+     * or, when it had already ended before Admin opened, go to the sign-in page as if there were none.
+     */
     suspend fun <T> call(block: suspend (api: APIClient) -> T): T {
+        val number = sessionNumber
         try {
-            return block(api)
+            val answer = block(api)
+            if (number == sessionNumber) confirmed = true
+            return answer
         } catch (e: CancellationException) {
             throw e
         } catch (e: APIError) {
             if (e.isUnauthorized) {
-                val wasShowing = showing
-                sessionEnded()
-                if (wasShowing) notice = Notice(AdminHandoff.SIGNED_OUT)
+                if (number == sessionNumber) {
+                    val wasShowing = showing
+                    sessionEnded()
+                    if (wasShowing && confirmed) notice = Notice(AdminHandoff.SIGNED_OUT) else if (wasShowing) open()
+                }
                 throw AdminSignedOut()
             }
             throw e

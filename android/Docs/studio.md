@@ -123,21 +123,21 @@ traces: the active tab and the unread dot. No range picker, no greeting, no chan
 
 - **The violet card** (`HomeHeroSurface`): inset 8dp left, right and top, corners 47dp (28dp when the status
   bar is 24dp or less, as such screens have squarer corners). On it only the shop's round avatar (opens Me, or the brand picker with several shops),
-  the round message button (dot when `unreadMessages > 0`) and, centred, "Sales, past 30 days" with a bare
-  19dp eye over the net amount.
+  a bare 28dp message icon (dot when `unreadMessages > 0`; no disc behind it, 44dp to touch) and, centred,
+  "30-day sales" with a bare 18dp eye over the net amount.
 - **The level:** the card ends 47.4% down the window, clamped to 300..440dp (`homeHeroLevel`): 404dp on
-  393x852. It is the same while loading, with no sales, hidden, and in Admin. `HomeScreensUiTest` measures it
-  (`HOME_HERO_TAG`). When loading failed, or for an Admin role with no figure, it is the top row alone.
-- **The amount** (`HeroAmount`): 46sp semibold with its minor units at half strength, always the real ones.
-  It shrinks as one piece; when that would take it under 34sp the minor units go first (`fitAmount`). Text
-  scale on the card stops at 1.3. TalkBack reads one normal amount.
+  393x852. It is the same while loading, with no sales, hidden, when loading failed, and in Admin. `HomeScreensUiTest` measures it
+  (`HOME_HERO_TAG`). For an Admin role with no figure, or when Admin's figures failed, it is the top row alone.
+- **The amount** (`HeroAmount`): 52sp semibold in whole units, never the kobo (`HomeFigure.drawn`). It shrinks
+  as one piece to fit its line. Text scale on the card stops at 1.3. TalkBack reads the exact amount. A tap on
+  it does what the eye does.
 - **Quick actions** under the card: Share shop (not without a handle), Add product (the contrast disc),
   Payouts (owner, admin and finance: `BrandMember.seesPayouts`). Four (Admin) go two by two when a word would
   no longer fit its column (`homeActionGrid`).
 - **One card** (`HomeActionCard`, closable for the visit): restricted → Message Yard Support; suggestions
   waiting → "Yard prepared N products for you" + Accept all; in review → Add a product; no orders in 30 days
   → Share shop. Only Accept all keeps the slide look; the others are a plain ink pill.
-- **Two equal cards**: Orders (past 30 days, with refunds when there are any; opens Orders) and This week
+- **Two equal cards**: Orders (past 30 days; opens Orders; TalkBack also reads the refunds) and This week
   (seven bars, today violet, a day with nothing is a faint dot; they grow in, instantly under reduced
   motion).
 - **To do**: plain rows (suggestions when the card is closed or shows something else, orders to ship, low
@@ -145,14 +145,15 @@ traces: the active tab and the unread dot. No range picker, no greeting, no chan
   top products.
 - The page fades into the canvas under the floating tabs (`HomeBottomFade`).
 - **Loading** (`HomeBalance`): two bars where the label and the amount go, the rest as skeletons. A refresh
-  keeps what is on screen and shows a white ring on the card. Error with retry, pull to refresh.
+  keeps what is on screen and shows a white ring on the card. Error with retry (the bars stay, still), pull
+  to refresh.
 - **Status bar icons** (`HomeStatusBarIcons`): white in the light theme only while the violet is behind them,
   the status bar is 40dp or taller and the window isn't wide. Under a short bar the round corners leave the
   clock on the canvas, so the icons stay dark there.
 
-Admin Home is the same page from the same parts: initials and a close button on the card, "Platform sales,
-past 30 days" (other currencies as "Also £12,500"), or "Orders, past 30 days" when nothing was sold, the
-role's pages as quick actions.
+Admin Home is the same page from the same parts: initials and a bare close icon on the card, "30-day platform
+sales" (other currencies on one line under it: "Also £12,500 · $300 and 2 more"), or "30-day orders" when
+nothing was sold, the role's pages as quick actions.
 
 ### Hidden amounts (`AmountPrivacy.kt`)
 
@@ -310,13 +311,17 @@ app only ever says something in a toast, and before signing in no words name Adm
 | Refused, expired, or failed | the reason (`AdminHandoff.MESSAGES`), as an error |
 | No browser | "No browser could open the sign-in page. Turn one on, then try again." |
 | This phone doesn't hand yardstore.space links to Yard | "Your phone hasn't linked Yard to yardstore.space yet. Update or reinstall the app, then try again." The page isn't opened: it could never come back. |
+| Android ended Yard while the page was open | "Sign-in wasn't finished.": the verifier went with it |
 | Session ended while in Admin | "You've been signed out." and Admin closes |
 
 - Page closed: back in Yard with no callback 700 ms after the resume. The verifier stays, so a late callback
   still completes. If Yard never left the screen (a page opened beside it) the wait is 8 s and silent.
 - `AppLinkStatus.isLinked` asks `DomainVerificationManager` (Android 12+). Unknown, and Android 11 and below:
   the page opens as usual.
-- Signing out as a shopper forgets a sign-in that is still open.
+- Signing out as a shopper forgets a sign-in that is still open, or whose code is being exchanged.
+- A session that had already ended when Admin opened (the first answer is a 401) goes to the sign-in page, as
+  if there were none. The person's own sign-out closes Admin without a word.
+- Admin closes the root's sheet and the brand picker when it opens: a sheet is a window of its own, above it.
 
 ## 4. Push and deep links
 
@@ -353,9 +358,9 @@ virtual time (one check after the debounce, cancel on change, no repeat for an a
 typed name, 429 pause, reauth then the same PUT, non-owner 403). Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`
 `YardScreens.studio` (FakeYardBackend serves the Studio endpoints from `StudioFixtures`); `sell-skip`
 and `sell-review-missing` show Skip and the review with Missing / Check this rows and the locked slider.
-`AmountPrivacyTest.kt`: the preference, the stand-in, cutting and fitting an amount, the card's level and
+`AmountPrivacyTest.kt`: the preference, the stand-in, the amount as drawn and as read, the card's level and
 corners, the quick-action grid, the App Link rule. `HomeScreensUiTest.kt`: the card's level on the real
-screens (shown, loading, no sales, hidden, dots, Admin, a small phone), large text, and the eye button (no
+screens (shown, loading, failed, no sales, hidden, dots, Admin, a small phone), large text, and the eye button (no
 money left in the semantics tree). `AdminHandoffTest.kt` and `AdminOpeningUiTest.kt`: opening Admin, one
 sign-in at a time, the toasts. Home pictures (`AdminHomeScreenshotTest.kt`, into
 `build/outputs/roborazzi/admin-home-v2/`): `*-inset-*` under a status bar at 393dp and 320dp, `*-tall-*` the

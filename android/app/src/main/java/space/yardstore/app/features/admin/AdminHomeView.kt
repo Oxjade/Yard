@@ -250,9 +250,9 @@ object AdminHome {
      */
     internal fun hero(d: AdminHomeData): Hero? {
         val top = d.sales30.firstOrNull()
-            ?: return d.orders30?.let { Hero("Orders, past 30 days", HomeFigure(it.toLong(), null)) }
+            ?: return d.orders30?.let { Hero("30-day orders", HomeFigure(it.toLong(), null)) }
         val also = d.sales30.drop(1).map { HomeFigure(it.minor, it.currency) }
-        return Hero("Platform sales, past 30 days", HomeFigure(top.minor, top.currency, also))
+        return Hero("30-day platform sales", HomeFigure(top.minor, top.currency, also))
     }
 
     /**
@@ -446,7 +446,7 @@ internal fun AdminHomeScreen(model: AdminHomeModel) {
                 leading = {
                     HomePersonIcon(name, AdminHome.initials(name), profile?.photoSrc, clickLabel = "Me") { haptics.tick(); nav.select(AdminTab.Me) }
                 },
-                trailing = { HomeHeroButton(YardIcons.XBold, label = "Close Admin") { admin.close() } },
+                trailing = { HomeHeroButton(YardIcons.X, label = "Close Admin") { admin.close() } },
                 // While loading only for a role that will get one: the card never changes height for nothing.
                 figure = if (AdminHome.showsFigure(profile) && (d == null && error == null || hero != null)) {
                     { HomeBalance(hero?.label.orEmpty(), hero?.figure, loadingLabel = "Loading figures") }
@@ -489,7 +489,7 @@ internal fun AdminHomeScreen(model: AdminHomeModel) {
 private fun AdminHomeBody(d: AdminHomeData, pages: List<AdminPage>, card: AdminHome.Card?, onOpen: (AdminPage) -> Unit, onWeb: (String) -> Unit) {
     if (d.orders30 != null) {
         HomeCardPair {
-            HomeCountCard("Orders", YardIcons.Package, value = Formatters.count(d.orders30), caption = "Past 30 days", extra = d.paid30?.let { "${Formatters.count(it)} paid" })
+            HomeCountCard("Orders", YardIcons.Package, value = Formatters.count(d.orders30), caption = "Past 30 days", detail = d.paid30?.let { "${Formatters.count(it)} paid" })
             HomeWeekCard(d.week.map { it.toFloat() }, description = "Orders each day of the last 7 days, today last", count = ordersThisWeek(d.week.sum()))
         }
     }

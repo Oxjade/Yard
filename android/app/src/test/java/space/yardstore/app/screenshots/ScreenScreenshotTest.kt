@@ -181,10 +181,7 @@ object ScreenshotHarness {
     fun capture(compose: ComposeContentTestRule, screen: String, size: String, dark: Boolean) {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = YardScreens.brandsFor(screen)
-        FakeYardBackend.dashboardMode = when (screen) {
-            "studio-home-new" -> FakeYardBackend.StudioDashboardMode.NewShop
-            else -> FakeYardBackend.StudioDashboardMode.Normal
-        }
+        FakeYardBackend.dashboardMode = FakeYardBackend.dashboardModeFor(screen)
         AdminFixtures.variant = AdminFixtures.variantFor(screen)
         // Home's seen record lives as long as the test process: start every screen without one, so
         // Home's order doesn't depend on which screen ran before.
@@ -435,7 +432,7 @@ object YardScreens {
                 {}, {},
             )
             "you-pending", "you-studio" -> StudioHarness(enter = false) { YouView() }
-            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-new" -> StudioHarness(enter = true) { StudioRootView() }
+            "studio-home", "studio-home-hidden", "studio-home-hidden-dots", "studio-home-new", "studio-home-error" -> StudioHarness(enter = true) { StudioRootView() }
             // Home before its dashboard arrives: the hero stays, tiles and rows as skeletons.
             "studio-home-loading" -> StudioHarness(enter = true) {
                 CompositionLocalProvider(LocalStudioHomePreview provides remember { StudioHomeModel(null) }) { StudioRootView() }

@@ -282,23 +282,20 @@ private fun RowScope.HomeCard(title: String, icon: ImageVector, modifier: Modifi
     }
 }
 
-/** "Orders": a count, its window, and an optional line under it. */
+/** "Orders": a count and its window. [detail] ("₦4,500 refunded", "604 paid") is only read by TalkBack; its amount hides with the eye. */
 @Composable
-internal fun RowScope.HomeCountCard(
-    title: String,
-    icon: ImageVector,
-    value: String,
-    caption: String,
-    extra: String? = null,
-    /** Set when [extra] starts with an amount ("₦4,500 refunded"): the amount hides with the eye button. */
-    extraCurrency: String? = null,
-    onClick: (() -> Unit)? = null,
-) {
+internal fun RowScope.HomeCountCard(title: String, icon: ImageVector, value: String, caption: String, detail: String? = null, onClick: (() -> Unit)? = null) {
     val haptics = rememberYardHaptics()
-    HomeCard(title, icon, if (onClick != null) Modifier.pressableClick(onClickLabel = title) { haptics.click(); onClick() } else Modifier.semantics(mergeDescendants = true) {}) {
+    val spoken = detail?.let { splitMoney(it).label(LocalAmountPrivacy.current.hidden) }
+    HomeCard(
+        title,
+        icon,
+        Modifier
+            .semantics(mergeDescendants = true) { if (spoken != null) stateDescription = spoken }
+            .then(if (onClick != null) Modifier.pressableClick(onClickLabel = title) { haptics.click(); onClick() } else Modifier),
+    ) {
         Text(value, style = YardFonts.number(26.sp).copy(fontWeight = FontWeight.SemiBold, lineHeight = 30.sp, letterSpacing = (-0.4).sp), color = Color.yard.ink, maxLines = 1)
         Text(caption, style = YardFonts.caption, color = Color.yard.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (extra != null) PrivateLine(extra, extraCurrency, YardFonts.caption.monospacedDigits(), Color.yard.ink2)
     }
 }
 
@@ -317,8 +314,8 @@ internal fun RowScope.HomeWeekCard(values: List<Float>, description: String, cou
     }
 }
 
-/** "No orders this week", "12 orders this week". */
-internal fun ordersThisWeek(n: Int): String = if (n == 0) "No orders this week" else "$n ${if (n == 1) "order" else "orders"} this week"
+/** "No orders yet this week", "12 orders this week". */
+internal fun ordersThisWeek(n: Int): String = if (n == 0) "No orders yet this week" else "$n ${if (n == 1) "order" else "orders"} this week"
 
 @Composable
 private fun WeekBars(values: List<Float>, modifier: Modifier) {
