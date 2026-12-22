@@ -167,7 +167,7 @@ struct StudioOrdersView: View {
 
     private var searchField: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.yard.ink3)
+            YardIconView(.magnifyingGlass, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3)
             TextField("Search by order reference", text: $search)
                 .font(.yardBody)
                 .textInputAutocapitalization(.characters)
@@ -179,7 +179,7 @@ struct StudioOrdersView: View {
                     search = ""
                     searchCommitted = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.yard.ink3)
+                    YardIconView(.xCircleFill, size: 22, scalesWithText: true).foregroundStyle(Color.yard.ink3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Clear search"))
@@ -197,7 +197,7 @@ struct StudioOrdersView: View {
         } else if let error = model.error, model.items.isEmpty {
             EmptyState.error(message: error) { await model.load(studio: studio, tab: tab, search: searchCommitted, force: true) }
         } else if model.items.isEmpty {
-            EmptyState(title: tab.emptyTitle, message: tab == .toShip ? "New paid orders land here. We'll notify you." : nil, systemImage: "shippingbox")
+            EmptyState(title: tab.emptyTitle, message: tab == .toShip ? "New paid orders land here. We'll notify you." : nil, icon: .package)
         } else {
             LazyVStack(spacing: Spacing.s) {
                 ForEach(model.items) { order in
@@ -238,7 +238,7 @@ struct StudioOrderRow: View {
                 .foregroundStyle(Color.yard.ink2)
                 .lineLimit(1)
             HStack {
-                Label(customerLine, systemImage: "person")
+                Label { Text(customerLine) } icon: { YardIconView(.user, size: 15, scalesWithText: true) }
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
                     .lineLimit(1)

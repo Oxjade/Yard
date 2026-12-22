@@ -112,7 +112,7 @@ struct StudioSuggestionsView: View {
                     } else if let error = model.error, model.items.isEmpty {
                         EmptyState.error(message: error) { await model.load(studio: studio) }
                     } else if model.items.isEmpty {
-                        EmptyState(title: "Nothing waiting", message: "When Yard prepares products or changes for you, they show here. Nothing goes live until you accept.", systemImage: "sparkles")
+                        EmptyState(title: "Nothing waiting", message: "When Yard prepares products or changes for you, they show here. Nothing goes live until you accept.", icon: .sparkle)
                     } else {
                         intro
                         if canPublish {
@@ -187,7 +187,7 @@ struct StudioSuggestionsView: View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             if selecting {
                 HStack(spacing: Spacing.s) {
-                    YardButton("Accept selected (\(picked.count))", systemImage: "checkmark", style: .primary, size: .medium, isLoading: model.busy == .accept) {
+                    YardButton("Accept selected (\(picked.count))", icon: .checkBold, style: .primary, size: .medium, isLoading: model.busy == .accept) {
                         Haptics.impact(.medium)
                         accept(picked)
                     }
@@ -236,7 +236,7 @@ struct StudioSuggestionsView: View {
                 .font(.yardCallout)
                 .foregroundStyle(Color.yard.ink2)
             HStack(spacing: Spacing.m) {
-                Image(systemName: "text.bubble").foregroundStyle(Color.yard.ink3).frame(width: 22)
+                YardIconView(.chatText, size: 20, scalesWithText: true).foregroundStyle(Color.yard.ink3).frame(minWidth: 22)
                 TextField("Reason for Yard (optional)", text: $declineReason)
                     .font(.yardBody)
             }
@@ -293,7 +293,7 @@ struct StudioSuggestionsView: View {
                     Spacer(minLength: 0)
                 }
                 if let reason = model.reasons[item.id] {
-                    Label(reason, systemImage: "exclamationmark.circle.fill")
+                    Label { Text(reason) } icon: { YardIconView(.warningCircleFill, size: 16, scalesWithText: true) }
                         .font(.yardCaption)
                         .foregroundStyle(Color.yard.danger)
                         .fixedSize(horizontal: false, vertical: true)
@@ -359,10 +359,9 @@ struct StudioSelectMark: View {
     let isSelected: Bool
 
     var body: some View {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 22, weight: .semibold))
+        YardIconView(isSelected ? .checkCircleFill : .circle, size: 28)
             .foregroundStyle(isSelected ? Color.yard.acid : Color.yard.ink3)
-            .background(Circle().fill(isSelected ? Color.yard.onAcid : Color.clear).padding(4))
+            .background(Circle().fill(isSelected ? Color.yard.onAcid : Color.clear).padding(5))
             .accessibilityHidden(true)
     }
 }

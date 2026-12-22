@@ -28,7 +28,7 @@ struct StudioInboxView: View {
                 } else if let error, items.isEmpty {
                     EmptyState.error(message: error) { await load() }
                 } else if items.isEmpty {
-                    EmptyState(title: "No conversations", message: "Messages from shoppers show here.", systemImage: "bubble.left.and.bubble.right")
+                    EmptyState(title: "No conversations", message: "Messages from shoppers show here.", icon: .chatsCircle)
                 } else {
                     LazyVStack(spacing: Spacing.s) {
                         ForEach(items) { conversation in
@@ -132,7 +132,7 @@ struct StudioThreadView: View {
                     } else if let error, messages.isEmpty, !isEmptySupport {
                         EmptyState.error(message: error) { await load() }
                     } else if messages.isEmpty {
-                        EmptyState(title: isSupport ? "Message Yard Support" : "No messages yet", message: isSupport ? "Questions about your shop, payouts or an order? Yard's team replies here." : nil, systemImage: "bubble.left.and.bubble.right")
+                        EmptyState(title: isSupport ? "Message Yard Support" : "No messages yet", message: isSupport ? "Questions about your shop, payouts or an order? Yard's team replies here." : nil, icon: .chatsCircle)
                     }
                     ForEach(messages) { message in
                         bubble(message)
@@ -215,7 +215,7 @@ struct StudioThreadView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Radius.image, style: .continuous))
                         }
                         if let order = m.order {
-                            Label("Order \(order.reference)", systemImage: "shippingbox")
+                            Label { Text("Order \(order.reference)") } icon: { YardIconView(.package, size: 16, scalesWithText: true) }
                                 .font(.yardCaptionEmphasis)
                                 .foregroundStyle(Color.yard.ink)
                                 .padding(Spacing.s)
@@ -251,7 +251,7 @@ struct StudioThreadView: View {
                         if sending {
                             ProgressView().tint(Color.yard.onAcid)
                         } else {
-                            Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold))
+                            YardIconView(.arrowUpBold, size: 20)
                         }
                     }
                     .foregroundStyle(Color.yard.onAcid)

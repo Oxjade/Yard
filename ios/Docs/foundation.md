@@ -247,6 +247,7 @@ Components (init signatures):
 - `.yardSheet(detents: [.medium, .large], showsGrabber: true)` on sheet content; `YardSheetHeader(_ title:, subtitle:, onClose:)`
 - `Card(padding: 16, background: Color.yard.surface) { … }`, `.yardCard(background:radius:)`, `.yardScreenBackground()`
 - `SettingsRow(_ title:, systemImage:, value: String? = nil, tint: Color = ink, showsChevron: true)` and with a trailing accessory `SettingsRow(…) { Toggle(…) }`
+- **Icons in Studio and Admin**: `YardIconView(_ icon: YardIcon, size: 20, scalesWithText: false)` in the foreground style (`DesignSystem/YardIcon.swift`, written by `scripts/app-icons`: add a name to its `icons.json` and run it, never edit the file). `YardButton`, `Chip`, `Tag`, `GlassIconButton`, `SettingsRow` and `EmptyState` take `icon: YardIcon` in place of `systemImage:`. No SF Symbols on those screens; the shopper app keeps them. The icon is decorative: label the control around it.
 - `YardLogo(color: Color.yard.acid)` (aspect-fit; set `.frame(height:)`), `YardLogoShape()`, `SVGPathParser.parse(_:) -> Path`
 - `TabPillScrollSensor()` (see Navigation)
 - `FeaturePlaceholder(_ title:)` — placeholders only

@@ -367,7 +367,7 @@ struct StudioQuickAddView: View {
                     .id(model.step)
                     .transition(.asymmetric(insertion: reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
                     if let problem = model.problem {
-                        Label(problem, systemImage: "exclamationmark.circle.fill")
+                        Label { Text(problem) } icon: { YardIconView(.warningCircleFill, size: 20, scalesWithText: true) }
                             .font(.yardCallout)
                             .foregroundStyle(Color.yard.danger)
                             .fixedSize(horizontal: false, vertical: true)
@@ -385,12 +385,12 @@ struct StudioQuickAddView: View {
     private var header: some View {
         VStack(spacing: Spacing.m) {
             HStack(spacing: Spacing.s) {
-                GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close") {
+                GlassIconButton(icon: .xBold, accessibilityLabel: "Close") {
                     Haptics.impact(.light)
                     dismiss()
                 }
                 if model.step != .photos {
-                    GlassIconButton(systemImage: "chevron.left", accessibilityLabel: "Back") {
+                    GlassIconButton(icon: .caretLeftBold, accessibilityLabel: "Back") {
                         Haptics.selection()
                         withAnimation(Motion.resolved(Motion.spring, reduceMotion: reduceMotion)) { model.back() }
                     }
@@ -438,7 +438,7 @@ struct StudioQuickAddView: View {
                     .disabled(model.publishing)
                 } else {
                     // Slide only for going live; saving a draft is an ordinary button.
-                    YardButton("Save draft", systemImage: "tray.and.arrow.down.fill", isLoading: model.publishing) {
+                    YardButton("Save draft", icon: .trayArrowDown, isLoading: model.publishing) {
                         Task { @MainActor in
                             if !(await model.create(studio: studio, publish: false)) { Haptics.error() }
                         }
@@ -453,7 +453,7 @@ struct StudioQuickAddView: View {
                 } label: {
                     HStack(spacing: Spacing.s) {
                         Text("Continue").font(.yardBodyEmphasis)
-                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .bold))
+                        YardIconView(.arrowRightBold, size: 18)
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 56)
@@ -478,7 +478,7 @@ struct StudioQuickAddView: View {
                     Haptics.impact(.light)
                     showsCamera = true
                 } label: {
-                    Label("Camera", systemImage: "camera.fill")
+                    Label { Text("Camera") } icon: { YardIconView(.camera, size: 20, scalesWithText: true) }
                         .font(.yardBodyEmphasis)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
@@ -490,7 +490,7 @@ struct StudioQuickAddView: View {
                     maxSelectionCount: max(1, StudioQuickAddModel.maxPhotos - model.photos.count),
                     matching: .images
                 ) {
-                    Label("Library", systemImage: "photo.on.rectangle")
+                    Label { Text("Library") } icon: { YardIconView(.images, size: 20, scalesWithText: true) }
                         .font(.yardBodyEmphasis)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
@@ -537,8 +537,7 @@ struct StudioQuickAddView: View {
                     case .failed:
                         ZStack {
                             Color.yard.scrim.opacity(0.55)
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 20, weight: .bold))
+                            YardIconView(.arrowCounterClockwise, size: 24)
                                 .foregroundStyle(Color.yard.onPhoto)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
@@ -558,8 +557,7 @@ struct StudioQuickAddView: View {
                 Haptics.selection()
                 withAnimation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion)) { model.remove(photo.id) }
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
+                YardIconView(.xBold, size: 13)
                     .foregroundStyle(Color.yard.ink)
                     .frame(width: 26, height: 26)
                     .yardGlass(Circle())
@@ -661,7 +659,7 @@ struct StudioQuickAddView: View {
                     optionEditor($option)
                 }
                 if model.options.count < 3 {
-                    YardButton("Add another option", systemImage: "plus", style: .ghost, size: .small) {
+                    YardButton("Add another option", icon: .plusBold, style: .ghost, size: .small) {
                         Haptics.selection()
                         model.options.append(QuickAddOption(name: "", values: []))
                     }
@@ -713,7 +711,7 @@ struct StudioQuickAddView: View {
                         Haptics.selection()
                         model.options.removeAll { $0.id == id }
                     } label: {
-                        Image(systemName: "trash").foregroundStyle(Color.yard.danger)
+                        YardIconView(.trash, size: 20, scalesWithText: true).foregroundStyle(Color.yard.danger)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Remove option"))
@@ -721,7 +719,7 @@ struct StudioQuickAddView: View {
             }
             WelcomeFlowLayout(spacing: Spacing.s) {
                 ForEach(option.wrappedValue.values, id: \.self) { value in
-                    Chip(value, systemImage: "xmark", isSelected: true) {
+                    Chip(value, icon: .xBold, isSelected: true) {
                         Haptics.selection()
                         option.wrappedValue.values.removeAll { $0 == value }
                     }
@@ -738,8 +736,7 @@ struct StudioQuickAddView: View {
                 Button {
                     addValue(to: option)
                 } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .bold))
+                    YardIconView(.plusBold, size: 18)
                         .foregroundStyle(Color.yard.onAcid)
                         .frame(width: 44, height: 44)
                         .background(Color.yard.acid, in: Circle())
@@ -840,7 +837,7 @@ struct StudioQuickAddView: View {
                 VStack(spacing: Spacing.s) {
                     if model.published {
                         ShareLink(item: Config.webURL("/products/\(product.slug)")) {
-                            Label("Share it", systemImage: "square.and.arrow.up")
+                            Label { Text("Share it") } icon: { YardIconView(.export, size: 20, scalesWithText: true) }
                                 .font(.yardBodyEmphasis)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 52)

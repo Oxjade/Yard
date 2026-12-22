@@ -12,7 +12,9 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case arrowSquareOut = "arrow-square-out"
     case arrowUpBold = "arrow-up-bold"
     case arrowsLeftRight = "arrows-left-right"
+    case at
     case bank
+    case barcode
     case bell
     case bellRinging = "bell-ringing"
     case browser
@@ -23,6 +25,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case caretLeftBold = "caret-left-bold"
     case caretRightBold = "caret-right-bold"
     case caretUpBold = "caret-up-bold"
+    case caretUpDownBold = "caret-up-down-bold"
     case chartLineUp = "chart-line-up"
     case chatCircle = "chat-circle"
     case chatCircleDots = "chat-circle-dots"
@@ -32,6 +35,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case checkCircle = "check-circle"
     case checkCircleFill = "check-circle-fill"
     case checksBold = "checks-bold"
+    case circle
     case clock
     case clockCounterClockwise = "clock-counter-clockwise"
     case compass
@@ -59,6 +63,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case image
     case images
     case info
+    case instagramLogo = "instagram-logo"
     case key
     case lifebuoy
     case lifebuoyFill = "lifebuoy-fill"
@@ -104,6 +109,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case storefrontFill = "storefront-fill"
     case tag
     case ticket
+    case tiktokLogo = "tiktok-logo"
     case trash
     case trayArrowDown = "tray-arrow-down"
     case trayArrowDownFill = "tray-arrow-down-fill"
@@ -136,6 +142,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
 
 /// One icon at `size` points, in the foreground style. Decorative: the control around it carries
 /// the label. A `scalesWithText` icon grows with Dynamic Type, for a glyph set beside body text.
+/// On a text baseline (a `Label`, a baseline-aligned row) it sits centred on the capitals, as a symbol does.
 struct YardIconView: View {
     let icon: YardIcon
     var size: CGFloat
@@ -154,6 +161,8 @@ struct YardIconView: View {
             .resizable()
             .scaledToFit()
             .frame(width: side, height: side)
+            .alignmentGuide(.firstTextBaseline) { dimensions in dimensions.height * 0.8 }
+            .alignmentGuide(.lastTextBaseline) { dimensions in dimensions.height * 0.8 }
             .accessibilityHidden(true)
     }
 }

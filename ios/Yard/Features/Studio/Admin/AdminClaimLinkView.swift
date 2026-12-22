@@ -197,9 +197,13 @@ struct AdminClaimLinkView: View {
                 .foregroundStyle(Color.yard.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             if let link = brand.claimLink, let expires = YardDate.parse(link.expiresAt) {
-                Label("\(link.status == "expired" ? "Expired" : "Expires") \(Formatters.dateTime(expires)) · single use", systemImage: "clock")
-                    .font(.yardCaption)
-                    .foregroundStyle(Color.yard.ink3)
+                Label {
+                    Text("\(link.status == "expired" ? "Expired" : "Expires") \(Formatters.dateTime(expires)) · single use")
+                } icon: {
+                    YardIconView(.clock, size: 16, scalesWithText: true)
+                }
+                .font(.yardCaption)
+                .foregroundStyle(Color.yard.ink3)
             }
         }
         .padding(Spacing.l)
@@ -209,12 +213,12 @@ struct AdminClaimLinkView: View {
     @ViewBuilder
     private func actions(_ brand: AdminFoundingBrand, title: String) -> some View {
         HStack(spacing: Spacing.s) {
-            YardButton(title, systemImage: "paperplane", style: composerOpen ? .inverted : .secondary, size: .medium) {
+            YardButton(title, icon: .paperPlaneTilt, style: composerOpen ? .inverted : .secondary, size: .medium) {
                 Haptics.selection()
                 composerOpen.toggle()
             }
             if brand.claimLink?.status == "pending" {
-                YardButton("Revoke link", systemImage: "xmark", style: .destructive, size: .medium, isLoading: model.revoking) {
+                YardButton("Revoke link", icon: .xBold, style: .destructive, size: .medium, isLoading: model.revoking) {
                     Haptics.impact(.medium)
                     Task { @MainActor in
                         if await model.revoke(admin: admin) {
@@ -229,7 +233,7 @@ struct AdminClaimLinkView: View {
         }
         if composerOpen {
             VStack(alignment: .leading, spacing: Spacing.m) {
-                AdminField("Owner's email", text: $email, icon: "envelope")
+                AdminField("Owner's email", text: $email, icon: .envelopeSimple)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -237,7 +241,7 @@ struct AdminClaimLinkView: View {
                     .font(.yardCaption)
                     .foregroundStyle(Color.yard.ink3)
                     .fixedSize(horizontal: false, vertical: true)
-                YardButton("Email the claim link", systemImage: "envelope.fill", isLoading: model.sending) {
+                YardButton("Email the claim link", icon: .envelopeSimple, isLoading: model.sending) {
                     Haptics.impact(.light)
                     Task { @MainActor in
                         if await model.send(email: email, admin: admin) { sent() } else if !model.needsReauth { Haptics.error() }
@@ -281,7 +285,7 @@ struct AdminClaimShareCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
-            Label("Emailed to \(email)", systemImage: "checkmark.circle.fill")
+            Label { Text("Emailed to \(email)") } icon: { YardIconView(.checkCircleFill, size: 22, scalesWithText: true) }
                 .font(.yardHeadline)
                 .foregroundStyle(Color.yard.success)
             Text("Share it yourself too. This is the only time Yard shows the link; sending again replaces it.")
@@ -307,12 +311,12 @@ struct AdminClaimShareCard: View {
                     Haptics.success()
                     toast.show("Link copied", style: .success)
                 } label: {
-                    StudioQuickActionLabel(title: "Copy", systemImage: "doc.on.doc")
+                    StudioQuickActionLabel(title: "Copy", icon: .copy)
                 }
                 .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
                 if let link = URL(string: url) {
                     ShareLink(item: link, message: Text("Your \(brandName) shop on Yard is ready. Claim it here:")) {
-                        StudioQuickActionLabel(title: "Share", systemImage: "square.and.arrow.up")
+                        StudioQuickActionLabel(title: "Share", icon: .export)
                     }
                     .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
                     .simultaneousGesture(TapGesture().onEnded { Haptics.impact(.light) })

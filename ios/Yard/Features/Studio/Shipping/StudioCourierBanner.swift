@@ -44,12 +44,10 @@ struct StudioCourierBannerCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Spacing.m) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
+            YardIconView(icon, size: 22)
                 .foregroundStyle(isCityPoint ? Color.yard.ink2 : Color.yard.violet)
                 .frame(width: 40, height: 40)
                 .background(isCityPoint ? Color.yard.surface2 : Color.yard.purple.opacity(0.2), in: Circle())
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(title)
                     .font(.yardCallout.weight(.semibold))
@@ -66,8 +64,7 @@ struct StudioCourierBannerCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
+                YardIconView(.xBold, size: 16)
                     .foregroundStyle(Color.yard.ink3)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
@@ -89,7 +86,7 @@ struct StudioCourierBannerCard: View {
         return false
     }
 
-    private var icon: String { isCityPoint ? "mappin.and.ellipse" : "truck.box" }
+    private var icon: YardIcon { isCityPoint ? .mapPin : .truck }
 
     private var title: String {
         switch kind {

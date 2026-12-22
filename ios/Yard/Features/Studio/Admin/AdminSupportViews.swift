@@ -38,7 +38,7 @@ struct AdminSupportView: View {
                 } else if let error, items.isEmpty {
                     EmptyState.error(message: error) { await load() }
                 } else if items.isEmpty {
-                    EmptyState(title: filter == "open" ? "No open tickets" : "Nothing resolved yet", message: filter == "open" ? "Messages to Yard Support land here." : nil, systemImage: "lifepreserver")
+                    EmptyState(title: filter == "open" ? "No open tickets" : "Nothing resolved yet", message: filter == "open" ? "Messages to Yard Support land here." : nil, icon: .lifebuoy)
                 } else {
                     LazyVStack(spacing: Spacing.s) {
                         ForEach(items) { c in
@@ -85,8 +85,7 @@ struct AdminSupportView: View {
 
     private func row(_ c: AdminSupportCase) -> some View {
         HStack(alignment: .top, spacing: Spacing.m) {
-            Image(systemName: c.party.kind == "brand" ? "storefront" : "person")
-                .font(.system(size: 16, weight: .medium))
+            YardIconView(c.party.kind == "brand" ? .storefront : .user, size: 20)
                 .foregroundStyle(Color.yard.studioAccentInk)
                 .frame(width: 40, height: 40)
                 .background(Color.yard.studioAccentTint, in: Circle())
@@ -154,7 +153,7 @@ struct AdminSupportThreadView: View {
                     } else if let error, messages.isEmpty {
                         EmptyState.error(message: error) { await load() }
                     } else if messages.isEmpty {
-                        EmptyState(title: "No messages yet", systemImage: "bubble.left.and.bubble.right")
+                        EmptyState(title: "No messages yet", icon: .chatsCircle)
                     }
                     ForEach(messages) { message in
                         bubble(message).id(message.id)
@@ -257,7 +256,7 @@ struct AdminSupportThreadView: View {
                     if sending {
                         ProgressView().tint(Color.yard.onAcid)
                     } else {
-                        Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                        YardIconView(.arrowUpBold, size: 20)
                     }
                 }
                 .foregroundStyle(Color.yard.onAcid)
