@@ -54,8 +54,8 @@ test("a certificate for another package, or anything but a SHA-256, is never ser
   const cert = CERT.toString("base64url")
   assert.deepEqual(androidOf({ PLAY_INTEGRITY_PACKAGE_NAME: "space.yardstore.app", PLAY_INTEGRITY_CERT_SHA256: cert }), [CERT_COLON])
   assert.deepEqual(androidOf({ PLAY_INTEGRITY_PACKAGE_NAME: "com.other.app", PLAY_INTEGRITY_CERT_SHA256: cert }), [])
-  // A SHA-1, an MD5, a path, and 32 bytes of base64 with stray characters (which Buffer would skip).
-  for (const v of ["nope", fp("AB").slice(0, 59), "AB".repeat(16), "/etc/yard/play-integrity.json", `${cert.slice(0, 20)} ${cert.slice(20)}`, `"${cert}"`, `${cert}!`])
+  // A SHA-1, an MD5, a fingerprint cut off at base64's length, a path, and 32 bytes of base64 with stray characters (which Buffer would skip).
+  for (const v of ["nope", fp("AB").slice(0, 59), "AB".repeat(16), CERT.toString("hex").slice(0, 43), "/etc/yard/play-integrity.json", `${cert.slice(0, 20)} ${cert.slice(20)}`, `"${cert}"`, `${cert}!`])
     assert.deepEqual(androidOf({ PLAY_INTEGRITY_CERT_SHA256: v }), [], v)
 })
 

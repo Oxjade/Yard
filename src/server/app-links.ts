@@ -32,8 +32,8 @@ export const APP_LINK_ADMIN_PATH = "/app/admin/complete"
 const FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/
 const APP_ID = /^[A-Z0-9]{10}\.[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
 const TEAM_ID = /^[A-Za-z0-9]{10}$/
-/** A SHA-256 as hex (colons optional) or base64 / base64url, and nothing around it. */
-const CERT_DIGEST = /^(?:(?:[0-9A-Fa-f]{2}:?){32}|[A-Za-z0-9+/_-]{43}=?)$/
+/** A SHA-256 as hex (colons optional) or base64 / base64url, and nothing around it. All hex digits but too few: a cut-off fingerprint, not base64. */
+const CERT_DIGEST = /^(?:(?:[0-9A-Fa-f]{2}:?){32}|(?![0-9A-Fa-f]+=?$)[A-Za-z0-9+/_-]{43}=?)$/
 
 type EnvLike = Record<string, string | undefined>
 
