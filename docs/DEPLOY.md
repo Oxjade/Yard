@@ -393,13 +393,27 @@ YARD_IOS_APP_IDS=<TEAM_ID>.space.yardstore.app
 YARD_ANDROID_CERT_SHA256=<PLAY_APP_SIGNING_SHA256>,<DEBUG_OR_UPLOAD_SHA256>
 ```
 
+You may not need either: the server also uses what it already has for other features, merged after
+these two, without repeats.
+
+- **iOS**: `space.yardstore.app` under `APNS_TEAM_ID` (iOS pushes), `APP_ATTEST_TEAM_ID` (App Attest) and
+  `APPLE_TEAM_ID` (Sign in with Apple). An empty `APNS_BUNDLE_ID` or `APP_ATTEST_BUNDLE_ID` counts as
+  `space.yardstore.app`; any other value is some other app, so the Team ID next to it is skipped.
+- **Android**: `PLAY_INTEGRITY_CERT_SHA256`, the app signing certificate Play Integrity checks, unless
+  `PLAY_INTEGRITY_PACKAGE_NAME` is some other app. Certificates for test builds still go in
+  `YARD_ANDROID_CERT_SHA256`.
+
+The boot log says what each file names (`sudo journalctl -u yard | grep "App links" | tail -1`):
+`[yard] App links (admin sign-in in the apps): iOS names ABCDE12345.space.yardstore.app; Android names
+no app, so sign-in there stays in the browser (set YARD_ANDROID_CERT_SHA256).`
+
 - **Team ID**: developer.apple.com › Account › Membership details › Team ID (10 characters; also at the
   top right of Certificates, Identifiers & Profiles).
 - **Play App Signing fingerprint**: Play Console › the Yard app › Test and release › Setup › **App
   signing** › "App signing key certificate" › SHA-256 certificate fingerprint. Add the "Upload key
   certificate" one too if you install builds signed with the upload key, and the debug key's for test
   APKs (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
-- These are public identifiers, not secrets. Unset, each file is a valid empty document. The older
+- These are public identifiers, not secrets. With none set, each file is a valid empty document. The older
   `ANDROID_CERT_SHA256` is still read and merged with `YARD_ANDROID_CERT_SHA256`.
 
 Then `sudo systemctl restart yard` and check both answer 200 JSON with your values:
@@ -416,6 +430,23 @@ curl -si https://yardstore.space/.well-known/assetlinks.json | head -20
   The App ID needs the **Associated Domains** capability: the release workflow's automatic signing
   (`-allowProvisioningUpdates`) enables it from the app's entitlements; if signing reports it missing,
   tick it under Identifiers › `space.yardstore.app` and run the release again.
+
+### Admin sign-in in the apps says cancelled / couldn't open
+
+iOS closes the sign-in page at once when the site doesn't name the app. Check, in this order:
+
+1. `curl -s https://yardstore.space/.well-known/apple-app-site-association`. `"apps":[]` means the
+   server names no app: set `YARD_IOS_APP_IDS=<TEAM_ID>.space.yardstore.app` in `/etc/yard.env` (or
+   `APNS_TEAM_ID`, which iOS pushes need anyway), `sudo systemctl restart yard` and run it again. The id
+   must start with the Team ID that signs the app. On Android the file is `assetlinks.json` (`[]` = no
+   app) and the setting `YARD_ANDROID_CERT_SHA256`; there the sign-in stays in the browser.
+2. `curl -s https://app-site-association.cdn-apple.com/a/v1/yardstore.space`: phones read Apple's copy,
+   which can stay the old file for up to a day after the site changed.
+3. The phone reads it again when the app is installed or updated: once Apple's copy is right, delete the
+   app and install it again (or install an update).
+4. The installed build must carry the **Associated Domains** entitlement (`applinks:yardstore.space` and
+   `webcredentials:yardstore.space`). A build made before the entitlement was added, or signed without the
+   capability, never links: install a newer build.
 
 ## Who can open which page (production)
 

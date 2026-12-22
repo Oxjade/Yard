@@ -27,6 +27,9 @@ export async function warmUp() {
   // App attestation mode and which platforms are configured (a platform without settings is off).
   const { logAttestConfig } = await import("../app-attest")
   logAttestConfig()
+  // Which apps the association files name (none: admin sign-in in that app can't come back to it).
+  const { appLinksStartupLine } = await import("../app-links")
+  log.once("app-links-config", "info", appLinksStartupLine(process.env))
   await getDb()
   const { purgeDisabledSessions } = await import("../auth/session")
   const ended = await purgeDisabledSessions()

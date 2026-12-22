@@ -78,7 +78,8 @@ YARD_ENCRYPTION_KEY=$(openssl rand -base64 32 | tr -d '\n')
 # Yard apps (docs/APP.md). Push: copy the Firebase service-account key to the server, then
 #   install -D -m 640 -o root -g yard fcm-service-account.json /etc/yard/fcm-service-account.json
 # and uncomment. App association files (docs/DEPLOY.md "App links"): Android signing-certificate
-# SHA-256 fingerprints (AA:BB:…, comma-separated) and iOS TEAMID.bundleid. Public values, not secrets.
+# SHA-256 fingerprints (AA:BB:…, comma-separated) and iOS TEAMID.bundleid (not needed once
+# APNS_TEAM_ID is set). Public values, not secrets.
 # FCM_SERVICE_ACCOUNT_FILE=/etc/yard/fcm-service-account.json
 # YARD_ANDROID_CERT_SHA256=
 # YARD_IOS_APP_IDS=<TEAM_ID>.space.yardstore.app

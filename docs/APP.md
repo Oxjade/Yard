@@ -242,8 +242,10 @@ The code comes back through a **verified https link**, never a custom scheme: an
 - **iOS** (17.4 or later): `ASWebAuthenticationSession(url:callback: .https(host: "<site host>", path:
   "/app/admin/complete"))`, `prefersEphemeralWebBrowserSession = true`. The app carries the Associated
   Domains entitlement `applinks:<site host>` and `webcredentials:<site host>`; the server serves
-  `/.well-known/apple-app-site-association` from `YARD_IOS_APP_IDS` (below). Below iOS 17.4 the app says
-  "Update to iOS 17.4 or later to use Yard Admin" and doesn't start (no `yard://` fallback).
+  `/.well-known/apple-app-site-association` from `YARD_IOS_APP_IDS` or the Team ID it already has for
+  pushes (below); while that file names no app, iOS closes the session at once and reports it as
+  cancelled (docs/DEPLOY.md "Admin sign-in in the apps says cancelled / couldn't open"). Below iOS 17.4
+  the app says "Update to iOS 17.4 or later to use Yard Admin" and doesn't start (no `yard://` fallback).
 - **Android**: an `android:autoVerify="true"` intent filter for `https://<site host>/app/admin/complete`
   on `MainActivity`; the server serves `/.well-known/assetlinks.json` from `YARD_ANDROID_CERT_SHA256`.
   The sign-in runs in a Custom Tab; the tap on **Open the Yard app** goes to app-complete (same origin),
@@ -925,12 +927,17 @@ invalid cookie is simply signed out (never a 401).
   Put the **Play App Signing** key's fingerprint (Play Console › your app › Test and release › Setup ›
   App signing › "App signing key certificate" › SHA-256) and, for test builds, the debug or upload
   key's (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`).
-  Unset: `[]`. The older name `ANDROID_CERT_SHA256` is still read and merged. Malformed values are ignored.
+  The older name `ANDROID_CERT_SHA256` is still read and merged, and so is `PLAY_INTEGRITY_CERT_SHA256`
+  (hex or base64, unless `PLAY_INTEGRITY_PACKAGE_NAME` is another app). None set: `[]`. Malformed values
+  are ignored.
 - `YARD_IOS_APP_IDS`: comma-separated `TEAMID.bundleid`, e.g. `ABCDE12345.space.yardstore.app` (Team ID:
   Apple Developer › Account › Membership details), served at `/.well-known/apple-app-site-association`
-  (`applinks` for `/app/admin/complete*`, `webcredentials`; public, cached 1 h). Unset: a valid empty
-  document. Apple's CDN caches it (up to about a day) and the phone reads it at install.
-- Both are public identifiers, not secrets. Restart after changing them (no rebuild).
+  (`applinks` for `/app/admin/complete*`, `webcredentials`; public, cached 1 h). `space.yardstore.app`
+  under `APNS_TEAM_ID`, `APP_ATTEST_TEAM_ID` and `APPLE_TEAM_ID` is added by itself, unless the
+  `…_BUNDLE_ID` next to it is another app. None set: a valid empty document. Apple's CDN caches it (up
+  to about a day) and the phone reads it at install.
+- Both are public identifiers, not secrets. Restart after changing them (no rebuild). The boot log says
+  which app each file names, or that it names none.
 
 ## Yard Support
 
