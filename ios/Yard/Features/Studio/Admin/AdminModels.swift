@@ -60,14 +60,14 @@ enum AdminPage: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    var systemImage: String {
+    var icon: YardIcon {
         switch self {
-        case .home: return "house"
-        case .onboard: return "storefront"
-        case .payouts: return "banknote"
-        case .review: return "checkmark.seal"
-        case .support: return "lifepreserver"
-        case .users: return "person.2"
+        case .home: return .house
+        case .onboard: return .storefront
+        case .payouts: return .wallet
+        case .review: return .sealCheck
+        case .support: return .lifebuoy
+        case .users: return .users
         }
     }
 
@@ -146,25 +146,26 @@ enum AdminTab: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    var systemImage: String {
+    var icon: YardIcon {
         switch self {
-        case .home: return "house"
-        case .payouts: return "banknote"
-        case .review: return "checkmark.seal"
-        case .support: return "lifepreserver"
-        case .users: return "person.2"
-        case .me: return "person"
+        case .home: return .house
+        case .payouts: return .wallet
+        case .review: return .sealCheck
+        case .support: return .lifebuoy
+        case .users: return .users
+        case .me: return .user
         }
     }
 
-    var selectedSystemImage: String {
+    /// The filled icon while the tab is selected.
+    var selectedIcon: YardIcon {
         switch self {
-        case .home: return "house.fill"
-        case .payouts: return "banknote.fill"
-        case .review: return "checkmark.seal.fill"
-        case .support: return "lifepreserver.fill"
-        case .users: return "person.2.fill"
-        case .me: return "person.fill"
+        case .home: return .houseFill
+        case .payouts: return .walletFill
+        case .review: return .sealCheckFill
+        case .support: return .lifebuoyFill
+        case .users: return .usersFill
+        case .me: return .userFill
         }
     }
 

@@ -93,13 +93,13 @@ struct AdminMeContent: View {
             StudioGroup("Tools") {
                 ForEach(tools) { page in
                     Button { onAction(.page(page)) } label: {
-                        SettingsRow(page.title, systemImage: page.systemImage)
+                        SettingsRow(page.title, icon: page.icon)
                     }
                     .buttonStyle(.plain)
                     divider
                 }
                 Button { onAction(.web("/admin")) } label: {
-                    SettingsRow("Yard Admin on the web", systemImage: "safari")
+                    SettingsRow("Yard Admin on the web", icon: .arrowSquareOut)
                 }
                 .buttonStyle(.plain)
             }

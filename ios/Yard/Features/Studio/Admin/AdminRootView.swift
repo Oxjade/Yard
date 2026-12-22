@@ -15,10 +15,8 @@ struct AdminRootView: View {
                 AdminTabsShell()
                     .transition(.opacity)
             } else if checked {
-                NavigationStack {
-                    AdminSignInView()
-                }
-                .transition(.opacity)
+                AdminSignInView()
+                    .transition(.opacity)
             } else {
                 ProgressView()
                     .tint(Color.yard.ink)
@@ -27,6 +25,8 @@ struct AdminRootView: View {
         }
         .animation(Motion.resolved(Motion.crossfade, reduceMotion: reduceMotion), value: admin.isSignedIn)
         .background(Color.yard.bg.ignoresSafeArea())
+        // Studio's icon set inside the shared components too (error states, sheets).
+        .environment(\.yardIconSet, .yard)
         .task {
             await admin.refresh()
             checked = true
@@ -59,8 +59,8 @@ struct AdminTabsShell: View {
                     tabs: admin.tabs,
                     selected: admin.selectedTab,
                     title: { $0.title },
-                    image: { $0.systemImage },
-                    selectedImage: { $0.selectedSystemImage },
+                    icon: { $0.icon },
+                    selectedIcon: { $0.selectedIcon },
                     badge: { admin.badge(for: $0) },
                     onSelect: { admin.select($0) }
                 )
@@ -115,7 +115,7 @@ extension View {
     }
 }
 
-/// A page pushed from a Home tile or row, or from Me's Tools (its usual frame: title and back).
+/// A page pushed from a Home action or row, or from Me's Tools (its usual frame: title and back).
 @MainActor
 struct AdminPageView: View {
     let page: AdminPage

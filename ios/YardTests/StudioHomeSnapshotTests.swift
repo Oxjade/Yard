@@ -3,7 +3,8 @@ import SwiftUI
 @testable import Yard
 
 /// Renders Studio Home (the wallet look) with fixtures to PNGs: a selling shop, the loading state and
-/// a brand-new shop in review, each in dark and light, with the tab bar on top. CI publishes the frames
+/// a brand-new shop in review, each in dark and light, with the tab bar on top; then in a real window,
+/// with amounts shown and hidden, checking where the violet hero ends. CI publishes the frames
 /// (`TEST_RUNNER_SNAPSHOT_DIR`); locally they go to the temporary directory. Also checks the copy rules.
 @MainActor
 final class StudioHomeSnapshotTests: XCTestCase {
@@ -52,23 +53,28 @@ final class StudioHomeSnapshotTests: XCTestCase {
         return try JSONDecoder().decode(StudioDashboard.self, from: Data(json.utf8))
     }
 
-    private func screen(_ d: StudioDashboard?, name: String, initials: String, status: StudioHomeBrandStatus, suggestions: Int) -> some View {
+    private func content(_ d: StudioDashboard?, name: String, initials: String, status: StudioHomeBrandStatus, suggestions: Int, hidden: Bool = false) -> StudioHomeContent {
         StudioHomeContent(
             brandName: name, initials: initials, logoURL: nil, status: status,
             dashboard: d, error: nil, suggestions: suggestions, suggestionsAllNew: true,
             showsPayouts: true, shareURL: URL(string: "https://yardstore.space/brands/kachi-studio"),
             range: .constant(.month), dismissedCard: .constant(""),
+            amountsHidden: .constant(hidden), hour: 19,
             onAction: { _ in }, onRetry: {}, animated: false
         )
-        .fixedSize(horizontal: false, vertical: true)
-        // One phone screen: the top of Home, the tab bar floating over the bottom.
-        .frame(width: 390, height: 844, alignment: .top)
-        .overlay(alignment: .bottom) {
-            StudioTabBar(selected: .home, badge: { $0 == .orders ? 3 : 0 })
-                .padding(.bottom, 20)
-        }
-        .background(Color.yard.studioCanvas)
-        .clipped()
+    }
+
+    private func screen(_ d: StudioDashboard?, name: String, initials: String, status: StudioHomeBrandStatus, suggestions: Int) -> some View {
+        content(d, name: name, initials: initials, status: status, suggestions: suggestions)
+            .fixedSize(horizontal: false, vertical: true)
+            // One phone screen: the top of Home, the tab bar floating over the bottom.
+            .frame(width: 390, height: 844, alignment: .top)
+            .overlay(alignment: .bottom) {
+                StudioTabBar(selected: .home, badge: { $0 == .orders ? 3 : 0 })
+                    .padding(.bottom, 20)
+            }
+            .background(Color.yard.studioCanvas)
+            .clipped()
     }
 
     private func write<V: View>(_ view: V, name: String, scheme: ColorScheme, to dir: URL) throws {
@@ -91,6 +97,64 @@ final class StudioHomeSnapshotTests: XCTestCase {
         }
     }
 
+    /// The screen as `StudioHomeView` builds it, with the bar over it, in a real window.
+    private func window(_ content: StudioHomeContent) -> some View {
+        WindowSnapshot.homeScreen(content)
+            .overlay(alignment: .bottom) {
+                StudioTabBar(selected: .home, badge: { $0 == .orders ? 3 : 0 }).padding(.bottom, Spacing.s)
+            }
+    }
+
+    func testWindowFrames() throws {
+        let dir = try outputDirectory()
+        let selling = try dashboard(newShop: false)
+        for scheme in [ColorScheme.dark, .light] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            for hidden in [false, true] {
+                let view = window(content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0, hidden: hidden))
+                try WindowSnapshot.frame(view, scheme: scheme).write("studio-home-\(hidden ? "hidden" : "window")-\(suffix)", to: dir)
+            }
+        }
+    }
+
+    /// The violet ends at the same level at rest whatever the hero shows, with or without the card.
+    func testHeroEndsAtOneLevel() throws {
+        let selling = try dashboard(newShop: false)
+        let fresh = try dashboard(newShop: true)
+        let states: [(name: String, content: StudioHomeContent)] = [
+            ("loaded", content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0)),
+            ("with the card", content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 5)),
+            ("loading", content(nil, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0)),
+            ("no sales", content(fresh, name: "Ember Goods", initials: "EG", status: .live, suggestions: 0)),
+            ("hidden", content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0, hidden: true)),
+        ]
+        var levels: [CGFloat] = []
+        for state in states {
+            let level = try WindowSnapshot.frame(WindowSnapshot.homeScreen(state.content), scheme: .dark).violetLevel()
+            XCTAssertTrue(WindowSnapshot.homeLevel.contains(level), "\(state.name): the violet ends at \(level) pt")
+            levels.append(level)
+        }
+        let spread = (levels.max() ?? 0) - (levels.min() ?? 0)
+        XCTAssertLessThanOrEqual(spread, 2, "the violet moves between states: \(levels)")
+    }
+
+    /// Me's balance card and the Payouts screen's, amounts shown and hidden.
+    func testPayoutsBalanceFrames() throws {
+        let dir = try outputDirectory()
+        let json = #"{ "currency": "NGN", "pendingMinor": 24500000, "availableMinor": 86250000, "reserveMinor": 0, "inPayoutMinor": 12000000 }"#
+        let balance = try JSONDecoder().decode(StudioBalance.self, from: Data(json.utf8))
+        for hidden in [false, true] {
+            let view = VStack(spacing: Spacing.l) {
+                StudioBalanceCard(balance: balance, emptyCurrency: "NGN", error: nil, amountsHidden: .constant(hidden), onPayouts: {}) { EmptyView() }
+                StudioPayoutsBalanceCard(balance: balance, amountsHidden: .constant(hidden))
+            }
+            .padding(Spacing.gutter)
+            .frame(width: 393)
+            .background(Color.yard.bg)
+            try write(view, name: hidden ? "studio-payouts-balance-hidden" : "studio-payouts-balance", scheme: .dark, to: dir)
+        }
+    }
+
     func testHeroCopy() throws {
         let selling = try dashboard(newShop: false)
         let fresh = try dashboard(newShop: true)
@@ -102,6 +166,12 @@ final class StudioHomeSnapshotTests: XCTestCase {
         XCTAssertEqual(StudioHomeCard.pick(status: .inReview, dashboard: fresh, suggestions: 0, allNew: true, brandName: "Ember Goods")?.id, "review")
         XCTAssertEqual(StudioHomeCard.pick(status: .live, dashboard: fresh, suggestions: 0, allNew: true, brandName: "Ember Goods")?.id, "first-order")
         XCTAssertNil(StudioHomeCard.pick(status: .live, dashboard: selling, suggestions: 0, allNew: true, brandName: "Kachi Studio"))
+        XCTAssertEqual(studioHomeGreeting(hour: 0), "Good morning")
+        XCTAssertEqual(studioHomeGreeting(hour: 11), "Good morning")
+        XCTAssertEqual(studioHomeGreeting(hour: 12), "Good afternoon")
+        XCTAssertEqual(studioHomeGreeting(hour: 16), "Good afternoon")
+        XCTAssertEqual(studioHomeGreeting(hour: 17), "Good evening")
+        XCTAssertEqual(studioHomeGreeting(hour: 23), "Good evening")
         XCTAssertEqual(StudioBatchCopy.preparedTitle(1, allNew: true), "Yard prepared 1 product for you")
     }
 }

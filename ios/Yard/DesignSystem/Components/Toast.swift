@@ -14,11 +14,32 @@ struct Toast: Identifiable, Equatable, Sendable {
     let style: Style
     /// SF Symbol; defaults per style when nil.
     let systemImage: String?
+    /// Studio's and Admin's icon; defaults per style there when nil.
+    let icon: YardIcon?
 
     init(_ message: String, style: Style = .info, systemImage: String? = nil) {
         self.message = message
         self.style = style
         self.systemImage = systemImage
+        self.icon = nil
+    }
+
+    init(_ message: String, style: Style = .info, icon: YardIcon) {
+        self.message = message
+        self.style = style
+        self.systemImage = nil
+        self.icon = icon
+    }
+
+    /// The mark to draw: the toast's own icon, else the style's in the app's current icon set.
+    func glyph(in set: YardIconSet) -> YardGlyph {
+        if let icon { return .icon(icon) }
+        guard set == .yard else { return .symbol(resolvedSystemImage) }
+        switch style {
+        case .info: return .icon(.info)
+        case .success: return .icon(.checkCircleFill)
+        case .error: return .icon(.warningCircleFill)
+        }
     }
 
     var resolvedSystemImage: String {
@@ -46,6 +67,10 @@ final class ToastCenter {
 
     func show(_ message: String, style: Toast.Style = .info, systemImage: String? = nil, duration: TimeInterval = 2.6) {
         show(Toast(message, style: style, systemImage: systemImage), duration: duration)
+    }
+
+    func show(_ message: String, style: Toast.Style = .info, icon: YardIcon, duration: TimeInterval = 2.6) {
+        show(Toast(message, style: style, icon: icon), duration: duration)
     }
 
     func show(_ toast: Toast, duration: TimeInterval = 2.6) {
@@ -79,6 +104,11 @@ final class ToastCenter {
 /// The toast capsule.
 struct ToastView: View {
     let toast: Toast
+    @Environment(\.yardIconSet) private var iconSet
+
+    init(toast: Toast) {
+        self.toast = toast
+    }
 
     private var iconColor: Color {
         switch toast.style {
@@ -90,7 +120,7 @@ struct ToastView: View {
 
     var body: some View {
         HStack(spacing: Spacing.s) {
-            Image(systemName: toast.resolvedSystemImage)
+            YardGlyphView(glyph: toast.glyph(in: iconSet), size: 20)
                 .foregroundStyle(iconColor)
             Text(toast.message)
                 .font(.yardCallout.weight(.semibold))
@@ -110,11 +140,15 @@ struct ToastView: View {
 private struct ToastHostModifier: ViewModifier {
     let center: ToastCenter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.yardIconSet) private var iconSet
+    /// The app's root hosts Studio's toasts too: they take Studio's icons while it shows.
+    @Environment(StudioStore.self) private var studio: StudioStore?
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
             if let toast = center.current {
                 ToastView(toast: toast)
+                    .environment(\.yardIconSet, studio?.isInStudio == true ? .yard : iconSet)
                     .padding(.horizontal, Spacing.gutter)
                     .padding(.top, Spacing.s)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .scale(scale: 0.94, anchor: .top)).combined(with: .opacity))

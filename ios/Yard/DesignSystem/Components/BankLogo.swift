@@ -77,6 +77,8 @@ struct BankLogo: View {
     let name: String?
     var size: CGFloat = 40
 
+    @Environment(\.yardIconSet) private var iconSet
+
     init(code: String?, name: String?, size: CGFloat = 40) {
         self.code = code
         self.name = name
@@ -100,7 +102,7 @@ struct BankLogo: View {
                     .padding(size * 0.08)
             } else {
                 shape.fill(Color.yard.surface2)
-                Image(systemName: "building.columns.fill")
+                YardGlyphView(glyph: iconSet == .yard ? .icon(.bank) : .symbol("building.columns.fill"), size: size * 0.5)
                     .font(.system(size: size * 0.42, weight: .semibold))
                     .foregroundStyle(Color.yard.ink2)
             }

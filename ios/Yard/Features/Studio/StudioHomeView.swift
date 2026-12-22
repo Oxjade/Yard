@@ -59,8 +59,8 @@ final class StudioHomeModel {
     }
 }
 
-/// Studio Home, a wallet: the violet hero, action tiles, the Orders and Weekly activity tiles, then
-/// the to-do rows and the shop's numbers. Data and navigation live here; the look is `StudioHomeContent`.
+/// Studio Home, a wallet: the violet hero with the round quick actions, one card, the Orders and Weekly
+/// activity tiles, then the to-do rows and the shop's numbers. Data and navigation live here; the look is `StudioHomeContent`.
 @MainActor
 struct StudioHomeView: View {
     @Environment(StudioStore.self) private var studio
@@ -68,6 +68,7 @@ struct StudioHomeView: View {
     @State private var model = StudioHomeModel()
     @State private var range: StudioSalesRange = .month
     @State private var dismissedCard: String = ""
+    @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
 
     var body: some View {
         let brand = studio.activeBrand
@@ -91,6 +92,8 @@ struct StudioHomeView: View {
                     shareURL: handle.isEmpty ? nil : Config.webURL("/brands/\(handle)"),
                     range: $range,
                     dismissedCard: $dismissedCard,
+                    amountsHidden: $amountsHidden,
+                    hour: studioHomeCurrentHour(),
                     onAction: perform,
                     onRetry: { await model.load(studio: studio, force: true) },
                     pickupBanner: AnyView(StudioCourierReadyBanner())
@@ -140,7 +143,7 @@ enum StudioHomeAction: Hashable {
 /// The brand's state as Home shows it.
 enum StudioHomeBrandStatus: Sendable { case live, inReview, restricted }
 
-/// The hero's inset card: one thing worth doing now ("Get set up" in the wallet reference).
+/// The card under the hero: one thing worth doing now ("Get set up" in the wallet reference).
 struct StudioHomeCard: Equatable {
     enum Action: Equatable { case suggestions, add, share, support }
     let id: String
@@ -148,6 +151,15 @@ struct StudioHomeCard: Equatable {
     let text: String
     let cta: String
     let action: Action
+
+    var icon: YardIcon {
+        switch action {
+        case .suggestions: return .sparkle
+        case .add: return .hourglass
+        case .share: return .package
+        case .support: return .warning
+        }
+    }
 
     static func pick(status: StudioHomeBrandStatus, dashboard: StudioDashboard?, suggestions: Int, allNew: Bool, brandName: String) -> StudioHomeCard? {
         if status == .restricted {
@@ -166,7 +178,7 @@ struct StudioHomeCard: Equatable {
     }
 }
 
-/// The pill beside the amount: what the latest days added ("+₦300,000 past week").
+/// The pill under the amount: what the latest days added ("+₦300,000 past week").
 func studioHeroDelta(_ d: StudioDashboard, range: StudioSalesRange) -> String {
     let currency = d.brand.currency
     func signed(_ minor: Int) -> String { (minor < 0 ? "−" : "+") + Formatters.price(minor: abs(minor), currency: currency) }
@@ -193,11 +205,15 @@ struct StudioHomeContent: View {
     let shareURL: URL?
     @Binding var range: StudioSalesRange
     @Binding var dismissedCard: String
+    /// "Hide amounts" (the device preference): every sum of money on Home blurs, counts stay.
+    @Binding var amountsHidden: Bool
+    /// The hour of the day (0 to 23), for the greeting.
+    let hour: Int
     var onAction: (StudioHomeAction) -> Void
     var onRetry: () async -> Void
     /// Snapshot tests pass false: no entrance animation, bars at full height.
     var animated: Bool = true
-    /// The courier readiness banner (Shipping), above the quick actions.
+    /// The courier readiness banner (Shipping), first under the hero.
     var pickupBanner: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -207,6 +223,7 @@ struct StudioHomeContent: View {
         dashboard: StudioDashboard?, error: String?, suggestions: Int, suggestionsAllNew: Bool,
         showsPayouts: Bool, shareURL: URL?,
         range: Binding<StudioSalesRange>, dismissedCard: Binding<String>,
+        amountsHidden: Binding<Bool> = .constant(false), hour: Int = 9,
         onAction: @escaping (StudioHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true,
         pickupBanner: AnyView? = nil
     ) {
@@ -222,6 +239,8 @@ struct StudioHomeContent: View {
         self.shareURL = shareURL
         self._range = range
         self._dismissedCard = dismissedCard
+        self._amountsHidden = amountsHidden
+        self.hour = hour
         self.onAction = onAction
         self.onRetry = onRetry
         self.animated = animated
@@ -240,7 +259,10 @@ struct StudioHomeContent: View {
                 if let pickupBanner {
                     pickupBanner
                 }
-                quickActions
+                if let card {
+                    promptCard(card)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 if let d = dashboard {
                     HStack(alignment: .top, spacing: Spacing.s) {
                         ordersTile(d)
@@ -272,12 +294,13 @@ struct StudioHomeContent: View {
                 initials: initials,
                 logoURL: logoURL,
                 isBrand: true,
+                line: studioHomeGreeting(hour: hour),
                 name: brandName,
                 avatarLabel: "\(brandName), open Me",
                 onAvatar: { onAction(.avatar) }
             ) {
                 let unread = dashboard?.unreadMessages ?? 0
-                StudioHomeHeroButton(systemImage: "bubble.left", label: unread > 0 ? "Inbox, \(unread) unread" : "Inbox", dot: unread > 0) {
+                StudioHomeHeroButton(icon: .chatCircleDots, label: unread > 0 ? "Inbox, \(unread) unread" : "Inbox", dot: unread > 0) {
                     onAction(.inbox)
                 }
             }
@@ -286,17 +309,16 @@ struct StudioHomeContent: View {
             StudioHomeHeroFigure(
                 label: "Your sales",
                 amount: amount,
-                amountLabel: "Net sales, \(range.title.lowercased()): \(amount ?? "")",
-                delta: dashboard.map { studioHeroDelta($0, range: range) }
+                spokenLabel: "Net sales, \(range.title.lowercased())",
+                delta: dashboard.map { studioHeroDelta($0, range: range) },
+                amountsHidden: $amountsHidden
             ) {
                 StudioHomeRangePicker(selection: $range, options: StudioSalesRange.allCases) { $0.title }
             }
-            .padding(.top, Spacing.xl)
+            .padding(.top, 28)
 
-            if let card {
-                insetCard(card)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-            }
+            quickActions
+                .padding(.top, Spacing.xl)
         }
     }
 
@@ -308,9 +330,9 @@ struct StudioHomeContent: View {
         }
     }
 
-    private func insetCard(_ c: StudioHomeCard) -> some View {
-        StudioHomeHeroCard(lead: c.lead, text: c.text, onClose: { dismissedCard = c.id }) {
-            // Only the bulk Accept all keeps the slide look; the rest are plain white pills.
+    private func promptCard(_ c: StudioHomeCard) -> some View {
+        StudioHomePromptCard(icon: c.icon, lead: c.lead, text: c.text, onClose: { dismissedCard = c.id }) {
+            // Only the bulk Accept all keeps the slide look; the rest are plain pills.
             if c.action == .suggestions {
                 Button {
                     Haptics.impact(.light)
@@ -331,32 +353,32 @@ struct StudioHomeContent: View {
         }
     }
 
-    // MARK: Tiles
-
+    /// Round buttons in equal columns, inside the violet.
     private var quickActions: some View {
-        HStack(spacing: Spacing.s) {
+        HStack(alignment: .top, spacing: 0) {
             Button { Haptics.impact(.light); onAction(.add) } label: {
-                StudioHomeQuickTile(title: "Add product", systemImage: "plus", accent: true)
+                StudioHomeQuickAction(title: "Add product", icon: .plusBold, primary: true)
             }
             .buttonStyle(PressableButtonStyle(scale: 0.95))
             Button { Haptics.impact(.light); onAction(.orders) } label: {
-                StudioHomeQuickTile(title: "Orders", systemImage: "shippingbox")
+                StudioHomeQuickAction(title: "Orders", icon: .package)
             }
             .buttonStyle(PressableButtonStyle(scale: 0.95))
             if showsPayouts {
                 Button { Haptics.impact(.light); onAction(.payouts) } label: {
-                    StudioHomeQuickTile(title: "Payouts", systemImage: "banknote")
+                    StudioHomeQuickAction(title: "Payouts", icon: .wallet)
                 }
                 .buttonStyle(PressableButtonStyle(scale: 0.95))
             }
             if let shareURL {
-                ShareLink(item: shareURL) { StudioHomeQuickTile(title: "Share shop", systemImage: "square.and.arrow.up") }
+                ShareLink(item: shareURL) { StudioHomeQuickAction(title: "Share shop", icon: .export) }
                     .buttonStyle(PressableButtonStyle(scale: 0.95))
                     .simultaneousGesture(TapGesture().onEnded { Haptics.impact(.light) })
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
+
+    // MARK: Tiles
 
     /// The contrast tile (white in dark, black in light): orders in the picked window.
     private func ordersTile(_ d: StudioDashboard) -> some View {
@@ -364,10 +386,11 @@ struct StudioHomeContent: View {
         return Button { Haptics.selection(); onAction(.orders) } label: {
             StudioHomeContrastTile(
                 title: "Orders",
-                systemImage: "shippingbox.fill",
+                icon: .packageFill,
                 value: Formatters.count(w.orders),
                 caption: range.caption,
-                extra: w.refundedMinor > 0 ? "\(Formatters.price(minor: w.refundedMinor, currency: d.brand.currency)) refunded" : nil
+                extra: w.refundedMinor > 0 ? "\(Formatters.price(minor: w.refundedMinor, currency: d.brand.currency)) refunded" : nil,
+                amountsHidden: amountsHidden
             )
         }
         .buttonStyle(PressableButtonStyle())
@@ -390,7 +413,7 @@ struct StudioHomeContent: View {
 
     private struct Todo: Identifiable {
         let id: String
-        let icon: String
+        let icon: YardIcon
         let title: String
         let detail: String
         let count: Int
@@ -400,21 +423,21 @@ struct StudioHomeContent: View {
     private func todos(_ d: StudioDashboard) -> [Todo] {
         var items: [Todo] = []
         if suggestions > 0, card?.action != .suggestions {
-            items.append(Todo(id: "suggestions", icon: "sparkles", title: StudioBatchCopy.preparedTitle(suggestions, allNew: suggestionsAllNew),
+            items.append(Todo(id: "suggestions", icon: .sparkle, title: StudioBatchCopy.preparedTitle(suggestions, allNew: suggestionsAllNew),
                               detail: "Accept \(suggestions == 1 ? "it" : "all") in one tap", count: suggestions, action: .suggestions))
         }
         if d.toShip.total > 0 {
-            items.append(Todo(id: "ship", icon: "shippingbox", title: "Orders to ship", detail: "\(d.toShip.paid) new · \(d.toShip.processing) preparing", count: d.toShip.total, action: .ship))
+            items.append(Todo(id: "ship", icon: .package, title: "Orders to ship", detail: "\(d.toShip.paid) new · \(d.toShip.processing) preparing", count: d.toShip.total, action: .ship))
         }
         if d.lowStock.variants > 0 {
-            items.append(Todo(id: "stock", icon: "exclamationmark.triangle", title: "Low stock",
+            items.append(Todo(id: "stock", icon: .warning, title: "Low stock",
                               detail: "\(d.lowStock.products) \(d.lowStock.products == 1 ? "product" : "products") at \(d.lowStock.threshold) or fewer", count: d.lowStock.variants, action: .lowStock))
         }
         if let unread = d.unreadMessages, unread > 0 {
-            items.append(Todo(id: "inbox", icon: "bubble.left", title: "Unread messages", detail: "Customers waiting for a reply", count: unread, action: .messages))
+            items.append(Todo(id: "inbox", icon: .chatCircleDots, title: "Unread messages", detail: "Customers waiting for a reply", count: unread, action: .messages))
         }
         if d.websitePieces > 0 {
-            items.append(Todo(id: "site", icon: "globe", title: "New from your website", detail: "Ready to add to Yard", count: d.websitePieces, action: .website))
+            items.append(Todo(id: "site", icon: .globeSimple, title: "New from your website", detail: "Ready to add to Yard", count: d.websitePieces, action: .website))
         }
         return items
     }
@@ -423,7 +446,7 @@ struct StudioHomeContent: View {
     private func todoRows(_ d: StudioDashboard) -> some View {
         let items = todos(d)
         if items.isEmpty {
-            StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon("checkmark.circle"))
+            StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon(.checkCircle))
         } else {
             ForEach(items) { item in
                 Button { Haptics.selection(); onAction(item.action) } label: {
@@ -440,17 +463,17 @@ struct StudioHomeContent: View {
             StudioHomeRow(
                 title: "Shop views",
                 detail: "\(Formatters.count(d.storeViews.today)) today · \(Formatters.count(d.storeViews.month)) in 30 days",
-                leading: .icon("eye"),
+                leading: .icon(.storefront),
                 value: Formatters.count(d.storeViews.week),
                 valueCaption: "7 days"
             )
             if d.topProducts.isEmpty {
-                StudioHomeRow(title: "Best sellers", detail: "Your top products of the last \(d.series.days) days show here after your first sales", leading: .icon("square.grid.2x2"))
+                StudioHomeRow(title: "Best sellers", detail: "Your top products of the last \(d.series.days) days show here after your first sales", leading: .icon(.package))
             } else {
                 ForEach(d.topProducts) { p in
                     Button { Haptics.selection(); onAction(.product(p.productId)) } label: {
                         StudioHomeRow(title: p.title, detail: "\(p.units) sold", leading: .image(p.imageSrc),
-                                      value: Formatters.price(minor: p.revenueMinor, currency: p.currency), chevron: true)
+                                      value: Formatters.price(minor: p.revenueMinor, currency: p.currency), hidesValue: amountsHidden, chevron: true)
                     }
                     .buttonStyle(PressableButtonStyle())
                 }
@@ -466,14 +489,16 @@ struct StudioHomeContent: View {
 }
 
 /// A full-width tile row: violet-tinted icon disc (or a product photo), title + detail, value, chevron.
-/// `tint` colours the icon and title (Sign out in red); `busy` swaps the chevron for a spinner.
+/// `tint` colours the icon and title (Sign out in red); `busy` swaps the chevron for a spinner;
+/// `hidesValue` blurs a `value` that is money while amounts are hidden.
 struct StudioHomeRow: View {
-    enum Leading { case icon(String), image(String?) }
+    enum Leading { case icon(YardIcon), image(String?) }
     let title: String
     let detail: String?
     var leading: Leading
     var value: String? = nil
     var valueCaption: String? = nil
+    var hidesValue: Bool = false
     var chevron: Bool = false
     var tint: Color? = nil
     var busy: Bool = false
@@ -481,9 +506,8 @@ struct StudioHomeRow: View {
     var body: some View {
         HStack(spacing: Spacing.m) {
             switch leading {
-            case .icon(let name):
-                Image(systemName: name)
-                    .font(.system(size: 16, weight: .medium))
+            case .icon(let icon):
+                YardIconView(icon, size: 20)
                     .foregroundStyle(tint ?? Color.yard.studioAccentInk)
                     .frame(width: 40, height: 40)
                     .background(tint?.opacity(0.14) ?? Color.yard.studioAccentTint, in: Circle())
@@ -508,7 +532,7 @@ struct StudioHomeRow: View {
             Spacer(minLength: 0)
             if let value {
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text(value)
+                    HideableAmount(amount: value, hidden: hidesValue)
                         .font(.body.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(Color.yard.ink)
@@ -524,8 +548,7 @@ struct StudioHomeRow: View {
                 ProgressView()
                     .tint(tint ?? Color.yard.ink3)
             } else if chevron {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                YardIconView(.caretRightBold, size: 14)
                     .foregroundStyle(Color.yard.ink3)
             }
         }

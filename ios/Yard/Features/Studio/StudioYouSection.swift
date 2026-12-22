@@ -36,6 +36,7 @@ struct StudioYouSection: View {
             NavigationStack {
                 SellerApplicationView(onClose: { showsApplication = false })
             }
+            .environment(\.yardIconSet, .yard)
         }
     }
 
@@ -60,8 +61,7 @@ struct StudioYouSection: View {
                     }
                 }
                 Spacer()
-                Image(systemName: "arrow.right")
-                    .font(.system(size: 15, weight: .bold))
+                YardIconView(.arrowRightBold, size: 16)
                     .foregroundStyle(Color.yard.onAcid)
                     .frame(width: 36, height: 36)
                     .background(Color.yard.acid, in: Circle())
@@ -76,8 +76,7 @@ struct StudioYouSection: View {
 
     private func pendingCard(name: String) -> some View {
         HStack(spacing: Spacing.m) {
-            Image(systemName: "hourglass")
-                .font(.system(size: 18, weight: .semibold))
+            YardIconView(.hourglass, size: 22)
                 .foregroundStyle(Color.yard.onPhoto)
                 .frame(width: 44, height: 44)
                 .background(Color.yard.studio, in: Circle())
@@ -123,8 +122,7 @@ struct StudioYouSection: View {
             showsApplication = true
         } label: {
             HStack(spacing: Spacing.m) {
-                Image(systemName: "storefront.fill")
-                    .font(.system(size: 18, weight: .semibold))
+                YardIconView(.storefront, size: 22)
                     .foregroundStyle(Color.yard.onPhoto)
                     .frame(width: 44, height: 44)
                     .background(Color.yard.studio, in: Circle())
@@ -137,8 +135,7 @@ struct StudioYouSection: View {
                         .foregroundStyle(Color.yard.ink2)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
+                YardIconView(.caretRightBold, size: 14)
                     .foregroundStyle(Color.yard.ink3)
             }
             .padding(Spacing.l)

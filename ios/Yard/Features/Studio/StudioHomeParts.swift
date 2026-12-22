@@ -3,11 +3,10 @@ import SwiftUI
 // The pieces of Studio Home's wallet look (StudioHomeContent), with no Studio data in them, so Admin
 // Home draws the same hero, tiles and rows. Each takes plain words and numbers.
 
-/// Studio Home's radii (tiles 20, small tiles 16) and the hero's bottom corners.
+/// Studio Home's radii (tiles and cards 20) and the hero's bottom corners.
 enum StudioHomeRadius {
     static let hero: CGFloat = 32
     static let tile: CGFloat = 20
-    static let small: CGFloat = 16
 }
 
 // MARK: - Hero
@@ -25,12 +24,12 @@ struct StudioHomeHero<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             content
         }
-        // The gutter, so the hero's words and inset card line up with the tiles below.
+        // The gutter, so the hero's words line up with the tiles below.
         .padding(.horizontal, Spacing.gutter)
         .frame(maxWidth: contentMaxWidth ?? .infinity)
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.m)
-        .padding(.bottom, Spacing.l)
+        .padding(.bottom, Spacing.xl)
         .background {
             UnevenRoundedRectangle(bottomLeadingRadius: StudioHomeRadius.hero, bottomTrailingRadius: StudioHomeRadius.hero, style: .continuous)
                 .fill(Color.yard.studioAccent)
@@ -55,19 +54,25 @@ extension View {
     }
 }
 
-/// How the greeting shows its small line: plain words under the name (Studio) or a darker violet
-/// chip (Admin's role).
-enum StudioHomeGreetingDetail: Sendable { case text, chip }
+/// "Good morning" before noon, "Good afternoon" before five, "Good evening" after (`hour` 0 to 23).
+func studioHomeGreeting(hour: Int) -> String {
+    if hour < 12 { return "Good morning" }
+    return hour < 17 ? "Good afternoon" : "Good evening"
+}
 
-/// Avatar, "Hello 👋 / Name" (and an optional small line under it), one round button on the right.
+/// The hour of the day on this phone, for the greeting.
+func studioHomeCurrentHour() -> Int {
+    Calendar.current.component(.hour, from: Date())
+}
+
+/// Avatar, a small line over the name ("Good evening", Admin adds the role), one round button on the right.
 struct StudioHomeGreeting<Trailing: View>: View {
     let initials: String
     var logoURL: URL? = nil
     /// Studio (a brand): the avatar is the shared `BrandLogo`. Admin (a person): initials on a disc.
     var isBrand: Bool = false
+    let line: String
     let name: String
-    var detail: String? = nil
-    var detailStyle: StudioHomeGreetingDetail = .text
     var avatarLabel: String? = nil
     var onAvatar: (() -> Void)? = nil
     @ViewBuilder var trailing: Trailing
@@ -84,43 +89,22 @@ struct StudioHomeGreeting<Trailing: View>: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Hello \u{1F44B}")
+                Text(line)
                     .font(.footnote)
                     .foregroundStyle(on.opacity(0.8))
+                    .lineLimit(1)
                 Text(name)
                     .font(.headline)
                     .foregroundStyle(on)
                     .lineLimit(1)
-                if let detail, !detail.isEmpty {
-                    switch detailStyle {
-                    case .text:
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(on.opacity(0.8))
-                            .lineLimit(1)
-                    case .chip:
-                        Text(detail)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(on)
-                            .lineLimit(1)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(Color.yard.studioAccentDeep, in: Capsule())
-                            .padding(.top, Spacing.xs)
-                    }
-                }
             }
-            // One VoiceOver stop: "Hello, Name, detail".
+            // One VoiceOver stop: "Good evening, Name".
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(spokenGreeting))
+            .accessibilityLabel(Text("\(line), \(name)"))
             Spacer(minLength: Spacing.s)
             trailing
         }
-    }
-
-    private var spokenGreeting: String {
-        guard let detail, !detail.isEmpty else { return "Hello, \(name)" }
-        return "Hello, \(name), \(detail)"
+        .frame(minHeight: 44)
     }
 }
 
@@ -154,24 +138,25 @@ struct StudioHomeAvatar: View {
     }
 }
 
-/// The hero's round button (Studio: the inbox), with an acid dot when something is new.
+/// The hero's round button (Studio: the inbox; Admin and its sign-in: close), with an acid dot when
+/// something is new.
 struct StudioHomeHeroButton: View {
-    let systemImage: String
+    let icon: YardIcon
     let label: String
+    var iconSize: CGFloat = 22
     var dot: Bool = false
     let action: () -> Void
 
     var body: some View {
         let on = Color.yard.onStudioAccent
         Button { Haptics.selection(); action() } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .medium))
+            YardIconView(icon, size: iconSize)
                 .foregroundStyle(on)
                 .frame(width: 44, height: 44)
                 .background(on.opacity(0.18), in: Circle())
                 .overlay(alignment: .topTrailing) {
                     if dot {
-                        Circle().fill(Color.yard.acid).frame(width: 8, height: 8).offset(x: -11, y: 11)
+                        Circle().fill(Color.yard.acid).frame(width: 8, height: 8).offset(x: -10, y: 10)
                     }
                 }
         }
@@ -180,101 +165,187 @@ struct StudioHomeHeroButton: View {
     }
 }
 
-/// The hero's figure: its label (and the window picker beside it), then the big amount and the pill.
-/// `amount` nil is loading: soft blocks in their place (the hero itself never flashes).
+/// The hero's figure: its label (with the eye beside it, and the window picker), the big amount, then
+/// the pill on its own line. `amount` nil is loading: soft blocks as tall as the words they stand for,
+/// so the violet's bottom edge never moves. `amountsHidden` is the "hide amounts" preference; leave it
+/// nil when the figure isn't money (no eye, never blurred).
 struct StudioHomeHeroFigure<Accessory: View>: View {
     let label: String
     let amount: String?
-    let amountLabel: String
-    var delta: String? = nil
-    var note: String? = nil
-    var loadingLabel: String = "Loading sales"
-    @ViewBuilder var picker: Accessory
+    /// What VoiceOver reads before the amount ("Net sales, month").
+    let spokenLabel: String
+    let delta: String?
+    let note: String?
+    let loadingLabel: String
+    let amountsHidden: Binding<Bool>?
+    let picker: Accessory
+
+    /// 46pt, growing with Dynamic Type up to 60.
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 46
+    /// The picker's height, held while there is no picker so the row keeps its place.
+    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 36
+
+    init(
+        label: String, amount: String?, spokenLabel: String, delta: String? = nil, note: String? = nil,
+        loadingLabel: String = "Loading sales", amountsHidden: Binding<Bool>? = nil,
+        @ViewBuilder picker: () -> Accessory
+    ) {
+        self.label = label
+        self.amount = amount
+        self.spokenLabel = spokenLabel
+        self.delta = delta
+        self.note = note
+        self.loadingLabel = loadingLabel
+        self.amountsHidden = amountsHidden
+        self.picker = picker()
+    }
+
+    private var hidden: Bool { amountsHidden?.wrappedValue ?? false }
+    private var amountFont: Font { .system(size: min(amountSize, 60), weight: .bold) }
 
     var body: some View {
-        let on = Color.yard.onStudioAccent
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(on.opacity(0.8))
-                Spacer()
-                picker
-            }
-            Group {
+            labelRow
+                .frame(minHeight: rowHeight)
+            // The hidden zero holds one full line even when a long amount shrinks to fit.
+            ZStack(alignment: .leading) {
+                Text("0")
+                    .font(amountFont)
+                    .hidden()
+                    .accessibilityHidden(true)
                 if let amount {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { amountText(amount); pill }
-                        VStack(alignment: .leading, spacing: 6) { amountText(amount); pill }
-                    }
+                    amountText(amount)
                 } else {
-                    HStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on.opacity(0.18)).frame(width: 170, height: 38)
-                        Capsule().fill(on.opacity(0.14)).frame(width: 96, height: 26)
-                    }
-                    .padding(.vertical, 6)
-                    .accessibilityLabel(Text(loadingLabel))
+                    loadingBlock
                 }
             }
-            .padding(.top, Spacing.xs)
-            if let note, !note.isEmpty, amount != nil {
-                Text(note)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(on.opacity(0.8))
-                    .padding(.top, Spacing.xs)
+            .padding(.top, Spacing.s)
+            if amount == nil {
+                StudioHomeDeltaPill(text: "000,000 past week")
+                    .hidden()
+                    .accessibilityHidden(true)
+                    .overlay { Capsule().fill(Color.yard.onStudioAccent.opacity(0.14)) }
+                    .padding(.top, 10)
+            } else if delta != nil || showsNote {
+                pillRow
+                    .padding(.top, 10)
             }
+        }
+    }
+
+    /// The picker drops under the label at text sizes where both don't fit on one line.
+    private var labelRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Spacing.s) {
+                labelAndEye
+                Spacer(minLength: Spacing.s)
+                picker
+            }
+            VStack(alignment: .leading, spacing: Spacing.s) {
+                labelAndEye
+                picker
+            }
+        }
+    }
+
+    private var labelAndEye: some View {
+        HStack(spacing: Spacing.s) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Color.yard.onStudioAccent.opacity(0.9))
+                .lineLimit(1)
+            if let amountsHidden {
+                AmountsEyeButton(hidden: amountsHidden)
+            }
+        }
+    }
+
+    private func amountText(_ amount: String) -> some View {
+        HideableAmount(amount: amount, hidden: hidden, blur: HiddenAmounts.largeBlur, spokenLabel: spokenLabel)
+            .font(amountFont)
+            .monospacedDigit()
+            .tracking(-1.2)
+            .foregroundStyle(Color.yard.onStudioAccent)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+
+    private var loadingBlock: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.yard.onStudioAccent.opacity(0.18))
+            .frame(width: 190, height: 38)
+            .accessibilityElement()
+            .accessibilityLabel(Text(loadingLabel))
+    }
+
+    private var showsNote: Bool { !(note ?? "").isEmpty }
+
+    /// The pill, with the note ("Also £1,250") beside it when it fits, so a note doesn't make the
+    /// hero taller.
+    @ViewBuilder
+    private var pillRow: some View {
+        if showsNote {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { pill; noteLine }
+                VStack(alignment: .leading, spacing: 6) { pill; noteLine }
+            }
+        } else {
+            pill
         }
     }
 
     @ViewBuilder
     private var pill: some View {
-        if let delta { StudioHomeDeltaPill(text: delta) }
+        if let delta { StudioHomeDeltaPill(text: delta, hidden: hidden) }
     }
 
-    private func amountText(_ amount: String) -> some View {
-        Text(amount)
-            .font(.system(.largeTitle, design: .default, weight: .bold))
-            .monospacedDigit()
-            .tracking(-0.5)
-            .foregroundStyle(Color.yard.onStudioAccent)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .contentTransition(.numericText())
-            .accessibilityLabel(Text(amountLabel))
+    @ViewBuilder
+    private var noteLine: some View {
+        if let note, !note.isEmpty {
+            HideableAmountLine(text: note, hidden: hidden)
+                .font(.caption)
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(Color.yard.onStudioAccent.opacity(0.8))
+        }
     }
 }
 
-/// The pill beside the amount ("+₦300,000 past week"); an acid arrow when it starts with "+".
-/// At accessibility text sizes it may wrap to two lines instead of running off the screen.
+/// The pill under the amount: "+₦300,000 past week" draws an acid up arrow, then "₦300,000 past week"
+/// (the arrow says the plus; VoiceOver still reads it). While `hidden` only the money blurs.
 struct StudioHomeDeltaPill: View {
     let text: String
+    let hidden: Bool
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(text: String) {
+    init(text: String, hidden: Bool = false) {
         self.text = text
+        self.hidden = hidden
     }
 
     var body: some View {
         let large = dynamicTypeSize.isAccessibilitySize
-        HStack(spacing: 4) {
+        let added = text.hasPrefix("+")
+        HStack(spacing: 5) {
             // A small acid arrow when the latest days added something (one of the acid traces).
-            if text.hasPrefix("+") {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 10, weight: .bold))
+            if added {
+                YardIconView(.arrowUpBold, size: 11)
                     .foregroundStyle(Color.yard.acid)
             }
-            Text(text)
+            HideableAmountLine(text: added ? String(text.dropFirst()) : text, hidden: hidden)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(Color.yard.onStudioAccent)
+                // At accessibility text sizes it may wrap instead of running off the screen.
                 .lineLimit(large ? 2 : 1)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
         .background(Color.yard.onStudioAccent.opacity(0.2), in: Capsule())
         .fixedSize(horizontal: !large, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(HiddenAmounts.spoken(text, hidden: hidden)))
     }
 }
 
@@ -313,55 +384,87 @@ struct StudioHomeRangePicker<Value: Hashable>: View {
     }
 }
 
-/// The darker inset card inside the hero (20pt under the figure): the words, a close X, then its
+/// One quick action inside the hero, as a bank app draws them: a 52pt disc over its label. The first
+/// (`primary`) is a solid white disc, the rest are translucent.
+struct StudioHomeQuickAction: View {
+    let title: String
+    let icon: YardIcon
+    var primary: Bool = false
+
+    var body: some View {
+        let on = Color.yard.onStudioAccent
+        VStack(spacing: Spacing.s) {
+            YardIconView(icon, size: 22)
+                .foregroundStyle(primary ? Color.yard.studioAccentDeep : on)
+                .frame(width: 52, height: 52)
+                .background(primary ? on : on.opacity(0.18), in: Circle())
+            // Two lines at large text sizes ("Add / product") rather than an ellipsis.
+            Text(title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(on)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 2)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Card
+
+/// The one thing worth doing now, first under the hero: an icon disc, the words, a close X, then its
 /// call to action.
-struct StudioHomeHeroCard<CTA: View>: View {
+struct StudioHomePromptCard<CTA: View>: View {
+    let icon: YardIcon
     let lead: String
     let text: String
     let onClose: () -> Void
     @ViewBuilder var cta: CTA
 
     var body: some View {
-        let on = Color.yard.onStudioAccent
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: Spacing.m) {
+                YardIconView(icon, size: 20)
+                    .foregroundStyle(Color.yard.studioAccentInk)
+                    .frame(width: 40, height: 40)
+                    .background(Color.yard.studioAccentTint, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(lead)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(on)
+                        .foregroundStyle(Color.yard.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(text)
                         .font(.footnote)
-                        .foregroundStyle(on.opacity(0.85))
+                        .foregroundStyle(Color.yard.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 Button {
                     Haptics.selection()
                     onClose()
                 } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.yard.studioAccentDeep)
-                        .frame(width: 26, height: 26)
-                        .background(on.opacity(0.9), in: Circle())
-                        .frame(width: 44, height: 44, alignment: .topTrailing)
+                    YardIconView(.xBold, size: 14)
+                        .foregroundStyle(Color.yard.ink2)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, -2)
+                // The 44pt hit area reaches into the card's padding, so the X lines up with its edge.
+                .padding(.top, -12)
+                .padding(.trailing, -14)
                 .accessibilityLabel(Text("Close"))
             }
             cta
         }
         .padding(Spacing.l)
-        .background(Color.yard.studioAccentDeep, in: RoundedRectangle(cornerRadius: StudioHomeRadius.tile, style: .continuous))
-        // Its gap under the figure, part of the card so it comes and goes with it.
-        .padding(.top, 20)
+        .background(Color.yard.studioTile, in: RoundedRectangle(cornerRadius: StudioHomeRadius.tile, style: .continuous))
     }
 }
 
-/// The inset card's button face: a plain white pill, or (`slide`) the bulk Accept all look —
-/// a black disc with an acid ›, the label, and ». Both are a plain tap, never a drag.
+/// The card's button face: a full-width `ink` pill, or (`slide`) the bulk Accept all look, with a
+/// disc and carets. Both are a plain tap, never a drag.
 struct StudioHomeCTALabel: View {
     let title: String
     var slide: Bool = false
@@ -369,33 +472,31 @@ struct StudioHomeCTALabel: View {
     var body: some View {
         if slide {
             HStack(spacing: 0) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color.yard.acid)
+                YardIconView(.caretRightBold, size: 16)
+                    .foregroundStyle(Color.yard.ink)
                     .frame(width: 40, height: 40)
-                    .background(Color.yard.onPhotoInk, in: Circle())
+                    .background(Color.yard.bg, in: Circle())
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.yard.onPhotoInk)
+                    .foregroundStyle(Color.yard.bg)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, Spacing.s)
-                Image(systemName: "chevron.right.2")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.yard.onPhotoInk.opacity(0.35))
+                YardIconView(.caretDoubleRightBold, size: 16)
+                    .foregroundStyle(Color.yard.bg.opacity(0.4))
                     .padding(.trailing, 12)
             }
             .padding(6)
             .frame(minHeight: 52)
-            .background(Color.yard.onPhoto, in: Capsule())
+            .background(Color.yard.ink, in: Capsule())
             .contentShape(Capsule())
         } else {
             Text(title)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Color.yard.onPhotoInk)
+                .foregroundStyle(Color.yard.bg)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Color.yard.onPhoto, in: Capsule())
+                .background(Color.yard.ink, in: Capsule())
                 .contentShape(Capsule())
         }
     }
@@ -403,49 +504,21 @@ struct StudioHomeCTALabel: View {
 
 // MARK: - Tiles
 
-/// A square-ish dark tile: icon disc over the label (the reference's Deposit / Withdraw).
-struct StudioHomeQuickTile: View {
-    let title: String
-    let systemImage: String
-    var accent: Bool = false
-
-    var body: some View {
-        VStack(spacing: Spacing.s) {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(accent ? Color.yard.onStudioAccent : Color.yard.ink)
-                .frame(width: 38, height: 38)
-                .background(accent ? Color.yard.studioAccent : Color.yard.studioTile2, in: Circle())
-            // Two lines at large text sizes ("Add / product") rather than an ellipsis.
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Color.yard.ink)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-        }
-        .padding(.horizontal, Spacing.xs)
-        .padding(.vertical, Spacing.m)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(minHeight: 88)
-        .background(Color.yard.studioTile, in: RoundedRectangle(cornerRadius: StudioHomeRadius.small, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: StudioHomeRadius.small, style: .continuous))
-    }
-}
-
 /// The contrast tile (white in dark, black in light): a title, a big count, its window, an optional line.
 struct StudioHomeContrastTile: View {
     let title: String
-    let systemImage: String
+    let icon: YardIcon
     let value: String
     let caption: String
     var extra: String? = nil
+    /// "Hide amounts" is on: money in `extra` ("₦30,000 refunded") blurs.
+    var amountsHidden: Bool = false
 
     var body: some View {
         let ink = Color.yard.onStudioContrast
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Spacing.s) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 16, weight: .semibold))
+                YardIconView(icon, size: 20)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
             }
@@ -460,7 +533,7 @@ struct StudioHomeContrastTile: View {
                 .font(.caption)
                 .foregroundStyle(ink.opacity(0.6))
             if let extra {
-                Text(extra)
+                HideableAmountLine(text: extra, hidden: amountsHidden)
                     .font(.caption)
                     .monospacedDigit()
                     .foregroundStyle(ink.opacity(0.6))

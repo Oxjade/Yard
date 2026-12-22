@@ -1,0 +1,196 @@
+import SwiftUI
+
+// MARK: - Hidden amounts
+//
+// "Hide amounts", as in a bank app: one device preference (`HiddenAmounts.storageKey`) shared by Studio
+// Home, Studio's payouts balance and Admin Home. While it is on, the real figure is not in the view at
+// all: a blurred decoy of constant length takes its place, so neither the digits nor how many there
+// are can be read, and VoiceOver says "Amount hidden". Counts (orders, views, stock) stay visible.
+//
+//   @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
+//   AmountsEyeButton(hidden: $amountsHidden)
+//   HideableAmount(amount: "₦1,150,000", hidden: amountsHidden, blur: HiddenAmounts.largeBlur)
+//   HideableAmountLine(text: "+₦300,000 past week", hidden: amountsHidden)    // the words stay readable
+
+/// The pure parts (unit-tested).
+enum HiddenAmounts {
+    /// The device preference; false (shown) until the person hides them.
+    static let storageKey = "yard.amountsHidden"
+    /// What VoiceOver says instead of a hidden amount.
+    static let spokenHidden = "Amount hidden"
+    /// The blur over a big figure, and over small text.
+    static let largeBlur: CGFloat = 11
+    static let smallBlur: CGFloat = 5
+
+    private static let decoyDigits = "000,000"
+
+    static func toggleLabel(hidden: Bool) -> String {
+        hidden ? "Show amounts" : "Hide amounts"
+    }
+
+    /// What is drawn (blurred) for any amount in `currency`: "₦000,000", always the same length.
+    static func decoy(currency: String) -> String {
+        MoneyFormatter.info(for: currency).symbol + decoyDigits
+    }
+
+    /// The decoy for a formatted amount: its currency symbol, none of its digits, sign or length.
+    static func decoy(for amount: String) -> String {
+        symbol(in: amount) + decoyDigits
+    }
+
+    /// A piece of a line of text: an amount of money, or the words around it.
+    struct Part: Equatable, Sendable {
+        let text: String
+        let isMoney: Bool
+    }
+
+    /// "+₦300,000 past week" → money "+₦300,000", words "past week". A bare count ("+12 orders past
+    /// week") is words: only a number carrying a currency symbol is money.
+    static func parts(_ line: String) -> [Part] {
+        var out: [Part] = []
+        // Only plain spaces split: "1.250 €" keeps its no-break space, so it stays one amount.
+        for token in line.split(separator: " ") {
+            let text = String(token)
+            if isMoney(text) {
+                out.append(Part(text: text, isMoney: true))
+            } else if let last = out.last, !last.isMoney {
+                out[out.count - 1] = Part(text: last.text + " " + text, isMoney: false)
+            } else {
+                out.append(Part(text: text, isMoney: false))
+            }
+        }
+        return out
+    }
+
+    /// What VoiceOver reads for a line: its amounts replaced while hidden, never their value.
+    static func spoken(_ line: String, hidden: Bool) -> String {
+        guard hidden else { return line }
+        return parts(line).map { $0.isMoney ? spokenHidden : $0.text }.joined(separator: " ")
+    }
+
+    /// A number with a currency symbol ("₦", "GH₵") or a currency's letters ("KSh", "R", "XAF").
+    private static func isMoney(_ token: String) -> Bool {
+        guard token.contains(where: { $0.isNumber }) else { return false }
+        let mark = symbol(in: token)
+        return mark.contains(where: { $0.isCurrencySymbol }) || (mark.first?.isUppercase ?? false)
+    }
+
+    /// What is left of an amount without its digits, separators, spaces and sign.
+    private static func symbol(in amount: String) -> String {
+        let skipped = "+-\u{2212}.,'\u{2019}"
+        return String(amount.filter { !$0.isNumber && !$0.isWhitespace && !skipped.contains($0) })
+    }
+}
+
+/// One amount: the figure, or its blurred decoy while `hidden`. The digits roll and the blur comes in
+/// together; under Reduce Motion it changes at once. The font and colour come from the caller.
+struct HideableAmount: View {
+    let amount: String
+    let hidden: Bool
+    let blur: CGFloat
+    /// What VoiceOver says before it ("Net sales, month").
+    let spokenLabel: String?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(amount: String, hidden: Bool, blur: CGFloat = HiddenAmounts.smallBlur, spokenLabel: String? = nil) {
+        self.amount = amount
+        self.hidden = hidden
+        self.blur = blur
+        self.spokenLabel = spokenLabel
+    }
+
+    private var spoken: String {
+        let value = hidden ? HiddenAmounts.spokenHidden : amount
+        return spokenLabel.map { "\($0): \(value)" } ?? value
+    }
+
+    var body: some View {
+        Text(hidden ? HiddenAmounts.decoy(for: amount) : amount)
+            .contentTransition(reduceMotion ? ContentTransition.identity : ContentTransition.numericText())
+            .blur(radius: hidden ? blur : 0)
+            .animation(reduceMotion ? nil : Motion.spring, value: hidden)
+            .accessibilityLabel(Text(spoken))
+    }
+}
+
+/// A line with an amount in it ("₦30,000 refunded"): only the money hides.
+struct HideableAmountLine: View {
+    let text: String
+    let hidden: Bool
+
+    init(text: String, hidden: Bool) {
+        self.text = text
+        self.hidden = hidden
+    }
+
+    var body: some View {
+        let parts = HiddenAmounts.parts(text)
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                if part.isMoney {
+                    HideableAmount(amount: part.text, hidden: hidden)
+                } else {
+                    Text(part.text)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(HiddenAmounts.spoken(text, hidden: hidden)))
+    }
+}
+
+/// The eye beside a balance: a 28pt translucent disc with a 44pt hit area. `color` is the text colour of
+/// the surface it sits on (white on the violet hero and on the ink balance card).
+struct AmountsEyeButton: View {
+    @Binding var hidden: Bool
+    let color: Color
+
+    init(hidden: Binding<Bool>, color: Color = Color.yard.onStudioAccent) {
+        self._hidden = hidden
+        self.color = color
+    }
+
+    var body: some View {
+        Button {
+            Haptics.selection()
+            hidden.toggle()
+        } label: {
+            YardIconView(hidden ? .eyeSlashBold : .eyeBold, size: 16)
+                .foregroundStyle(color)
+                .frame(width: 28, height: 28)
+                .background(color.opacity(0.16), in: Circle())
+                // Padded out to 44 for the hit shape, then back in, so the disc keeps its place.
+                .padding(8)
+                .contentShape(Circle())
+                .padding(-8)
+        }
+        .buttonStyle(PressableButtonStyle(scale: 0.92))
+        .accessibilityLabel(Text(HiddenAmounts.toggleLabel(hidden: hidden)))
+    }
+}
+
+#Preview("Hidden amounts — dark") {
+    HiddenAmountPreview().preferredColorScheme(.dark)
+}
+
+#Preview("Hidden amounts — light") {
+    HiddenAmountPreview().preferredColorScheme(.light)
+}
+
+private struct HiddenAmountPreview: View {
+    @State private var hidden = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AmountsEyeButton(hidden: $hidden)
+            HideableAmount(amount: "₦1,150,000", hidden: hidden, blur: HiddenAmounts.largeBlur)
+                .font(.system(size: 46, weight: .bold))
+            HideableAmountLine(text: "₦300,000 past week", hidden: hidden)
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(Color.yard.onStudioAccent)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.yard.studioAccent)
+    }
+}

@@ -25,3 +25,22 @@ struct YardGlyphView: View {
         }
     }
 }
+
+/// Which icon set the shared components use for the glyphs they draw on their own (an error state's
+/// icon, a sheet's close button, a toast's mark, the slider's arrow): SF Symbols in the shopper app,
+/// `YardIcon` inside Studio and Admin. Their roots set it: `.environment(\.yardIconSet, .yard)`.
+enum YardIconSet: Sendable {
+    case symbols
+    case yard
+}
+
+private struct YardIconSetKey: EnvironmentKey {
+    static let defaultValue: YardIconSet = .symbols
+}
+
+extension EnvironmentValues {
+    var yardIconSet: YardIconSet {
+        get { self[YardIconSetKey.self] }
+        set { self[YardIconSetKey.self] = newValue }
+    }
+}

@@ -25,6 +25,32 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   `canOpenStudio`, remembering the last mode and brand per account. Every Studio call goes through
   `StudioStore.call`, which switches (`POST /api/studio/session/switch`) first and once more on a 401;
   a 401 from the switch itself asks for sign-in. Tabs: Home, Orders, Add (Quick add), Products, Me.
+- **Home** (`StudioHomeView`, pieces in `StudioHomeParts`, shared with Admin Home): the violet hero holds the
+  greeting (`studioHomeGreeting(hour:)`: morning before 12, afternoon before 17, evening after; Admin adds the
+  role, "Good evening · Owner"), the figure's label with the eye and the Today / Week / Month picker, the
+  46pt amount, the pill on its own line ("+₦300,000 past week" draws an acid arrow, then the rest) and the
+  round quick actions (first one a white disc). Its bottom edge sits about 404pt from the top of a 393x852
+  phone at the default text size and stays there while loading, with no sales and with amounts hidden:
+  loading blocks keep the height of the words they stand for (`testHeroEndsAtOneLevel` accepts 396 to 412).
+  An Admin role with no figure or fewer than two pages gets a shorter hero. Under it, 16pt down: the
+  pickup banner, the one card (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and
+  Weekly activity, the to-do rows, Your shop, best sellers.
+- **Hide amounts** (`HiddenAmount.swift`): one device preference, `yard.amountsHidden` (default shown), for
+  Studio Home, Me's balance card, the Payouts screen and Admin Home. `AmountsEyeButton` flips it. While
+  hidden the real figure is not in the view: `HideableAmount` draws a blurred decoy of constant length
+  ("₦000,000") and VoiceOver says "Amount hidden"; `HideableAmountLine` hides only the money in a line
+  ("past week" stays). Counts stay visible, and an Admin figure that counts orders has no eye. Any new sum
+  of money on these screens goes through one of the two.
+- **Admin sign-in** (`AdminSignInView`; look in `AdminSignInContent`, states in `AdminSignInStatus`): the same
+  hero at the same level, what the button opens, one button above the home indicator. A person closing the
+  page is neutral ("Sign-in wasn't finished"). When the site's apple-app-site-association doesn't name the
+  app, iOS closes the page at once and still reports `canceledLogin`: `AdminHandoff.isNotLinked` reads the
+  error's texts ("associated", "webcredentials", also in underlying errors) and the screen says "Sign-in
+  couldn't open". If Apple gives no such text it shows as closed. Refusals keep `AdminHandoff.messages`.
+- **Icons**: Studio and Admin draw `YardIcon` (Phosphor, `scripts/app-icons`): regular at 20 to 22pt, bold only
+  for small glyphs, fill only for the selected tab and status marks. Shared components draw their own marks
+  (error state, sheet close, toast, slider, verified tick, bank and photo placeholders) from the set in
+  `\.yardIconSet`, which the Studio and Admin roots set to `.yard`; the shopper app keeps SF Symbols.
 - **Money actions** (cancel/refund): a 403 `fields.reauth` shows an inline re-confirm: password
   (`POST /api/auth/reauth?as=brand`) or the provider via `ASWebAuthenticationSession` on
   `app-start?client=ios&actor=brand` + `app-exchange`, then `POST /api/auth/brand/switch` back to the
@@ -54,7 +80,7 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
     lat/lng with the save (both or neither; dropped when the city or street no longer match). 400 field
     errors land on their fields; `notice`, verified/formatted address, blocker, sandbox and Yard's city
     pickup point (`city_default`) show as on the web.
-  - `StudioCourierReadyBanner` (Home above the quick actions, Orders under the title, Shipping): the website's
+  - `StudioCourierReadyBanner` (Home first under the hero, Orders under the title, Shipping): the website's
     courier-ready banner for shipping.manage members; dismissed until the app restarts.
 - **Push**: `POST /api/devices { platform: "ios", token, appVersion, studio }` on sign-in / new token /
   Studio access change; `DELETE /api/devices` before sign-out. Taps with `scope: "studio"` open

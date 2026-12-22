@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Studio mode: Home · Orders · Products · Me, one NavigationStack per tab, under a floating bar.
-/// Quick add opens full screen from Home's "Add product" tile and the Products header.
+/// Quick add opens full screen from Home's "Add product" button and the Products header.
 @MainActor
 struct StudioRootView: View {
     @Environment(StudioStore.self) private var studio
@@ -34,6 +34,8 @@ struct StudioRootView: View {
         .fullScreenCover(isPresented: $studio.isQuickAddPresented) {
             StudioQuickAddView()
         }
+        // Studio's icon set inside the shared components too (error states, sheets).
+        .environment(\.yardIconSet, .yard)
         .task(id: studio.activeBrandId) {
             await studio.warmUp()
         }
@@ -95,9 +97,9 @@ extension View {
 }
 
 /// The Studio tab bar: the shopper app's own floating pill (`TabPill` in App/RootView.swift) — the
-/// same glass capsule, 5pt inset, 58×48 buttons with 6pt gaps, 19pt icons, no labels, the acid
+/// same glass capsule, 5pt inset, 58×48 buttons with 6pt gaps, 22pt icons, no labels, the acid
 /// selection that slides between tabs and the same count badge. Only the tabs differ: Home,
-/// Orders, Products, Me. Add is not in the bar: Home's "Add product" tile and the Products header
+/// Orders, Products, Me. Add is not in the bar: Home's "Add product" button and the Products header
 /// open Quick add, as before.
 @MainActor
 struct StudioTabPill: View {
@@ -132,8 +134,8 @@ struct StudioTabBar: View {
             tabs: Self.tabs,
             selected: selected,
             title: { $0.title },
-            image: { $0.systemImage },
-            selectedImage: { $0.selectedSystemImage },
+            icon: { $0.icon },
+            selectedIcon: { $0.selectedIcon },
             badge: badge,
             onSelect: onSelect
         )

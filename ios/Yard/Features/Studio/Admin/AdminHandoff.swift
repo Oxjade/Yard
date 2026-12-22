@@ -68,6 +68,27 @@ enum AdminHandoff {
         "error": fallbackMessage,
     ]
 
+    /// Whether the web sign-in ended because iOS doesn't link this app to the site (its
+    /// apple-app-site-association doesn't name the app, or the phone hasn't read it yet). iOS closes
+    /// the page at once then and still reports `canceledLogin`, so only the error's own texts tell it
+    /// from a person closing the page: "Using HTTPS callbacks requires Associated Domains using the
+    /// `webcredentials` service type for …", "Application with identifier … is not associated with
+    /// domain …". Matched loosely, through the underlying errors; Apple may reword them.
+    static func isNotLinked(_ error: NSError) -> Bool {
+        var next: NSError? = error
+        var depth = 0
+        while let current = next, depth < 5 {
+            let keys = [NSLocalizedDescriptionKey, NSLocalizedFailureReasonErrorKey, NSDebugDescriptionErrorKey]
+            for key in keys {
+                guard let text = (current.userInfo[key] as? String)?.lowercased() else { continue }
+                if text.contains("associated") || text.contains("webcredentials") { return true }
+            }
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return false
+    }
+
     /// The words for a failed hand-off: the app's own for a known `result`, else the default.
     static func failureMessage(result: String) -> String {
         messages[result] ?? fallbackMessage
@@ -134,7 +155,10 @@ struct AdminHandoffCallback: Equatable, Sendable {
 /// app: the same link arriving as a Universal Link (`onContinueUserActivity`) is ignored.
 final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContextProviding {
     enum Failure: Error {
+        /// The person closed the page.
         case cancelled
+        /// iOS closed it: this app isn't linked to the site (`AdminHandoff.isNotLinked`).
+        case notLinked
         case couldNotStart
         case failed
         /// Below iOS 17.4 (no https callback): never started.
@@ -151,6 +175,8 @@ final class AdminWebAuthSession: NSObject, ASWebAuthenticationPresentationContex
             let auth = ASWebAuthenticationSession(url: url, callback: .https(host: host, path: AdminHandoff.callbackPath)) { callbackURL, error in
                 if let callbackURL {
                     continuation.resume(returning: callbackURL)
+                } else if let error, AdminHandoff.isNotLinked(error as NSError) {
+                    continuation.resume(throwing: Failure.notLinked)
                 } else if let authError = error as? ASWebAuthenticationSessionError, authError.code == .canceledLogin {
                     continuation.resume(throwing: Failure.cancelled)
                 } else {

@@ -70,6 +70,7 @@ enum SlideToConfirmMath {
 /// a plain button action ("Double-tap to …") instead of the drag.
 ///
 ///   SlideToConfirm("Slide to publish", isLoading: publishing) { publish() }
+///   SlideToConfirm("Slide to publish", icon: .sparkle) { publish() }        // Studio's icon set
 ///
 /// While `isLoading` the knob waits at the end with a spinner; it springs back when loading ends
 /// (a failure) or 0.8 s after a synchronous action.
@@ -87,6 +88,8 @@ enum SlideToConfirmMath {
 struct SlideToConfirm: View {
     let title: String
     var systemImage: String = "arrow.right"
+    /// The knob's icon from Studio's set, in place of `systemImage`.
+    var icon: YardIcon? = nil
     var isLoading: Bool = false
     var isEnabled: Bool = true
     var celebratesOnComplete: Bool = true
@@ -98,6 +101,7 @@ struct SlideToConfirm: View {
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.yardIconSet) private var iconSet
     @State private var offset: CGFloat = 0
     @State private var lastTick: Int = 0
     @State private var completed: Bool = false
@@ -128,6 +132,34 @@ struct SlideToConfirm: View {
         self.accessibilityTitle = accessibilityTitle
         self.locksWhenDisabled = locksWhenDisabled
         self.action = action
+    }
+
+    init(
+        _ title: String,
+        icon: YardIcon,
+        isLoading: Bool = false,
+        isEnabled: Bool = true,
+        celebratesOnComplete: Bool = true,
+        idleHint: Bool = false,
+        accessibilityTitle: String? = nil,
+        locksWhenDisabled: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.init(title, isLoading: isLoading, isEnabled: isEnabled, celebratesOnComplete: celebratesOnComplete,
+                  idleHint: idleHint, accessibilityTitle: accessibilityTitle, locksWhenDisabled: locksWhenDisabled, action: action)
+        self.icon = icon
+    }
+
+    /// Studio's icons: on its screens, or when the caller gave one.
+    private var usesYardIcons: Bool { iconSet == .yard || icon != nil }
+
+    /// What the knob shows at rest, and once the slide is done.
+    private var knobGlyph: YardGlyph {
+        let done = completed && celebratesOnComplete
+        guard usesYardIcons else { return .symbol(done ? "checkmark" : systemImage) }
+        if done { return .icon(.checkBold) }
+        if let icon { return .icon(icon) }
+        return systemImage == "arrow.right" ? .icon(.arrowRightBold) : .symbol(systemImage)
     }
 
     /// What a tap (or the VoiceOver action) does while locked (`locksWhenDisabled` and not enabled);
@@ -167,7 +199,7 @@ struct SlideToConfirm: View {
                 // A faint "this way" hint at the far end; fades as the knob travels. With the idle
                 // hint the knob carries the chevrons instead.
                 if !idleHint {
-                    Image(systemName: "chevron.right.2")
+                    YardGlyphView(glyph: usesYardIcons ? .icon(.caretDoubleRightBold) : .symbol("chevron.right.2"), size: 16)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Color.yard.onPhoto.opacity(0.32))
                         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -248,20 +280,20 @@ struct SlideToConfirm: View {
             if isLoading {
                 ProgressView().tint(Color.yard.onAcid)
             } else if isLocked {
-                Image(systemName: "lock.fill")
+                YardGlyphView(glyph: usesYardIcons ? .icon(.lockSimpleFill) : .symbol("lock.fill"), size: 20)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color.yard.onAcid)
             } else if idleHint {
                 HStack(spacing: -5) {
                     ForEach(0..<2, id: \.self) { (index: Int) in
-                        Image(systemName: "chevron.right")
+                        YardGlyphView(glyph: usesYardIcons ? .icon(.caretRightBold) : .symbol("chevron.right"), size: 18)
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Color.yard.onAcid)
                             .opacity(hintTime.map { SlideToConfirmMath.hintChevron(index, at: $0) } ?? 1)
                     }
                 }
             } else {
-                Image(systemName: completed && celebratesOnComplete ? "checkmark" : systemImage)
+                YardGlyphView(glyph: knobGlyph, size: 22)
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color.yard.onAcid)
                     .contentTransition(.symbolEffect(.replace))

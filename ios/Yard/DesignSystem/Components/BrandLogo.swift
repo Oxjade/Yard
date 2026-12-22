@@ -17,6 +17,8 @@ struct BrandLogo: View {
     /// When `logoURL` is nil: the brand's id, to find its logo in `BrandLogoDirectory`.
     var brandId: String? = nil
 
+    @Environment(\.yardIconSet) private var iconSet
+
     init(name: String, logoURL: URL? = nil, size: CGFloat = 40, verified: Bool = false, initials: String? = nil, brandId: String? = nil) {
         self.name = name
         self.logoURL = logoURL
@@ -46,7 +48,7 @@ struct BrandLogo: View {
         .overlay(shape.strokeBorder(Color.yard.line, lineWidth: 0.5))
         .overlay(alignment: .bottomTrailing) {
             if verified {
-                Image(systemName: "checkmark.seal.fill")
+                YardGlyphView(glyph: iconSet == .yard ? .icon(.sealCheckFill) : .symbol("checkmark.seal.fill"), size: max(12, size * 0.34))
                     .font(.system(size: max(10, size * 0.3)))
                     .foregroundStyle(Color.yard.violet)
                     .background(Circle().fill(Color.yard.bg).padding(1))

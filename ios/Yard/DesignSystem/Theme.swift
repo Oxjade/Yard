@@ -71,12 +71,12 @@ struct YardPalette: Sendable {
 
     // MARK: Studio Home ("wallet" look)
     // Derived from the brand tokens above, never new hues; same mapping as Android's
-    // `Color.yard.studio*`. Acid appears only as small traces (active tab, unread dot, the Accept all
-    // arrow, the delta arrow).
+    // `Color.yard.studio*`. Acid appears only as small traces (active tab, unread dot, the delta arrow).
 
     /// The violet hero: the brand `studio` violet #9452FF (white on it 4.3:1; text there is large or semibold).
     var studioAccent: Color { studio }
-    /// The hero's inset card: halfway from `studio` #9452FF to brand `purple` #6D28D9 (#803DEC; white on it 5.5:1).
+    /// The violet on a white disc or pill in the hero (first quick action, picked window, the sign-in
+    /// mark): halfway from `studio` #9452FF to brand `purple` #6D28D9 (#803DEC; on white 5.5:1).
     var studioAccentDeep: Color { Color(light: UIColor(yardHex: 0x803DEC), dark: UIColor(yardHex: 0x803DEC)) }
     /// Text/icons on the violet: `onPhoto` (white).
     var onStudioAccent: Color { onPhoto }

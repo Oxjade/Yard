@@ -165,8 +165,12 @@ struct RemoteImage<Placeholder: View>: View {
 
 /// The default failure placeholder: a muted photo glyph.
 struct RemoteImageFallback: View {
+    @Environment(\.yardIconSet) private var iconSet
+
+    init() {}
+
     var body: some View {
-        Image(systemName: "photo")
+        YardGlyphView(glyph: iconSet == .yard ? .icon(.image) : .symbol("photo"), size: 22)
             .font(.system(size: 20, weight: .regular))
             .foregroundStyle(Color.yard.ink3)
     }

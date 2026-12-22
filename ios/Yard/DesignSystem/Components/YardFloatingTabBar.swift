@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// The floating tab bar of the Studio and Admin shells, lifted from Studio's bar (itself the shopper
-/// `TabPill`'s look): a glass capsule with a 5pt inset, 58×48 icon buttons 6pt apart, 19pt icons and
+/// `TabPill`'s look): a glass capsule with a 5pt inset, 58×48 icon buttons 6pt apart, 22pt icons and
 /// no visible labels, an acid pill that slides to the selected tab with its icon in `onAcid`, `ink`
 /// icons elsewhere, and the Bag-style count badge ("99+" above 99, hidden at 0).
 ///
 ///   YardFloatingTabBar(tabs: [.home, .orders], selected: tab,
-///                      title: { $0.title }, image: { $0.systemImage }, selectedImage: { $0.selectedSystemImage },
+///                      title: { $0.title }, icon: { $0.icon }, selectedIcon: { $0.selectedIcon },
 ///                      badge: { $0 == .orders ? toShip : 0 }, onSelect: { store.select($0) })
 ///
 /// Each button reads "Title, N" with the selected trait, and shows the Large Content Viewer
@@ -15,8 +15,9 @@ struct YardFloatingTabBar<Tab: Hashable>: View {
     let tabs: [Tab]
     let selected: Tab
     let title: (Tab) -> String
-    let image: (Tab) -> String
-    let selectedImage: (Tab) -> String
+    let icon: (Tab) -> YardIcon
+    /// The filled icon of the selected tab.
+    let selectedIcon: (Tab) -> YardIcon
     var badge: (Tab) -> Int
     var onSelect: (Tab) -> Void
 
@@ -27,16 +28,16 @@ struct YardFloatingTabBar<Tab: Hashable>: View {
         tabs: [Tab],
         selected: Tab,
         title: @escaping (Tab) -> String,
-        image: @escaping (Tab) -> String,
-        selectedImage: @escaping (Tab) -> String,
+        icon: @escaping (Tab) -> YardIcon,
+        selectedIcon: @escaping (Tab) -> YardIcon,
         badge: @escaping (Tab) -> Int = { _ in 0 },
         onSelect: @escaping (Tab) -> Void = { _ in }
     ) {
         self.tabs = tabs
         self.selected = selected
         self.title = title
-        self.image = image
-        self.selectedImage = selectedImage
+        self.icon = icon
+        self.selectedIcon = selectedIcon
         self.badge = badge
         self.onSelect = onSelect
     }
@@ -61,8 +62,7 @@ struct YardFloatingTabBar<Tab: Hashable>: View {
             onSelect(tab)
         } label: {
             ZStack(alignment: .topTrailing) {
-                Image(systemName: isSelected ? selectedImage(tab) : image(tab))
-                    .font(.system(size: 19, weight: isSelected ? .semibold : .regular))
+                YardIconView(isSelected ? selectedIcon(tab) : icon(tab), size: 22)
                     .foregroundStyle(isSelected ? Color.yard.onAcid : Color.yard.ink)
                     .frame(width: 58, height: 48)
                     .background {
@@ -92,7 +92,7 @@ struct YardFloatingTabBar<Tab: Hashable>: View {
         .accessibilityLabel(Text(count > 0 ? "\(name), \(count)" : name))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityShowsLargeContentViewer {
-            Label(name, systemImage: image(tab))
+            Label { Text(name) } icon: { icon(tab).image }
         }
     }
 }

@@ -24,6 +24,8 @@ struct YardSheetHeader: View {
     var subtitle: String? = nil
     let onClose: () -> Void
 
+    @Environment(\.yardIconSet) private var iconSet
+
     init(_ title: String, subtitle: String? = nil, onClose: @escaping () -> Void) {
         self.title = title
         self.subtitle = subtitle
@@ -43,7 +45,11 @@ struct YardSheetHeader: View {
                 }
             }
             Spacer()
-            GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close", size: 34, action: onClose)
+            if iconSet == .yard {
+                GlassIconButton(icon: .xBold, accessibilityLabel: "Close", size: 34, action: onClose)
+            } else {
+                GlassIconButton(systemImage: "xmark", accessibilityLabel: "Close", size: 34, action: onClose)
+            }
         }
         .padding(.horizontal, Spacing.gutter)
         .padding(.top, Spacing.xl)

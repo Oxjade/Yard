@@ -8,7 +8,7 @@ struct AdminAttentionItem: Identifiable, Equatable, Sendable {
         case web(String)
     }
     let id: String
-    let icon: String
+    let icon: YardIcon
     let title: String
     let detail: String
     let count: Int
@@ -20,19 +20,19 @@ enum AdminAttention {
     static func items(payoutsWaiting: Int?, brandsWaiting: Int?, supportUnread: Int?, deliveryProblems: Int?, claimedNotLive: Int?) -> [AdminAttentionItem] {
         var out: [AdminAttentionItem] = []
         if let n = payoutsWaiting, n > 0 {
-            out.append(AdminAttentionItem(id: "payouts", icon: "banknote", title: "Payouts waiting", detail: "Waiting for an approval", count: n, target: .page(.payouts)))
+            out.append(AdminAttentionItem(id: "payouts", icon: .wallet, title: "Payouts waiting", detail: "Waiting for an approval", count: n, target: .page(.payouts)))
         }
         if let n = brandsWaiting, n > 0 {
-            out.append(AdminAttentionItem(id: "review", icon: "checkmark.seal", title: "Brands waiting for review", detail: "Applications to approve or send back", count: n, target: .page(.review)))
+            out.append(AdminAttentionItem(id: "review", icon: .sealCheck, title: "Brands waiting for review", detail: "Applications to approve or send back", count: n, target: .page(.review)))
         }
         if let n = supportUnread, n > 0 {
-            out.append(AdminAttentionItem(id: "support", icon: "lifepreserver", title: "Unread support tickets", detail: "Shoppers and brands waiting on Yard", count: n, target: .page(.support)))
+            out.append(AdminAttentionItem(id: "support", icon: .lifebuoy, title: "Unread support tickets", detail: "Shoppers and brands waiting on Yard", count: n, target: .page(.support)))
         }
         if let n = deliveryProblems, n > 0 {
-            out.append(AdminAttentionItem(id: "delivery", icon: "shippingbox", title: "Problem deliveries", detail: "Opens on the Yard website", count: n, target: .web("/admin/delivery")))
+            out.append(AdminAttentionItem(id: "delivery", icon: .package, title: "Problem deliveries", detail: "Opens on the Yard website", count: n, target: .web("/admin/delivery")))
         }
         if let n = claimedNotLive, n > 0 {
-            out.append(AdminAttentionItem(id: "golive", icon: "storefront", title: "Claimed, not live yet", detail: "Brands that claimed but haven't published", count: n, target: .web("/admin/brands")))
+            out.append(AdminAttentionItem(id: "golive", icon: .storefront, title: "Claimed, not live yet", detail: "Brands that claimed but haven't published", count: n, target: .web("/admin/brands")))
         }
         return out
     }
@@ -43,7 +43,7 @@ enum AdminAttention {
                      deliveryProblems: q.deliveryProblems, claimedNotLive: q.claimedNotLive)
     }
 
-    /// The rows under the tiles: the queue the hero card is showing stays off them while the card
+    /// The rows under the tiles: the queue the card is showing stays off them while the card
     /// shows (closing the card brings its row back). With `pages`, a row whose page the role can't
     /// open is left out too (no dead end), as its tile is.
     static func rows(_ queues: AdminQueueSnapshot?, card: AdminHomeFigures.Card?, pages: [AdminPage]? = nil) -> [AdminAttentionItem] {
@@ -83,7 +83,7 @@ enum AdminHomeFigures {
         var spoken: String { spokenLabel ?? label }
     }
 
-    /// The hero's inset card: something real waiting, opened on its own screen (never approved from here).
+    /// The card under the hero: something real waiting, opened on its own screen (never approved from here).
     struct Card: Equatable {
         let id: String
         let lead: String
@@ -103,9 +103,9 @@ enum AdminHomeFigures {
     /// The window the hero opens on (Studio's default).
     static let defaultRange: StudioSalesRange = .month
 
-    // MARK: Tiles
+    // MARK: Quick actions
 
-    /// The quick tiles, in order, for the pages the role has.
+    /// The quick actions, in order, for the pages the role has.
     static let tileOrder: [AdminPage] = [.onboard, .payouts, .review, .support, .users]
 
     /// At most four, pages that are not tabs first (the bar already holds the rest), each group in
@@ -117,7 +117,7 @@ enum AdminHomeFigures {
         return Array((notTabs + inTabs).prefix(4))
     }
 
-    /// The tile row shows with two to four tiles; a single tile is hidden.
+    /// The quick actions show with two to four pages; a single one is hidden.
     static func tileRow(_ pages: [AdminPage], tabs: [AdminTab]) -> [AdminPage] {
         let t = tiles(pages, tabs: tabs)
         return t.count >= 2 ? t : []
@@ -440,6 +440,7 @@ struct AdminHomeView: View {
     @State private var model = AdminHomeModel()
     @State private var webPage: YouWebPage?
     @State private var range: StudioSalesRange = AdminHomeFigures.defaultRange
+    @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
 
     var body: some View {
         GeometryReader { geo in
@@ -456,6 +457,8 @@ struct AdminHomeView: View {
                     queues: admin.queues,
                     dismissedCards: admin.dismissedCards,
                     range: $range,
+                    amountsHidden: $amountsHidden,
+                    hour: studioHomeCurrentHour(),
                     onAction: perform,
                     onRetry: { await model.load(admin: admin) }
                 )
@@ -488,7 +491,7 @@ struct AdminHomeView: View {
 }
 
 /// Admin Home's look, with no store (the snapshot tests render it from fixtures): Studio Home's
-/// violet hero (greeting with the role chip, the platform figure, one card), the quick tiles, the
+/// violet hero (greeting with the role, the platform figure, the quick actions), one card, the
 /// Orders and Weekly activity tiles, then the rows that need attention. Tools and Sign out are on Me.
 struct AdminHomeContent: View {
     let name: String
@@ -502,6 +505,10 @@ struct AdminHomeContent: View {
     let queues: AdminQueueSnapshot?
     let dismissedCards: Set<String>
     @Binding var range: StudioSalesRange
+    /// "Hide amounts" (the device preference): sums of money blur, counts stay.
+    @Binding var amountsHidden: Bool
+    /// The hour of the day (0 to 23), for the greeting.
+    let hour: Int
     var onAction: (AdminHomeAction) -> Void
     var onRetry: () async -> Void
     /// Snapshot tests pass false: no entrance animation, bars at full height.
@@ -515,7 +522,7 @@ struct AdminHomeContent: View {
     init(
         name: String, role: String?, pages: [AdminPage], tabs: [AdminTab], readsOverview: Bool,
         loaded: Bool, error: String?, overview: AdminOverview?, queues: AdminQueueSnapshot?, dismissedCards: Set<String>,
-        range: Binding<StudioSalesRange>,
+        range: Binding<StudioSalesRange>, amountsHidden: Binding<Bool> = .constant(false), hour: Int = 9,
         onAction: @escaping (AdminHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true
     ) {
         self.name = name
@@ -529,6 +536,8 @@ struct AdminHomeContent: View {
         self.queues = queues
         self.dismissedCards = dismissedCards
         self._range = range
+        self._amountsHidden = amountsHidden
+        self.hour = hour
         self.onAction = onAction
         self.onRetry = onRetry
         self.animated = animated
@@ -542,7 +551,11 @@ struct AdminHomeContent: View {
         VStack(spacing: 0) {
             hero
             VStack(spacing: Spacing.s) {
-                quickTiles
+                websiteLine
+                if let card {
+                    promptCard(card)
+                        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .move(edge: .top)))
+                }
                 if !loaded {
                     StudioHomeSkeleton(animated: animated)
                 } else if let error {
@@ -576,26 +589,26 @@ struct AdminHomeContent: View {
         StudioHomeHero(contentMaxWidth: Self.maxContentWidth) {
             StudioHomeGreeting(
                 initials: AdminHomeFigures.initials(name),
+                line: [studioHomeGreeting(hour: hour), role ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
                 name: name,
-                detail: role,
-                detailStyle: .chip,
                 avatarLabel: "\(name), open Me",
                 onAvatar: { onAction(.me) }
             ) {
-                StudioHomeHeroButton(systemImage: "xmark", label: "Close Admin") { onAction(.close) }
+                StudioHomeHeroButton(icon: .xBold, label: "Close Admin", iconSize: 18) { onAction(.close) }
             }
             figure
-            if let card {
-                StudioHomeHeroCard(lead: card.lead, text: card.text, onClose: { onAction(.dismissCard(card.id)) }) {
-                    // Only opens the queue: approving happens on its own screen, never here.
-                    Button {
-                        Haptics.impact(.light)
-                        onAction(.page(card.page))
-                    } label: { StudioHomeCTALabel(title: card.cta) }
-                    .buttonStyle(PressableButtonStyle(scale: Motion.cardPressScale))
-                }
-                .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .move(edge: .top)))
-            }
+            quickActions
+        }
+    }
+
+    private func promptCard(_ c: AdminHomeFigures.Card) -> some View {
+        StudioHomePromptCard(icon: c.page.icon, lead: c.lead, text: c.text, onClose: { onAction(.dismissCard(c.id)) }) {
+            // Only opens the queue: approving happens on its own screen, never here.
+            Button {
+                Haptics.impact(.light)
+                onAction(.page(c.page))
+            } label: { StudioHomeCTALabel(title: c.cta) }
+            .buttonStyle(PressableButtonStyle(scale: Motion.cardPressScale))
         }
     }
 
@@ -611,38 +624,46 @@ struct AdminHomeContent: View {
                 StudioHomeHeroFigure(
                     label: hero?.label ?? "Platform sales",
                     amount: amount,
-                    amountLabel: hero.map { "\($0.spoken): \(AdminHomeFigures.amount($0))" } ?? "",
+                    spokenLabel: hero?.spoken ?? "Platform sales",
                     delta: hero?.delta,
                     note: hero.flatMap { AdminHomeFigures.note($0) },
-                    loadingLabel: "Loading figures"
+                    loadingLabel: "Loading figures",
+                    // A count of orders isn't money: nothing to hide, no eye.
+                    amountsHidden: hero?.currency == nil ? nil : $amountsHidden
                 ) {
                     if ranges.count > 1 {
                         StudioHomeRangePicker(selection: $range, options: ranges) { $0.title }
                     }
                 }
-                .padding(.top, Spacing.xl)
+                .padding(.top, 28)
             }
+        }
+    }
+
+    /// Round buttons in equal columns, inside the violet; the hero simply ends sooner for a role
+    /// with fewer than two.
+    @ViewBuilder
+    private var quickActions: some View {
+        let tiles = AdminHomeFigures.tileRow(pages, tabs: tabs)
+        if !tiles.isEmpty {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(tiles.enumerated()), id: \.element) { i, page in
+                    Button { Haptics.impact(.light); onAction(.page(page)) } label: {
+                        StudioHomeQuickAction(title: AdminHomeFigures.tileTitle(page), icon: page.icon, primary: i == 0)
+                    }
+                    .buttonStyle(PressableButtonStyle(scale: 0.95))
+                }
+            }
+            .padding(.top, Spacing.xl)
         }
     }
 
     // MARK: Tiles and rows
 
-    /// The quick tiles; for a role with no pages in the app, the website line in their place (as on
-    /// Android).
+    /// For a role with no pages in the app: where its work is (as on Android).
     @ViewBuilder
-    private var quickTiles: some View {
-        let tiles = AdminHomeFigures.tileRow(pages, tabs: tabs)
-        if !tiles.isEmpty {
-            HStack(spacing: Spacing.s) {
-                ForEach(Array(tiles.enumerated()), id: \.element) { i, page in
-                    Button { Haptics.impact(.light); onAction(.page(page)) } label: {
-                        StudioHomeQuickTile(title: AdminHomeFigures.tileTitle(page), systemImage: page.systemImage, accent: i == 0)
-                    }
-                    .buttonStyle(PressableButtonStyle(scale: 0.95))
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        } else if !pages.contains(where: { $0 != .home }) {
+    private var websiteLine: some View {
+        if !pages.contains(where: { $0 != .home }) {
             Text("Your role has no admin pages in the app yet. Use the Yard website.")
                 .font(.callout)
                 .foregroundStyle(Color.yard.ink3)
@@ -658,7 +679,7 @@ struct AdminHomeContent: View {
         return HStack(alignment: .top, spacing: Spacing.s) {
             StudioHomeContrastTile(
                 title: "Orders",
-                systemImage: "shippingbox.fill",
+                icon: .packageFill,
                 value: Formatters.count(tile.value),
                 caption: tile.caption,
                 extra: tile.paid.map { "\(Formatters.count($0)) paid" }
@@ -680,7 +701,7 @@ struct AdminHomeContent: View {
         let items = AdminAttention.rows(queues, card: card, pages: pages)
         if items.isEmpty {
             if AdminAttention.allCaughtUp(queues) {
-                StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon("checkmark.circle"))
+                StudioHomeRow(title: "All caught up", detail: "Nothing is waiting on you right now", leading: .icon(.checkCircle))
             }
         } else {
             ForEach(items) { item in

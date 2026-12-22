@@ -25,7 +25,7 @@ final class AdminStore {
     private(set) var paths: [AdminTab: [AdminRoute]] = [:]
     /// Home's queue counts (the card, the rows and the bar's badges). Memory only.
     private(set) var queues: AdminQueueSnapshot?
-    /// Hero cards closed on Home (by id). Memory only.
+    /// Cards closed on Home (by id). Memory only.
     private(set) var dismissedCards: Set<String> = []
     /// Where the website sign-in stands (the sign-in screen shows it).
     enum WebSignIn: Equatable {
@@ -34,6 +34,10 @@ final class AdminStore {
         case waiting
         /// Exchanging the code for the admin session.
         case exchanging
+        /// The person closed the page before signing in: not an error.
+        case closed
+        /// iOS wouldn't open it: the phone hasn't linked this app to the site.
+        case notLinked
         case failed(String)
     }
 
@@ -164,7 +168,9 @@ final class AdminStore {
             pendingVerifier = nil
             let failure = error as? AdminWebAuthSession.Failure
             if failure == .cancelled {
-                webSignIn = .failed("Sign-in was cancelled.")
+                webSignIn = .closed
+            } else if failure == .notLinked {
+                webSignIn = .notLinked
             } else if failure == .unsupported {
                 webSignIn = .failed(AdminHandoff.updateMessage)
             } else if failure == .couldNotStart {
@@ -271,7 +277,7 @@ final class AdminStore {
         if queues != snapshot { queues = snapshot }
     }
 
-    /// Closes a Home hero card until Admin opens again.
+    /// Closes Home's card until Admin opens again.
     func dismissCard(_ id: String) {
         dismissedCards.insert(id)
     }
@@ -360,6 +366,7 @@ private struct AdminPresenter: ViewModifier {
                 AdminRootView()
                     .environment(admin)
                     .yardToastHost(toast)
+                    .environment(\.yardIconSet, .yard)
                     .adminPrivacyCover()
             }
     }
@@ -383,8 +390,7 @@ private struct AdminPrivacyCover: ViewModifier {
             if scenePhase != .active {
                 ZStack {
                     Color.yard.bg
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 28, weight: .semibold))
+                    YardIconView(.lockSimple, size: 32)
                         .foregroundStyle(Color.yard.ink2)
                 }
                 .ignoresSafeArea()

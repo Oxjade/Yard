@@ -69,6 +69,7 @@ final class AdminHomeSnapshotTests: XCTestCase {
         var queues: AdminQueueSnapshot? = nil
         var dismissed: Set<String> = []
         var range: StudioSalesRange = AdminHomeFigures.defaultRange
+        var amountsHidden: Bool = false
 
         var tabs: [AdminTab] { AdminTab.tabs(for: pages) }
     }
@@ -81,12 +82,14 @@ final class AdminHomeSnapshotTests: XCTestCase {
             // Mode A: Month (the default), the payouts card, the other queues as rows.
             Variant(name: "admin-home", role: "Owner", pages: Self.ownerPages, overview: withDays, queues: busy),
             Variant(name: "admin-home-week", role: "Owner", pages: Self.ownerPages, overview: withDays, queues: busy, range: .week),
+            // Amounts hidden: the sales, the money in the pill and "Also £…" blur; counts stay.
+            Variant(name: "admin-home-hidden", role: "Owner", pages: Self.ownerPages, overview: withDays, queues: busy, amountsHidden: true),
             // Mode B (older server): the 30-day total, no picker; the card closed, so payouts is a row.
             Variant(name: "admin-home-older-server", role: "Owner", pages: Self.ownerPages, overview: old, queues: busy, dismissed: ["payouts"]),
-            // Finance: no figure (no abuse.view), one page so no tile row, the payouts card.
+            // Finance: no figure (no abuse.view), one page so no quick actions (a shorter hero), the payouts card.
             Variant(name: "admin-home-finance", person: "Ife Adeyemi", role: "Finance", pages: [.home, .payouts], readsOverview: false,
                     queues: AdminQueueSnapshot(payoutsWaiting: 2)),
-            // Support: Support and Users tiles, the support card, problem deliveries as a row (no brands
+            // Support: Support and Users as quick actions, the support card, problem deliveries as a row (no brands
             // count: the role has no Brand review page).
             Variant(name: "admin-home-support", person: "Tobi Bello", role: "Support", pages: [.home, .support, .users], overview: withDays,
                     queues: AdminQueueSnapshot(supportUnread: 5, deliveryProblems: 2, claimedNotLive: 0)),
@@ -102,7 +105,7 @@ final class AdminHomeSnapshotTests: XCTestCase {
         AdminHomeContent(
             name: v.person, role: v.role, pages: v.pages, tabs: v.tabs, readsOverview: v.readsOverview,
             loaded: v.loaded, error: v.error, overview: v.overview, queues: v.loaded ? v.queues : nil, dismissedCards: v.dismissed,
-            range: .constant(v.range),
+            range: .constant(v.range), amountsHidden: .constant(v.amountsHidden), hour: 19,
             onAction: { _ in }, onRetry: {}, animated: false
         )
     }
@@ -121,7 +124,7 @@ final class AdminHomeSnapshotTests: XCTestCase {
     private func bar(_ tabs: [AdminTab], selected: AdminTab, queues: AdminQueueSnapshot?) -> some View {
         YardFloatingTabBar(
             tabs: tabs, selected: selected,
-            title: { $0.title }, image: { $0.systemImage }, selectedImage: { $0.selectedSystemImage },
+            title: { $0.title }, icon: { $0.icon }, selectedIcon: { $0.selectedIcon },
             badge: { queues?.badge(for: $0) ?? 0 }
         )
     }
@@ -234,41 +237,11 @@ final class AdminHomeSnapshotTests: XCTestCase {
         return best
     }
 
-    /// An image's pixels as RGBA8 in sRGB, top row first.
-    private struct Pixels {
-        let width: Int
-        let height: Int
-        private let bytes: [UInt8]
-
-        init?(_ image: UIImage) {
-            guard let cg = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-            let w = cg.width
-            let h = cg.height
-            var buffer = [UInt8](repeating: 0, count: w * h * 4)
-            let drawn = buffer.withUnsafeMutableBytes { raw -> Bool in
-                guard let context = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                              space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-                context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-                return true
-            }
-            guard drawn else { return nil }
-            width = w
-            height = h
-            bytes = buffer
-        }
-
-        /// Red, green and blue (0-255) of the pixel at `x`, `y` (y from the top), clamped to the image.
-        func rgb(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
-            let i = (min(max(y, 0), height - 1) * width + min(max(x, 0), width - 1)) * 4
-            return (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
-        }
-    }
-
     /// No band under the status bar: every row from the physical top edge down through the top safe
     /// area (at least 20 pt), at the left edge, the middle and the right edge, is the violet the hero
     /// shows just under the safe area (not black, not the canvas).
     private func assertVioletToTheTopEdge(_ image: UIImage, window: UIWindow, label: String) throws {
-        let pixels = try XCTUnwrap(Pixels(image))
+        let pixels = try XCTUnwrap(SnapshotPixels(image))
         let scale = CGFloat(pixels.width) / window.bounds.width
         func px(_ pt: CGFloat) -> Int { Int((pt * scale).rounded(.down)) }
         let safeTop = max(window.safeAreaInsets.top, 20)
@@ -347,6 +320,21 @@ final class AdminHomeSnapshotTests: XCTestCase {
             }
             window.isHidden = true
             window.rootViewController = nil
+        }
+    }
+
+    /// Admin Home's violet ends at Studio Home's level for an owner: loading, loaded and hidden.
+    func testHeroEndsAtHomesLevel() throws {
+        let withDays = try overview(salesDaily: true)
+        let states: [Variant] = [
+            Variant(name: "loaded", role: "Owner", pages: Self.ownerPages, overview: withDays, queues: AdminQueueSnapshot(payoutsWaiting: 4)),
+            Variant(name: "loading", role: "Owner", pages: Self.ownerPages, loaded: false),
+            Variant(name: "hidden", role: "Owner", pages: Self.ownerPages, overview: withDays, amountsHidden: true),
+        ]
+        for state in states {
+            let frame = try WindowSnapshot.frame(WindowSnapshot.homeScreen(content(state)), scheme: .dark)
+            let level = try frame.violetLevel()
+            XCTAssertTrue(WindowSnapshot.homeLevel.contains(level), "admin \(state.name): the violet ends at \(level) pt")
         }
     }
 }

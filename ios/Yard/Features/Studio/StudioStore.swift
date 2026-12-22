@@ -95,23 +95,24 @@ enum StudioTab: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
-    var systemImage: String {
+    var icon: YardIcon {
         switch self {
-        case .home: return "house"
-        case .orders: return "shippingbox"
-        case .add: return "plus"
-        case .products: return "square.grid.2x2"
-        case .me: return "person"
+        case .home: return .house
+        case .orders: return .package
+        case .add: return .plusBold
+        case .products: return .squaresFour
+        case .me: return .user
         }
     }
 
-    var selectedSystemImage: String {
+    /// The filled icon while the tab is selected.
+    var selectedIcon: YardIcon {
         switch self {
-        case .home: return "house.fill"
-        case .orders: return "shippingbox.fill"
-        case .add: return "plus"
-        case .products: return "square.grid.2x2.fill"
-        case .me: return "person.fill"
+        case .home: return .houseFill
+        case .orders: return .packageFill
+        case .add: return .plusBold
+        case .products: return .squaresFourFill
+        case .me: return .userFill
         }
     }
 }

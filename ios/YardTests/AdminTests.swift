@@ -289,6 +289,58 @@ final class AdminSignInTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "https://yardstore.space/api/auth/admin/app-start?client=ios&challenge=\(c)")
     }
 
+    // MARK: How the web page ended
+
+    private func webError(_ info: [String: Any]) -> NSError {
+        // ASWebAuthenticationSessionError.canceledLogin, the code iOS uses for both endings.
+        NSError(domain: "com.apple.AuthenticationServices.WebAuthenticationSession", code: 1, userInfo: info)
+    }
+
+    func testErrorsThatSayTheAppIsNotLinked() {
+        let associatedDomains = "Using HTTPS callbacks requires Associated Domains using the `webcredentials` service type for yardstore.space."
+        let notAssociated = "Application with identifier space.yardstore.app is not associated with domain yardstore.space. Using HTTPS callbacks requires Associated Domains."
+        XCTAssertTrue(AdminHandoff.isNotLinked(webError([NSLocalizedFailureReasonErrorKey: notAssociated])))
+        XCTAssertTrue(AdminHandoff.isNotLinked(webError([NSDebugDescriptionErrorKey: associatedDomains])))
+        XCTAssertTrue(AdminHandoff.isNotLinked(webError([NSLocalizedDescriptionKey: "The app isn't ASSOCIATED with this domain."])))
+        XCTAssertTrue(AdminHandoff.isNotLinked(webError([NSDebugDescriptionErrorKey: "Missing webcredentials entry"])))
+        // One level down, as an underlying error.
+        XCTAssertTrue(AdminHandoff.isNotLinked(webError([NSUnderlyingErrorKey: webError([NSLocalizedFailureReasonErrorKey: notAssociated])])))
+    }
+
+    func testAPersonClosingThePageIsNotALinkProblem() {
+        XCTAssertFalse(AdminHandoff.isNotLinked(webError([:])))
+        XCTAssertFalse(AdminHandoff.isNotLinked(webError([NSLocalizedDescriptionKey: "The operation couldn't be completed."])))
+        XCTAssertFalse(AdminHandoff.isNotLinked(webError([NSUnderlyingErrorKey: webError([:])])))
+        XCTAssertFalse(AdminHandoff.isNotLinked(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)))
+    }
+
+    func testSignInScreenWords() throws {
+        let host = "yardstore.space"
+        let closed = AdminSignInStatus(.closed)
+        XCTAssertFalse(closed.isError)
+        XCTAssertEqual(closed.notice(host: host), AdminSignInStatus.Notice(title: "Sign-in wasn't finished", text: "The page closed before you signed in."))
+        let notLinked = AdminSignInStatus(.notLinked)
+        XCTAssertTrue(notLinked.isError)
+        XCTAssertEqual(notLinked.notice(host: host), AdminSignInStatus.Notice(title: "Sign-in couldn't open", text: "Your phone hasn't linked Yard to yardstore.space yet. Update or reinstall the app, then try again."))
+        // The server's refusals keep the app's own words.
+        let expired = AdminHandoff.failureMessage(result: "expired")
+        XCTAssertEqual(AdminSignInStatus(.failed(expired)).notice(host: host)?.text, expired)
+        XCTAssertNil(AdminSignInStatus(.idle).notice(host: host))
+        XCTAssertNil(AdminSignInStatus(.waiting).notice(host: host))
+        XCTAssertEqual(AdminSignInStatus(.idle).buttonTitle, "Continue on the website")
+        XCTAssertEqual(AdminSignInStatus(.waiting).buttonTitle, "Signing in…")
+        XCTAssertEqual(AdminSignInStatus(.exchanging).buttonTitle, "Signing in…")
+        for state in [AdminSignInStatus.closed, .notLinked, .failed("x")] {
+            XCTAssertEqual(state.buttonTitle, "Try again")
+        }
+        XCTAssertNil(AdminSignInStatus.unsupported.buttonTitle)
+        // Anyone can open the link: until something was refused, the screen never says "Admin".
+        for state in [AdminSignInStatus.closed, .notLinked] {
+            let notice = try XCTUnwrap(state.notice(host: host))
+            XCTAssertFalse((notice.title + notice.text).contains("Admin"))
+        }
+    }
+
     // MARK: Store
 
     @MainActor

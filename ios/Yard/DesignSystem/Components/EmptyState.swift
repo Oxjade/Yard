@@ -13,6 +13,11 @@ struct EmptyState: View {
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
 
+    @Environment(\.yardIconSet) private var iconSet
+
+    /// The icon of `EmptyState.error(…)`.
+    private static let errorGlyph: YardGlyph = .symbol("wifi.exclamationmark")
+
     init(title: String, message: String? = nil, systemImage: String = "sparkles", actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
         self.message = message
@@ -33,7 +38,7 @@ struct EmptyState: View {
                     .font(.yardTitle)
                     .foregroundStyle(Color.yard.ink)
             } icon: {
-                YardGlyphView(glyph: glyph, size: 48)
+                YardGlyphView(glyph: shownGlyph, size: 48)
                     .foregroundStyle(Color.yard.ink3)
             }
         } description: {
@@ -47,6 +52,11 @@ struct EmptyState: View {
                 YardButton(actionTitle, style: .secondary, size: .medium, fullWidth: false, action: action)
             }
         }
+    }
+
+    /// The error icon follows the side of the app it shows on.
+    private var shownGlyph: YardGlyph {
+        iconSet == .yard && glyph == EmptyState.errorGlyph ? .icon(.wifiSlashBold) : glyph
     }
 
     /// An error with a retry button. `retry` runs in a Task.
