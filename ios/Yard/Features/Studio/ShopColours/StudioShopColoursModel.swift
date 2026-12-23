@@ -38,6 +38,9 @@ struct StudioShopLook: Decodable, Hashable, Sendable, Identifiable {
     /// Nil: the classic black page in `accent`.
     let colours: ShopColours?
     let palette: ShopPalette
+
+    /// The two colours it is made of: a classic one is the black page with its accent.
+    var pair: ShopColours { colours ?? ShopColours(page: palette.page, main: palette.main) }
 }
 
 /// GET /api/studio/storefront/colours.
@@ -280,7 +283,7 @@ final class StudioShopColoursModel {
     }
 
     private func known(_ colours: ShopColours) -> ShopPalette? {
-        if let look = looks.first(where: { $0.colours == colours }) { return look.palette }
+        if let look = looks.first(where: { $0.pair == colours }) { return look.palette }
         if let saved, saved.colours == colours, let palette = saved.palette { return palette }
         return workedOut[colours]
     }
@@ -336,11 +339,13 @@ final class StudioShopColoursModel {
 
     // MARK: Picking
 
-    func pick(_ dot: Dot) {
+    func pick(_ dot: Dot, studio: StudioStore) {
         guard !saving, dot.id != pickedDot else { return }
         if dot.id == StudioShopColoursRules.ownDot {
             guard let own else { return }
             choice = ShopColoursChoice(accent: choice?.accent ?? "violet", colours: own)
+            // Asked again if it couldn't be worked out when it was mixed.
+            workOut(own, studio: studio)
         } else if let look = looks.first(where: { $0.id == dot.id }) {
             choice = ShopColoursChoice(accent: look.accent, colours: look.colours)
         }
@@ -352,8 +357,15 @@ final class StudioShopColoursModel {
         let next = ShopColours(page: page ?? now.page, main: main ?? now.main)
         // The wells report the colour they were given when they open: that is no change.
         guard next != now else { return }
-        choice = ShopColoursChoice(accent: choice?.accent ?? "violet", colours: next)
-        if look == nil { own = next }
+        let accent = choice?.accent ?? "violet"
+        // A mix that is one of the looks, the classic ones included, is that look (as on the website).
+        let same = looks.filter { $0.pair == next }
+        if let look = same.first(where: { $0.accent == accent }) ?? same.first {
+            choice = ShopColoursChoice(accent: look.accent, colours: look.colours)
+        } else {
+            choice = ShopColoursChoice(accent: accent, colours: next)
+            own = next
+        }
         workOut(next, studio: studio)
     }
 
@@ -386,13 +398,15 @@ final class StudioShopColoursModel {
         saving = true
         defer { saving = false }
         let service = self.service
+        // The shop being saved, even if the seller has moved to another brand when the answer comes.
+        let handle = studio.activeBrand?.handle
         do {
             let answer = try await studio.call { try await service.save(sent) }
             wear(answer.current ?? StudioShopColoursNow(accent: sent.accent, colours: sent.colours, palette: palette))
             guard answer.live else { return .success("Saved. They show when you publish your shop.") }
-            if let handle = studio.activeBrand?.handle {
+            if let handle {
                 // The brand page opens in them straight away.
-                ShopPaletteMemory.remember(saved?.colours == nil ? nil : saved?.palette, for: handle)
+                ShopPaletteMemory.saved(saved?.colours == nil ? nil : saved?.palette, for: handle)
             }
             return .success("Your shop has its new colours.")
         } catch {

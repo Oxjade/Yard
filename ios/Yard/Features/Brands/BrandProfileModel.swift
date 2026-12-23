@@ -92,6 +92,11 @@ final class BrandProfileModel {
         return nil
     }
 
+    /// No photo yet, but the products (which may bring one) haven't answered.
+    var heroPending: Bool {
+        heroURL == nil && productsTotal == nil && productsError == nil
+    }
+
     /// Drops worth showing (drafts and cancelled ones are left out).
     var visibleDrops: [Drop] {
         drops.filter { $0.phase != "draft" && $0.phase != "cancelled" }
@@ -128,7 +133,9 @@ final class BrandProfileModel {
             if let apiError = error as? APIError {
                 if apiError.isCancelled { return }
                 if apiError.isNotFound {
-                    setPalette(nil)
+                    // No shop to dress: Yard's own look, even just after a save.
+                    _ = ShopPaletteMemory.answered(nil, for: handle)
+                    theme = ShopTheme()
                     phase = .notFound(apiError.message)
                     return
                 }
@@ -215,9 +222,10 @@ final class BrandProfileModel {
         }
     }
 
-    /// The colours the storefront came with (nil: the classic look), remembered for the next visit.
-    private func setPalette(_ palette: ShopPalette?) {
-        ShopPaletteMemory.remember(palette, for: handle)
+    /// The colours the storefront came with (nil: the classic look), remembered for the next visit. Just
+    /// after the seller saved new ones on this phone, those: the answer can be a little old.
+    private func setPalette(_ answer: ShopPalette?) {
+        let palette = ShopPaletteMemory.answered(answer, for: handle)
         if palette != theme.palette { theme = ShopTheme(palette) }
     }
 

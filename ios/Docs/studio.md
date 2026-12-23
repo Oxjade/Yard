@@ -89,8 +89,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   - `GET /api/studio/storefront/colours` gives the current colours and the looks, each with its palette
     (one that can't be drawn is dropped). `GET …/colours/preview?page=&main=` works out a mixed pair,
     300 ms after the last change; until it answers the page and buttons are as picked with black or white
-    text (`ShopPalette.guess`). A mix that is nobody's look is kept as a first dot, "Yours", while the
-    seller tries others; one that is a look becomes that look.
+    text (`ShopPalette.guess`), and is asked again when the mix is picked again. A mix that is nobody's
+    look is kept as a first dot, "Yours", while the seller tries others; one that is a look, the classic
+    ones included (their page and button colour), becomes that look.
   - `PUT /api/studio/storefront/colours` `{ accent, colours | null }` changes only the colours: live at
     once ("Your shop has its new colours.", and the brand page opens in them) or, for a shop not published
     yet, "Saved. They show when you publish your shop.". A refusal shows the server's words and keeps the

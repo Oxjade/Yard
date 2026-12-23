@@ -221,10 +221,46 @@ final class ShopThemeTests: XCTestCase {
         let handle = "Colour-Test-\(UUID().uuidString)"
         let palette = try ShopColoursFixtures.palette(ShopColoursFixtures.forest)
         XCTAssertNil(BrandProfileModel(handle: handle).theme.palette)
-        ShopPaletteMemory.remember(palette, for: handle)
+        XCTAssertEqual(ShopPaletteMemory.answered(palette, for: handle), palette)
         XCTAssertEqual(BrandProfileModel(handle: handle.lowercased()).theme.palette, palette, "a shop seen before opens in its colours")
-        ShopPaletteMemory.remember(nil, for: handle)
+        XCTAssertNil(ShopPaletteMemory.answered(nil, for: handle))
         XCTAssertNil(BrandProfileModel(handle: handle).theme.palette)
+    }
+
+    /// The public shop is cached for a while: right after a save its answer can still be the old one.
+    @MainActor
+    func testJustAfterASaveAnOlderAnswerDoesNotTakeTheColoursBack() throws {
+        let handle = "colour-test-\(UUID().uuidString)"
+        let old = try ShopColoursFixtures.palette(ShopColoursFixtures.forest)
+        let new = try ShopColoursFixtures.palette(ShopColoursFixtures.acid)
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func after(_ seconds: TimeInterval) -> Date { start.addingTimeInterval(seconds) }
+
+        XCTAssertEqual(ShopPaletteMemory.answered(old, for: handle, now: start), old)
+        ShopPaletteMemory.saved(new, for: handle, at: start)
+        XCTAssertEqual(ShopPaletteMemory.answered(old, for: handle.uppercased(), now: after(1)), new)
+        XCTAssertEqual(ShopPaletteMemory.answered(nil, for: handle, now: after(59)), new)
+        XCTAssertEqual(ShopPaletteMemory.palette(for: handle), new, "the next page opens in them too")
+        // Later the shop's own answer counts again: it may have been changed somewhere else.
+        XCTAssertEqual(ShopPaletteMemory.answered(old, for: handle, now: after(60)), old)
+        XCTAssertEqual(ShopPaletteMemory.palette(for: handle), old)
+        XCTAssertNil(ShopPaletteMemory.answered(nil, for: handle, now: after(61)))
+
+        // Back to a classic look: nothing to draw, whatever the older answer says.
+        ShopPaletteMemory.saved(nil, for: handle, at: after(100))
+        XCTAssertNil(ShopPaletteMemory.answered(old, for: handle, now: after(110)))
+        XCTAssertNil(ShopPaletteMemory.palette(for: handle))
+        XCTAssertEqual(ShopPaletteMemory.answered(old, for: handle, now: after(200)), old)
+    }
+
+    /// The block a coloured shop with no photo starts with waits until the pieces have answered.
+    @MainActor
+    func testAShopWithNoPhotoAtAllStopsWaiting() {
+        XCTAssertTrue(BrandProfileModel(handle: "colour-test-\(UUID().uuidString)").heroPending)
+        let brand = StorefrontBrand(id: "brd_colour", handle: "kachi", name: "Kachi Studio", city: "Lagos", country: "NG", currency: "NGN", categories: [], verified: true, forSale: true)
+        let empty = BrandProfileModel(previewStorefront: PublicStorefront(brand: brand, storefront: nil, collections: []), story: nil, products: [], followers: nil)
+        XCTAssertNil(empty.heroURL)
+        XCTAssertFalse(empty.heroPending)
     }
 
     @MainActor
@@ -322,14 +358,14 @@ final class StudioShopColoursModelTests: XCTestCase {
         let studio = makeStudio()
         let model = StudioShopColoursModel(service: try service(calls), debounceNanos: 0)
         await model.load(studio: studio)
-        model.pick(try dot("acid", in: model))
+        model.pick(try dot("acid", in: model), studio: studio)
         XCTAssertEqual(model.choice, ShopColoursChoice(accent: "acid", colours: nil))
         XCTAssertTrue(model.isDirty, "another of the six is a change too")
-        model.pick(try dot("forest", in: model))
+        model.pick(try dot("forest", in: model), studio: studio)
         XCTAssertEqual(model.pickedDot, "forest")
         XCTAssertEqual(model.palette?.tone, .dark)
         XCTAssertEqual(model.pair, ShopColoursFixtures.pair(0x10291F, 0xC8FF3D))
-        model.pick(try dot("violet", in: model))
+        model.pick(try dot("violet", in: model), studio: studio)
         XCTAssertFalse(model.isDirty, "back to what is saved")
         XCTAssertEqual(calls.previews, [], "Yard's looks come with their colours")
     }
@@ -354,9 +390,9 @@ final class StudioShopColoursModelTests: XCTestCase {
         XCTAssertEqual(model.palette, try ShopColoursFixtures.palette(ShopColoursFixtures.whiteViolet))
 
         // Trying a look keeps the mix as a dot of its own.
-        model.pick(try dot("grape", in: model))
+        model.pick(try dot("grape", in: model), studio: studio)
         XCTAssertEqual(model.pickedDot, "grape")
-        model.pick(try dot(StudioShopColoursRules.ownDot, in: model))
+        model.pick(try dot(StudioShopColoursRules.ownDot, in: model), studio: studio)
         XCTAssertEqual(model.choice?.colours, ShopColoursFixtures.pair(0xFFEEDD, 0x6D19D9))
         XCTAssertEqual(calls.previews.count, 1, "already worked out")
     }
@@ -385,6 +421,48 @@ final class StudioShopColoursModelTests: XCTestCase {
         XCTAssertFalse(model.dots.contains { $0.id == StudioShopColoursRules.ownDot })
     }
 
+    /// Mixing back to black with a classic colour is the classic look again, not a pair of their own.
+    func testMixingBackToAClassicLook() async throws {
+        let calls = Calls()
+        let studio = makeStudio()
+        let model = StudioShopColoursModel(service: try service(calls), debounceNanos: 0)
+        await model.load(studio: studio)
+        model.mix(page: .white, studio: studio)
+        XCTAssertEqual(model.pickedDot, "grape")
+        model.mix(page: ShopHex(rgb: 0x080808), studio: studio)
+        await model.waitForPreview()
+        XCTAssertEqual(model.pickedDot, "violet")
+        XCTAssertEqual(model.choice, ShopColoursChoice(accent: "violet", colours: nil))
+        XCTAssertFalse(model.isDirty, "back to what is saved")
+        XCTAssertFalse(model.dots.contains { $0.id == StudioShopColoursRules.ownDot })
+        XCTAssertEqual(calls.previews, [], "a look comes with its colours")
+
+        // Another of the six, from Violet's black page: that one's button colour.
+        let acid = try XCTUnwrap(model.dots.first { $0.id == "acid" })
+        model.mix(main: acid.palette.main, studio: studio)
+        XCTAssertEqual(model.choice, ShopColoursChoice(accent: "acid", colours: nil))
+    }
+
+    /// Their mix kept its guess because the server couldn't be reached: picking it again asks again.
+    func testTheirMixIsAskedAgainWhenItCouldNotBeRead() async throws {
+        let calls = Calls()
+        calls.previewError = APIError(status: 500, code: "internal", message: "Something went wrong.")
+        let studio = makeStudio()
+        let model = StudioShopColoursModel(service: try service(calls), debounceNanos: 0)
+        await model.load(studio: studio)
+        let mix = ShopColoursFixtures.pair(0x080808, 0x00AA66)
+        model.mix(main: mix.main, studio: studio)
+        await model.waitForPreview()
+        XCTAssertEqual(model.palette, ShopPalette.guess(mix))
+
+        calls.previewError = nil
+        model.pick(try dot("grape", in: model), studio: studio)
+        model.pick(try dot(StudioShopColoursRules.ownDot, in: model), studio: studio)
+        await model.waitForPreview()
+        XCTAssertEqual(calls.previews, [mix, mix])
+        XCTAssertEqual(model.palette, try ShopColoursFixtures.palette(ShopColoursFixtures.whiteViolet))
+    }
+
     func testAPreviewThatCannotBeReadKeepsTheGuess() async throws {
         let calls = Calls()
         calls.previewError = APIError(status: 500, code: "internal", message: "Something went wrong.")
@@ -406,7 +484,7 @@ final class StudioShopColoursModelTests: XCTestCase {
         let nothing = await model.save(studio: studio)
         XCTAssertNil(nothing, "nothing changed, nothing sent")
 
-        model.pick(try dot("grape", in: model))
+        model.pick(try dot("grape", in: model), studio: studio)
         let outcome = await model.save(studio: studio)
         XCTAssertEqual(try XCTUnwrap(outcome).get(), "Your shop has its new colours.")
         XCTAssertEqual(calls.saves, [ShopColoursChoice(accent: "violet", colours: ShopColoursFixtures.pair(0xFFFFFF, 0x9452FF))])
@@ -414,7 +492,7 @@ final class StudioShopColoursModelTests: XCTestCase {
         XCTAssertFalse(model.saving)
         XCTAssertEqual(ShopPaletteMemory.palette(for: handle)?.page.rgb, 0xFFFFFF, "the brand page opens in them")
 
-        model.pick(try dot("acid", in: model))
+        model.pick(try dot("acid", in: model), studio: studio)
         _ = await model.save(studio: studio)
         XCTAssertNil(ShopPaletteMemory.palette(for: handle), "back to the classic shop")
     }
@@ -426,7 +504,7 @@ final class StudioShopColoursModelTests: XCTestCase {
         let studio = makeStudio(handle: handle)
         let model = StudioShopColoursModel(service: try service(calls), debounceNanos: 0)
         await model.load(studio: studio)
-        model.pick(try dot("forest", in: model))
+        model.pick(try dot("forest", in: model), studio: studio)
         let outcome = await model.save(studio: studio)
         XCTAssertEqual(try XCTUnwrap(outcome).get(), "Saved. They show when you publish your shop.")
         XCTAssertFalse(model.isDirty)
@@ -439,7 +517,7 @@ final class StudioShopColoursModelTests: XCTestCase {
         let studio = makeStudio()
         let model = StudioShopColoursModel(service: try service(calls), debounceNanos: 0)
         await model.load(studio: studio)
-        model.pick(try dot("forest", in: model))
+        model.pick(try dot("forest", in: model), studio: studio)
         let outcome = await model.save(studio: studio)
         guard case .failure(let error)? = outcome else { return XCTFail("the refusal is reported") }
         XCTAssertEqual(APIError.message(for: error), "Yard is reviewing your shop.")

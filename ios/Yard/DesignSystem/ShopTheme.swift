@@ -113,7 +113,7 @@ private struct ShopButtonEdge<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if isOn, let edge = shop?.mainEdge {
-                shape.strokeBorder(edge.color, lineWidth: 1.5)
+                shape.strokeBorder(edge.color, lineWidth: 1)
             }
         }
     }
@@ -133,16 +133,42 @@ extension View {
 /// Studio › Shop colours shows on the brand page at once). In memory only.
 @MainActor
 enum ShopPaletteMemory {
+    private struct Save {
+        /// Nil: saved as a classic look.
+        let palette: ShopPalette?
+        let at: Date
+    }
+
+    /// The public shop's answer is kept for 30 seconds on the phone and for 30 on the server, so for a
+    /// minute after a save it can still be the old one.
+    static let saveHold: TimeInterval = 60
+
     private static var palettes: [String: ShopPalette] = [:]
+    private static var saves: [String: Save] = [:]
 
     static func palette(for handle: String) -> ShopPalette? {
         palettes[handle.lowercased()]
     }
 
-    /// Nil forgets it (the shop is back to the classic look).
-    static func remember(_ palette: ShopPalette?, for handle: String) {
+    /// The public shop answered with `palette` (nil: the classic look). Remembers it, and gives back the
+    /// colours to draw the page in: just after a save on this phone, the saved ones.
+    static func answered(_ palette: ShopPalette?, for handle: String, now: Date = Date()) -> ShopPalette? {
+        let key = handle.lowercased()
+        guard !key.isEmpty else { return palette }
+        if let save = saves[key] {
+            let age = now.timeIntervalSince(save.at)
+            if age >= 0 && age < saveHold { return save.palette }
+            saves[key] = nil
+        }
+        palettes[key] = palette
+        return palette
+    }
+
+    /// The seller just saved these colours on the live shop (nil: a classic look).
+    static func saved(_ palette: ShopPalette?, for handle: String, at now: Date = Date()) {
         let key = handle.lowercased()
         guard !key.isEmpty else { return }
         palettes[key] = palette
+        saves[key] = Save(palette: palette, at: now)
     }
 }

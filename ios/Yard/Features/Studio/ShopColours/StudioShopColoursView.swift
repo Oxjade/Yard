@@ -272,6 +272,7 @@ struct StudioShopPreview: View {
 private struct StudioShopLooksRow: View {
     let model: StudioShopColoursModel
 
+    @Environment(StudioStore.self) private var studio
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -281,7 +282,7 @@ private struct StudioShopLooksRow: View {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(model.dots) { dot in
                         Button {
-                            withAnimation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion)) { model.pick(dot) }
+                            withAnimation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion)) { model.pick(dot, studio: studio) }
                         } label: {
                             StudioShopLookDot(name: dot.name, palette: dot.palette, isPicked: dot.id == picked)
                         }

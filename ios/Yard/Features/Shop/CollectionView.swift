@@ -92,8 +92,8 @@ final class CollectionModel {
             products = pieces
             brandLogoURL = storefront?.brand.logoURL
             others = (storefront?.collections ?? []).filter { $0.id != response.collection.id }
-            let palette = (response.storefront ?? storefront?.storefront)?.config.shopPalette
-            ShopPaletteMemory.remember(palette, for: brandHandle)
+            let answer = (response.storefront ?? storefront?.storefront)?.config.shopPalette
+            let palette = ShopPaletteMemory.answered(answer, for: brandHandle)
             if palette != theme.palette { theme = ShopTheme(palette) }
             phase = .loaded
         } catch {
