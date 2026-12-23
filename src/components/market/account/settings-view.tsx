@@ -251,7 +251,7 @@ export function SettingsView() {
         </p>
       </Section>
 
-      <Section id="set-interests" title="Interests" description="Pick the categories and looks you shop for. They shape Picked for you and the brands we suggest.">
+      <Section id="set-interests" title="Interests" description="Pick the categories and looks you shop for. The brands we suggest start with your categories.">
         <InterestEditor />
         <div className="mt-7 border-t border-line-soft pt-6">
           <PersonalPicksSetting />

@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils"
 export function StudioSupport() {
   return (
     <div className="grid gap-5">
-      <PageHeader title="Yard Support" description="Message @support, the Yard team, about selling on Yard, your storefront, orders or payouts. Your whole team sees this conversation." actions={<SendFeedbackButton as="brand" size="sm" />} />
+      <PageHeader title="Yard Support" description="Message @support, the Yard team, about selling on Yard, your storefront, orders or payouts. Your whole team sees this conversation." actions={<SendFeedbackButton as="brand" size="sm" className="h-10 md:h-8" />} />
       <SessionGate surface="studio" feature="Yard Support">
         <SupportWorkspace />
       </SessionGate>

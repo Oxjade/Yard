@@ -11,7 +11,6 @@ import { BrandsJoining } from "@/components/market/brands/brands-joining"
 import { LiveBrandCard } from "@/components/market/brands/live-brand-card"
 import { FollowButton } from "@/components/market/follow-button"
 import { usePageSampleData } from "@/components/sample/sample-data-context"
-import { fetchPublicBrands, type PublicBrandCard } from "@/lib/api/public-brands"
 import { Chip } from "@/components/market/catalog/chip"
 import { Button } from "@/components/ui/button"
 import { aestheticLabels, brands, categories, categoryBySlug, recommendBrands } from "@/lib/data"
@@ -21,6 +20,7 @@ import { useSession } from "@/lib/stores/session"
 import { cn } from "@/lib/utils"
 import type { Aesthetic, CategorySlug, ImageAsset } from "@/lib/data/types"
 import { firstName, safeNext } from "./format"
+import { useSuggestedBrands } from "./use-suggested-brands"
 
 const aestheticList = Object.keys(aestheticLabels) as Aesthetic[]
 
@@ -65,34 +65,6 @@ function toggle<T>(list: T[], v: T) {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v]
 }
 
-/** Production: up to six listed brands from the server, those in the picked categories first; null while loading. */
-function useLiveSuggestions(on: boolean, cats: CategorySlug[]) {
-  const [list, setList] = useState<PublicBrandCard[] | null>(null)
-  const key = cats.join(",")
-  useEffect(() => {
-    if (!on) return
-    let live = true
-    ;(async () => {
-      const out: PublicBrandCard[] = []
-      for (const category of key ? key.split(",").slice(0, 3) : []) {
-        const page = await fetchPublicBrands({ category, sort: "new", limit: 6 })
-        for (const b of page.brands) if (out.length < 6 && !out.some((x) => x.id === b.id)) out.push(b)
-      }
-      if (out.length < 6) {
-        const page = await fetchPublicBrands({ sort: "new", limit: 12 })
-        for (const b of page.brands) if (out.length < 6 && !out.some((x) => x.id === b.id)) out.push(b)
-      }
-      if (live) setList(out)
-    })().catch(() => {
-      if (live) setList([])
-    })
-    return () => {
-      live = false
-    }
-  }, [on, key])
-  return list
-}
-
 /** Customer onboarding: categories, looks, then brands to follow. Every step can be skipped. */
 export function WelcomeFlow() {
   const router = useRouter()
@@ -112,9 +84,9 @@ export function WelcomeFlow() {
   const [followedHere] = useState(() => useSaved.getState().following.length)
 
   // Suggestions are fixed when step 3 opens, so following a brand doesn't reshuffle the list.
-  // Demo ranks the sample brands; production suggests listed brands from the server (useLiveSuggestions).
+  // Demo ranks the sample brands; production suggests listed brands from the server (useSuggestedBrands).
   const demo = usePageSampleData()
-  const liveSuggestions = useLiveSuggestions(!demo && step === 2, cats)
+  const liveSuggestions = useSuggestedBrands(!demo && step === 2, cats)
   const suggestions = useMemo(() => {
     if (step !== 2 || !demo) return []
     const following = useSaved.getState().following
@@ -149,7 +121,7 @@ export function WelcomeFlow() {
     const newFollows = useSaved.getState().following.length - followedHere
     toast(save ? "You're set" : "Setup skipped", {
       description: save
-        ? `${cats.length + looks.length ? "Discover now leads with what you picked." : "Discover shows a bit of everything for now."}${newFollows > 0 ? ` Following ${newFollows} new ${newFollows === 1 ? "brand" : "brands"}.` : ""}`
+        ? `${cats.length ? "The brands we suggest start with the categories you picked." : "You can add interests any time in Settings."}${newFollows > 0 ? ` Following ${newFollows} new ${newFollows === 1 ? "brand" : "brands"}.` : ""}`
         : "You can add interests any time in Settings.",
     })
     router.push(next)

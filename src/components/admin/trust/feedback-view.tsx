@@ -22,6 +22,7 @@ import { FEEDBACK_FILTERS, type AdminFeedbackResult, type AdminFeedbackRow, type
 import { errorMessage } from "@/lib/api/errors"
 import { listFeedback, markFeedbackRead } from "@/lib/api/feedback"
 import { revalidatePrefix, useApi } from "@/lib/api/use-api"
+import { byNewest, refreshedFeed, withOlderPage, type HeldFeed } from "@/lib/feedback-feed"
 import { answerAboutLabels, feedbackKindLabels, orderAnswerLabels, type AnswerAbout, type FeedbackRowKind } from "@/lib/feedback"
 import { cn } from "@/lib/utils"
 import { LoadError, TrustGate } from "./shared"
@@ -74,23 +75,24 @@ function FeedbackBody() {
 
 function Feed({ kind, unread }: { kind: FeedbackFilter; unread: boolean }) {
   const q = useApi(`admin:feedback:${kind}:${unread}`, () => listFeedback({ kind, unread }), { refreshInterval: 60_000 })
-  // Pages after the first, kept here: the first one refreshes on its own.
-  const [older, setOlder] = useState<{ items: AdminFeedbackRow[]; next: string | null } | null>(null)
+  // The first page refreshes on its own; the list takes it in without losing what it already shows.
+  const [held, setHeld] = useState<(HeldFeed<AdminFeedbackRow> & { from: AdminFeedbackRow[] }) | null>(null)
+  if (q.data && held?.from !== q.data.items) setHeld({ from: q.data.items, ...refreshedFeed(held, q.data) })
   // Marked here: a row stays where it is, even under "Unread only", until the page is opened again.
   const [marked, setMarked] = useState<Record<string, boolean>>({})
   const [kept, setKept] = useState<AdminFeedbackRow[]>([])
 
   const seen = new Set<string>()
-  const rows = [...(q.data?.items ?? []), ...kept, ...(older?.items ?? [])]
+  const rows = [...(held?.items ?? []), ...kept]
     .filter((r) => !seen.has(r.id) && !!seen.add(r.id))
     .map((r) => (r.id in marked ? { ...r, read: marked[r.id] } : r))
-    .sort((a, b) => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1))
-  const next = older ? older.next : (q.data?.nextCursor ?? null)
+    .sort(byNewest)
+  const next = held?.next ?? null
   const waiting = rows.filter((r) => !r.read).map((r) => r.id)
 
   const loadMore = useAsyncAction(async () => {
     const page = await listFeedback({ kind, unread, cursor: next! })
-    setOlder((cur) => ({ items: [...(cur?.items ?? []), ...page.items], next: page.nextCursor }))
+    setHeld((cur) => cur && { ...cur, ...withOlderPage(cur, next!, page) })
   })
 
   async function mark(ids: string[], read: boolean) {

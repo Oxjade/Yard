@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api/client"
 import { toCatalogProduct, type PublicCatalogPage } from "@/lib/api/catalog-products"
 import { registerLiveProducts } from "@/lib/api/live-catalog"
-import { fetchPublicBrands, type PublicBrandCard } from "@/lib/api/public-brands"
 import type { Product } from "@/lib/data/types"
 import { monogram } from "@/lib/order-brand"
 import { useSaved } from "@/lib/stores/saved"
+import { useSession } from "@/lib/stores/session"
+import { useSuggestedBrands } from "./use-suggested-brands"
 import { YouNav } from "./you-nav"
 
 type Follow = { brandId: string; handle: string; name: string; city: string; country: string; followedAt: string; logoSrc?: string | null }
@@ -29,14 +30,16 @@ const MAX_BRANDS = 24
 /**
  * Production /following: the shopper's follows from the server (GET /api/follows) and the newest
  * pieces those brands published (GET /api/catalog/products per brand), newest first, paged with
- * "Show more". Suggestions are listed brands from the server, never the sample brands. With no
- * follows, or follows that haven't posted yet, a deliberate empty state.
+ * "Show more". Suggestions are listed brands from the server (the categories they picked first),
+ * never the sample brands. With no follows, or follows that haven't posted yet, a deliberate empty
+ * state.
  */
 export function LiveFollowingFeed() {
   const following = useSaved((s) => s.following)
   const [follows, setFollows] = useState<Follow[] | null>(null)
   const [pieces, setPieces] = useState<Product[] | null>(null)
-  const [suggested, setSuggested] = useState<PublicBrandCard[] | null>(null)
+  const [interests] = useState(() => useSession.getState().interests)
+  const suggested = useSuggestedBrands(true, interests, 8)
   const [error, setError] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const [attempt, setAttempt] = useState(0)
@@ -63,16 +66,6 @@ export function LiveFollowingFeed() {
       live = false
     }
   }, [key, attempt])
-
-  useEffect(() => {
-    const ctrl = new AbortController()
-    fetchPublicBrands({ sort: "new", limit: 8 }, { signal: ctrl.signal })
-      .then((p) => setSuggested(p.brands))
-      .catch(() => {
-        if (!ctrl.signal.aborted) setSuggested([])
-      })
-    return () => ctrl.abort()
-  }, [])
 
   const followedIds = new Set([...(follows ?? []).map((f) => f.brandId), ...following])
   const suggestions = (suggested ?? []).filter((b) => !followedIds.has(b.id)).slice(0, 4)

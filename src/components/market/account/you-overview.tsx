@@ -32,9 +32,9 @@ import { YouAccountList } from "./you-account-list"
 import { LiveBrandCard } from "@/components/market/brands/live-brand-card"
 import { FollowButton } from "@/components/market/follow-button"
 import { loadLiveProducts } from "@/lib/api/live-catalog"
-import { fetchPublicBrands, type PublicBrandCard } from "@/lib/api/public-brands"
 import { isSampleProduct } from "@/lib/data/sample-ids"
 import { merchantStatusOf, serverCheckoutGroups, useServerOrderSummaries } from "./use-server-order-summaries"
+import { useSuggestedBrands } from "./use-suggested-brands"
 import type { CurrencyCode } from "@/config/markets"
 
 const LIVE_UPCOMING_KEY = "/api/drops?phase=upcoming&limit=24"
@@ -69,12 +69,15 @@ type LiveFollow = { id: string; handle: string; name: string; city: string; logo
 
 /**
  * Production: the shopper's follows (GET /api/follows), their saved and recently viewed pieces
- * loaded from the server catalogue into the shared maps, and a few listed brands to suggest.
+ * loaded from the server catalogue into the shared maps, and a few listed brands to suggest, from
+ * the categories they picked first.
  * Nothing runs in demo (`on` false).
  */
 function useLiveYou(on: boolean, following: string[], wishlist: string[], viewed: string[]) {
   const [follows, setFollows] = useState<LiveFollow[] | null>(null)
-  const [suggested, setSuggested] = useState<PublicBrandCard[] | null>(null)
+  // As they were when the page opened, so the row doesn't change while interests are being picked below it.
+  const [interests] = useState(() => useSession.getState().interests)
+  const suggested = useSuggestedBrands(on, interests, 8)
   const [loaded, setLoaded] = useState(0)
   const followKey = following.join(",")
   const productKey = [...wishlist, ...viewed.slice(0, 8)].join(",")
@@ -104,16 +107,6 @@ function useLiveYou(on: boolean, following: string[], wishlist: string[], viewed
       live = false
     }
   }, [on, productKey])
-  useEffect(() => {
-    if (!on) return
-    const ctrl = new AbortController()
-    fetchPublicBrands({ sort: "new", limit: 8 }, { signal: ctrl.signal })
-      .then((p) => setSuggested(p.brands))
-      .catch(() => {
-        if (!ctrl.signal.aborted) setSuggested([])
-      })
-    return () => ctrl.abort()
-  }, [on])
   return { follows, suggested, loaded }
 }
 
@@ -415,7 +408,7 @@ export function YouOverview() {
 
         <section aria-labelledby="you-interests">
           <div id="you-interests">
-            <SectionHeader title="Your interests" description="These shape Picked for you on Discover and the brands we suggest." />
+            <SectionHeader title="Your interests" description="The brands we suggest start with the categories you pick." />
           </div>
           <InterestEditor />
         </section>

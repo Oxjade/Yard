@@ -11,7 +11,7 @@ function toggle<T>(list: T[], v: T) {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v]
 }
 
-/** Shopping interests as chips. Each tap saves to the session, so recommendations follow at once. */
+/** Shopping interests as chips. Each tap saves to the session (this browser); suggested brands start with the categories. */
 export function InterestEditor({ className }: { className?: string }) {
   const interests = useSession((s) => s.interests)
   const aesthetics = useSession((s) => s.aesthetics)
@@ -55,7 +55,7 @@ export function InterestEditor({ className }: { className?: string }) {
         </div>
       </fieldset>
       <p aria-live="polite" className="text-xs text-ink-3">
-        {changed ? "Saved. Recommendations and suggested brands use your new picks straight away." : "Changes save as you tap."}
+        {changed ? "Saved." : "Changes save as you tap."}
       </p>
     </div>
   )

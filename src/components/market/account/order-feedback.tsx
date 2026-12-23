@@ -1,6 +1,6 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import Image from "next/image"
 import { CheckIcon } from "@phosphor-icons/react"
 import { Chip } from "@/components/market/catalog/chip"
@@ -53,13 +53,26 @@ function Question({ orderId, item, named, onSaved }: { orderId: string; item: Or
   const [error, setError] = useState<string | null>(null)
   const answer = tapped ?? given?.answer ?? null
 
-  async function save(next: { answer: OrderAnswer; about: AnswerAbout[]; note: string }, open: boolean) {
+  // Edit, Say more and Save go away when pressed (Save waits, disabled), and focus with them: it
+  // goes on to the first chip, back to Edit, or to Save again when saving failed. Never away from
+  // anything else the person has moved to meanwhile.
+  const root = useRef<HTMLDivElement>(null)
+  const next = useRef<"chip" | "edit" | "save" | null>(null)
+  useEffect(() => {
+    if (!next.current || pending) return
+    const to = next.current
+    next.current = null
+    if (!document.activeElement || document.activeElement === document.body) root.current?.querySelector<HTMLElement>(`[data-focus="${to}"] button, button[data-focus="${to}"]`)?.focus()
+  }, [more, pending])
+
+  async function save(said: { answer: OrderAnswer; about: AnswerAbout[]; note: string }, open: boolean) {
     setPending(true)
     setError(null)
     try {
-      const { item: fresh } = await saveOrderFeedback(orderId, { lineId: item.lineId, ...next })
+      const { item: fresh } = await saveOrderFeedback(orderId, { lineId: item.lineId, ...said })
       onSaved(fresh)
       setMore(open)
+      if (!open) next.current = "edit"
     } catch (e) {
       setError(errorMessage(e, "That wasn't saved. Check your connection and try again."))
     } finally {
@@ -77,7 +90,7 @@ function Question({ orderId, item, named, onSaved }: { orderId: string; item: Or
 
   const extra = given ? [given.about.map((a) => answerAboutLabels[a]).join(", "), given.note].filter(Boolean) : []
   return (
-    <div>
+    <div ref={root}>
       {named ? (
         <div className="mb-3 flex items-center gap-3">
           <span className="relative h-14 w-11 shrink-0 overflow-hidden rounded-md bg-surface">
@@ -113,14 +126,16 @@ function Question({ orderId, item, named, onSaved }: { orderId: string; item: Or
           className="mt-5 grid gap-4"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!pending) void save({ answer: given.answer, about, note: note.trim() }, false)
+            if (pending) return
+            next.current = "save"
+            void save({ answer: given.answer, about, note: note.trim() }, false)
           }}
         >
           <fieldset>
             <legend className="text-sm text-ink">
               What stood out? <span className="text-ink-3">(optional)</span>
             </legend>
-            <div className="mt-2.5 flex flex-wrap gap-2">
+            <div data-focus="chip" className="mt-2.5 flex flex-wrap gap-2">
               {ANSWER_ABOUT.map((a) => (
                 <Chip key={a} size="sm" selected={about.includes(a)} onClick={() => setAbout((cur) => (cur.includes(a) ? cur.filter((x) => x !== a) : [...cur, a]))}>
                   {answerAboutLabels[a]}
@@ -144,7 +159,7 @@ function Question({ orderId, item, named, onSaved }: { orderId: string; item: Or
             <Textarea id={`${uid}-note`} value={note} onChange={(e) => setNote(e.target.value)} maxLength={ANSWER_NOTE_MAX} rows={2} className="min-h-16 bg-surface" />
           </div>
           <div>
-            <Button type="submit" variant="secondary" loading={pending && !tapped}>
+            <Button type="submit" data-focus="save" variant="secondary" loading={pending && !tapped}>
               Save
             </Button>
           </div>
@@ -154,7 +169,15 @@ function Question({ orderId, item, named, onSaved }: { orderId: string; item: Or
           {extra.length ? <p className="break-words whitespace-pre-line">{extra.join("\n")}</p> : null}
           {item.canAnswer ? (
             // A 40px target that keeps the line's height, as "View cart" on the product page.
-            <button type="button" onClick={() => setMore(true)} className="-my-3 inline-flex min-h-10 items-center text-violet underline-offset-4 hover:underline">
+            <button
+              type="button"
+              data-focus="edit"
+              onClick={() => {
+                next.current = "chip"
+                setMore(true)
+              }}
+              className="-my-3 inline-flex min-h-10 items-center text-violet underline-offset-4 hover:underline"
+            >
               {extra.length ? "Edit" : "Say more"}
             </button>
           ) : null}
