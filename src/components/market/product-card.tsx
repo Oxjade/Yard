@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import { useSeen } from "@/components/activity/report-activity"
 import { FadeImage } from "@/components/ui/fade-image"
 import { brandHref } from "@/lib/api/catalog-products"
 import Link from "next/link"
@@ -50,6 +51,7 @@ export function ProductCard({
    */
   addBlocked?: AddBlocked | false
 }) {
+  const seenRef = useSeen(product.id)
   const brand = brandById.get(product.brandId) ?? product.brandSummary ?? { name: "Your brand", handle: "" }
   const badge = primaryBadge(product)
   // A founding brand that isn't selling yet shows "Opening soon", never "Sold out" (its stock reads 0 until it opens).
@@ -61,7 +63,7 @@ export function ProductCard({
   const isFeature = variant === "feature"
 
   return (
-    <article data-lift="" className={cn("group/card relative flex flex-col", isFeature && "h-full", className)}>
+    <article ref={seenRef} data-lift="" className={cn("group/card relative flex flex-col", isFeature && "h-full", className)}>
       {/* media-lift (globals.css): the frame rises under a mouse and compresses under a finger. */}
       <div className={cn("media-lift relative overflow-hidden rounded-lg bg-card", ratio[variant], isFeature && "flex-1")}>
         <Link href={href} className="absolute inset-0 z-0 block focus-visible:outline-offset-[-2px]" aria-label={`${product.name} by ${brand.name}`}>

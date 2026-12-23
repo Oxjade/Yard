@@ -7,6 +7,7 @@ import { countries, type CountryCode, type CurrencyCode } from "@/config/markets
 import { api } from "@/lib/api/client"
 import type { DemoSignInResult, ShopperProfile } from "@/lib/api/contracts/session"
 import type { Aesthetic, CategorySlug } from "@/lib/data/types"
+import { flushActivity } from "@/components/activity/report-activity"
 import { afterIdentityChange } from "@/lib/session/identity"
 import { clearOnboardingAuthReturn } from "@/lib/session/auth-return"
 import { useCart } from "./cart"
@@ -166,6 +167,8 @@ export const useSession = create<SessionState>()(
         // The server first: a sign-out that didn't reach it would be restored by SessionSync, so
         // the local user only goes once the server confirms.
         set({ serverPending: true })
+        // What they did signed in goes to their account, not to whoever uses this browser next.
+        flushActivity()
         try {
           await api("/api/auth/demo", { method: "DELETE", query: { actor: "shopper" } })
         } catch {

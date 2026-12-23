@@ -21,6 +21,7 @@ import { ReadReceiptsSetting } from "@/components/inbox/read-receipts-setting"
 import { MessageSupportButton } from "@/components/inbox/entry"
 import { AccountDetails } from "./account-details"
 import { InterestEditor } from "./interest-editor"
+import { PersonalPicksSetting } from "./personal-picks-setting"
 import { YouNav } from "./you-nav"
 
 const topics: { key: keyof NotificationPrefs; label: string; body: string }[] = [
@@ -250,6 +251,9 @@ export function SettingsView() {
 
       <Section id="set-interests" title="Interests" description="Pick the categories and looks you shop for. They shape Picked for you and the brands we suggest.">
         <InterestEditor />
+        <div className="mt-7 border-t border-line-soft pt-6">
+          <PersonalPicksSetting />
+        </div>
       </Section>
 
       <Section id="set-signout" title="Sign out" description={`Sign out of ${site.name} on this device. Your cart stays here for next time.`}>

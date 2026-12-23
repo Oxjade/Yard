@@ -10,7 +10,11 @@ import { rotatePicks } from "@/lib/home-rotation"
 import type { Product } from "@/lib/data/types"
 import { itemListJsonLd } from "@/lib/seo/json-ld"
 import { publicOrigin } from "@/lib/seo/url"
+import { hiddenBy, likesOf } from "@/server/activity/feed"
+import { likedBrands, likedCategories } from "@/server/activity/likes"
+import { getShopper, NO_RENEW } from "@/server/auth/dal"
 import { listPublicProducts, publicCategories } from "@/server/catalog/public"
+import { currentAnon } from "@/server/signals"
 import { ProductCard } from "./product-card"
 import { SectionHeader } from "./section-header"
 
@@ -19,9 +23,28 @@ const COUNT = 16
 /** The newest public pieces the grid rotates through. */
 const POOL = 60
 const TITLE = "Shop new in"
+const PICKED_TITLE = "Picked for you"
 
 const chipClass =
   "press inline-flex h-10 shrink-0 items-center rounded-full border border-line px-4 text-sm whitespace-nowrap text-ink transition-colors hover:border-ink-2/50 hover:bg-elevated focus-visible:outline-2 focus-visible:outline-violet [--press-scale:0.96]"
+
+const NOBODY = { products: null, hidden: [] as string[] }
+
+/** This person's own page of picks (null when there is nothing to go by), and the pieces they said aren't for them. */
+async function pickedForYou(): Promise<{ products: Product[] | null; hidden: string[] }> {
+  const shopper = await getShopper(NO_RENEW)
+  const anon = shopper ? null : await currentAnon()
+  const id = shopper?.userId ?? anon?.actorId
+  if (!id) return NOBODY
+  const known = (await likesOf([id])).get(id)
+  if (known?.off) return NOBODY
+  const likes = known?.likes ?? null
+  if (!likedCategories(likes).length && !likedBrands(likes).length) return { products: null, hidden: await hiddenBy(id) }
+  const seed = Math.floor(Math.random() * 0x7fffffff)
+  const page = await listPublicProducts({ sort: "fresh", seed, limit: COUNT + 8, offset: 0 }, { shopperId: shopper?.userId, anon, once: true })
+  const products = page.products.filter((p) => p.images.length > 0).slice(0, COUNT).map(toCatalogProduct)
+  return { products: products.length ? products : null, hidden: [] }
+}
 
 /**
  * The home page's shoppable grid (production): a rotating mix of the newest public pieces, so a
@@ -35,17 +58,24 @@ const chipClass =
  * suspended, a founding brand only once its storefront is published, never a sample brand in
  * production). Memoised in-process for 30 s and dropped on any catalogue write, so cost follows
  * time, not traffic. The category chips come from publicCategories (memoised 5 min, shared with
- * /categories and the sitemap). Renders nothing when there is nothing public, or when the read fails.
+ * /categories and the sitemap).
+ *
+ * Someone who has looked at, saved or bought enough for their likes to point somewhere gets their
+ * For You order here instead (the apps' feed, one page of it): the same place and the same size,
+ * under "Picked for you". Everyone else, a crawler included, sees the newest as before, and so does
+ * a shopper who switched Personal picks off. Renders nothing when there is nothing public, or when the read fails.
  */
 export async function HomeShopGrid() {
   // Request time, outside the try: the prerender's bail-out must reach Next, not the catch below.
   await connection()
   let products: Product[] = []
+  let picked = false
   let chips: { slug: string; name: string }[] = []
   try {
-    const [page, cats] = await Promise.all([listPublicProducts({ sort: "new", limit: POOL, offset: 0 }), publicCategories().catch(() => ({ categories: [] }))])
+    const [page, cats, mine] = await Promise.all([listPublicProducts({ sort: "new", limit: POOL, offset: 0 }), publicCategories().catch(() => ({ categories: [] })), pickedForYou().catch(() => NOBODY)])
+    picked = mine.products !== null
     // A fresh mix on every visit from the newest POOL pieces (home-rotation.ts): no extra read.
-    products = rotatePicks(page.products.filter((p) => p.images.length > 0).map(toCatalogProduct), COUNT, (p) => p.variants.some((v) => v.stock > 0))
+    products = mine.products ?? rotatePicks(page.products.filter((p) => p.images.length > 0 && !mine.hidden.includes(p.id)).map(toCatalogProduct), COUNT, (p) => p.variants.some((v) => v.stock > 0))
     // Only categories with a public piece in them, and only ones /shop's category filter accepts.
     chips = cats.categories.filter((c) => c.productCount > 0 && categoryBySlug.has(c.slug as never)).map((c) => ({ slug: c.slug, name: c.name }))
   } catch {
@@ -55,11 +85,12 @@ export async function HomeShopGrid() {
   if (!products.length) return null
 
   const base = publicOrigin()
+  const title = picked ? PICKED_TITLE : TITLE
   return (
     <section aria-labelledby="shop-new-title" className="mx-auto max-w-page px-4 pt-16 md:px-8 md:pt-24">
-      <JsonLd nodes={[itemListJsonLd(base, products.map((p) => ({ name: p.name, path: `/products/${p.slug}`, image: p.images[0]?.src })), { name: TITLE })]} />
+      <JsonLd nodes={[itemListJsonLd(base, products.map((p) => ({ name: p.name, path: `/products/${p.slug}`, image: p.images[0]?.src })), { name: title })]} />
       <div id="shop-new-title">
-        <SectionHeader title={TITLE} description="The latest pieces from independent brands on Yard, ready to order." href="/shop" action="Shop all" />
+        <SectionHeader title={title} description={picked ? "Close to what you look at and save, with something new in between." : "The latest pieces from independent brands on Yard, ready to order."} href="/shop" action="Shop all" />
       </div>
       {chips.length > 1 ? (
         <nav aria-label="Shop by category" className="rail -mx-4 mb-8 overflow-x-auto px-4 sm:mx-0 sm:px-0">

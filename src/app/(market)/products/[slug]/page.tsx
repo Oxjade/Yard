@@ -11,6 +11,7 @@ import { brandHref, catalogBrand, toCatalogProduct } from "@/lib/api/catalog-pro
 import { brandById, categories, categoryBySlug, drops, products } from "@/lib/data"
 import type { Brand } from "@/lib/data/types"
 import { initialDropPhase } from "@/lib/drops"
+import { alsoLiked } from "@/server/activity"
 import { listPublicProducts, memberPreviewProduct, opensSoonProduct, publicProduct } from "@/server/catalog/public"
 import { viewerActsForBrand } from "@/server/catalog/opens-soon"
 import { MemberPreviewBanner } from "@/components/market/opens-soon"
@@ -64,6 +65,14 @@ async function findProduct(slug: string) {
   if (!preview) return null
   const product = toCatalogProduct(preview.product)
   return { product, brandSummary: product.brandSummary!, preview: true, raw: null }
+}
+
+/** Public pieces at least three people like together with this one, the most people first (activity alsoLiked). */
+async function likedTogether(productId: string) {
+  const ids = await alsoLiked(productId).catch(() => [] as string[])
+  if (!ids.length) return []
+  const { products } = await listPublicProducts({ ids, sort: "new", limit: ids.length, offset: 0 })
+  return products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
 }
 
 /** The facts structured data and the meta description are written from (public products only). */
@@ -120,13 +129,15 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   // Only a release that hasn't ended is worth a module; the client re-checks the phase on its own clock.
   const drop = productDrop && ["upcoming", "live"].includes(initialDropPhase(productDrop)) ? productDrop : null
   const liveDrop = drop ? null : await currentDropForProduct(product.id).catch(() => null)
-  const [brandResults, categoryResults] = await Promise.all([
+  const [brandResults, categoryResults, likedToo] = await Promise.all([
     listPublicProducts({ brand: product.brandId, sort: "new", limit: 9, offset: 0 }),
     listPublicProducts({ category: product.category, sort: "new", limit: 24, offset: 0 }),
+    likedTogether(product.id),
   ])
   const seo = preview ? null : await seoFor(result)
   const moreFromBrand = brandResults.products.filter((p) => p.id !== product.id).slice(0, 8).map(toCatalogProduct)
-  const similar = categoryResults.products.filter((p) => p.id !== product.id && p.brandId !== product.brandId).slice(0, 8).map(toCatalogProduct)
+  // Pieces the people who liked this one like too, when enough of them do; the category's newest fill the rest.
+  const similar = [...new Map([...likedToo, ...categoryResults.products].map((p) => [p.id, p])).values()].filter((p) => p.id !== product.id && p.brandId !== product.brandId).slice(0, 8).map(toCatalogProduct)
 
   return (
     <div className="mx-auto max-w-page px-4 pt-28 md:px-8 md:pt-32">
@@ -164,7 +175,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         {similar.length ? (
           <section aria-labelledby="similar-title" className="mt-24 md:mt-32">
             <div id="similar-title">
-              <SectionHeader title="You might also like" description={`Pieces from other independent brands, close to this one in ${category.name.toLowerCase()} and style.`} href={`/categories/${category.slug}`} />
+              <SectionHeader title="You might also like" description={likedToo.length ? "Pieces from other independent brands that people who like this one like too." : `Pieces from other independent brands, close to this one in ${category.name.toLowerCase()} and style.`} href={`/categories/${category.slug}`} />
             </div>
             <Rail label="You might also like">
               {similar.map((p) => (

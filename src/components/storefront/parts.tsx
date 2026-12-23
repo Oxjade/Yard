@@ -16,6 +16,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react"
 import { toast } from "sonner"
+import { reportActivity } from "@/components/activity/report-activity"
 import { inboxHrefFor, useMessageBrand } from "@/components/inbox/entry/message-brand-button"
 import { BrandMark } from "@/components/market/brand-mark"
 import { FollowButton } from "@/components/market/follow-button"
@@ -231,7 +232,10 @@ export function ShareAction({ ctx, className }: { ctx: StorefrontContext; classN
       return "copied"
     },
     {
-      onSuccess: setResult,
+      onSuccess: (r) => {
+        setResult(r)
+        if (r !== "dismissed") reportActivity({ kind: "share", brandId: brand.id })
+      },
       errorToast: false,
       onError: () => toast.error("Couldn't copy the link", { id: "sf-share", description: "Copy it from your browser's address bar instead." }),
     },

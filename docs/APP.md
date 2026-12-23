@@ -605,9 +605,11 @@ for you" · "12 new pieces since your last visit" · "Lagos Loom is #2 on Lagos 
 are built in `copy.ts` from names, counts and times; none is free text.
 
 **Weekly picks** count new pieces from a brand the shopper follows, in the category of a piece they
-saved or viewed in the last 30 days, or from a brand in their city. The city comes from their last
-order's or checkout's ship-to city, else the city on their account. `picks.ts:picksFor` is the
-seam: the For You ranking can replace its body later and nothing else changes.
+saved or viewed in the last 30 days, in a category or from a brand their likes point to (see
+**Activity and personal picks**), or from a brand in their city; never a piece they marked "Not for
+me". The city comes from their last order's or checkout's ship-to city, else the city on their
+account. With Personal picks off, only followed brands and the city count. `picks.ts:picksFor` is the
+seam: how a pick is chosen can change there and nothing else does.
 
 ### Admin campaigns
 
@@ -898,13 +900,25 @@ invalid cookie is simply signed out (never a 401).
   still come before sold-out ones, each group interleaved on its own. No picks and no follows (or
   only unknown slugs, or only `looks`): exactly the order above. The formula and its tuning are in
   `src/server/catalog/fresh-sql.ts`.
+- **Order with likes.** When Yard knows what this person likes from what they did (see **Activity and
+  personal picks**), signed in or by the app's `yard_anon` cookie, the same 3 to 1 shape holds, and
+  the picks' side goes by what they like most instead of by date alone: the categories, brands and
+  prices of pieces they bought, put in the bag, saved, shared or looked at. Pieces they bought come
+  after the rest, a brand takes at most 3 of any 12 places while another has a piece left, and a
+  piece marked "Not for me" is left out (and out of `total`). The first 1,000 pieces of a feed are
+  put in this order; past them the order above goes on. Nothing known, or Personal picks off:
+  exactly the orders above. No new parameter, and nothing new in the answer.
 - **Paging.** One seed (with the same picks) is one fixed order for the whole UTC day: page with
   `offset` / `nextOffset` as usual, with no duplicates or gaps. A different seed gives a different
-  order. As with every sort, a piece listed, sold out or removed between two pages can shift it (so
+  order. What the server knows about the person is held for each seed from its first page (for an
+  hour after its last use), so a feed doesn't move under them while they look at pieces; a refresh
+  with a new seed picks up what is new. A piece marked "Not for me" mid-feed is simply missing from
+  its page (so a page can hold fewer than `limit`; go on with `nextOffset`, never stop at a short
+  page). As with every sort, a piece listed, sold out or removed between two pages can shift it (so
   can following or unfollowing a brand mid-feed); at 00:00 UTC ages move on a day, so a feed kept
   open overnight should start again (new seed, `offset=0`) on refresh.
 - **Caching.** Every `sort=fresh` answer says `Vary: Cookie`, and one to a request with a session
-  cookie is `Cache-Control: private, max-age=30, stale-while-revalidate=60`, so no shared cache ever
+  or `yard_anon` cookie is `Cache-Control: private, max-age=30, stale-while-revalidate=60`, so no shared cache ever
   serves one shopper's feed to another. Personalised pages are never kept in the server's memo.
 - Any random seed will do (for example `Random.nextInt(Int.MAX_VALUE)`); it needn't be unique per
   shopper. Combine it with any filter (`category`, `brand`, `collection`, `inStock=1`,
@@ -913,6 +927,92 @@ invalid cookie is simply signed out (never a 401).
 - Errors: 400 `validation` with `fields.seed` for a seed that isn't a plain whole number in range
   (negative, decimal, `1e3`, over 2147483647), and `fields.sort` for an unknown sort. Never for
   `interests` or `looks`.
+
+## Activity and personal picks
+
+What people do on Yard chooses what they see first: the For You feed, the home page's product row,
+"You might also like" and weekly picks (`src/server/activity`). It stays in Yard's own database, is
+kept for 180 days, goes with the account, and can be switched off or cleared by the person. Charts
+don't use it: they count `POST /api/signals` as before, so keep sending that too.
+
+### `POST /api/activity`
+
+```json
+{ "events": [
+  { "kind": "product_view", "productId": "p_1", "seconds": 14, "source": "for_you", "at": "2026-12-23T16:20:05Z" },
+  { "kind": "seen", "productId": "p_2", "source": "for_you" },
+  { "kind": "search", "query": "silver ring", "results": 12 }
+] }
+```
+
+→ `204`, always and at once. The body is at most **50 events** and **16 KB**. An event the server
+doesn't know or can't use (a new kind, an unpublished or unknown piece, a missing id, an unknown
+`source`) is skipped or read without that field; it never costs the rest of the batch. Only a body
+that isn't JSON (400), is over 16 KB (413) or comes without the app's usual `Origin` header (403)
+is refused: drop that batch, don't resend it.
+
+| Field | For | Notes |
+|---|---|---|
+| `kind` | all | `product_view`, `seen`, `search`, `share`, `more_like_this`, `not_for_me`, `undo_not_for_me` |
+| `productId` | all but `search` | `share` takes a `brandId` instead for a brand's page |
+| `seconds` | `product_view` | Seconds the piece's screen was in front so far, capped at 600. Send it when the screen is left (or the app goes to the background); sending again with a larger number within 30 minutes makes it the same view, longer. 8 s or more counts as a proper look |
+| `query` | `search` | What was typed, when the search is made (not on every letter). Kept in lower case, at most 80 characters |
+| `results` | `search` | How many pieces it found, optional |
+| `categorySlug` | `search` | The category searched in, optional |
+| `source` | all, optional | `home`, `for_you`, `search`, `shop`, `category`, `brand`, `collection`, `drop`, `product`, `saved`, `link`: where the person was (for a view: where they came from) |
+| `at` | all, optional | ISO 8601. Believed up to 48 hours back, so an app that was offline can send later; left out or older: now |
+
+- `seen`: at least half of the piece was on screen for a second or more, and it wasn't opened. Once
+  per piece and visit to a screen is enough.
+- `not_for_me` takes the piece out of the person's feed for good, from the next page on, and shows
+  its brand and category a little less. `undo_not_for_me` (or `more_like_this`) brings it back.
+- **Never send** saves, follows, bag adds, checkouts or purchases: the server records them where they
+  happen, so the existing calls already count.
+- **Who.** The signed-in shopper, else the `yard_anon` cookie, which the server sets on the first
+  answer (as for `/api/signals`); keep it in the cookie jar like any other. At sign-in, what the
+  device did signed out joins the account, once.
+- **Not stored:** anything from an admin, a demo account or a bot; a member's own brand; anyone with
+  Personal picks off.
+- **Limits:** 30 batches a minute and 600 a day per person. Over them it is still 204 and nothing is
+  stored. Send in batches (every 10 s or so, and when the app goes to the background).
+- **Device.** The app is told from its own networking's user agent (`CFNetwork … Darwin`,
+  `okhttp/…`). A build that sets another `User-Agent` should send `X-Yard-App: ios` or `android`.
+
+### `GET` / `PATCH /api/activity/settings` (shopper session)
+
+`{ "personalPicks": true }`, on for everyone until they switch it off. `PATCH` takes the same body and
+answers with it. Off: nothing new is stored, and the feed is the plain order (their `interests` and
+follows still lead it). What was stored stays until cleared, so switching back on picks up where it
+was. 401 signed out; 400 for any other body. In the app's settings: **Personal picks**, "Use what I
+look at and save to choose what I see."
+
+### `DELETE /api/activity`
+
+"Clear my activity": deletes everything kept about the signed-in shopper and this device's
+`yard_anon` id → `{ "ok": true }`. No body. Works signed out too (the device's own). Saved pieces, follows,
+the bag and orders are not touched. Ask once before sending it; there is no undo. Refresh the feed after.
+
+### Checkout and seller-setup steps from the apps: `POST /api/funnel`
+
+`{ "flow": "checkout", "kind": "step", "name": "bag", "path": "/bag" }` → `204`. The same body as the
+website's, as `application/json` with the usual headers; the monthly report and its CSV count the apps as
+`iphone_app` and `android_app`. Send a step when its screen shows, once per run through the flow.
+
+- `checkout` steps, in order: `bag`, `sign_in`, `contact`, `address`, `shipping`, `payment`, `review`.
+- `seller_setup` steps: `account`, `brand`, `storefront`, `business`, `product`, `payments`, `publish`,
+  `submitted`.
+- `kind: "error"` takes the names in `src/lib/funnel.ts` and an optional `detail`: a short code
+  (`http_409`, `offline`), never the message or anything the person typed. Unlike `/api/activity`, an
+  unknown `flow` or `name` is a 400.
+
+### How likes are worked out
+
+`src/server/activity/likes.ts` holds the numbers and its tests: points for each thing done, halving
+every 21 days, for the piece's category, brand and price band. They are worked out a second or so after
+something happens (a one-minute job catches what a restart missed) into one `person_likes` row, so a
+page only ever reads that row. Tables: `activity_events`, `person_likes`, `hidden_pieces` and
+`users.personal_picks` (migration 0054). "You might also like" shows a piece liked together with this
+one only when at least three accounts like both, so nobody's own choices can be told from it.
 
 ## Environment
 

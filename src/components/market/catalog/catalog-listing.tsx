@@ -6,6 +6,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { CaretDownIcon as CaretDown, MagnifyingGlassMinusIcon as SearchX, SlidersHorizontalIcon as SlidersHorizontal, StorefrontIcon, XIcon as X } from "@phosphor-icons/react"
 import { AnimatePresence, motion, useInView } from "motion/react"
+import { reportSearch } from "@/components/activity/report-activity"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { countries } from "@/config/markets"
@@ -206,6 +207,16 @@ export function CatalogListing({ category, initial }: { category?: CategorySlug;
   const activeCount = activeFilterCount(state, scope)
   const panelCount = panelFilterCount(state)
   const signature = serializeCatalogParams({ ...state, page: 1 }, scope)
+
+  // A search that settled for a moment, with what it found: only an unfiltered count says so.
+  const searched = currentResponse ? state.q : ""
+  const found = currentResponse && !panelCount && !state.sub ? currentResponse.total : undefined
+  const searchedIn = category ?? state.category
+  useEffect(() => {
+    if (!searched) return
+    const t = window.setTimeout(() => reportSearch(searched, found, searchedIn), 1500)
+    return () => window.clearTimeout(t)
+  }, [searched, found, searchedIn])
   const availableCategories = new Set(currentResponse?.facets.categories.map((facet) => facet.value) ?? categories.map((item) => item.slug))
 
   /* ---------- active-filter chips ---------- */

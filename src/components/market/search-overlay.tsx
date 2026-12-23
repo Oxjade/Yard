@@ -8,6 +8,7 @@ import { ArrowRightIcon, MagnifyingGlassIcon as Search, MapPinAreaIcon, RankingI
 import { AnimatePresence, motion } from "motion/react"
 import { transition, variants } from "@/lib/motion"
 import { Dialog as DialogPrimitive } from "radix-ui"
+import { openingFrom, reportSearch } from "@/components/activity/report-activity"
 import { chooseArea } from "@/components/around/around-store"
 import { canTakeFocus, useFocusReturn } from "@/components/ui/dialog"
 import { browseLinks } from "@/config/site"
@@ -40,6 +41,8 @@ const liveTries = (data: CategoryCounts | undefined) =>
     .slice(0, 6)
     .map((c) => c.name.toLowerCase())
 type SearchResponse = {
+  /** Every piece the words match, not only the few shown here. */
+  total: number
   items: { productId: string; brandId: string; brandName: string; slug: string | null; title: string; image: string | null; display: { amount: number; currency: string } }[]
   /** `logoSrc`: the brand's public logo, or null for its initials. */
   brands: { brandId: string; handle: string; name: string; city: string; country: string; logoSrc?: string | null }[]
@@ -122,7 +125,21 @@ export function SearchOverlay() {
     }
   }, [q, remote])
 
+  // A search someone stopped on for two seconds, or opened a result of, is one they made.
+  const settled = remote && remote.term === q.trim() ? remote : null
+  const reportSettled = () => settled && reportSearch(settled.term, settled.data.total || settled.data.brands.length)
+  useEffect(() => {
+    if (!open || !settled) return
+    const t = window.setTimeout(() => reportSearch(settled.term, settled.data.total || settled.data.brands.length), 2000)
+    return () => window.clearTimeout(t)
+  }, [open, settled])
+
   const close = () => setOpen(false)
+  const openResult = () => {
+    reportSettled()
+    openingFrom("search")
+    close()
+  }
   function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!q.trim()) return
@@ -244,7 +261,7 @@ export function SearchOverlay() {
                           <ul className="grid gap-1">
                             {results.brands.map((b) => (
                               <li key={b.brandId}>
-                                <Link href={`/brands/${b.handle}`} onClick={close} className="press flex items-center gap-3 rounded-lg p-2 [--press-scale:0.985] hover:bg-white/6">
+                                <Link href={`/brands/${b.handle}`} onClick={openResult} className="press flex items-center gap-3 rounded-lg p-2 [--press-scale:0.985] hover:bg-white/6">
                                   <BrandMark brand={{ name: b.name, mark: { text: b.name.slice(0, 2).toUpperCase(), style: "condensed" }, logoSrc: b.logoSrc }} size="sm" />
                                   <span className="text-sm text-ink">{b.name}</span>
                                   <span className="text-xs text-ink-2">{b.city}</span>
@@ -260,7 +277,7 @@ export function SearchOverlay() {
                           <ul className="grid gap-1 sm:grid-cols-2">
                             {results.products.map((p) => (
                               <li key={p.productId}>
-                                <Link href={p.slug ? `/products/${p.slug}` : `/shop?q=${encodeURIComponent(q.trim())}`} onClick={close} className="press flex items-center gap-3 rounded-lg p-2 [--press-scale:0.985] hover:bg-white/6">
+                                <Link href={p.slug ? `/products/${p.slug}` : `/shop?q=${encodeURIComponent(q.trim())}`} onClick={openResult} className="press flex items-center gap-3 rounded-lg p-2 [--press-scale:0.985] hover:bg-white/6">
                                   <span className="relative size-12 shrink-0 overflow-hidden rounded-md bg-surface">
                                     {p.image ? <FadeImage src={p.image} alt={p.title} aria-hidden fill sizes="48px" className="object-cover" /> : null}
                                   </span>
