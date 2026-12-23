@@ -767,7 +767,7 @@ async function main() {
     check("onboarding: submit with unfinished steps is 400", sub0.status === 400, brief(sub0).slice(0, 160))
     const steps = [
       ["account", { name: "Catalog Kit" }],
-      ["storefront", { coverPath: "/media/fashion/campaign-woman-night-bulb-lights-07.jpg", accent: "acid", typePreset: "grotesk", template: "minimal" }],
+      ["storefront", { coverPath: "/media/fashion/campaign-woman-night-bulb-lights-07.jpg", accent: "acid", colours: { page: "#10291F", main: "#C8FF3D" }, typePreset: "grotesk", template: "minimal" }],
       ["business", { country: "NG", city: "Lagos", currency: "NGN", sellerType: "individual", contactEmail: email, phone: "+234 800 000 0000" }],
       ["payments", { method: "bank", holder: "Catalog Kit", bankName: "Kit Bank", accountLast4: "1234", delivery: ["domestic"], processingMin: 1, processingMax: 3, returnsDays: 14 }],
     ]
@@ -814,7 +814,7 @@ async function main() {
         check("studio: a brand under review can't publish products (422)", p0.status === 422, brief(p0).slice(0, 160))
       }
       const sf0 = await get("/api/studio/storefront", { cookie: C })
-      check("storefront: the onboarding draft carries the wizard's choices; under review", sf0.status === 200 && sf0.body.draft.config.template === "minimal" && sf0.body.draft.config.accent === "acid" && sf0.body.underReview === true && sf0.body.live === null, brief(sf0).slice(0, 200))
+      check("storefront: the onboarding draft carries the wizard's choices; under review", sf0.status === 200 && sf0.body.draft.config.template === "minimal" && sf0.body.draft.config.accent === "acid" && sf0.body.draft.config.colours?.page === "#10291f" && sf0.body.draft.config.colours?.main === "#c8ff3d" && sf0.body.underReview === true && sf0.body.live === null, brief(sf0).slice(0, 200))
       const pubUR = await post("/api/studio/storefront/publish", { draftRevision: sf0.body?.draft?.revision ?? 1, expectedVersion: 0 }, { cookie: C })
       check("storefront: publishing while under review is 422", pubUR.status === 422, brief(pubUR).slice(0, 160))
       // Tenancy: the new brand vs brand A.
@@ -973,6 +973,30 @@ async function main() {
     await post(`/api/studio/catalog/products/${prodId}/status`, { action: "unpublish", expectedVersion: fp.version }, { cookie: C })
     const live4 = await get(`/api/catalog/storefronts/${HTAG}`)
     check("public: an unpublished product is dropped from the live storefront's sections", live4.body?.storefront?.config?.sections?.[1]?.productIds?.length === 0, JSON.stringify(live4.body?.storefront?.config?.sections?.[1]))
+
+    // Shop colours, as the apps change them: one tap, the draft's other edits stay unpublished.
+    const COLOURS = "/api/studio/storefront/colours"
+    const coloursOf = async () => (await get(COLOURS, { cookie: C })).body
+    check("colours: no session is 401; a viewer can look but not save (200, 403)", (await get(COLOURS)).status === 401 && (await get(COLOURS, { cookie: VIEWER.cookie })).status === 200 && (await put(COLOURS, { accent: "violet", colours: null }, { cookie: VIEWER.cookie })).status === 403)
+    const c0 = await coloursOf()
+    check("colours: a classic shop reads as the black page with its accent, with every look", c0?.live === true && c0.current.accent === "ember" && c0.current.colours === null && c0.current.palette.page === "#080808" && c0.current.palette.main === "#ff8a4c" && c0.looks.length >= 18 && c0.looks.every((l) => /^#[0-9a-f]{6}$/.test(l.palette?.onMain)), JSON.stringify(c0?.current))
+    check("public: a classic shop sends no colours or palette", !("colours" in live4.body.storefront.config) && !("palette" in live4.body.storefront.config))
+    const preview = await get(`${COLOURS}/preview?page=%23F5FF00&main=%236D19D9`, { cookie: C })
+    check("colours: preview works out a palette", preview.status === 200 && preview.body.colours.page === "#f5ff00" && preview.body.palette.tone === "light" && preview.body.palette.main === "#6d19d9", brief(preview).slice(0, 200))
+    const badPreview = await get(`${COLOURS}/preview?page=yellow&main=%236D19D9`, { cookie: C })
+    check("colours: preview refuses anything but #rrggbb (400, at its field)", badPreview.status === 400 && !!badPreview.body.error.fields?.page, brief(badPreview).slice(0, 160))
+    const d5 = await put("/api/studio/storefront/draft", { config: { ...cfg1, intro: `${TAG} unfinished` }, baseRevision: rs.body.draft.revision }, { cookie: C })
+    const cp = await put(COLOURS, { accent: "violet", colours: { page: "#F5FF00", main: "#6D19D9" } }, { cookie: C })
+    const live5 = await get(`/api/catalog/storefronts/${HTAG}`)
+    check("colours: a save is live at once, as a new version of what was live", d5.status === 200 && cp.status === 200 && cp.body.live === true && cp.body.version === 4 && live5.body.storefront.version === 4 && live5.body.storefront.config.intro === `${TAG} v1` && live5.body.storefront.config.colours.page === "#f5ff00" && JSON.stringify(live5.body.storefront.config.palette) === JSON.stringify(cp.body.current.palette), brief(cp).slice(0, 200))
+    sf = (await get("/api/studio/storefront", { cookie: C })).body
+    check("colours: the draft has them beside its unfinished edits, and isn't behind", sf.draft.config.intro === `${TAG} unfinished` && sf.draft.config.colours?.main === "#6d19d9" && sf.draft.revision === d5.body.draft.revision + 1 && sf.draft.baseVersion === 4 && sf.draft.behindLive === false && !("palette" in sf.live.config), JSON.stringify(sf.draft).slice(0, 200))
+    const same = await put(COLOURS, { accent: "violet", colours: { page: "#f5ff00", main: "#6d19d9" } }, { cookie: C })
+    check("colours: saving the same again makes no version", same.status === 200 && same.body.version === 4 && (await get("/api/studio/storefront", { cookie: C })).body.draft.revision === sf.draft.revision)
+    check("colours: a palette or a short hex is refused (400)", (await put(COLOURS, { accent: "violet", colours: { page: "#fff", main: "#6d19d9" } }, { cookie: C })).status === 400 && (await put("/api/studio/storefront/draft", { config: live5.body.storefront.config, baseRevision: sf.draft.revision }, { cookie: C })).status === 400)
+    const classic = await put(COLOURS, { accent: "ember" }, { cookie: C })
+    const live6 = (await get(`/api/catalog/storefronts/${HTAG}`)).body.storefront
+    check("colours: back to a classic look takes them away again", classic.status === 200 && classic.body.version === 5 && classic.body.current.colours === null && live6.version === 5 && !("colours" in live6.config) && !("palette" in live6.config), brief(classic).slice(0, 160))
 
     /* ===== Through CHECKOUT: the contract as the cart and checkout call it ===== */
     if (S) {

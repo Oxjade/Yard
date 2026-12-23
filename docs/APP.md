@@ -1638,6 +1638,59 @@ passes for good. 409 when Yard got there first. Show `count` as the badge; hide 
   `/studio/products/suggestions?focus=accept-all` ("Yard prepared N products for you. Accept all in
   one tap"); the app can route that to its Suggestions screen with Accept all focused.
 
+#### Shop colours
+
+A brand picks two colours, `page` (the background) and `main` (buttons, links, sale prices); every
+other colour comes from the server as a `palette`. **Draw the palette, don't work colours out in the
+app.** A shop without colours is the classic black shop and looks as it always has.
+
+| Method | Path | Role | Body | Success |
+|---|---|---|---|---|
+| GET | `/api/studio/storefront/colours` | any | – | 200 `{ current: { accent, colours, palette }, live: boolean, looks: ShopLook[] }` |
+| GET | `/api/studio/storefront/colours/preview?page=%23f5ff00&main=%236d19d9` | any | – | 200 `{ colours, palette }`; 400 for anything but `#rrggbb` |
+| PUT | `/api/studio/storefront/colours` | `content.publish` | `{ accent, colours: { page, main } \| null }` | 200 `{ live, version: int \| null, current: { accent, colours, palette } }` |
+
+```json
+// ShopLook, in the order to show them. The first six are classic: "colours" is null.
+{ "id": "loud", "name": "Loud", "accent": "violet", "colours": { "page": "#f5ff00", "main": "#6d19d9" }, "palette": ShopPalette }
+// ShopPalette: every colour is "#rrggbb"; "mainEdge" can be null
+{ "tone": "light" | "dark", "page", "ink", "ink2", "surface", "card", "elevated", "line", "lineSoft",
+  "main", "onMain", "mainHover", "mainText", "mainEdge", "danger" }
+```
+
+- `accent` is one of `violet`, `acid`, `ink`, `ember`, `aqua`, `rose` and is always sent: it is the
+  colour of a classic shop, and what an app that doesn't know `colours` shows. To save a look, send
+  its `accent` and `colours` back. For "Your own", send the look's or the shop's current `accent`
+  with the two picked colours. Colours are `#rrggbb`, any case, kept in lower case. Leaving `colours`
+  out is the same as `null`: the classic shop.
+- **One tap, no revision to send.** On a published shop the new colours are live at once (`live: true`,
+  `version` = the version shoppers now see): the server publishes what was live with only its
+  colours changed, so unfinished edits from the website's editor stay in the draft. Before the
+  first publish they wait in the draft (`live: false`, `version: null`): say "Saved. Shoppers see
+  it when you publish your shop." Saving what is already there succeeds and makes no version.
+- Refused like Publish, with nothing saved, when the shop is published but may not publish now: 403
+  `restricted`, 422 `rule` (suspended, or still in review); show `message`. A bad colour is 400
+  `validation` with `fields["colours.page"]` / `fields["colours.main"]` (`page` / `main` on the
+  preview). 20 saves a minute, 200 a day; preview 120 a minute (wait until the slider rests).
+- **How to use a palette.** `tone: "light"` = dark status bar icons. Text: `ink`, quieter `ink2`, both
+  readable on `page`, `surface` (raised blocks), `card` and `elevated` (chips, sheets).
+  Hairlines: `line`, `lineSoft`. Buttons and badges: `main` with `onMain` on it, plus a 1px outline in
+  `mainEdge` when it isn't null (the button is too close to the page to be seen without one).
+  `main` as **text** (links, sale prices) is `mainText`, never `main`, and only on `page`, `surface` or
+  `card`: on `elevated` it can fall short, so use `ink` there. `mainHover` is the website's hover; an
+  app may use it for the pressed state. `danger` for errors. Used this way every text is at least 4.5:1.
+
+**In the public shop.** `GET /api/catalog/storefronts/{handle}` → `storefront.config` has `colours`
+and `palette` **only** for a shop that set them; no keys = classic, use `accent` as before.
+`GET /api/catalog/storefronts/{handle}/collections/{collection}` adds the same `storefront: { version,
+publishedAt, config }` beside `collection` and `brand`, again only for a shop with colours. Both are
+cached for 30 seconds, so after a save draw the `current` you got back instead of reading them again.
+The palette is never stored and saving one is refused (400): leave it out of any config you send back.
+
+Code: `src/lib/storefront/colours.ts` (the rules and the looks), `src/server/catalog/storefront.ts`
+(`getShopColours`, `setShopColours`), `src/server/catalog/public.ts` (`publicShopPalette` for the
+website's product pages).
+
 #### Settings: notifications
 
 | Method | Path | Role | Body | Success |

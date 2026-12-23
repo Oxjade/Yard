@@ -302,6 +302,11 @@ published).
   `brand.logo_set` / `brand.logo_removed`). The full editor's Content tab now uploads it too
   ("Logo and banner"), with a "Do it step by step" tip, and an unpublished storefront shows a
   callout to the flow.
+- **Shop colours**: a storefront config can carry `colours: { page, main }` beside its `accent`; none
+  = the classic black shop. Everything else a coloured shop needs (text, cards, lines, the text on
+  buttons) is worked out by `src/lib/storefront/colours.ts` so it stays readable whatever is picked,
+  and is never stored. The apps change them in one tap with `/api/studio/storefront/colours`:
+  [docs/APP.md](docs/APP.md) › Shop colours.
 - **Overview checklist** (the Overview's setup card, merged): "List your first product in 3
   minutes": Add photos, Name & price, Sizes & stock, Publish, Logo & banner, Publish your shop
   (a founding brand's counts once launched) and Add a payout account (owner, admin, finance). Live from
