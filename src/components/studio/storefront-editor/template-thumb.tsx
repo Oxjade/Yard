@@ -1,6 +1,6 @@
 import Image from "next/image"
 import { shopColoursProps } from "@/components/storefront/shop-colours"
-import { storefrontAccents } from "@/components/storefront/theme"
+import { shopCoverMelt, storefrontAccents } from "@/components/storefront/theme"
 import type { ImageAsset, StorefrontAccent, StorefrontTemplate } from "@/lib/data/types"
 import type { ShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
@@ -15,6 +15,16 @@ function Photo({ image, sizes, className }: { image: ImageAsset; sizes: string; 
     <span className={cn("absolute block overflow-hidden", className)}>
       <Image src={image.src} alt="" fill sizes={sizes} unoptimized={image.src.startsWith("/api/")} className="object-cover" />
     </span>
+  )
+}
+
+/** In a shop's own colours the photograph melts into the page over `className`, and all below is page (as on the shop). */
+function Melt({ className, below }: { className: string; below: string }) {
+  return (
+    <>
+      <span className={cn("absolute inset-x-0", className)} style={{ backgroundImage: shopCoverMelt }} />
+      <span className={cn("absolute inset-x-0 bottom-0 bg-obsidian", below)} />
+    </>
   )
 }
 
@@ -44,9 +54,16 @@ export function TemplateThumb({
       {template === "editorial" ? (
         <>
           <Photo image={cover} sizes={sizes} className="inset-0" />
-          <span className="absolute inset-0 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />
-          <Bar className="top-[9%] right-[8%] left-[8%] h-px bg-ink/40" />
-          <Bar className="top-[16%] left-[8%] h-[16%] w-[70%] bg-ink" />
+          {palette ? (
+            <>
+              <span className="on-photo absolute inset-x-0 top-0 h-[55%] bg-gradient-to-b from-obsidian/85 via-obsidian/60 via-60% to-transparent" />
+              <Melt className="top-[35%] h-[35%]" below="top-[70%]" />
+            </>
+          ) : (
+            <span className="absolute inset-0 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />
+          )}
+          <Bar className="on-photo top-[9%] right-[8%] left-[8%] h-px bg-ink/40" />
+          <Bar className="on-photo top-[16%] left-[8%] h-[16%] w-[70%] bg-ink" />
           <Bar className="bottom-[22%] left-[8%] h-[5%] w-[38%]" />
           <Bar className="bottom-[14%] left-[8%] h-[5%] w-[28%]" />
           <Bar className="right-[8%] bottom-[12%] h-[9%] w-[22%] rounded-[2px]" style={acc} />
@@ -69,9 +86,16 @@ export function TemplateThumb({
       {template === "street" ? (
         <>
           <Photo image={cover} sizes={sizes} className="inset-x-0 top-0 h-[64%] grayscale-[0.35]" />
-          <span className="absolute inset-x-0 top-0 h-[64%] bg-gradient-to-t from-obsidian via-obsidian/40 to-obsidian/30" />
-          <Bar className="top-[26%] left-[6%] h-[4%] w-[30%]" style={acc} />
-          <Bar className="top-[36%] left-[6%] h-[22%] w-[86%] bg-ink" />
+          {palette ? (
+            <>
+              <span className="on-photo absolute inset-x-0 top-0 h-[64%] bg-obsidian/25" />
+              <Melt className="top-[14%] h-[22%]" below="top-[36%]" />
+            </>
+          ) : (
+            <span className="absolute inset-x-0 top-0 h-[64%] bg-gradient-to-t from-obsidian via-obsidian/40 to-obsidian/30" />
+          )}
+          <Bar className={cn("left-[6%] h-[4%] w-[30%]", palette ? "top-[37%]" : "top-[26%]")} style={acc} />
+          <Bar className={cn("left-[6%] w-[86%] bg-ink", palette ? "top-[44%] h-[16%]" : "top-[36%] h-[22%]")} />
           <span className="absolute inset-x-0 top-[64%] h-[16%] border-y-2 bg-obsidian" style={{ borderColor: accent }} />
           <Bar className="top-[69%] left-[6%] h-[6%] w-[6%] rounded-[1px] bg-ink/70" />
           <Bar className="top-[70%] left-[16%] h-[4%] w-[30%] bg-ink/45" />
