@@ -54,6 +54,13 @@ export type StorefrontTemplate = "editorial" | "minimal" | "street" | "studio"
 export type StorefrontTypePreset = "condensed" | "grotesk" | "expanded"
 /** Brand accents are picked from a curated set so contrast always holds on obsidian. */
 export type StorefrontAccent = "violet" | "acid" | "ink" | "ember" | "aqua" | "rose"
+/** The two colours a brand can pick for its whole shop, "#rrggbb" (src/lib/storefront/colours.ts works out the rest). */
+export type ShopColourPair = {
+  /** Behind everything on its pages. */
+  page: string
+  /** Its buttons, rules and announcement bar. */
+  main: string
+}
 
 export type StorefrontSectionType =
   | "hero"
@@ -84,6 +91,8 @@ export type StorefrontSection = {
 export type StorefrontConfig = {
   template: StorefrontTemplate
   accent: StorefrontAccent
+  /** The shop's own colours. Absent or null: the classic black shop with its accent. */
+  colours?: ShopColourPair | null
   typePreset: StorefrontTypePreset
   intro: string
   announcement?: { text: string; href?: string } | null
