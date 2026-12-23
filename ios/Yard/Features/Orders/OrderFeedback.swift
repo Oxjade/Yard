@@ -135,6 +135,8 @@ final class OrderQuestion: Identifiable {
     private(set) var about: [OrderAnswerAbout]
     private(set) var note: String
     private(set) var isSaving: Bool = false
+    /// Raised by every answer that was saved (VoiceOver says so).
+    private(set) var savedCount: Int = 0
     private(set) var error: String? = nil
 
     @ObservationIgnored private let save: Save
@@ -207,6 +209,7 @@ final class OrderQuestion: Identifiable {
         do {
             item = try await save(body)
             isOpen = staysOpen
+            savedCount += 1
         } catch {
             if (error as? APIError)?.isCancelled != true {
                 let isAnswered = ((error as? APIError)?.status ?? 0) > 0
@@ -315,8 +318,8 @@ private struct OrderQuestionView: View {
                 FeedbackErrorText(error)
             }
         }
-        .onChange(of: question.showsSaved) { _, isSaved in
-            if isSaved { UIAccessibility.post(notification: .announcement, argument: "Saved. Thank you.") }
+        .onChange(of: question.savedCount) { _, _ in
+            UIAccessibility.post(notification: .announcement, argument: "Saved. Thank you.")
         }
     }
 

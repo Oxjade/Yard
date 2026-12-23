@@ -150,6 +150,7 @@ final class OrderFeedbackTests: XCTestCase {
         XCTAssertTrue(asked.showsForm)
         // The same answer again is nothing to save.
         await asked.choose(.love)
+        XCTAssertEqual(asked.savedCount, 1)
         let bodies = await server.bodies
         XCTAssertEqual(bodies, [OrderFeedbackBody(lineId: "ol_1", answer: .love, about: [], note: "")])
     }
@@ -177,7 +178,10 @@ final class OrderFeedbackTests: XCTestCase {
         asked.write(note: "  Fits well. " + String(repeating: "x", count: 400))
         XCTAssertEqual(FeedbackText.length(asked.note), 300)
         asked.write(note: "  Fits well. ")
+        // Opening and writing saved nothing, so VoiceOver isn't told that it did.
+        XCTAssertEqual(asked.savedCount, 0)
         await asked.saveMore()
+        XCTAssertEqual(asked.savedCount, 1)
         XCTAssertFalse(asked.showsForm)
         XCTAssertEqual(asked.added, ["Fit", "Fits well."])
         let bodies = await server.bodies
@@ -190,6 +194,7 @@ final class OrderFeedbackTests: XCTestCase {
         await asked.choose(.love)
         XCTAssertNil(asked.chosen)
         XCTAssertEqual(asked.error, "It's too late to change this.")
+        XCTAssertEqual(asked.savedCount, 0)
         let offline = question(OrderFeedbackItem(lineId: "ol_1", title: "Boot"), Server(failure: APIError(status: 0, code: "network", message: "You're offline.")))
         await offline.choose(.love)
         XCTAssertEqual(offline.error, OrderQuestion.fallback)
