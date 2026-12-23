@@ -47,10 +47,20 @@ struct ViewClock: Sendable {
 final class ProductViewTimer {
     private var clock = ViewClock()
     private var isFront: Bool = false
+    /// The last `PersonalPicks.feedResets` this clock started over for.
+    private var followedReset: Int = 0
     private let recorder: ActivityRecorder
+    private let picks: PersonalPicks
+    private let uptime: () -> TimeInterval
 
-    init(recorder: ActivityRecorder = .shared) {
+    init(
+        recorder: ActivityRecorder = .shared,
+        picks: PersonalPicks? = nil,
+        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
         self.recorder = recorder
+        self.picks = picks ?? PersonalPicks.shared
+        self.uptime = uptime
     }
 
     func front(_ now: Bool, productId: String?, source: ActivitySource?) {
@@ -60,8 +70,9 @@ final class ProductViewTimer {
 
     /// The piece arrived (nil while the screen still loads: that isn't looking at it).
     func update(productId: String?, source: ActivitySource?) {
-        let time = ProcessInfo.processInfo.systemUptime
+        startOverIfReset()
         guard let productId else { return }
+        let time = uptime()
         if isFront {
             clock.start(at: time)
             return
@@ -69,6 +80,18 @@ final class ProductViewTimer {
         clock.pause(at: time)
         guard let seconds = clock.secondsToSend() else { return }
         recorder.record(.productView(productId, seconds: seconds, source: source))
+    }
+
+    /// Personal picks was switched, the activity cleared or someone else signed in: the seconds before
+    /// that must not go with the ones after it. Also asked on every update, because a screen under
+    /// another one hears of it only when it is back.
+    func startOverIfReset() {
+        let reset: Int = picks.feedResets
+        guard reset != followedReset else { return }
+        followedReset = reset
+        let isRunning: Bool = clock.isRunning
+        clock = ViewClock()
+        if isRunning { clock.start(at: uptime()) }
     }
 }
 
@@ -227,8 +250,20 @@ extension EnvironmentValues {
 
 // MARK: - Modifiers
 
+/// What the root puts over every screen: its sheet, the notifications prompt, Yard Admin and "What
+/// brings you to Yard?". The screen under them isn't told that it is covered, so it asks.
+@MainActor
+enum RootCover {
+    static func isUp(router: Router?, session: SessionStore?, studio: StudioStore?) -> Bool {
+        if router?.sheet != nil || AdminStore.shared.isPresented { return true }
+        if YardPushCenter.shared.primingReason != nil { return true }
+        guard let session, let studio else { return false }
+        return studio.showsRoleChoice(session)
+    }
+}
+
 /// Tells whether a screen is the one in front: on screen, in the tab showing, with the app active
-/// and neither the root's sheet nor Yard Admin over it. The screen's own sheets count as the screen.
+/// and nothing of the root's over it (`RootCover`). The screen's own sheets count as the screen.
 @MainActor
 private struct FrontScreen: ViewModifier {
     let onAppear: () -> Void
@@ -237,6 +272,8 @@ private struct FrontScreen: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isFrontTab) private var isFrontTab
     @Environment(Router.self) private var router: Router?
+    @Environment(SessionStore.self) private var session: SessionStore?
+    @Environment(StudioStore.self) private var studio: StudioStore?
     @State private var isOnScreen: Bool = false
 
     init(onAppear: @escaping () -> Void, onFront: @escaping (Bool) -> Void) {
@@ -245,7 +282,8 @@ private struct FrontScreen: ViewModifier {
     }
 
     private var isFront: Bool {
-        isOnScreen && isFrontTab && scenePhase == .active && router?.sheet == nil && !AdminStore.shared.isPresented
+        guard isOnScreen, isFrontTab, scenePhase == .active else { return false }
+        return !RootCover.isUp(router: router, session: session, studio: studio)
     }
 
     func body(content: Content) -> some View {
@@ -301,6 +339,9 @@ private struct ProductViewModifier: ViewModifier {
             ))
             .onChange(of: productId) { _, id in
                 timer.update(productId: id, source: source)
+            }
+            .onChange(of: PersonalPicks.shared.feedResets) { _, _ in
+                timer.startOverIfReset()
             }
     }
 }
