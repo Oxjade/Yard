@@ -1,9 +1,12 @@
 package space.yardstore.app.features.bag
 
+import space.yardstore.app.core.activity.FunnelStep
+import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.designsystem.components.YardCrossfade
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.Motion
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
@@ -144,7 +147,8 @@ private val bagAppScope = MainScope()
  */
 @Composable
 fun CheckoutView() {
-    val model: CheckoutModel = viewModel { CheckoutModel() }
+    val funnel = LocalActivityCenter.current?.funnel
+    val model: CheckoutModel = viewModel { CheckoutModel(funnel = funnel) }
     CheckoutView(model)
 }
 
@@ -210,6 +214,18 @@ fun CheckoutView(model: CheckoutModel) {
     }
 
     LaunchedEffect(cartStore.currency) { model.displayCurrency = cartStore.currency }
+
+    // Which step this is, once each in a run: signing in, then as far down the form as it is filled in.
+    val funnel = LocalActivityCenter.current?.funnel
+    LaunchedEffect(funnel, session.isConfirmedSignedOut) {
+        if (session.isConfirmedSignedOut) funnel?.step(FunnelStep.SignIn)
+    }
+    LaunchedEffect(funnel, session.isSignedIn) {
+        if (funnel == null || !session.isSignedIn) return@LaunchedEffect
+        snapshotFlow {
+            if (model.cart?.lines.isNullOrEmpty() || model.phase != CheckoutModel.Phase.Idle) emptyList() else model.stepsReached
+        }.collect { steps -> steps.forEach(funnel::step) }
+    }
 
     BagPaymentTabEffect(
         page = model.paymentPage,
