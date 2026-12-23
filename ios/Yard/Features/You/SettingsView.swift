@@ -2,7 +2,8 @@ import SwiftUI
 import Observation
 
 // You › Settings, in the style of reference 08 (grouped rounded cards, icon tile per row).
-//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Ship to, Currency
+//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Personal picks and
+//            Clear my activity (PersonalPicksRows), Ship to, Currency
 //   Account: Your details (YouAccountView: photo, name, email), Password, Sign-in methods (GET /api/auth/security?as=shopper,
 //            DELETE /api/auth/identities/{id}?as=shopper), Delete account, Sign out
 //   About:   Message Yard Support, Help, Terms, Privacy, Refunds, Data deletion
@@ -166,6 +167,7 @@ struct SettingsView: View {
                 )
             }
             .buttonStyle(.plain)
+            PersonalPicksRows()
             Button { regionSheet = .country } label: {
                 SettingsRow("Ship to", systemImage: "shippingbox", value: YouMarkets.country(shipTo)?.name ?? "Not set")
             }
