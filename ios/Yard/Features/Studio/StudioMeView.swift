@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 import Observation
 
-/// Studio › Me: the brand (and brand picker), balance, payouts, inbox, Yard Support, share, shop
+/// Studio › Me: the brand (and brand picker), balance, payouts, inbox, Yard Support, feedback, share, shop
 /// colours, shipping, notifications, Switch to shopping, Sign out.
 @MainActor
 struct StudioMeView: View {
@@ -15,6 +15,7 @@ struct StudioMeView: View {
     @State private var showsBrandPicker = false
     @State private var signingOut = false
     @State private var webPage: YouWebPage?
+    @State private var showsFeedback = false
     /// The add / change payout account flow (owner only).
     @State private var editsPayoutAccount = false
     @AppStorage(HiddenAmounts.storageKey) private var amountsHidden: Bool = false
@@ -44,6 +45,16 @@ struct StudioMeView: View {
                     }
                     .buttonStyle(.plain)
                     divider
+                    if FeedbackSupport.shared.isSupported {
+                        Button {
+                            Haptics.selection()
+                            showsFeedback = true
+                        } label: {
+                            SettingsRow("Send feedback", icon: .chatText)
+                        }
+                        .buttonStyle(.plain)
+                        divider
+                    }
                     if let brand = studio.activeBrand {
                         ShareLink(item: Config.webURL("/brands/\(brand.handle)")) {
                             SettingsRow("Share shop", icon: .export)
@@ -112,6 +123,10 @@ struct StudioMeView: View {
             .yardToastHost(toast)
         }
         .youWebPage($webPage)
+        .sheet(isPresented: $showsFeedback) {
+            SendFeedbackSheet(studio: studio)
+                .yardToastHost(toast)
+        }
     }
 
     /// Only the owner adds or changes where payouts go (the server enforces it too).

@@ -46,6 +46,19 @@ enum OrdersAPI {
         return response.order
     }
 
+    /// GET /api/orders/{id}/feedback — "How is it?" for each piece of a delivered order (empty when
+    /// there is nothing to ask or show).
+    static func feedback(id: String) async throws -> [OrderFeedbackItem] {
+        let page = try await APIClient.shared.get("/api/orders/\(encoded(id))/feedback", as: OrderFeedbackPage.self)
+        return page.items
+    }
+
+    /// PUT /api/orders/{id}/feedback — one piece's answer, whole. Returns the piece as it is now.
+    static func saveFeedback(id: String, body: OrderFeedbackBody) async throws -> OrderFeedbackItem {
+        let saved = try await APIClient.shared.put("/api/orders/\(encoded(id))/feedback", body: body, as: OrderFeedbackSaved.self)
+        return saved.item
+    }
+
     /// The brand's city for the tracking route line (public storefront). Nil when unavailable.
     static func brandCity(handle: String) async -> String? {
         guard !handle.isEmpty else { return nil }

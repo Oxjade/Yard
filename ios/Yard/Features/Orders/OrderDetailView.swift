@@ -44,7 +44,8 @@ final class OrderDetailModel {
 
 /// Reference 07: big status heading + subtitle, the tracking card once shipped, then a card with
 /// Status / Details. Status is the vertical timeline; Details has items, address, payment,
-/// tracking (copy), help (message the brand), returns and cancel.
+/// tracking (copy), help (message the brand), returns and cancel. Once delivered, "How is it?"
+/// (OrderFeedbackCard) follows in a card of its own.
 @MainActor
 struct OrderDetailView: View {
     let id: String
@@ -66,6 +67,7 @@ struct OrderDetailView: View {
     @Environment(ToastCenter.self) private var toast
     @Environment(\.openURL) private var openURL
     @State private var model: OrderDetailModel
+    @State private var feedback: OrderFeedbackModel
     @State private var tab: Tab = .status
     @State private var showsCancelConfirm = false
     @State private var showsReturnSheet = false
@@ -75,13 +77,15 @@ struct OrderDetailView: View {
     init(id: String) {
         self.id = id
         self._model = State(initialValue: OrderDetailModel())
+        self._feedback = State(initialValue: OrderFeedbackModel())
         self.isPreview = false
     }
 
     /// Preview-only: renders a fixture order without the network.
-    init(previewModel: OrderDetailModel) {
+    init(previewModel: OrderDetailModel, feedback: OrderFeedbackModel? = nil) {
         self.id = previewModel.order?.id ?? "preview"
         self._model = State(initialValue: previewModel)
+        self._feedback = State(initialValue: feedback ?? OrderFeedbackModel())
         self.isPreview = true
     }
 
@@ -170,6 +174,8 @@ struct OrderDetailView: View {
                 .padding(Spacing.l)
                 .yardCard()
 
+                OrderFeedbackCard(model: feedback)
+
                 Text("Each brand ships its own order, with its own tracking and returns.")
                     .font(.yardCallout)
                     .foregroundStyle(Color.yard.ink3)
@@ -181,6 +187,7 @@ struct OrderDetailView: View {
             .padding(.top, Spacing.s)
             .padding(.bottom, Spacing.xxxl)
         }
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await reload() }
     }
 
@@ -189,6 +196,9 @@ struct OrderDetailView: View {
     private func reload() async {
         await model.load(id: id)
         guard let order = model.order else { return }
+        if order.summary.states.fulfilment == "delivered" {
+            await feedback.load(orderId: id)
+        }
         let relevant = order.status == .shipped || order.status == .delivered || order.status == .cancelled
         if relevant || LiveActivityManager.shared.isTracking(orderId: id) {
             await LiveActivityManager.shared.sync(orderId: id)

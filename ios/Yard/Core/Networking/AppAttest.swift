@@ -19,13 +19,15 @@ enum AppAttest {
     static let header = "X-Yard-Attest"
     static let version = "yard-attest/v1"
 
-    /// POST paths the server checks (src/server/http/human-check.ts).
+    /// POST paths the server checks (src/server/http/human-check.ts). Feedback only when it is sent
+    /// signed out; signed in, the server doesn't read the header.
     static let protectedPaths: Set<String> = [
         "/api/auth/sign-up",
         "/api/auth/password/forgot",
         "/api/auth/magic-link",
         "/api/studio/apply",
         "/api/studio/onboarding/submit",
+        "/api/feedback",
     ]
 
     static func isProtected(method: String, path: String) -> Bool {

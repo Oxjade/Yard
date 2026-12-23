@@ -4,16 +4,18 @@ import SwiftUI
 /// - Signed out: an invite card (Sign in / Create account, both present SignInView) plus help and legal links.
 /// - Signed in: profile header (photo or initials avatar, greeting, name, email), one quick-links panel
 ///   (Orders, Saved, Following, Inbox, Drop reminders, Updates, each with a real badge when known), links (Settings, Sell on Yard), Help (Message Yard Support,
-///   Help centre) and legal (Terms, Privacy, Refunds).
+///   Help centre, Send feedback) and legal (Terms, Privacy, Refunds).
 @MainActor
 struct YouView: View {
     @Environment(SessionStore.self) private var session
     @Environment(Router.self) private var router
     @Environment(SavedStore.self) private var saved
     @Environment(FollowStore.self) private var follows
+    @Environment(ToastCenter.self) private var toast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var webPage: YouWebPage? = nil
+    @State private var showsFeedback: Bool = false
     @State private var badges: YouBadgesModel
 
     init() {
@@ -72,6 +74,10 @@ struct YouView: View {
             if tab == .you { refreshBadgesIfVisible() }
         }
         .youWebPage($webPage)
+        .sheet(isPresented: $showsFeedback) {
+            SendFeedbackSheet()
+                .yardToastHost(toast)
+        }
     }
 
     /// Loads the badges. The panel animates the change via `.animation` (a plain fade under Reduce Motion).
@@ -228,7 +234,7 @@ struct YouView: View {
         }
     }
 
-    /// Help: the native Yard Support thread, and the website's help centre.
+    /// Help: the native Yard Support thread, the website's help centre, and words for the Yard team.
     private var help: some View {
         YouSettingsGroup("Help", footer: "Questions about an order, a payment or your account? Yard's team replies in the app and in your notifications.") {
             NavigationLink(value: Route.support(orderId: nil, orderReference: nil)) {
@@ -239,6 +245,12 @@ struct YouView: View {
                 SettingsRow("Help centre", systemImage: "questionmark.circle")
             }
             .buttonStyle(.plain)
+            if FeedbackSupport.shared.isSupported {
+                Button { showsFeedback = true } label: {
+                    SettingsRow("Send feedback", systemImage: "text.bubble")
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
