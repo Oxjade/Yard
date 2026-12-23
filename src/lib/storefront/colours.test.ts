@@ -150,8 +150,23 @@ describe("shop looks", () => {
   })
 
   it("mixing a ready look by hand picks that look; anything else keeps the accent the shop has", () => {
-    assert.deepEqual(ownShopColours("violet", { page: "#ffffff", main: "#080808" }), { accent: "ink", colours: { page: "#ffffff", main: "#080808" } })
-    assert.deepEqual(ownShopColours("rose", { page: "#080808", main: "#f5ff00" }), { accent: "acid", colours: null })
-    assert.deepEqual(ownShopColours("rose", { page: "#123456", main: "#f5ff00" }), { accent: "rose", colours: { page: "#123456", main: "#f5ff00" } })
+    const loud = { accent: "violet", colours: { page: "#f5ff00", main: "#6d19d9" } } as const
+    assert.deepEqual(ownShopColours({ accent: "violet", colours: { page: "#ffffff", main: "#6d19d9" } }, { main: "#080808" }), { accent: "ink", colours: { page: "#ffffff", main: "#080808" } })
+    assert.deepEqual(ownShopColours(loud, { page: "#123456" }), { accent: "violet", colours: { page: "#123456", main: "#6d19d9" } })
+  })
+
+  it("a change to a classic shop starts from the yellow buttons it has, whatever its accent", () => {
+    assert.deepEqual(ownShopColours({ accent: "aqua", colours: null }, { page: "#10291f" }), { accent: "aqua", colours: { page: "#10291f", main: "#f5ff00" } })
+    // Typing what is already there changes nothing.
+    assert.deepEqual(ownShopColours({ accent: "aqua", colours: null }, { main: "#f5ff00" }), { accent: "aqua", colours: null })
+  })
+
+  it("a black page keeps the buttons the brand chose; only with yellow ones is it a classic shop", () => {
+    for (const main of Object.values(accentHex).filter((hex) => hex !== "#f5ff00")) {
+      const own = ownShopColours({ accent: "ink", colours: { page: "#ffffff", main } }, { page: "#080808" })
+      assert.deepEqual(own, { accent: "ink", colours: { page: "#080808", main } })
+      assert.equal(currentLook(own), null)
+    }
+    assert.deepEqual(ownShopColours({ accent: "rose", colours: { page: "#080808", main: "#9452ff" } }, { main: "#f5ff00" }), { accent: "acid", colours: null })
   })
 })

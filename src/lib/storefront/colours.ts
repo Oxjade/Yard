@@ -267,9 +267,18 @@ export function currentLook({ accent, colours }: { accent: StorefrontAccent; col
   return shopLooks.find((l) => (colours ? sameShopColours(l.colours, colours) : !l.colours && l.accent === accent)) ?? null
 }
 
-/** What to save for a pair the brand mixed itself: the look it happens to be, if it is one, else the pair with the accent the shop has. */
-export function ownShopColours(accent: StorefrontAccent, pair: ShopColourPair): { accent: StorefrontAccent; colours: ShopColourPair | null } {
-  const same = shopLooks.filter((l) => sameShopColours(l.colours ?? { page: CLASSIC_PAGE, main: accentHex[l.accent] }, pair))
-  const look = same.find((l) => l.accent === accent) ?? same[0]
-  return look ? { accent: look.accent, colours: look.colours } : { accent, colours: pair }
+/** What a classic shop's page and buttons really are: Yard's black and Yard yellow, whatever its accent (the accent is for details). */
+export const CLASSIC_PAIR: ShopColourPair = { page: CLASSIC_PAGE, main: accentHex.acid }
+
+/**
+ * What to save when a brand changes one of its two colours itself. The pair becomes the ready look
+ * it happens to be, if it is one, else it is kept as it is with the accent the shop has. Only the
+ * pair every classic shop has goes back to a classic one: a black page with violet buttons is not
+ * the classic Violet shop, whose buttons are yellow.
+ */
+export function ownShopColours(now: { accent: StorefrontAccent; colours: ShopColourPair | null }, patch: Partial<ShopColourPair>): { accent: StorefrontAccent; colours: ShopColourPair | null } {
+  const pair = { ...(now.colours ?? CLASSIC_PAIR), ...patch }
+  if (sameShopColours(pair, CLASSIC_PAIR)) return now.colours ? { accent: "acid", colours: null } : now
+  const look = shopLooks.find((l) => sameShopColours(l.colours, pair))
+  return { accent: look?.accent ?? now.accent, colours: pair }
 }

@@ -5,7 +5,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react"
 import { Input } from "@/components/ui/input"
 import { ChoiceCard, ChoiceGroup, Field, inputClass } from "@/components/studio/growth/form"
 import type { ShopColourPair, StorefrontAccent } from "@/lib/data/types"
-import { contrastRatio, currentLook, ownShopColours, resolveShopPalette, shopLooks, shopPaletteOf, typedShopColour, type ShopLook, type ShopPalette } from "@/lib/storefront/colours"
+import { CLASSIC_PAIR, contrastRatio, currentLook, ownShopColours, resolveShopPalette, shopLooks, shopPaletteOf, typedShopColour, type ShopLook, type ShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
 
 /** What the picker reads and writes: the two colour fields of a storefront's config. */
@@ -78,8 +78,8 @@ function help({ main, page, mainEdge, tone }: ShopPalette) {
  */
 export function ColourPicker({ id, value, onChange }: { id: string; value: ShopColourChoice; onChange: (next: ShopColourChoice) => void }) {
   const look = currentLook(value)
-  const palette = shopPaletteOf(value)
-  const own = (patch: Partial<ShopColourPair>) => onChange(ownShopColours(value.accent, { page: palette.page, main: palette.main, ...patch }))
+  const pair = value.colours ?? CLASSIC_PAIR
+  const own = (patch: Partial<ShopColourPair>) => onChange(ownShopColours(value, patch))
   const note = value.colours ? help(resolveShopPalette(value.colours)) : null
 
   return (
@@ -113,8 +113,8 @@ export function ColourPicker({ id, value, onChange }: { id: string; value: ShopC
           )}
         </h3>
         <div className="grid grid-cols-2 gap-3">
-          <OwnColour id={`${id}-page`} label="Page" value={palette.page} onChange={(page) => own({ page })} />
-          <OwnColour id={`${id}-buttons`} label="Buttons" value={palette.main} onChange={(main) => own({ main })} />
+          <OwnColour id={`${id}-page`} label="Page" value={pair.page} onChange={(page) => own({ page })} />
+          <OwnColour id={`${id}-buttons`} label="Buttons" value={pair.main} onChange={(main) => own({ main })} />
         </div>
         <p role="status" className="text-xs text-ink-3 empty:hidden">{note}</p>
       </div>
