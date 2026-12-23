@@ -18,6 +18,7 @@ import { demoSampleBrand, refusedSampleBrand } from "./sample-guard"
 import { priceRangeFacet, priceRangeSql } from "./price-sql"
 import { forYouOrder, freshOrder, freshSort, hasForYouPicks, type ForYouPicks } from "./fresh-sql"
 import { PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
+import { parseShopColours, resolveShopPalette, type ShopPalette } from "@/lib/storefront/colours"
 
 /**
  * Public catalogue reads. Every read goes through productPublicWhere (published, not hidden,
@@ -356,7 +357,60 @@ export async function publicCollection(brandHandle: string, collection: string) 
     if (!b) throw notFound("That brand isn't on Yard.")
     const c = (await publicCollectionsOf(b.id)).find((x) => x.id === collection || x.handle === collection)
     if (!c) throw notFound("That collection isn't available.")
-    return { collection: c, brand: { id: b.id, handle: b.handle, name: b.name } }
+    // A shop with its own colours: its collection pages wear them too, so its storefront comes along.
+    const storefront = await liveStorefrontOf(b.id)
+    return { collection: c, brand: { id: b.id, handle: b.handle, name: b.name }, ...(storefront?.config.colours ? { storefront } : {}) }
+  })
+}
+
+/**
+ * A saved config as shoppers get it: `colours` only when the shop has a valid pair, with the
+ * `palette` worked out from it (never stored, so apps draw today's rules). Without one the config
+ * is exactly what it was before shops had colours.
+ */
+function withPalette(saved: Record<string, unknown>): Record<string, unknown> {
+  const { colours: savedColours, palette: _never, ...config } = saved
+  void _never
+  const colours = parseShopColours(savedColours)
+  return colours ? { ...config, colours, palette: resolveShopPalette(colours) } : config
+}
+
+/** A brand's live storefront version as shoppers get it, or null before its first publish. */
+async function liveStorefrontOf(brandId: string) {
+  const d = await db()
+  const [v] = await d.select().from(storefrontVersions).where(eq(storefrontVersions.brandId, brandId)).orderBy(desc(storefrontVersions.version)).limit(1)
+  if (!v) return null
+  const config = withPalette(v.config)
+  // Drop section product ids that aren't public any more (hidden, unpublished) at read time.
+  if (Array.isArray(config.sections)) {
+    const ids = new Set<string>()
+    for (const s of config.sections as { productIds?: string[] }[]) for (const id of s.productIds ?? []) ids.add(id)
+    if (ids.size) {
+      const visible = await d
+        .select({ id: catalogProducts.id })
+        .from(catalogProducts)
+        .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
+        .where(and(inArray(catalogProducts.id, [...ids]), eq(catalogProducts.brandId, brandId), productPublicWhere()))
+      const ok = new Set(visible.map((r) => r.id))
+      config.sections = (config.sections as { productIds?: string[] }[]).map((s) => (s.productIds ? { ...s, productIds: s.productIds.filter((id) => ok.has(id)) } : s))
+    }
+  }
+  return { version: v.version, publishedAt: v.publishedAt.toISOString(), config }
+}
+
+/** The colours a brand's product pages wear: its live shop's palette, or null for the classic black shop. */
+export async function publicShopPalette(brandId: string): Promise<ShopPalette | null> {
+  await requestScope()
+  return memo(`catalog:palette:${brandId}`, TTL, async () => {
+    const d = await db()
+    const [v] = await d
+      .select({ colours: sql<unknown>`${storefrontVersions.config} -> 'colours'` })
+      .from(storefrontVersions)
+      .where(eq(storefrontVersions.brandId, brandId))
+      .orderBy(desc(storefrontVersions.version))
+      .limit(1)
+    const colours = parseShopColours(v?.colours)
+    return colours ? resolveShopPalette(colours) : null
   })
 }
 
@@ -366,26 +420,9 @@ export async function publicStorefront(handle: string) {
   return memo(`catalog:storefront:${handle}`, TTL, async () => {
     const b = await listedBrandByHandle(handle)
     if (!b) throw notFound("That brand isn't on Yard.")
-    const d = await db()
-    const [v] = await d.select().from(storefrontVersions).where(eq(storefrontVersions.brandId, b.id)).orderBy(desc(storefrontVersions.version)).limit(1)
-    const config = v ? { ...v.config } : null
-    // Drop section product ids that aren't public any more (hidden, unpublished) at read time.
-    if (config && Array.isArray(config.sections)) {
-      const ids = new Set<string>()
-      for (const s of config.sections as { productIds?: string[] }[]) for (const id of s.productIds ?? []) ids.add(id)
-      if (ids.size) {
-        const visible = await d
-          .select({ id: catalogProducts.id })
-          .from(catalogProducts)
-          .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
-          .where(and(inArray(catalogProducts.id, [...ids]), eq(catalogProducts.brandId, b.id), productPublicWhere()))
-        const ok = new Set(visible.map((r) => r.id))
-        config.sections = (config.sections as { productIds?: string[] }[]).map((s) => (s.productIds ? { ...s, productIds: s.productIds.filter((id) => ok.has(id)) } : s))
-      }
-    }
     return {
       brand: { ...b, joinedAt: b.joinedAt },
-      storefront: v ? { version: v.version, publishedAt: v.publishedAt.toISOString(), config } : null,
+      storefront: await liveStorefrontOf(b.id),
       collections: await publicCollectionsOf(b.id),
     }
   })

@@ -7,7 +7,8 @@ import { brands } from "../db/schema"
 import { catalogCollections, catalogProducts, storefrontDrafts, storefrontVersions } from "../db/schema/catalog"
 import { badRequest, conflict, notFound, restricted, rule } from "../http/errors"
 import { newId } from "../ids"
-import type { StorefrontConfigInput } from "./contracts"
+import { sameShopColours, shopColoursOf, shopLooks, shopPaletteOf } from "@/lib/storefront/colours"
+import type { StorefrontColoursBody, StorefrontConfigInput } from "./contracts"
 import { catalogChanged } from "./hooks"
 import { assertBrandImages, brandUnderReview } from "./studio"
 
@@ -149,6 +150,20 @@ export type StorefrontPublisher = {
   meta?: Record<string, unknown>
 }
 
+/** The brand's row, locked, so two publishes can't race. */
+async function lockBrand(tx: Executor, brandId: string) {
+  const [b] = await tx.select({ id: brands.id, name: brands.name, reviewStatus: brands.reviewStatus }).from(brands).where(eq(brands.id, brandId)).for("update").limit(1)
+  if (!b) throw notFound("That brand doesn't exist.")
+  return b
+}
+
+/** Why a brand can't put a storefront live right now, whoever asks. */
+async function assertStorefrontMayPublish(tx: Executor, b: { id: string; name: string; reviewStatus: string }) {
+  if (b.reviewStatus === "restricted") throw restricted(`Yard has restricted ${b.name}, so publishing and replies are paused.`)
+  if (b.reviewStatus === "suspended") throw rule(`Yard has suspended ${b.name}, so its storefront can't be published.`)
+  if (await brandUnderReview(tx, b.id)) throw rule("Yard is still reviewing your brand. You can publish once it's approved.")
+}
+
 /**
  * The one storefront publish (Studio's Publish, Admin's "Publish storefront for {brand}" and the
  * claim's "go live"): snapshots the brand's draft as the next version, after the same checks
@@ -158,11 +173,8 @@ export type StorefrontPublisher = {
  * caller's transaction; the brand row is locked so two publishes can't race.
  */
 export async function publishDraft(tx: Executor, p: StorefrontPublisher, body: { draftRevision: number; expectedVersion: number; note?: string }, ipHash: string | null) {
-  const [b] = await tx.select({ name: brands.name, reviewStatus: brands.reviewStatus }).from(brands).where(eq(brands.id, p.brandId)).for("update").limit(1)
-  if (!b) throw notFound("That brand doesn't exist.")
-  if (b.reviewStatus === "restricted") throw restricted(`Yard has restricted ${b.name}, so publishing and replies are paused.`)
-  if (b.reviewStatus === "suspended") throw rule(`Yard has suspended ${b.name}, so its storefront can't be published.`)
-  if (await brandUnderReview(tx, p.brandId)) throw rule("Yard is still reviewing your brand. You can publish once it's approved.")
+  const b = await lockBrand(tx, p.brandId)
+  await assertStorefrontMayPublish(tx, b)
   const draft = await ensureDraft(tx, p)
   if (draft.revision !== body.draftRevision) throw conflict("The draft changed since you reviewed it. Check the latest draft, then publish.")
   const live = await latestVersion(tx, p.brandId)
@@ -242,5 +254,80 @@ export async function setBrandLogo(actor: BrandActor, body: { logoMediaId: strin
     await writeAudit({ actor: auditActor(actor), action: body.logoMediaId ? "brand.logo_set" : "brand.logo_removed", target: b.name, subjectType: "brand", subjectId: actor.brandId, brandId: actor.brandId, ipHash, meta: {} })
     catalogChanged({ brands: [actor.brandId] })
     return { logoSrc: body.logoMediaId ? `/api/media/${encodeURIComponent(body.logoMediaId)}?as=brand` : null }
+  })
+}
+
+/* ---------- Shop colours (docs/APP.md › Shop colours) ---------- */
+
+/** What a config's colours are, with the complete palette (a classic look describes the black shop). */
+function coloursDto(config: Parameters<typeof shopColoursOf>[0]) {
+  const now = shopColoursOf(config)
+  return { ...now, palette: shopPaletteOf(now) }
+}
+
+const looksDto = shopLooks.map((look) => ({ ...look, palette: shopPaletteOf(look) }))
+
+/** GET /api/studio/storefront/colours: the live shop's colours (the draft's before the first publish) and the looks to pick from. */
+export async function getShopColours(actor: BrandActor) {
+  const d = await db()
+  const live = await latestVersion(d, actor.brandId)
+  const [draft] = live ? [] : await d.select({ config: storefrontDrafts.config }).from(storefrontDrafts).where(eq(storefrontDrafts.brandId, actor.brandId)).limit(1)
+  return { current: coloursDto(live?.config ?? draft?.config ?? DEFAULT_STOREFRONT), live: !!live, looks: looksDto }
+}
+
+/**
+ * PUT /api/studio/storefront/colours: one tap from the apps, so no revision to send. Changes the
+ * accent and colours and nothing else, in the draft and, when the shop has been published, in a
+ * new version made from the LIVE config: the brand's other unpublished edits stay in the draft.
+ * That new version is a publish, refused exactly when Publish is (then nothing is saved); with no
+ * version yet only the draft changes, which a brand may do at any time, as in the editor.
+ */
+export async function setShopColours(actor: BrandActor, body: StorefrontColoursBody, ipHash: string | null) {
+  const changed = (config: Record<string, unknown>) => {
+    const now = shopColoursOf(config)
+    return now.accent !== body.accent || !sameShopColours(now.colours, body.colours)
+  }
+  /** The classic shop has no `colours` key at all, so its config is the same document as before. */
+  const recoloured = ({ colours: _old, ...config }: Record<string, unknown>) => {
+    void _old
+    return { ...config, accent: body.accent, ...(body.colours ? { colours: body.colours } : {}) }
+  }
+  return withTx(async (tx) => {
+    const b = await lockBrand(tx, actor.brandId)
+    await ensureDraft(tx, actor)
+    // Locked too (after the brand, the order publishing takes them in): an editor save on its way
+    // either lands first and gets these colours on top, or is told the draft moved on (409).
+    const [draft] = await tx.select().from(storefrontDrafts).where(eq(storefrontDrafts.brandId, b.id)).for("update").limit(1)
+    const live = await latestVersion(tx, b.id)
+    const saves = changed(draft.config)
+    const publishes = !!live && changed(live.config)
+    let version = live?.version ?? null
+    if (publishes) {
+      await assertStorefrontMayPublish(tx, b)
+      version = live.version + 1
+      // What it shows was checked when it was published and is live already: only the colours are new.
+      await tx.insert(storefrontVersions).values({ id: newId("sfv"), brandId: b.id, version, config: recoloured(live.config), note: "New colours", publishedBy: actor.userId })
+      // Public pages read the live version: drop them. Nothing search or media visibility keeps has changed.
+      catalogChanged({})
+    }
+    // A draft that started from the live version still holds everything in the new one; one that was behind stays behind.
+    const patch: Partial<typeof storefrontDrafts.$inferInsert> = {
+      ...(saves ? { config: recoloured(draft.config), revision: draft.revision + 1, updatedAt: new Date(), updatedBy: actor.userId } : {}),
+      ...(publishes && draft.baseVersion >= live.version ? { baseVersion: live.version + 1 } : {}),
+    }
+    if (Object.keys(patch).length) await tx.update(storefrontDrafts).set(patch).where(eq(storefrontDrafts.brandId, b.id))
+    if (saves || publishes) {
+      await writeAudit({
+        actor: auditActor(actor),
+        action: "storefront.colours_changed",
+        target: publishes ? `${b.name} storefront v${version}` : `${b.name} storefront draft`,
+        subjectType: "storefront",
+        subjectId: b.id,
+        brandId: b.id,
+        ipHash,
+        meta: { version, published: publishes, from: shopColoursOf((publishes ? live : draft).config), to: body },
+      })
+    }
+    return { live: !!live, version, current: coloursDto(body) }
   })
 }
