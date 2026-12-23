@@ -1691,6 +1691,19 @@ Code: `src/lib/storefront/colours.ts` (the rules and the looks), `src/server/cat
 (`getShopColours`, `setShopColours`), `src/server/catalog/public.ts` (`publicShopPalette` for the
 website's product pages).
 
+**On the website.** `ShopColours` (`src/components/storefront/shop-colours.tsx`) paints the page and
+overrides the theme's colour variables for everything inside, so components keep their usual classes
+(`bg-acid`, `text-ink`, `border-line`). `ShopScope` puts it round the shop, its collections and its
+product pages (in the route layouts); the Studio previews use the same `shopColoursProps`. The rest is
+the "Shop colours" block in `globals.css`. When you build for these pages:
+
+- Text and chips laid over a photograph get `on-photo`: they keep Yard's dark set and light text.
+- A button is `bg-acid text-obsidian` or `bg-purple text-ink`, as everywhere; its text follows the
+  shop. Never write a colour (`#080808`, `rgb(8 8 8 / …)`) for the page: use `obsidian`.
+- Yard's header is a solid black bar over a coloured page, except at the top of a cover photo
+  (`data-shop-cover`). Dialogs, menus and toasts render outside the shop and stay Yard's.
+- Both the editor and onboarding pick colours with `studio/storefront-editor/colour-picker.tsx`.
+
 #### Settings: notifications
 
 | Method | Path | Role | Body | Success |
