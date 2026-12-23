@@ -114,7 +114,7 @@ function AddPanel() {
   const address = q.data?.address
 
   // The list panel below says why when the read failed; there is nothing to add without it.
-  if (!address) return q.error ? null : <PanelSkeleton className="h-64" />
+  if (!address) return q.error ? null : <PanelSkeleton className="h-[37rem] sm:h-[22rem]" />
 
   function copyForChatGpt(value: string) {
     // Not awaited: the link opens ChatGPT in the same click.
@@ -127,14 +127,14 @@ function AddPanel() {
   return (
     <Panel title="Add an AI app" description="Confirm in the app. It sends you back here to allow it." className="rounded-[20px]">
       <ul className="grid gap-2">
-        <AddRow name="Claude" body="Opens Claude with everything filled in. Press Add there, then Connect.">
+        <AddRow name="Claude" body="Opens Claude with everything filled in. Press Add there, then Connect. On a Team or Enterprise plan, an owner adds it.">
           <Button asChild size="sm" variant="primary" className="h-10 sm:h-8">
             <a href={claudeAddLink(address)} target="_blank" rel="noopener noreferrer">
               Add to Claude <ArrowUpRightIcon aria-hidden />
             </a>
           </Button>
         </AddRow>
-        <AddRow name="ChatGPT" body="Copies the address and opens Plugins in ChatGPT. Press +, choose Add custom MCP server and paste it. ChatGPT allows this on Business, Enterprise and Edu plans.">
+        <AddRow name="ChatGPT" body="Copies the address and opens Plugins in ChatGPT. Press +, choose Add custom MCP server and paste it. Not every ChatGPT plan allows this.">
           <Button asChild size="sm" variant="secondary" className="h-10 sm:h-8">
             <a href={CHATGPT_PLUGINS_URL} target="_blank" rel="noopener noreferrer" onClick={() => copyForChatGpt(address)}>
               Copy and open ChatGPT <ArrowUpRightIcon aria-hidden />
