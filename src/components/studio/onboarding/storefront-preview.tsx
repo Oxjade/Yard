@@ -159,7 +159,7 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
   const desc = (cls?: string) => <p className={cn("text-pretty", large ? "text-sm" : "text-[11px] leading-snug", !brand.description.trim() && "text-ink-3", cls)}>{intro}</p>
 
   return (
-    <div style={accentStyle(storefront.accent)} className={cn("@container overflow-hidden rounded-lg border border-line-soft bg-obsidian", className)}>
+    <div style={accentStyle(storefront)} className={cn("@container overflow-hidden rounded-lg border border-line-soft bg-obsidian", className)}>
       <div className="flex items-center gap-2 border-b border-line-soft bg-card px-3 py-2" aria-hidden>
         <span className="flex gap-1">
           <span className="size-2 rounded-full bg-line" />

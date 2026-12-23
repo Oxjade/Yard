@@ -59,8 +59,8 @@ export function CollectionView({ brand, collection, products, others, storefront
   ]
 
   return (
-    <div style={accentStyle(config.accent)} className="@container">
-      <header className="relative isolate overflow-hidden">
+    <div style={accentStyle(config)} className="@container">
+      <header className="on-photo relative isolate overflow-hidden">
         <Image src={collection.image.src} alt={collection.image.alt} fill preload sizes="100vw" className="-z-10 object-cover" />
         <span aria-hidden className="scrim-l absolute inset-0 -z-10" />
         <span aria-hidden className="scrim-b absolute inset-0 -z-10" />
@@ -159,7 +159,7 @@ export function CollectionView({ brand, collection, products, others, storefront
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {others.map((c) => (
-                <Link key={c.id} href={collectionHref(brand.handle, c)} className="group relative isolate flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-lg bg-card p-5">
+                <Link key={c.id} href={collectionHref(brand.handle, c)} className="on-photo group relative isolate flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-lg bg-card p-5">
                   <Image src={c.image.src} alt={c.image.alt} fill sizes="(min-width: 1024px) 30vw, (min-width: 640px) 45vw, 100vw" className="-z-10 object-cover transition-transform duration-[900ms] ease-out-quint group-hover:scale-[1.04]" />
                   <span aria-hidden className="scrim-b absolute inset-0 -z-10" />
                   <h3 className={cn(type.family, type.title, "text-ink")}>{c.name}</h3>

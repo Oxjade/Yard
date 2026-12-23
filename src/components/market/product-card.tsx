@@ -107,7 +107,7 @@ export function ProductCard({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 p-3">
           <div className="min-w-0">
             {isFeature ? (
-              <div className="pointer-events-auto max-w-[90%]">
+              <div className="on-photo pointer-events-auto max-w-[90%]">
                 <p className="text-sm text-ink-2">{brand.name}</p>
                 <Link href={href} className="mt-1 block font-display text-display-md text-ink">
                   {product.name}

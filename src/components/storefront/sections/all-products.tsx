@@ -87,10 +87,10 @@ export function AllProductsSection({ ctx, section, index, first, products: given
                     layoutId={`${layoutId}-pill`}
                     radio
                     // The marketplace chip, filled in the brand accent instead of purple (purple when the accent is reserved, see theme).
-                    className={cn(on && "border-(color:--sf-selected) text-(color:--sf-on-selected) [&>span:first-child]:bg-(color:--sf-selected)")}
+                    className={cn(on && !ctx.coloured && "border-(color:--sf-selected) text-(color:--sf-on-selected) [&>span:first-child]:bg-(color:--sf-selected)")}
                   >
                     {o.label}
-                    <span className={cn("text-xs tabular", on ? "opacity-70" : "text-ink-3")}>{o.count}</span>
+                    <span className={cn("text-xs tabular", on ? !ctx.coloured && "opacity-70" : "text-ink-3")}>{o.count}</span>
                   </Chip>
                 )
               })}

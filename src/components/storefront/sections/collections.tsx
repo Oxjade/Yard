@@ -57,7 +57,7 @@ export function CollectionsSection({ ctx, section, index, first, collections }: 
                 key={c.id}
                 href={collectionHref(brand.handle, c)}
                 className={cn(
-                  "group relative isolate flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-lg bg-card p-5 @3xl:p-7",
+                  "on-photo group relative isolate flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-lg bg-card p-5 @3xl:p-7",
                   single ? "@3xl:aspect-[21/9]" : "@3xl:aspect-[16/10]",
                 )}
               >

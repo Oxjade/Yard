@@ -45,6 +45,7 @@ function Backdrop({ shown }: { shown: boolean }) {
   return (
     <span
       aria-hidden
+      data-header-float=""
       className={cn(
         "glass-bar pointer-events-none absolute inset-0 -z-10 rounded-full transition-opacity duration-200 ease-out-quint",
         shown ? "opacity-100" : "opacity-0",
@@ -70,6 +71,9 @@ export const floatIcon =
  *
  * `solid` (the map on /around, desktop): one full-width black bar, since the map runs edge to edge
  * under it and floating groups would sit on moving tiles.
+ *
+ * Over a shop in its own colours (`data-shop-colours`) the same black bar stands in for the fade and
+ * the backdrops, except at the very top of its cover photograph: globals.css, "Shop colours".
  *
  * While the offer strip is in view the header sits under it (`--offer-top`, offer-strip.tsx).
  *
@@ -108,6 +112,8 @@ export function MarketHeader({ solid = false, className }: { solid?: boolean; cl
 
   return (
     <header
+      data-market-header=""
+      data-scrolled={scrolled ? "" : undefined}
       onFocusCapture={show}
       className={cn(
         "pointer-events-none fixed inset-x-0 top-[var(--offer-top,0px)] z-40 pt-[env(safe-area-inset-top)] transition-transform duration-300 ease-out-quint motion-reduce:transition-none print:hidden",
@@ -119,7 +125,7 @@ export function MarketHeader({ solid = false, className }: { solid?: boolean; cl
       {/* Legibility fade — sits behind the floating items, never boxes them. On phones it is
           only for the top of the page: once scrolled, each group has its own glass, and a fade
           across the full width would read as a black band over colour sections. */}
-      {solid ? null : <div aria-hidden className={cn("absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-obsidian/80 via-obsidian/35 to-transparent transition-opacity duration-300", scrolled ? "opacity-100 max-md:opacity-0" : "opacity-60")} />}
+      {solid ? null : <div aria-hidden data-header-float="" className={cn("absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-obsidian/80 via-obsidian/35 to-transparent transition-opacity duration-300", scrolled ? "opacity-100 max-md:opacity-0" : "opacity-60")} />}
 
       <div className="gutter-safe relative mx-auto flex h-[4.5rem] max-w-page items-center gap-6 md:[--gutter:2rem]">
         {/* The wordmark and links: the same positions as without the backdrop (padding offset by

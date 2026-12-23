@@ -4,6 +4,7 @@ import type {
   Collection,
   ImageAsset,
   Product,
+  ShopColourPair,
   StorefrontAccent,
   StorefrontConfig,
   StorefrontSection,
@@ -102,8 +103,12 @@ export const storefrontAccents: Record<StorefrontAccent, AccentTokens> = {
   rose: own("Rose", "#ff8dbe", "rgba(255, 141, 190, 0.14)", 9.35),
 }
 
-/** CSS variables consumed by the storefront's classes (text-(color:--sf-accent), text-(color:--sf-detail) and friends). */
-export function accentStyle(accent: StorefrontAccent): CSSProperties {
+/**
+ * CSS variables consumed by the storefront's classes (text-(color:--sf-accent), text-(color:--sf-detail) and friends).
+ * None for a shop with its own colours: it sits in a ShopColours scope (shop-colours.tsx), which sets them.
+ */
+export function accentStyle({ accent, colours }: { accent: StorefrontAccent; colours?: ShopColourPair | null }): CSSProperties | undefined {
+  if (colours) return undefined
   const a = storefrontAccents[accent] ?? storefrontAccents.violet
   return {
     "--sf-accent": a.value,

@@ -9,7 +9,7 @@ import { Bone, ProductGridSkeleton } from "@/components/feedback/skeletons"
 export default function Loading() {
   return (
     <div role="status" aria-label="Loading storefront">
-      <div className="relative h-[max(38svh,15rem)] md:h-[clamp(24rem,50svh,38rem)]">
+      <div data-shop-cover="" className="relative h-[max(38svh,15rem)] md:h-[clamp(24rem,50svh,38rem)]">
         <Bone className="absolute inset-0 rounded-none" />
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-b from-obsidian/0 to-obsidian" />
       </div>

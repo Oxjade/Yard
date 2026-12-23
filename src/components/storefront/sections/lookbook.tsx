@@ -35,7 +35,7 @@ function Frame({
       {link && caption === "overlay" ? (
         <>
           <span aria-hidden className="scrim-b absolute inset-0" />
-          <span className="absolute inset-x-0 bottom-0 p-3 text-xs text-ink @3xl:p-4 @3xl:text-sm">{link.label}</span>
+          <span className="on-photo absolute inset-x-0 bottom-0 p-3 text-xs text-ink @3xl:p-4 @3xl:text-sm">{link.label}</span>
         </>
       ) : null}
     </span>

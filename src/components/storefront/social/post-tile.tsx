@@ -82,16 +82,16 @@ export function PostTile({
             className="object-cover transition-transform duration-[900ms] ease-out-quint motion-safe:group-hover:scale-[1.03]"
           />
           {video ? (
-            <span aria-hidden className="absolute top-2.5 left-2.5 inline-flex size-8 items-center justify-center rounded-full bg-obsidian/75 text-ink">
+            <span aria-hidden className="on-photo absolute top-2.5 left-2.5 inline-flex size-8 items-center justify-center rounded-full bg-obsidian/75 text-ink">
               <PlayIcon weight="fill" className="size-3.5" />
             </span>
           ) : post.kind === "carousel" ? (
-            <span aria-hidden className="absolute top-2.5 right-2.5 inline-flex size-7 items-center justify-center rounded-full bg-obsidian/75 text-ink">
+            <span aria-hidden className="on-photo absolute top-2.5 right-2.5 inline-flex size-7 items-center justify-center rounded-full bg-obsidian/75 text-ink">
               <CopySimpleIcon className="size-3.5" />
             </span>
           ) : null}
-          {duration ? <span className="absolute right-2.5 bottom-2.5 rounded-[4px] bg-obsidian/80 px-1.5 py-0.5 text-[11px] text-ink tabular">{duration}</span> : null}
-          {isSamplePost(post) ? <SampleChip className="absolute bottom-2.5 left-2.5 border-white/15 bg-obsidian/80 text-ink-2" /> : null}
+          {duration ? <span className="on-photo absolute right-2.5 bottom-2.5 rounded-[4px] bg-obsidian/80 px-1.5 py-0.5 text-[11px] text-ink tabular">{duration}</span> : null}
+          {isSamplePost(post) ? <SampleChip className="on-photo absolute bottom-2.5 left-2.5 border-white/15 bg-obsidian/80 text-ink-2" /> : null}
         </button>
         {caption && post.caption ? <figcaption className="mt-2 line-clamp-1 text-xs text-ink-2">{post.caption}</figcaption> : null}
       </figure>

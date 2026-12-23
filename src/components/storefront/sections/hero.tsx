@@ -70,15 +70,19 @@ const bannerHeight = {
  * the photograph dissolves into the page instead of ending on an edge. Around the avatar's top
  * the photograph still shows (so its obsidian ring reads as a cut-out); by the banner's foot,
  * where the name and actions begin, it is solid page colour, so text never sits on the photo.
+ * `page` is the shop's own page colour where it has one.
  */
-const melt =
-  "linear-gradient(180deg, rgb(8 8 8 / 0) 0%, rgb(8 8 8 / 0.05) 14%, rgb(8 8 8 / 0.16) 28%, rgb(8 8 8 / 0.34) 44%, rgb(8 8 8 / 0.58) 60%, rgb(8 8 8 / 0.8) 75%, rgb(8 8 8 / 0.94) 88%, rgb(8 8 8) 100%)"
+const meltInto = (page: (alpha: number) => string) =>
+  `linear-gradient(180deg, ${[[0, 0], [0.05, 14], [0.16, 28], [0.34, 44], [0.58, 60], [0.8, 75], [0.94, 88], [1, 100]].map(([alpha, at]) => `${page(alpha)} ${at}%`).join(", ")})`
+const melt = meltInto((alpha) => `rgb(8 8 8 / ${alpha})`)
+const shopMelt = meltInto((alpha) => `color-mix(in srgb, var(--shop-page) ${alpha * 100}%, transparent)`)
 
 /**
  * At the top of the page the floating marketplace header (wordmark, links, search, icons) sits
  * on the cover, so the banner carries its own shade over that band: a fixed height, not a share
  * of the banner, deep enough under the 72px header that its 70% links keep 4.5:1 over a white
  * cover (with the header's own fade), then easing out so the photograph opens up below it.
+ * Always Yard's black, in a coloured shop too: it is there for the header's white text.
  */
 const headerShade =
   "linear-gradient(180deg, rgb(8 8 8 / 0.9) 0%, rgb(8 8 8 / 0.86) 22%, rgb(8 8 8 / 0.76) 36%, rgb(8 8 8 / 0.52) 54%, rgb(8 8 8 / 0.24) 74%, rgb(8 8 8 / 0.07) 89%, rgb(8 8 8 / 0) 100%)"
@@ -121,6 +125,8 @@ function ProfileBanner({ ctx, placement, treatment, tint }: { ctx: StorefrontCon
   return (
     <div
       ref={ref}
+      // In a coloured shop the header floats over this banner at the top of the page and is a solid bar everywhere else (globals.css).
+      data-shop-cover={ctx.coloured && placement === "top" && !preview ? "" : undefined}
       className={cn(
         "relative isolate overflow-hidden bg-card",
         preview ? bannerHeight.preview : bannerHeight.live,
@@ -143,16 +149,17 @@ function ProfileBanner({ ctx, placement, treatment, tint }: { ctx: StorefrontCon
           className={cn("object-cover", treatment)}
         />
       </motion.div>
-      {tint ? <span aria-hidden className={cn("absolute inset-0", tint)} /> : null}
+      {tint ? <span aria-hidden className={cn("on-photo absolute inset-0", tint)} /> : null}
       {/* Outside the drifting layer, so the shades stay put while the photograph moves. At the top of
           the live page the header band is shaded (see headerShade); the editor preview has no header
-          over it, so it only hints at that shade; lower down the banner melts into what's above. */}
+          over it, so it only hints at that shade; lower down the banner melts into what's above (in
+          its own colours a shop's photograph starts clean instead, under its solid announcement bar). */}
       {placement === "top" && !preview ? (
         <span aria-hidden className="absolute inset-x-0 top-0 h-40 @3xl:h-44" style={{ backgroundImage: headerShade }} />
-      ) : (
-        <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1/4 bg-linear-to-b to-transparent", placement === "top" ? "from-obsidian/45" : "from-obsidian/85")} />
+      ) : ctx.coloured && placement !== "top" ? null : (
+        <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1/4 bg-linear-to-b to-transparent", placement === "top" ? "on-photo from-obsidian/45" : "from-obsidian/85")} />
       )}
-      <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5" style={{ backgroundImage: melt }} />
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5" style={{ backgroundImage: ctx.coloured ? shopMelt : melt }} />
     </div>
   )
 }
@@ -204,7 +211,7 @@ const looks: Record<StorefrontTemplate, Look> = {
   studio: { name: "profile", tagline: "text-lg leading-snug", stats: "plate", plated: true },
 }
 
-/** Accents that are the marketplace's own signals (acid for the primary action, violet for selection). */
+/** Accents that are the marketplace's own signals (acid for the primary action, violet for selection). A shop in its own colours has no such reserve. */
 const quietAccent: Partial<Record<StorefrontAccent, true>> = { acid: true, violet: true }
 
 /* ---------- Profile parts ---------- */
@@ -420,7 +427,7 @@ export function HeroSection({ ctx, intro, products, pieces, first, opening, shop
         </div>
 
         <div className="mt-6 max-w-2xl">
-          {brand.tagline ? <p className={cn("text-pretty", look.tagline, look.accentTagline && !quietAccent[ctx.accent] ? "text-(color:--sf-accent)" : "text-ink")}>{brand.tagline}</p> : null}
+          {brand.tagline ? <p className={cn("text-pretty", look.tagline, look.accentTagline && (ctx.coloured || !quietAccent[ctx.accent]) ? "text-(color:--sf-accent)" : "text-ink")}>{brand.tagline}</p> : null}
           {intro ? <p className={cn(brand.tagline && "mt-2.5", "text-pretty text-[0.9375rem] leading-relaxed text-ink-2")}>{intro}</p> : null}
         </div>
         <ProfileMeta ctx={ctx} className="mt-5" />

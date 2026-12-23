@@ -60,6 +60,7 @@ export function StorefrontRenderer({ brand, config, products, productPaging, col
     brand,
     template: config.template,
     accent: config.accent,
+    coloured: !!config.colours,
     type: storefrontType[config.typePreset] ?? storefrontType.condensed,
     preview,
   }
@@ -160,7 +161,7 @@ export function StorefrontRenderer({ brand, config, products, productPaging, col
   return (
     <div
       data-storefront={config.template}
-      style={accentStyle(config.accent)}
+      style={accentStyle(config)}
       className={cn("@container relative w-full", preview && "pb-12", className)}
       onClickCapture={
         preview

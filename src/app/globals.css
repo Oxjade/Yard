@@ -653,6 +653,101 @@
   }
 }
 
+/*
+ * Shop colours: a shop page, collection page or product page in the brand's own two colours
+ * (src/components/storefront/shop-colours.tsx puts data-shop-colours="light|dark" on a wrapper and
+ * overrides the theme's variables on it, from src/lib/storefront/colours.ts). These rules are what
+ * overriding variables can't say. Nothing here matches unless a shop has colours.
+ */
+@layer components {
+  /* What sits on a photograph, and small glass chips, keep Yard's dark set in any shop: the shade
+     behind them is dark whatever the page is. `on-photo` marks text and chips laid over a picture;
+     it does nothing in a shop without colours. */
+  [data-shop-colours] :is(.on-photo, .glass, .glass-strong, .glass-panel, .glass-menu, .glass-sheet) {
+    --color-obsidian: #080808;
+    --color-surface: #0f0f0f;
+    --color-card: #131313;
+    --color-elevated: #1b1b1b;
+    --color-line: #242424;
+    --color-line-soft: #1a1a1a;
+    --color-ink: #f5f5f5;
+    --color-ink-2: #858585;
+    --color-ink-3: #858585;
+    --color-white: #fff;
+    --color-violet: #9452ff;
+    --color-danger: #ff5470;
+    --shop-main-text: #f5ff00;
+    --sf-accent: #f5f5f5;
+    --sf-detail: color-mix(in oklab, #f5f5f5 80%, transparent);
+    color: var(--color-ink);
+  }
+}
+/* Unlayered, so these win over the utilities they correct. */
+/* Acid and purple are the shop's button colour here. As a fill, their text is the colour that reads
+   on it; as text, they are the button colour moved until it reads on the page. */
+[data-shop-colours] :is(.bg-acid, .bg-purple, .border-purple) {
+  --color-obsidian: var(--shop-on-main);
+  --color-ink: var(--shop-on-main);
+}
+[data-shop-colours] .glass.bg-acid {
+  color: var(--shop-on-main);
+}
+[data-shop-colours] [class*="text-acid"] {
+  --color-acid: var(--shop-main-text);
+}
+[data-shop-colours] [class*="ring-offset-obsidian"] {
+  --tw-ring-offset-color: var(--shop-page) !important;
+}
+@media (hover: hover) {
+  [data-shop-colours] :is([class*="hover:bg-acid"], [class*="hover:bg-purple/85"]):hover:not(:disabled) {
+    background-color: var(--shop-main-hover);
+  }
+}
+/* A button colour close to the page's: an outline, so shoppers can see where the button is. */
+[data-shop-colours][data-shop-edge] :is(.bg-acid, .bg-purple):not(:focus-visible) {
+  outline: 1px solid var(--shop-edge);
+  outline-offset: -1px;
+}
+/* The product page's phone bar belongs to the shop, so it takes the shop's card colour instead of glass. */
+[data-shop-colours] .glass-bar {
+  --glass-fill: var(--color-card);
+  --glass-reflection: transparent;
+  --glass-highlight: transparent;
+  --glass-rim: transparent;
+  --glass-border: var(--color-line);
+}
+/* An uploaded logo keeps the black tile it was drawn for (many are white on transparent). */
+[data-shop-colours] .logo-image {
+  background-color: #080808;
+}
+[data-shop-colours] .skeleton {
+  background-color: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  background-image: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--color-ink) 6%, transparent) 50%, transparent 80%);
+}
+[data-shop-colours] ::selection {
+  background: var(--shop-main-text);
+  color: var(--shop-page);
+}
+/* The shop's page runs from under the header to the footer: the footer's gap moves inside it (the
+   wrapper's own bottom padding). */
+[data-surface="market"]:has(> main [data-shop-colours]) > footer {
+  margin-top: 0;
+}
+/* Yard's header over a coloured page is a solid black bar, so its white text always reads. Only at
+   the very top of a shop's cover photograph, which carries its own shade, does it float as usual. */
+[data-surface="market"]:has(> main [data-shop-colours]) > [data-market-header]:is([data-scrolled], [data-surface="market"]:not(:has(> main [data-shop-cover])) > *) {
+  pointer-events: auto;
+  background-color: #080808;
+  box-shadow: 0 1px 0 #1a1a1a;
+  [data-header-float] {
+    opacity: 0;
+  }
+  /* The search capsule's shadow would fall past the bar, onto the page. */
+  .glass-bar {
+    --glass-depth: 0 0 transparent;
+  }
+}
+
 /* Content replacing a skeleton fades in over the skeleton's footprint (useContentReveal and
    <Loaded> in src/components/ui/loaded.tsx add it only when a skeleton was actually shown). */
 @layer components {

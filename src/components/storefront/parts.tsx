@@ -35,6 +35,8 @@ export type StorefrontContext = {
   template: StorefrontTemplate
   /** The accent the brand picked; the colour itself reaches classes as --sf-accent. */
   accent: StorefrontAccent
+  /** The shop has its own colours (shop-colours.tsx): its accent and what is reserved about it no longer apply. */
+  coloured: boolean
   type: TypeTokens
   preview: boolean
 }
@@ -48,8 +50,8 @@ const rhythm = "mt-24 @3xl:mt-32"
 /** Clearance under the floating marketplace header; not needed inside an editor preview. */
 export const headerClearance = "pt-28 md:pt-32"
 
-/** The announcement bar sits just under the floating header, closer than page content. */
-export const announcementClearance = "pt-19 sm:pt-20"
+/** The announcement bar sits just under the floating header, closer than page content; in a coloured shop that header is a solid bar, so it stands clear of it. */
+export const announcementClearance = (coloured: boolean) => (coloured ? "pt-22 sm:pt-23" : "pt-19 sm:pt-20")
 
 export function Container({ className, children }: { className?: string; children: React.ReactNode }) {
   return <div className={cn("mx-auto w-full max-w-page px-4 @3xl:px-8", className)}>{children}</div>
@@ -335,29 +337,34 @@ export function SocialLinks({ brand, className }: { brand: Brand; className?: st
  * The brand's own announcement bar: a soft tint of its accent with a ruled border, never a
  * solid fill, so the hero's Shop button stays the only filled action in the first view. With
  * an acid accent (reserved for that button) the bar is a neutral wash under a quiet rule, and
- * only its small dot is acid.
+ * only its small dot is acid. In the shop's own colours it is solid, in the button colour, as the
+ * apps draw it.
  */
 export function AnnouncementBar({ ctx, text, href }: { ctx: StorefrontContext; text: string; href?: string }) {
-  const reserved = !!storefrontAccents[ctx.accent]?.reserved
+  const { coloured } = ctx
+  const reserved = !coloured && !!storefrontAccents[ctx.accent]?.reserved
   const body = (
     <>
-      <span className="inline-flex size-1.5 shrink-0 rounded-full bg-(color:--sf-accent)" aria-hidden />
+      <span className={cn("inline-flex size-1.5 shrink-0 rounded-full", coloured ? "bg-current" : "bg-(color:--sf-accent)")} aria-hidden />
       <span className="text-pretty">{text}</span>
       {href ? (
         <ArrowUpRight
-          className={cn("size-4 shrink-0 transition-transform duration-300 ease-out-quint group-hover:translate-x-0.5 group-hover:-translate-y-0.5", reserved ? "text-ink-2" : "text-(color:--sf-accent)")}
+          className={cn("size-4 shrink-0 transition-transform duration-300 ease-out-quint group-hover:translate-x-0.5 group-hover:-translate-y-0.5", reserved ? "text-ink-2" : !coloured && "text-(color:--sf-accent)")}
           aria-hidden
         />
       ) : null}
     </>
   )
-  const bar = "flex items-center justify-center gap-2.5 rounded-md border border-(color:--sf-rule) bg-(color:--sf-accent-soft) px-4 py-2.5 text-center text-sm text-ink"
+  const bar = cn(
+    "flex items-center justify-center gap-2.5 rounded-md border px-4 py-2.5 text-center text-sm",
+    coloured ? "border-transparent bg-acid text-obsidian" : "border-(color:--sf-rule) bg-(color:--sf-accent-soft) text-ink",
+  )
   return (
-    <div className={cn(ctx.preview ? "pt-4" : announcementClearance)}>
+    <div className={cn(ctx.preview ? "pt-4" : announcementClearance(coloured))}>
       <Container>
         <div role="note" aria-label={`Announcement from ${ctx.brand.name}`}>
           {href ? (
-            <Link href={href} className={cn("group transition-colors", reserved ? "hover:bg-white/[0.06]" : "hover:bg-(color:--sf-accent)/20", bar)}>
+            <Link href={href} className={cn("group transition-colors", coloured ? "hover:bg-acid/85" : reserved ? "hover:bg-white/[0.06]" : "hover:bg-(color:--sf-accent)/20", bar)}>
               {body}
             </Link>
           ) : (

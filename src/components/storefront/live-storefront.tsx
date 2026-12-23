@@ -1,11 +1,16 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, type ReactNode } from "react"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { useStudio } from "@/lib/stores/studio"
 import type { Brand, StorefrontConfig } from "@/lib/data/types"
+import { resolveShopPalette, type ShopPalette } from "@/lib/storefront/colours"
 import { brandWithStorefront, type StorefrontBrandOverrides } from "./brand-with-storefront"
+import { ShopColours } from "./shop-colours"
 import { StorefrontRenderer, type StorefrontRendererProps } from "./storefront-renderer"
+
+/** What the demo brand signed in to Studio published in this browser, or null when it hasn't. */
+const publishedIn = (s: ReturnType<typeof useStudio.getState>, brandId: string) => (s.brandId === brandId && s.storefront.publishedAt ? s.storefront.published : null)
 
 /**
  * The storefront a brand has published. In the frontend phase, the brand signed in to Brand
@@ -16,10 +21,22 @@ import { StorefrontRenderer, type StorefrontRendererProps } from "./storefront-r
  */
 export function usePublishedStorefront(brand: Brand, seed: StorefrontConfig = brand.storefront): { brand: Brand; config: StorefrontConfig; hydrated: boolean } {
   const hydrated = useHydrated()
-  const published = useStudio((s) => (s.brandId === brand.id ? s.storefront.published : null))
+  const published = useStudio((s) => publishedIn(s, brand.id))
   if (!hydrated || !published) return { brand, config: seed, hydrated }
   // The Studio editor stores the brand-level look (cover, mark, links) on the same document.
   return { brand: brandWithStorefront(brand, published as typeof published & StorefrontBrandOverrides), config: published, hydrated }
+}
+
+/** ShopColours for a sample brand's pages: a publish in the demo Studio shows here at once, like the storefront itself. */
+export function DemoShopColours({ brandId, palette, className, children }: { brandId: string; palette: ShopPalette | null; className?: string; children: ReactNode }) {
+  const hydrated = useHydrated()
+  const published = useStudio((s) => publishedIn(s, brandId))
+  const own = hydrated && published ? (published.colours ? resolveShopPalette(published.colours) : null) : palette
+  return (
+    <ShopColours palette={own} className={className}>
+      {children}
+    </ShopColours>
+  )
 }
 
 /**

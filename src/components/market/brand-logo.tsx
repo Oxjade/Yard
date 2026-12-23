@@ -39,7 +39,7 @@ export function BrandLogo({ name, src, mark, markStyle, size = "md", alt, classN
     return (
       <span className={frame} aria-hidden={label ? undefined : true}>
         {/* eslint-disable-next-line @next/next/no-img-element -- /api/media serves the brand's own upload */}
-        <img src={src} alt={label ?? `${name} logo`} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} className="size-full object-cover" />
+        <img src={src} alt={label ?? `${name} logo`} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} className="logo-image size-full object-cover" />
       </span>
     )
   return (

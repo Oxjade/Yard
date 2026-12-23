@@ -12,7 +12,7 @@ import type { Brand } from "@/lib/data/types"
 import { toCatalogProduct, type PublicCatalogProduct } from "@/lib/api/catalog-products"
 import { storefrontBrandFromApi, storefrontConfigFromDto, storefrontDropsFromApi, type StorefrontConfigDto } from "@/lib/api/storefront"
 import { requestScope } from "@/server/auth/dal"
-import { listPublicBrands, listPublicProducts, opensSoonBrand, publicStorefront } from "@/server/catalog/public"
+import { listPublicBrands, listPublicProducts, opensSoonBrand, publicShopPalette, publicStorefront } from "@/server/catalog/public"
 import { opensSoonBrandLine, opensSoonTitle } from "@/lib/page-visibility"
 import { getEnv } from "@/server/env"
 import { listPublicDrops } from "@/server/drops/service"
@@ -284,6 +284,9 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
   const brand = sampleBrand
 
   const similar = brandsLike(brand)
+  // Colours saved to the demo database (the apps' Studio, the API) show here too; the rest of a sample shop is the bundled one.
+  const palette = await publicShopPalette(brand.id)
+  const config = palette ? { ...brand.storefront, colours: { page: palette.page, main: palette.main } } : brand.storefront
 
   const base = publicOrigin()
   const copy = sampleBrandCopy(brand)
@@ -302,7 +305,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
       <ViewBeacon kind="storefront_view" brandId={brand.id} />
       <LiveStorefront
         brand={brand}
-        config={brand.storefront}
+        config={config}
         products={productsOf(brand.id)}
         collections={collectionsOf(brand.id)}
         drops={dropsOf(brand.id)}
