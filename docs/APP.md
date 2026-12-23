@@ -1662,12 +1662,20 @@ app.** A shop without colours is the classic black shop and looks as it always h
   colour of a classic shop, and what an app that doesn't know `colours` shows. To save a look, send
   its `accent` and `colours` back. For "Your own", send the look's or the shop's current `accent`
   with the two picked colours. Colours are `#rrggbb`, any case, kept in lower case. Leaving `colours`
-  out is the same as `null`: the classic shop.
+  out is the same as `null`: the classic shop. (Only here. A whole-document save, `PUT
+  /api/studio/storefront/draft`, keeps the draft's colours when the key is left out and takes them
+  away with `null`, so a client that doesn't know about colours never removes them.)
+- A classic shop's own buttons are yellow (`#f5ff00` on `#080808`) whatever its accent, and that is
+  what the website's "Your own" starts from. `#080808` with any other button colour is a pair of its
+  own, not a classic look: send it in `colours`.
 - **One tap, no revision to send.** On a published shop the new colours are live at once (`live: true`,
   `version` = the version shoppers now see): the server publishes what was live with only its
   colours changed, so unfinished edits from the website's editor stay in the draft. Before the
-  first publish they wait in the draft (`live: false`, `version: null`): say "Saved. Shoppers see
-  it when you publish your shop." Saving what is already there succeeds and makes no version.
+  first publish they wait in the draft (`live: false`, `version: null`): say "Saved. They show when
+  you publish your shop." Saving what is already there succeeds and makes no version.
+- `live` (GET and PUT) says whether shoppers can see the shop now. It is also `false` for a published
+  shop Yard has taken down; its colours are saved as a new version all the same, so `version` is a
+  number.
 - Refused like Publish, with nothing saved, when the shop is published but may not publish now: 403
   `restricted`, 422 `rule` (suspended, or still in review); show `message`. A bad colour is 400
   `validation` with `fields["colours.page"]` / `fields["colours.main"]` (`page` / `main` on the
@@ -1684,7 +1692,8 @@ app.** A shop without colours is the classic black shop and looks as it always h
 and `palette` **only** for a shop that set them; no keys = classic, use `accent` as before.
 `GET /api/catalog/storefronts/{handle}/collections/{collection}` adds the same `storefront: { version,
 publishedAt, config }` beside `collection` and `brand`, again only for a shop with colours. Both are
-cached for 30 seconds, so after a save draw the `current` you got back instead of reading them again.
+cached for 30 seconds, and a stale copy may be served for a minute more, so after a save draw the
+`current` you got back instead of reading them again.
 The palette is never stored and saving one is refused (400): leave it out of any config you send back.
 
 Code: `src/lib/storefront/colours.ts` (the rules and the looks), `src/server/catalog/storefront.ts`
@@ -1694,14 +1703,18 @@ website's product pages).
 **On the website.** `ShopColours` (`src/components/storefront/shop-colours.tsx`) paints the page and
 overrides the theme's colour variables for everything inside, so components keep their usual classes
 (`bg-acid`, `text-ink`, `border-line`). `ShopScope` puts it round the shop, its collections and its
-product pages (in the route layouts); the Studio previews use the same `shopColoursProps`. The rest is
-the "Shop colours" block in `globals.css`. When you build for these pages:
+product pages, with the palette of the very config the page draws; `ShopLoading` does it for their
+loading states. The Studio previews use the same `shopColoursProps`. The rest is the "Shop colours"
+block in `globals.css`. When you build for these pages:
 
 - Text and chips laid over a photograph get `on-photo`: they keep Yard's dark set and light text.
 - A button is `bg-acid text-obsidian` or `bg-purple text-ink`, as everywhere; its text follows the
   shop. Never write a colour (`#080808`, `rgb(8 8 8 / …)`) for the page: use `obsidian`.
-- Yard's header is a solid black bar over a coloured page, except at the top of a cover photo
-  (`data-shop-cover`). Dialogs, menus and toasts render outside the shop and stay Yard's.
+- Yard's header is a solid black bar over a coloured page, except at the top of a cover photo. Dialogs,
+  menus and toasts render outside the shop and stay Yard's.
+- A rule for something outside the shop goes by `data-shop-shown` or `data-shop-cover`
+  (`while-shown.tsx`), never `data-shop-colours`: Next keeps the pages you came from in the document,
+  hidden, and only those two marks come off while they are.
 - Both the editor and onboarding pick colours with `studio/storefront-editor/colour-picker.tsx`.
 
 #### Settings: notifications
