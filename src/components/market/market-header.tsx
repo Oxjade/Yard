@@ -72,7 +72,7 @@ export const floatIcon =
  * `solid` (the map on /around, desktop): one full-width black bar, since the map runs edge to edge
  * under it and floating groups would sit on moving tiles.
  *
- * Over a shop in its own colours (`data-shop-colours`) the same black bar stands in for the fade and
+ * Over a shop in its own colours (`data-shop-shown`) the same black bar stands in for the fade and
  * the backdrops, except at the very top of its cover photograph: globals.css, "Shop colours".
  *
  * While the offer strip is in view the header sits under it (`--offer-top`, offer-strip.tsx).

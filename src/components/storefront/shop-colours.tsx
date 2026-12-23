@@ -1,13 +1,15 @@
 import type { CSSProperties, ReactNode } from "react"
 import type { ShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
+import { WhileShown } from "./while-shown"
 
 /**
  * A shop in its own colours (docs/APP.md › Shop colours): the page colour behind everything inside
  * and every colour utility (`bg-acid`, `text-ink`, `border-line`…) re-pointed at the shop's palette,
  * by overriding the theme's variables for the subtree. The parts variables can't say (text on a
- * button, what sits on a photograph, Yard's header and footer around the shop) are the "Shop
- * colours" rules in globals.css, keyed on `data-shop-colours`.
+ * button, what sits on a photograph) are the "Shop colours" rules in globals.css, keyed on
+ * `data-shop-colours`; those for Yard's header and footer around the shop go by `data-shop-shown`,
+ * which is there only while the shop is on screen (while-shown.tsx).
  *
  * Without a palette nothing is set and nothing is wrapped: the shop is today's black one.
  *
@@ -76,11 +78,12 @@ export function shopColoursProps(palette: ShopPalette | null | undefined): { "da
   return { "data-shop-colours": p.tone, ...(p.mainEdge ? { "data-shop-edge": "" as const } : {}), style }
 }
 
-/** Everything inside in the shop's colours, on its page colour. Children untouched without a palette. */
+/** A public page in the shop's colours, on its page colour. Children untouched without a palette. */
 export function ShopColours({ palette, className, children }: { palette: ShopPalette | null | undefined; className?: string; children: ReactNode }) {
   if (!palette) return <>{children}</>
   return (
     <div {...shopColoursProps(palette)} className={cn("bg-obsidian text-ink", className)}>
+      <WhileShown mark="data-shop-shown" />
       {children}
     </div>
   )

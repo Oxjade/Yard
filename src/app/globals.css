@@ -721,9 +721,11 @@
   --glass-rim: transparent;
   --glass-border: var(--color-line);
 }
+/* Rules outside the shop go by data-shop-shown and data-shop-cover, never data-shop-colours: pages
+   already left stay in the document, hidden, and only those two marks go while they are (while-shown.tsx). */
 /* What opens over a coloured shop (dialogs, menus, panels) stays Yard dark, and there its glass uses the
    opaque fill: a white or yellow page showing through would wash out the quiet text on it. */
-body:has([data-surface="market"] > main [data-shop-colours]) :is(.glass-strong, .glass-sheet, .glass-panel, .glass-menu) {
+body:has([data-surface="market"] > main [data-shop-shown]) :is(.glass-strong, .glass-sheet, .glass-panel, .glass-menu) {
   --glass-fill: var(--glass-fallback);
 }
 /* Fields (ui/select, ui/input) tint themselves with their border colour, which costs a mid-tone page its contrast. */
@@ -744,12 +746,12 @@ body:has([data-surface="market"] > main [data-shop-colours]) :is(.glass-strong, 
 }
 /* The shop's page runs from under the header to the footer: the footer's gap moves inside it (the
    wrapper's own bottom padding). */
-[data-surface="market"]:has(> main [data-shop-colours]) > footer {
+[data-surface="market"]:has(> main [data-shop-shown]) > footer {
   margin-top: 0;
 }
 /* Yard's header over a coloured page is a solid black bar, so its white text always reads. Only at
    the very top of a shop's cover photograph, which carries its own shade, does it float as usual. */
-[data-surface="market"]:has(> main [data-shop-colours]) > [data-market-header]:is([data-scrolled], [data-surface="market"]:not(:has(> main [data-shop-cover])) > *) {
+[data-surface="market"]:has(> main [data-shop-shown]) > [data-market-header]:is([data-scrolled], [data-surface="market"]:not(:has(> main [data-shop-cover])) > *) {
   pointer-events: auto;
   background-color: #080808;
   box-shadow: 0 1px 0 #1a1a1a;

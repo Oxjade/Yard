@@ -1,30 +1,27 @@
 import type { ReactNode } from "react"
-import { isSampleBrand } from "@/lib/data/sample-ids"
-import { publicShopPalette } from "@/server/catalog/public"
-import { getEnv } from "@/server/env"
-import { DemoShopColours } from "./live-storefront"
-import { ShopColours } from "./shop-colours"
+import type { ShopPalette } from "@/lib/storefront/colours"
+import { demoSampleBrand } from "@/server/catalog/sample-guard"
+import { ShopContextProvider, ShopPage, type Shop } from "./shop-loading"
 
-/** Room before Yard's footer, whose own gap is outside the shop's page colour (globals.css, "Shop colours"). */
-const footerGap = "pb-24"
+type Props = { brandId: string; palette: ShopPalette | null | undefined; children: ReactNode }
+
+const shopOf = ({ brandId, palette }: Props): Shop => ({ palette: palette ?? null, sampleId: demoSampleBrand(brandId) ? brandId : undefined })
 
 /**
- * A brand's public pages in its shop's published colours: its storefront and collections
- * (brands/[handle]/layout.tsx) and its product pages (products/[slug]/layout.tsx). In the layouts,
- * so the loading states are in the shop's colours too and nothing flashes black. A shop without
- * colours gets its children back untouched.
+ * A brand's public page in its shop's published colours: its storefront, a collection or a product
+ * page. A shop without colours gets its children back untouched.
+ *
+ * The storefront and collection pages pass the palette of the very config they draw. Next doesn't
+ * fetch a shared layout again on the way from one to the other, so a palette from that layout could
+ * be older than the page's accent, and the two would mix. A product page draws nothing else from
+ * the config, so its scope is in its own layout (products/[slug]/layout.tsx), round its loading
+ * state too.
  */
-export async function ShopScope({ brandId, children }: { brandId: string; children: ReactNode }) {
-  const palette = await publicShopPalette(brandId)
-  if (getEnv().seedDemo && isSampleBrand(brandId))
-    return (
-      <DemoShopColours brandId={brandId} palette={palette} className={footerGap}>
-        {children}
-      </DemoShopColours>
-    )
-  return (
-    <ShopColours palette={palette} className={footerGap}>
-      {children}
-    </ShopColours>
-  )
+export function ShopScope(props: Props) {
+  return <ShopPage {...shopOf(props)}>{props.children}</ShopPage>
+}
+
+/** Around a brand's routes (brands/[handle]/layout.tsx): draws nothing itself, tells ShopLoading inside which colours the shop has. */
+export function ShopRoutes(props: Props) {
+  return <ShopContextProvider {...shopOf(props)}>{props.children}</ShopContextProvider>
 }

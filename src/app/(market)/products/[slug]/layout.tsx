@@ -3,7 +3,7 @@ import { OpensSoonPage } from "@/components/market/opens-soon"
 import { ShopScope } from "@/components/storefront/shop-scope"
 import { opensSoonBrandView, viewerActsForBrand } from "@/server/catalog/opens-soon"
 import { productPageState } from "@/server/catalog/page-exists"
-import { opensSoonProduct, publicProduct } from "@/server/catalog/public"
+import { opensSoonProduct, publicProduct, publicShopPalette } from "@/server/catalog/public"
 
 /**
  * Checks the slug before anything streams, so an unknown or unpublished product still answers
@@ -23,10 +23,15 @@ export const instant = false
 export default async function ProductLayout({ children, params }: LayoutProps<"/products/[slug]">) {
   const { slug } = await params
   const state = await productPageState(slug)
-  if (state === "public") return <ShopScope brandId={(await publicProduct(slug)).product.brand.id}>{children}</ShopScope>
+  const inShop = async (brandId: string) => (
+    <ShopScope brandId={brandId} palette={await publicShopPalette(brandId)}>
+      {children}
+    </ShopScope>
+  )
+  if (state === "public") return inShop((await publicProduct(slug)).product.brand.id)
   if (state === "none") notFound()
   const soon = await opensSoonProduct(slug)
   if (!soon) notFound()
-  if (await viewerActsForBrand(soon.brand.id)) return <ShopScope brandId={soon.brand.id}>{children}</ShopScope>
+  if (await viewerActsForBrand(soon.brand.id)) return inShop(soon.brand.id)
   return <OpensSoonPage brand={opensSoonBrandView(soon.brand, false)} kind="product" member={false} />
 }

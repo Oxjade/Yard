@@ -5,6 +5,7 @@ import { BrandCard } from "@/components/market/brand-card"
 import { SectionHeader } from "@/components/market/section-header"
 import { ViewBeacon } from "@/components/signals/view-beacon"
 import { LiveStorefront } from "@/components/storefront/live-storefront"
+import { ShopScope } from "@/components/storefront/shop-scope"
 import { LiveBrandCard } from "@/components/market/brands/live-brand-card"
 import { brands, categoryBySlug, collectionsOf, dropsOf, getBrand, productsOf, storiesOf } from "@/lib/data"
 import type { PublicBrandCard } from "@/lib/api/public-brands"
@@ -235,7 +236,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
     const base = publicOrigin()
     const copy = await liveBrandCopy(data, productPage)
     return (
-      <>
+      <ShopScope brandId={brand.id} palette={configDto?.palette}>
         <JsonLd
           nodes={[
             ...brandJsonLd(base, liveSeoBrand(data, brand), listEntries(products), { description: copy.description }),
@@ -277,7 +278,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
             </section>
           </div>
         ) : null}
-      </>
+      </ShopScope>
     )
   }
 
@@ -291,7 +292,7 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
   const base = publicOrigin()
   const copy = sampleBrandCopy(brand)
   return (
-    <>
+    <ShopScope brandId={brand.id} palette={palette}>
       <JsonLd
         nodes={[
           ...brandJsonLd(base, sampleSeoBrand(brand), listEntries(productsOf(brand.id)), { description: copy.description }),
@@ -327,6 +328,6 @@ export default async function BrandStorefrontPage({ params }: PageProps<"/brands
           </section>
         </div>
       ) : null}
-    </>
+    </ShopScope>
   )
 }

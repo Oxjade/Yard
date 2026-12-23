@@ -1,10 +1,10 @@
 import { notFound } from "next/navigation"
 import { OpensSoonPage } from "@/components/market/opens-soon"
-import { ShopScope } from "@/components/storefront/shop-scope"
+import { ShopRoutes } from "@/components/storefront/shop-scope"
 import { getBrand } from "@/lib/data"
 import { opensSoonBrandView, viewerActsForBrand } from "@/server/catalog/opens-soon"
 import { brandPageState } from "@/server/catalog/page-exists"
-import { opensSoonBrand, publicStorefront } from "@/server/catalog/public"
+import { opensSoonBrand, publicShopPalette, publicStorefront } from "@/server/catalog/public"
 import { getEnv } from "@/server/env"
 
 /**
@@ -18,8 +18,8 @@ import { getEnv } from "@/server/env"
  * gets the "opens soon" page with Follow instead of not-found, at every address under it; its own
  * members get the same page under a "Publish my shop" banner.
  *
- * Everything under it (the storefront, its collections and their loading states) is in the shop's
- * own colours when it has them (ShopScope).
+ * The storefront and its collections put themselves in the shop's own colours when it has them
+ * (ShopScope); their loading states take them from here (ShopRoutes).
  */
 export const instant = false
 
@@ -29,7 +29,12 @@ export default async function BrandLayout({ children, params }: LayoutProps<"/br
   if (state === "public") {
     // The sample brand's own id in the demo, as the storefront page reads it; the memoised read the page makes otherwise.
     const sample = getEnv().seedDemo ? getBrand(handle) : undefined
-    return <ShopScope brandId={sample?.id ?? (await publicStorefront(handle)).brand.id}>{children}</ShopScope>
+    const brandId = sample?.id ?? (await publicStorefront(handle)).brand.id
+    return (
+      <ShopRoutes brandId={brandId} palette={await publicShopPalette(brandId)}>
+        {children}
+      </ShopRoutes>
+    )
   }
   if (state === "none") notFound()
   const brand = await opensSoonBrand(handle)

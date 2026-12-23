@@ -27,6 +27,7 @@ import { categoryBySlug } from "@/lib/data/catalog"
 import { cn } from "@/lib/utils"
 import type { Product, StorefrontAccent, StorefrontSection, StorefrontTemplate } from "@/lib/data/types"
 import { Container, FollowAction, ShareAction, SocialLinks, brandFacts, placeOf, type BrandFact, type StorefrontContext } from "../parts"
+import { WhileShown } from "../while-shown"
 
 type HeroProps = {
   ctx: StorefrontContext
@@ -125,8 +126,6 @@ function ProfileBanner({ ctx, placement, treatment, tint }: { ctx: StorefrontCon
   return (
     <div
       ref={ref}
-      // In a coloured shop the header floats over this banner at the top of the page and is a solid bar everywhere else (globals.css).
-      data-shop-cover={ctx.coloured && placement === "top" && !preview ? "" : undefined}
       className={cn(
         "relative isolate overflow-hidden bg-card",
         preview ? bannerHeight.preview : bannerHeight.live,
@@ -134,6 +133,8 @@ function ProfileBanner({ ctx, placement, treatment, tint }: { ctx: StorefrontCon
         placement === "inline" && "mt-24 @3xl:mt-32",
       )}
     >
+      {/* In a coloured shop the header floats over this banner at the top of the page and is a solid bar everywhere else (globals.css). */}
+      {ctx.coloured && placement === "top" && !preview ? <WhileShown mark="data-shop-cover" /> : null}
       {/* No will-change: motion promotes the layer while the values change, and once the banner
           has scrolled out the progress holds at 1, so nothing is written and nothing stays promoted. */}
       <motion.div className="absolute inset-0" style={drifting ? { y, scale } : undefined}>

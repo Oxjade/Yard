@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { metaDescription } from "@/lib/seo/meta"
 import { notFound } from "next/navigation"
 import { CollectionView } from "@/components/storefront/collection-view"
+import { ShopScope } from "@/components/storefront/shop-scope"
 import { toCatalogProduct, type PublicCatalogProduct } from "@/lib/api/catalog-products"
 import { storefrontBrandFromApi, storefrontConfigFromDto, type StorefrontConfigDto } from "@/lib/api/storefront"
 import type { Brand, Collection, Product, StorefrontConfig } from "@/lib/data/types"
@@ -57,7 +58,7 @@ async function loadCollectionPage(handle: string, collectionHandle: string) {
     productIds: item.productIds,
     status: "published",
   }))
-  return { brand, collection, products, others, config }
+  return { brand, collection, products, others, config, palette: configDto?.palette }
 }
 
 export async function generateMetadata({ params }: PageProps<"/brands/[handle]/collections/[collection]">): Promise<Metadata> {
@@ -97,9 +98,9 @@ export default async function BrandCollectionPage({ params }: PageProps<"/brands
     ]),
   ]
   return (
-    <>
+    <ShopScope brandId={found.brand.id} palette={found.palette}>
       <JsonLd nodes={structured} />
       <CollectionView brand={found.brand} collection={found.collection} products={found.products} others={found.others} storefrontConfig={found.config} />
-    </>
+    </ShopScope>
   )
 }
