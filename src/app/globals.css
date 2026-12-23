@@ -696,6 +696,10 @@
 [data-shop-colours] [class*="text-acid"] {
   --color-acid: var(--shop-main-text);
 }
+/* A photograph that is itself a link draws its focus outline outside, on the shop's page. */
+[data-shop-colours] .on-photo:focus-visible {
+  outline-color: var(--ring);
+}
 [data-shop-colours] [class*="ring-offset-obsidian"] {
   --tw-ring-offset-color: var(--shop-page) !important;
 }
@@ -716,6 +720,11 @@
   --glass-highlight: transparent;
   --glass-rim: transparent;
   --glass-border: var(--color-line);
+}
+/* What opens over a coloured shop (dialogs, menus, panels) stays Yard dark, and there its glass uses the
+   opaque fill: a white or yellow page showing through would wash out the quiet text on it. */
+body:has([data-surface="market"] > main [data-shop-colours]) :is(.glass-strong, .glass-sheet, .glass-panel, .glass-menu) {
+  --glass-fill: var(--glass-fallback);
 }
 /* Fields (ui/select, ui/input) tint themselves with their border colour, which costs a mid-tone page its contrast. */
 [data-shop-colours] [class*="dark:bg-input"] {
