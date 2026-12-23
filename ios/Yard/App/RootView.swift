@@ -84,7 +84,7 @@ struct RootView: View {
 
     private var roleChoiceBinding: Binding<Bool> {
         Binding<Bool>(
-            get: { session.hasLoaded && session.isSignedIn && studio.needsRoleChoice && router.sheet == nil },
+            get: { studio.showsRoleChoice(session) && router.sheet == nil },
             set: { _ in }
         )
     }

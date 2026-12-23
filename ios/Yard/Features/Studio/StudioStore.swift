@@ -298,6 +298,11 @@ final class StudioStore {
         return StudioModeChoice.needsRoleChoice(brands: brands, recorded: recordedRole, demo: isDemo)
     }
 
+    /// The role screen covers the app (once the root has no sheet up): only for a session that is known.
+    func showsRoleChoice(_ session: SessionStore) -> Bool {
+        session.hasLoaded && session.isSignedIn && needsRoleChoice
+    }
+
     /// True when the open brand session's role may `permission` (unknown → allowed; the
     /// server still refuses with 403).
     func can(_ permission: String) -> Bool {
