@@ -178,7 +178,8 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
           // A masthead set across the top of a full-bleed photograph.
           <div className="relative isolate">
             <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} className="absolute inset-0 -z-10" />
-            <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />
+            {/* A light page puts dark words on the photograph, so more of the page colour goes under them. */}
+            <span aria-hidden className={cn("absolute inset-0 -z-10 bg-gradient-to-b to-obsidian", palette ? "from-obsidian via-obsidian/55" : "from-obsidian/80 via-obsidian/10")} />
             <div className={cn("flex flex-col", large ? "min-h-[440px]" : "min-h-[300px]", pad)}>
               <div className={cn("flex items-center justify-between gap-3 border-b border-white/15 pb-2.5 text-ink/80", large ? "text-xs" : "text-[10px]")}>
                 <span className="inline-flex min-w-0 items-center gap-2">
