@@ -64,6 +64,7 @@ enum YardIcon: String, CaseIterable, Hashable, Sendable {
     case notePencil = "note-pencil"
     case package
     case packageFill = "package-fill"
+    case palette
     case paperPlaneTilt = "paper-plane-tilt"
     case pauseCircleFill = "pause-circle-fill"
     case pencilSimple = "pencil-simple"
