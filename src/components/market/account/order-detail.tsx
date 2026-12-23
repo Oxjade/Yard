@@ -23,6 +23,7 @@ import { OrderDelivery } from "@/components/market/delivery/order-delivery"
 import { businessDays } from "@/lib/shipping/format"
 import { YouNav } from "./you-nav"
 import { useServerSession } from "@/lib/session/use-server-session"
+import { OrderFeedback } from "./order-feedback"
 import { ServerOrderDetail } from "./server-order-detail"
 
 function Panel({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
@@ -266,6 +267,9 @@ export function OrderDetail({ id }: { id: string }) {
               })}
             </ul>
           </Panel>
+
+          {/* The browser's own order: the question shows only for one the server has too. */}
+          {order.status === "delivered" ? <OrderFeedback orderId={order.id} /> : null}
 
           <div className="lg:hidden">{returnsPanel}</div>
           <div className="hidden lg:block">{timelinePanel}</div>

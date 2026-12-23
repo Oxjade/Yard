@@ -18,6 +18,7 @@ import {
 } from "../db/schema/catalog"
 import { chartEntries, chartEvents, chartFlags, shopperFollows, shopperReminders, shopperWishlist } from "../db/schema/charts"
 import { backInStockRequests, dropClaims, dropEntries, dropItems, drops, productWatchState, searchBrands, searchProducts, studioPushPreferences } from "../db/schema/engagement"
+import { feedback } from "../db/schema/feedback"
 import { authAppHandoffs, authOauthStates, authTokens, brandInvites } from "../db/schema/identity"
 import { catalogImportItems, catalogImports, catalogSitePieces, catalogWatches } from "../db/schema/imports"
 import { blocks, conversations, quickReplies } from "../db/schema/inbox"
@@ -283,6 +284,7 @@ export const BRAND_FK_COLUMNS = [
   "courier_topups.brand_id",
   "delivery_complaints.brand_id",
   "drops.brand_id",
+  "feedback.brand_id",
   "ledger_brand_settings.brand_id",
   "ledger_order_money.brand_id",
   "location_events.brand_id",
@@ -368,6 +370,8 @@ export async function eraseBrandRows(d: Db, brandId: string): Promise<EraseResul
   await d.delete(blocks).where(or(and(eq(blocks.blockerKind, "brand"), eq(blocks.blockerId, brandId)), and(eq(blocks.blockedKind, "brand"), eq(blocks.blockedId, brandId))))
   // Moderation reports stay (Yard's own record, with their frozen evidence); they no longer link the brand.
   await d.update(reports).set({ brandId: null }).where(eq(reports.brandId, brandId))
+  // Feedback its team sent from Studio (order answers only exist where there are orders, and then the brand is closed, not erased).
+  await d.delete(feedback).where(eq(feedback.brandId, brandId))
   await d.delete(abuseAlerts).where(and(eq(abuseAlerts.subjectKind, "brand"), eq(abuseAlerts.subjectId, brandId)))
   await d.delete(accountRestrictions).where(and(eq(accountRestrictions.subjectKind, "brand"), eq(accountRestrictions.subjectId, brandId)))
 

@@ -3,6 +3,7 @@ import { metaDescription } from "@/lib/seo/meta"
 import { notFound } from "next/navigation"
 import { ProductCard } from "@/components/market/product-card"
 import { ProductBreadcrumb } from "@/components/market/product/breadcrumb"
+import { PieceOpinion } from "@/components/market/product/piece-opinion"
 import { ProductView } from "@/components/market/product/product-view"
 import { Rail } from "@/components/market/rail"
 import { SectionHeader } from "@/components/market/section-header"
@@ -157,7 +158,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
       {preview ? <MemberPreviewBanner what={product.name} /> : <ViewBeacon kind="product_view" productId={product.id} />}
       <ProductBreadcrumb product={product} category={category} brand={brand} />
 
-      <ProductView product={product} brand={brand} drop={drop} dropPanel={liveDrop ? <LiveProductDrop slug={liveDrop.slug} /> : undefined}>
+      <ProductView product={product} brand={brand} drop={drop} dropPanel={liveDrop ? <LiveProductDrop slug={liveDrop.slug} /> : undefined} opinion={preview ? null : <PieceOpinion key={product.id} productId={product.id} />}>
         {seo ? <ProductFacts facts={productFacts(seo, { shipsFrom: seo.shipsFrom, brandHref: brandHref(brand.handle, brand.hasStorefront) })} /> : null}
         {moreFromBrand.length ? (
           <section aria-labelledby="more-from-title" className="mt-24 md:mt-32">

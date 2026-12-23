@@ -9,8 +9,8 @@ import { FUNNEL_DEVICES } from "./funnel"
 
 /** Kinds a page or an app may send. */
 export const ACTIVITY_SENT_KINDS = ["product_view", "seen", "search", "share", "more_like_this", "not_for_me", "undo_not_for_me"] as const
-/** Kinds only Yard's server records, where the thing itself happens. */
-export const ACTIVITY_SERVER_KINDS = ["save", "unsave", "follow", "unfollow", "bag_add", "checkout", "purchase"] as const
+/** Kinds only Yard's server records, where the thing itself happens. `loved` and `disliked` are "Love it" and "Not for me" on a delivered order. */
+export const ACTIVITY_SERVER_KINDS = ["save", "unsave", "follow", "unfollow", "bag_add", "checkout", "purchase", "loved", "disliked"] as const
 export type ActivitySentKind = (typeof ACTIVITY_SENT_KINDS)[number]
 export type ActivityServerKind = (typeof ACTIVITY_SERVER_KINDS)[number]
 

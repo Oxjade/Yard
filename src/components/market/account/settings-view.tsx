@@ -18,6 +18,7 @@ import { useSaved } from "@/lib/stores/saved"
 import { useSession, type NotificationPrefs } from "@/lib/stores/session"
 import { useServerSession } from "@/lib/session/use-server-session"
 import { ReadReceiptsSetting } from "@/components/inbox/read-receipts-setting"
+import { SendFeedbackButton } from "@/components/feedback/send-feedback"
 import { MessageSupportButton } from "@/components/inbox/entry"
 import { AccountDetails } from "./account-details"
 import { InterestEditor } from "./interest-editor"
@@ -236,6 +237,7 @@ export function SettingsView() {
       <Section id="set-help" title="Help" description="Questions about an order, a payment or your account. A person on the Yard team replies in your inbox.">
         <div className="flex flex-wrap items-center gap-3">
           <MessageSupportButton variant="primary" />
+          <SendFeedbackButton />
           <Link href="/support" className="text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
             Support and answers
           </Link>

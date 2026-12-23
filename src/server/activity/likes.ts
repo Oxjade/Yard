@@ -4,7 +4,7 @@
  *
  * LIKES. Each thing a person did is worth points for the piece's category, brand and price band:
  *
- *   purchase 10 · bag 6 · follow 6 (brand) · more like this 6 · save 5 · share 4
+ *   purchase 10 · loved it after delivery 8 · bag 6 · follow 6 (brand) · more like this 6 · save 5 · share 4
  *   view of 8 s or more 2 · shorter view 1 · search naming a category or brand 2
  *   taken off the saved list −4
  *   not for me −8 · seen three times or more and never opened −0.3 a time
@@ -15,7 +15,8 @@
  *  - "not for me" and "seen, never opened" are about the piece: the piece itself steps back (or, for
  *    "not for me", never comes back), its brand takes a quarter of the points and its category an
  *    eighth, and all of them together never take a category below −3 or a brand below −6;
- *  - taking a piece off the saved list after buying it counts for nothing.
+ *  - taking a piece off the saved list after buying it counts for nothing;
+ *  - "Not for me" on a delivered order takes the purchase's points away and counts as "not for me".
  *
  * ORDER (rankForYou). The same shape as the plain For You order (catalog/fresh-sql.ts): in stock
  * first, three places in every four to the picks and one to the freshest pieces outside them. A
@@ -38,7 +39,7 @@ const DAY_MS = 86_400_000
 
 /** Days for a point to be worth half. */
 export const LIKES_HALF_LIFE_DAYS = 21
-export const LIKES_WEIGHTS = { purchase: 10, bag_add: 6, follow: 6, more_like_this: 6, save: 5, share: 4, view_long: 2, view: 1, search: 2, unsave: -4, not_for_me: -8, seen: -0.3 } as const
+export const LIKES_WEIGHTS = { purchase: 10, loved: 8, bag_add: 6, follow: 6, more_like_this: 6, save: 5, share: 4, view_long: 2, view: 1, search: 2, unsave: -4, not_for_me: -8, seen: -0.3 } as const
 /** A view this long counts as a proper look. */
 export const LONG_VIEW_SECONDS = 8
 const VIEW_CAP = 4
@@ -144,9 +145,11 @@ export function likesFrom(rows: readonly ActivityRow[], now: Date): Likes | null
 
   for (const [id, p] of pieces) {
     let points = Math.min(VIEW_CAP, [...p.views.values()].reduce((a, b) => a + b, 0))
-    for (const kind of ["purchase", "bag_add", "more_like_this", "save", "share"] as const) {
+    // Bought, delivered, and not for them after all.
+    const disliked = p.newest.get("disliked")
+    for (const kind of ["purchase", "loved", "bag_add", "more_like_this", "save", "share"] as const) {
       const at = p.newest.get(kind)
-      if (at !== undefined) points += LIKES_WEIGHTS[kind] * fade(at, t)
+      if (at !== undefined && !(kind === "purchase" && disliked !== undefined)) points += LIKES_WEIGHTS[kind] * fade(at, t)
     }
     const unsaved = p.newest.get("unsave")
     if (unsaved !== undefined && !p.newest.has("purchase") && unsaved >= (p.newest.get("save") ?? 0)) points += LIKES_WEIGHTS.unsave * fade(unsaved, t)
@@ -156,7 +159,7 @@ export function likesFrom(rows: readonly ActivityRow[], now: Date): Likes | null
     if (p.newest.has("purchase")) bought.push({ id, at: p.newest.get("purchase")! })
 
     let soft = 0
-    const no = p.newest.get("not_for_me")
+    const no = disliked === undefined ? p.newest.get("not_for_me") : Math.max(disliked, p.newest.get("not_for_me") ?? 0)
     if (no !== undefined) soft += LIKES_WEIGHTS.not_for_me * fade(no, t)
     const opened = p.views.size > 0 || p.newest.size > 0
     if (!opened && p.seenTimes >= SEEN_MIN) {

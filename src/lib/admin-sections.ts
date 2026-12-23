@@ -19,11 +19,13 @@ export const ADMIN_SECTION_RULES: readonly Rule[] = [
   { prefix: "/admin/orders", allowed: anyOf("shipping.view") },
   { prefix: "/admin/delivery", allowed: anyOf("shipping.view") },
   { prefix: "/admin/support", allowed: anyOf("support.manage") },
+  { prefix: "/admin/feedback", allowed: anyOf("support.manage") },
   { prefix: "/admin/newsletter", allowed: anyOf("comms.newsletter") },
   { prefix: "/admin/campaigns", allowed: anyOf("comms.newsletter") },
   { prefix: "/admin/messages", allowed: anyOf("messages.view_reports") },
   { prefix: "/admin/content", allowed: anyOf("content.moderate", "places.moderate", "social.manage") },
   { prefix: "/admin/charts", allowed: anyOf("charts.review", "sponsored.view") },
+  { prefix: "/admin/likes", allowed: anyOf("audit.view") },
   { prefix: "/admin/health", allowed: anyOf("audit.view") },
 ]
 

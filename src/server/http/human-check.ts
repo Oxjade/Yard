@@ -7,8 +7,8 @@ import { countEvent } from "../monitoring/minutes"
 import { badRequest } from "./errors"
 
 /**
- * Bot protection for the endpoints a bot would hammer: sign-up, password reset, magic link and the
- * brand application. Three layers, on top of the per-IP and per-email rate limits (auth/limits.ts):
+ * Bot protection for the endpoints a bot would hammer: sign-up, password reset, magic link, the
+ * brand application and feedback sent signed out. Three layers, on top of the per-IP and per-email rate limits (auth/limits.ts):
  *
  *  1. Honeypot (always on): a hidden input people never fill. Filled → a bot.
  *  2. Minimum fill time (always on when the form sends formStartedAt): faster than a person can

@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { SendFeedbackButton } from "@/components/feedback/send-feedback"
 import { MessageSupportButton } from "@/components/inbox/entry"
 import { LegalLink, LegalList, LegalPage, LegalSection, SupportEmail } from "@/components/market/legal-page"
 import { YardSocialLinks } from "@/components/market/yard-social-links"
@@ -17,9 +18,10 @@ export default function SupportPage() {
       intro={
         <>
           <p>Need help with an order, your account or selling on Yard? Message Yard Support and a person on the Yard team replies in your inbox. You can also email us at <SupportEmail />.</p>
-          {/* Not in the apps' app view: the apps open Yard Support in their own Inbox. */}
-          <div className="app-view:hidden">
+          {/* Not in the apps' app view: the apps open Yard Support and feedback in their own screens. */}
+          <div className="flex flex-wrap gap-2 app-view:hidden">
             <MessageSupportButton variant="primary" />
+            <SendFeedbackButton />
           </div>
           <p>We aim to reply within 2 business days (Monday to Friday, excluding Nigerian public holidays). Brands can message Yard Support from Studio.</p>
           {/* Yard's own profiles (YARD_SOCIAL_*): nothing renders when none is set. */}

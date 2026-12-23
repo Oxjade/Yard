@@ -85,6 +85,18 @@ test("likes: seen again and again and never opened, a piece steps back; opened, 
   assert.deepEqual(likesFrom([seen(9), row("product_view", { productId: "x", seconds: 2 })], NOW)!.tired, {})
 })
 
+test("likes: what they say about a delivered piece counts, for it or against it", () => {
+  const bought = row("purchase", { productId: "x" })
+  near(likesFrom([bought, row("loved", { productId: "x" })], NOW)!.categories.bags, 18)
+  // Not for them after all: the purchase no longer speaks for it, and it counts as "not for me".
+  const no = likesFrom([bought, row("disliked", { productId: "x" })], NOW)!
+  near(no.categories.bags, -1)
+  near(no.brands.b1, -2)
+  assert.deepEqual(no.bought, ["x"], "and it stays among the pieces they own")
+  // Said twice, on the piece and on the order, it counts once.
+  near(likesFrom([bought, row("disliked", { productId: "x" }), row("not_for_me", { productId: "x" })], NOW)!.categories.bags, -1)
+})
+
 /* ---------- The order ---------- */
 
 const CATS = ["bags", "shoes", "rings", "tees"]

@@ -64,7 +64,7 @@ const actionLabel: Record<Action, string> = {
  * and only drawn winners can buy, which needs the drops backend this build doesn't have, so the
  * button reads "Entries closed".
  */
-export function ProductView({ product, brand, drop, dropPanel, children }: { product: Product; brand: Brand; drop: Drop | null; /** A database drop's release panel, shown where the sample drop module goes. */ dropPanel?: React.ReactNode; children?: React.ReactNode }) {
+export function ProductView({ product, brand, drop, dropPanel, opinion, children }: { product: Product; brand: Brand; drop: Drop | null; /** A database drop's release panel, shown where the sample drop module goes. */ dropPanel?: React.ReactNode; /** "More like this" and "Not for me"; left out of a brand's own preview. */ opinion?: React.ReactNode; children?: React.ReactNode }) {
   const sel = useProductSelection(product)
   const phase = useDropPhase(drop)
   // A released draw: entries closed, and its window belongs to drawn winners only. It stays
@@ -459,6 +459,8 @@ export function ProductView({ product, brand, drop, dropPanel, children }: { pro
               </AccordionItem>
             </Accordion>
           </section>
+
+          {opinion}
 
           {/* Posts by the brand that tag this piece (§7.4). Renders nothing while loading or when none do. */}
           <SeenOnFeed brandId={brand.id} productId={product.id} brandName={brand.name} className="mt-10" />

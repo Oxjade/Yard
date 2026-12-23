@@ -6,10 +6,10 @@ import type { HumanCheckFields } from "@/lib/api/contracts/human-check"
  * server-only import, so `tsx --test` can load it.
  */
 
-export type HumanKind = "signup" | "reset" | "magic" | "apply"
+export type HumanKind = "signup" | "reset" | "magic" | "apply" | "feedback"
 
 /** Below these, nobody filled the form by hand. */
-export const MIN_FILL_MS: Record<HumanKind, number> = { signup: 2500, reset: 1200, magic: 1200, apply: 4000 }
+export const MIN_FILL_MS: Record<HumanKind, number> = { signup: 2500, reset: 1200, magic: 1200, apply: 4000, feedback: 1200 }
 
 const blank = (v: string | undefined) => !v || !v.trim()
 

@@ -1,4 +1,5 @@
 import { funnelQuery } from "@/lib/api/contracts/funnel"
+import { csvResponse } from "@/server/csv"
 import { funnelCsv, funnelReport } from "@/server/funnel"
 import { route } from "@/server/http/route"
 
@@ -11,7 +12,5 @@ import { route } from "@/server/http/route"
 export const GET = route({ rate: { key: "admin.funnel", limit: 60, windowSec: 60 }, auth: "admin", permission: "audit.view", query: funnelQuery, cache: "no-store" }, async ({ query }) => {
   const report = await funnelReport(query.month)
   if (query.format !== "csv") return report
-  return new Response(funnelCsv(report), {
-    headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="yard-steps-${report.month}.csv"` },
-  })
+  return csvResponse(funnelCsv(report), `yard-steps-${report.month}.csv`)
 })

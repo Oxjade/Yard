@@ -39,7 +39,7 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   activity: () => import("./activity"),
 }
 
-/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days. */
+/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days, feedback > 2 years. */
 export async function purgeExpired() {
   const d = await db()
   const now = new Date()
@@ -49,7 +49,8 @@ export async function purgeExpired() {
   const b = await d.delete(rateLimitBuckets).where(lt(rateLimitBuckets.expiresAt, now)).returning({ key: rateLimitBuckets.key })
   const funnel = await purgeFunnelEvents(now)
   const activity = await (await import("./activity")).purgeActivity(now)
-  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel, activityEvents: activity }
+  const feedback = await (await import("./feedback")).purgeFeedback(now)
+  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel, activityEvents: activity, feedback }
 }
 
 async function runFeatureJob(feature: string, job: string) {

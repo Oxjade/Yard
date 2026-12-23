@@ -1,8 +1,8 @@
 import "server-only"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import type { AdminActor } from "../auth/dal"
 import { db } from "../db"
-import { abuseAlerts, accountRestrictions, brandLocations, chartFlags, deliveryComplaints, locationEvents, messages, reports } from "../db/schema"
+import { abuseAlerts, accountRestrictions, brandLocations, chartFlags, deliveryComplaints, feedback, locationEvents, messages, reports } from "../db/schema"
 import { canAdmin, type AdminPermission } from "@/lib/permissions"
 import type { QueueCountsDto } from "@/lib/api/contracts/admin"
 import { OPEN_REPORT } from "./shared"
@@ -20,6 +20,7 @@ export const queuePermission: Record<keyof QueueCountsDto, AdminPermission> = {
   delivery: "shipping.view",
   abuse: "abuse.view",
   support: "support.manage",
+  feedback: "support.manage",
   golive: "brands.restrict",
 }
 
@@ -54,8 +55,9 @@ export async function allQueueCounts(): Promise<Required<QueueCountsDto>> {
     heldNoteCount(),
   ])
   const support = await supportCounts()
+  const unread = n(await d.select({ n: sql<number>`count(*)::int` }).from(feedback).where(isNull(feedback.readAt)))
   const golive = n(await d.select({ n: sql<number>`count(*)::int` }).from(brands).where(claimedNotLiveSql()))
-  return { messages: msgReports + held, content: posts, places: placeReports + places + events, charts: flags + freezes, delivery: complaints + late + heldNotes, abuse: alerts, support: support.unread, golive }
+  return { messages: msgReports + held, content: posts, places: placeReports + places + events, charts: flags + freezes, delivery: complaints + late + heldNotes, abuse: alerts, support: support.unread, feedback: unread, golive }
 }
 
 /** GET /api/admin/queues/counts: only the counts this admin's role may see; the others are left out. */

@@ -13,6 +13,7 @@ import type { OrderDetailDto } from "@/lib/api/contracts/orders"
 import type { MerchantOrderStatus } from "@/lib/data/types"
 import { formatDay, formatOrderMoney } from "./format"
 import { vatLabel } from "@/lib/charges"
+import { OrderFeedback } from "./order-feedback"
 import { OrderStatusBadge } from "./order-status"
 import { OrderDistance } from "@/components/market/delivery/order-delivery"
 import { AccountSkeleton } from "./skeletons"
@@ -158,20 +159,23 @@ export function ServerOrderDetail({ id }: { id: string }) {
       </header>
       <YouNav className="mt-8" />
       <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <section className="rounded-lg border border-line-soft bg-card p-4 md:p-6" aria-labelledby="server-order-items">
-          <h2 id="server-order-items" className="text-base font-medium text-ink">Items ({order.itemCount})</h2>
-          <ul className="mt-4 divide-y divide-line-soft">
-            {order.lines.map((line) => (
-              <li key={line.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
-                <span className="relative h-28 w-22 shrink-0 overflow-hidden rounded-md bg-surface"><Image src={line.image.src} alt={line.image.alt} fill sizes="88px" className="object-cover" /></span>
-                <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-                  <div className="min-w-0"><p className="truncate text-sm text-ink">{line.title}</p>{line.variantLabel ? <p className="mt-0.5 truncate text-xs text-ink-2">{line.variantLabel}</p> : null}<p className="mt-1 text-xs text-ink-3">Qty {line.qty}</p></div>
-                  <p className="shrink-0 text-sm text-ink tabular">{formatOrderMoney(line.unitMinor * line.qty, order.currency as CurrencyCode)}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6">
+          <section className="rounded-lg border border-line-soft bg-card p-4 md:p-6" aria-labelledby="server-order-items">
+            <h2 id="server-order-items" className="text-base font-medium text-ink">Items ({order.itemCount})</h2>
+            <ul className="mt-4 divide-y divide-line-soft">
+              {order.lines.map((line) => (
+                <li key={line.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+                  <span className="relative h-28 w-22 shrink-0 overflow-hidden rounded-md bg-surface"><Image src={line.image.src} alt={line.image.alt} fill sizes="88px" className="object-cover" /></span>
+                  <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
+                    <div className="min-w-0"><p className="truncate text-sm text-ink">{line.title}</p>{line.variantLabel ? <p className="mt-0.5 truncate text-xs text-ink-2">{line.variantLabel}</p> : null}<p className="mt-1 text-xs text-ink-3">Qty {line.qty}</p></div>
+                    <p className="shrink-0 text-sm text-ink tabular">{formatOrderMoney(line.unitMinor * line.qty, order.currency as CurrencyCode)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {order.states.fulfilment === "delivered" ? <OrderFeedback orderId={order.id} /> : null}
+        </div>
         <aside className="grid grid-cols-[minmax(0,1fr)] content-start gap-6">
           <section className="rounded-lg border border-line-soft bg-card p-4 md:p-6" aria-label="Order summary">
             <h2 className="text-base font-medium text-ink">Summary</h2>

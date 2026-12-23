@@ -4,6 +4,7 @@ import { useCallback } from "react"
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react"
 import { surfaceClass } from "@/components/dashboard/insight/insight-panel"
 import { PageHeader } from "@/components/dashboard/page-header"
+import { SendFeedbackButton } from "@/components/feedback/send-feedback"
 import { ListSkeleton } from "@/components/feedback/skeletons"
 import { SupportThread } from "@/components/inbox/support-thread"
 import { SessionGate } from "@/components/session/session-gate"
@@ -20,7 +21,7 @@ import { cn } from "@/lib/utils"
 export function StudioSupport() {
   return (
     <div className="grid gap-5">
-      <PageHeader title="Yard Support" description="Message @support, the Yard team, about selling on Yard, your storefront, orders or payouts. Your whole team sees this conversation." />
+      <PageHeader title="Yard Support" description="Message @support, the Yard team, about selling on Yard, your storefront, orders or payouts. Your whole team sees this conversation." actions={<SendFeedbackButton as="brand" size="sm" />} />
       <SessionGate surface="studio" feature="Yard Support">
         <SupportWorkspace />
       </SessionGate>

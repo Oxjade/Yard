@@ -365,8 +365,8 @@ is integer minor units per currency; days are UTC calendar days, `YYYY-MM-DD`.
 
 ## Bot protection (sign-up, password reset, magic link, brand application)
 
-`POST /api/auth/sign-up`, `/api/auth/password/forgot`, `/api/auth/magic-link`, `/api/studio/apply` and
-`/api/studio/onboarding/submit` accept three **optional** fields the website adds (src/server/http/human-check.ts):
+`POST /api/auth/sign-up`, `/api/auth/password/forgot`, `/api/auth/magic-link`, `/api/studio/apply`,
+`/api/studio/onboarding/submit` and, signed out, `/api/feedback` accept three **optional** fields the website adds (src/server/http/human-check.ts):
 `turnstileToken` (Cloudflare Turnstile), `hp` (a honeypot the website hides; any value marks a bot) and
 `formStartedAt` (ms since epoch, for a minimum fill time). The app sends none of them and keeps working:
 
@@ -388,7 +388,7 @@ Yard app on a real device: Google Play Integrity (Android, standard requests) or
 attestation".
 
 **Protected calls:** `POST /api/auth/sign-up`, `/api/auth/password/forgot`, `/api/auth/magic-link`,
-`/api/studio/apply` (and `/api/studio/onboarding/submit`). Only requests without `Sec-Fetch-*`
+`/api/studio/apply` (and `/api/studio/onboarding/submit`), and `/api/feedback` when signed out. Only requests without `Sec-Fetch-*`
 headers (the app's native client) are checked; the website's requests never are.
 
 **Endpoints** (all public, rate-limited, same CSRF headers as every other call):
@@ -1013,6 +1013,75 @@ something happens (a one-minute job catches what a restart missed) into one `per
 page only ever reads that row. Tables: `activity_events`, `person_likes`, `hidden_pieces` and
 `users.personal_picks` (migration 0054). "You might also like" shows a piece liked together with this
 one only when at least three accounts like both, so nobody's own choices can be told from it.
+
+An answer on a delivered order counts too (next section): "Love it" adds to the purchase, "Not for me"
+takes the purchase's points away and counts against, "It's okay" changes nothing.
+
+**Control Center › What shoppers like** (`/admin/likes`, `GET /api/admin/likes?days=7|30|90&from=all|web|apps`,
+`&format=csv`; `audit.view`, like the steps report) reads the same rows: the top pieces, brands and
+categories by people who looked, saved, put in the cart and bought; pieces looked at by 10 people or
+more and bought by fewer than 1 in 50; "Not for me"; searches, and those whose newest search found
+nothing. Every number is a count of people, nobody is named, and a search that looks like an email or a
+phone number is left out. Counted at most once every five minutes per period (`src/server/activity/report.ts`).
+
+## Feedback
+
+One table, `feedback` (migration 0055), holds what shoppers say about delivered pieces and what anyone
+sends with "Send feedback". Only Yard reads it: a brand never sees an answer about its piece, in Studio
+or anywhere else. Rows go with the account (or the brand) and after two years. Code: `src/lib/feedback.ts`
+(words and limits), `src/server/feedback`.
+
+### "How is it?": `GET` / `PUT /api/orders/{id}/feedback` (shopper session)
+
+`GET` → `200`, one item per piece in the order:
+
+```json
+{ "items": [ {
+  "lineId": "ol_1", "productId": "p_1", "title": "Archive Brogue Boot", "variantLabel": "UK 9",
+  "image": { "src": "/api/media/…", "alt": "", "width": 1200, "height": 1500 },
+  "answer": { "answer": "love", "about": ["quality", "photos"], "note": "Lovely stitching", "answeredAt": "2026-12-23T17:00:00.000Z" },
+  "canAnswer": true, "until": "2027-01-22T17:00:00.000Z"
+} ] }
+```
+
+- `items` is empty until the order is delivered, and when there is nothing left to ask or show: show the
+  section only when it isn't. The delivered notification opens the order page, as before.
+- `answer` is `null` until they answer. A piece can be answered for 90 days after delivery, and an
+  answer changed for 30 days after it was first given; `canAnswer` says which applies now, `until` when it
+  ends. With `canAnswer: false`, show the answer without buttons.
+
+`PUT { lineId, answer, about?, note? }` → `200 { "item": … }`, the same item as above.
+
+| Field | |
+|---|---|
+| `answer` | `love` "Love it", `okay` "It's okay", `not_for_me` "Not for me" |
+| `about` | any of `quality` "Quality", `fit` "Fit", `photos` "Looks like the photos", `delivery` "Delivery", `packaging` "Packaging" |
+| `note` | at most 300 characters, plain text: never render it as HTML |
+
+The whole answer each time: `about` and `note` left out are emptied, so a tap on another answer sends what
+is already saved with it. Save the answer as it is tapped, then offer the chips and the note, under
+"Only Yard sees this." Errors: 401 signed out; 404 for somebody else's order, or a line that isn't in it;
+422 `rule` not delivered yet, or too late (`message` says which); 400 anything else.
+
+### "Send feedback": `POST /api/feedback`
+
+`{ "kind": "idea" | "problem" | "praise", "message": "…", "email": "…" }` → `201 { "ok": true }`.
+
+- `message`: 1 to 1,000 characters. `email`: optional, and only used signed out ("Only if we may write
+  back about this"). Signed in, the account is known and `email` is ignored: don't show the field.
+- `?as=brand` sends it as the signed-in brand from Studio (brand session; 401 without one).
+- Signed out, the app sends `X-Yard-Attest` like sign-up ("App attestation"). The website adds the
+  "Bot protection" fields.
+- Limits: 5 a minute; a day, 10 per account, 30 per network signed out. Over them: 429 with
+  `Retry-After` and a `message` to show. 400 has `fields.kind`, `fields.message` or `fields.email`.
+- No screenshot for now. Nobody answers from here, so the screen points to Yard Support for help.
+
+### Control Center › Feedback (`/admin/feedback`, `support.manage`; the website only)
+
+`GET /api/admin/feedback?kind=all|order|idea|problem|praise&unread=1&cursor=` (30 a page, newest first,
+`&format=csv` for the newest 5,000) and `POST /api/admin/feedback/read { ids, read? }`. A shopper shows with
+the name and email Support already shows that role; a brand with its name only; signed out, the email
+they left. A changed answer is unread again.
 
 ## Environment
 

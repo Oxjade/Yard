@@ -236,6 +236,18 @@ export async function recordOwn(personId: string, kind: ActivityServerKind, what
   return rows.length
 }
 
+/**
+ * What a shopper said about a delivered piece: "Love it" and "Not for me" each become one row, "It's
+ * okay" none. A changed answer replaces the one before it, so a piece never counts twice.
+ */
+export async function recordAnswer(userId: string, productId: string, answer: "loved" | "disliked" | null, device: FunnelDevice | null, now = new Date()) {
+  const d = await db()
+  await d.delete(activityEvents).where(and(eq(activityEvents.personId, userId), eq(activityEvents.productId, productId), inArray(activityEvents.kind, ["loved", "disliked"])))
+  if (answer && (await recordOwn(userId, answer, { productIds: [productId] }, device, now))) return 1
+  if ((await d.update(personLikes).set({ dirtyAt: now }).where(eq(personLikes.personId, userId)).returning({ id: personLikes.personId })).length) likesSoon(userId)
+  return 0
+}
+
 async function checkoutDevice(personId: string) {
   const [r] = await (await db()).select({ device: activityEvents.device }).from(activityEvents).where(and(eq(activityEvents.personId, personId), eq(activityEvents.kind, "checkout"))).orderBy(desc(activityEvents.at)).limit(1)
   return r?.device ?? null
@@ -403,13 +415,14 @@ export function alsoLiked(productId: string, limit = 24): Promise<string[]> {
     const d = await db()
     const since = new Date(Date.now() - KEEP_DAYS * DAY_MS)
     const e = activityEvents
-    // A saved piece that was taken off the list again, or hidden, isn't liked.
+    // A saved piece that was taken off the list again, or one that was hidden or turned down after delivery, isn't liked.
     const stillLiked = and(
       inArray(e.kind, [...ALSO_LIKED_KINDS]),
       gte(e.at, since),
       notLike(e.personId, `${ANON}%`),
       or(sql`${e.kind} <> 'save'`, sql`not exists (select 1 from activity_events u where u.person_id = ${e.personId} and u.product_id = ${e.productId} and u.kind = 'unsave' and u.at > ${e.at})`),
       sql`not exists (select 1 from hidden_pieces h where h.person_id = ${e.personId} and h.product_id = ${e.productId})`,
+      sql`not exists (select 1 from activity_events u where u.person_id = ${e.personId} and u.product_id = ${e.productId} and u.kind = 'disliked')`,
     )
     const people = await d.select({ id: e.personId }).from(e).where(and(eq(e.productId, productId), stillLiked)).groupBy(e.personId).orderBy(desc(sql`max(${e.at})`)).limit(500)
     if (people.length < ALSO_LIKED_PEOPLE) return []

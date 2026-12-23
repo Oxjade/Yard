@@ -14,6 +14,7 @@
 import { sql } from "drizzle-orm"
 import { FUNNEL_DEVICES, FUNNEL_FLOWS, FUNNEL_FLOW_IDS, type FunnelFlow } from "../../lib/funnel"
 import { rowsOf, type Db, type Guards } from "../analytics/common"
+import { csvOf } from "../csv"
 
 export type FunnelRow = {
   section: "steps" | "errors" | "payments"
@@ -140,19 +141,10 @@ export async function funnelReportDb(db: Db, month: string, g: Guards = {}): Pro
 
 const HEADER = ["month", "section", "flow", "name", "detail", "device", "visitors", "events", "share_of_first_step", "stopped_here"]
 
-/** One CSV cell: quoted when needed; a leading = + - @ is defused so a spreadsheet never runs it. */
-function cell(v: string | number | null): string {
-  if (v === null) return ""
-  let s = String(v)
-  if (/^[=+\-@]/.test(s) && typeof v === "string") s = `'${s}`
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-
 /** The report as CSV (header row first, CRLF line ends, UTF-8). */
 export function funnelCsv(report: FunnelReport): string {
-  const lines = [HEADER.join(",")]
-  for (const r of report.rows) {
-    lines.push([report.month, r.section, r.flow, r.name, r.detail, r.device, r.visitors, r.events, r.ofStart === null ? null : r.ofStart.toFixed(4), r.stoppedHere].map(cell).join(","))
-  }
-  return lines.join("\r\n") + "\r\n"
+  return csvOf(
+    HEADER,
+    report.rows.map((r) => [report.month, r.section, r.flow, r.name, r.detail, r.device, r.visitors, r.events, r.ofStart === null ? null : r.ofStart.toFixed(4), r.stoppedHere]),
+  )
 }
