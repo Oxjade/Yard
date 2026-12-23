@@ -17,6 +17,9 @@
 - `GET /api/catalog/categories`
 - Currency = `CartStore.currency`.
 
+## Activity
+A search is reported when its results show or a suggestion is opened, never per letter, and the same words once in ten minutes ([activity.md](activity.md)). It never reaches the disk or the log; Recent stays on the phone as before, with its own Clear.
+
 ## Files
 SearchView.kt (SearchView, SearchHomeView, `SearchPreviewData`), SearchResultsView.kt, SearchLiveModel.kt,
 SearchResultsModel.kt, SearchModels.kt (DTOs, `SearchSort`, `SearchRecents`), SearchComponents.kt

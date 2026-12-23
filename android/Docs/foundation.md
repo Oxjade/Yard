@@ -167,3 +167,12 @@ encoding, body encoding, error envelope, decoding errors, cookie persistence).
 - `SlideToComplete` opt-ins (defaults unchanged for Studio and the seller application): `celebrate`, `idleHint`,
   `accessibilityLabel`, `longPressCompletes`, `locksWhenDisabled` + `onLockedClick` (bag.md › Slide to pay).
   `YardHaptics.impact()` is a plain medium click (`VIRTUAL_KEY`) for a slide that hands off to work.
+
+## Activity (Dec 2026)
+
+- `core/activity/` ([activity.md](activity.md)): one `ActivityCenter` in `AppContainer` (`LocalActivityCenter`), an
+  `ActivityPlaceHost` around every tab root and route, `Modifier.seenCard(productId)` on product cards,
+  `withoutNotForMe(list)` on lists of pieces, `Context.openShareSheet(intent) { shared }` for sharing a piece or a brand.
+- `YardTextArea` (designsystem/components): a multi-line field with a label, a limit, a count near it and an error.
+- `APIClient.sendAttested` adds `X-Yard-Attest` to a request that doesn't always need it (signed-out feedback).
+- `Session.admin`: that Yard's own team is signed in on this device, nothing more.

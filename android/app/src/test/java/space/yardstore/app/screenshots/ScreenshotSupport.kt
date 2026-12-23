@@ -182,6 +182,7 @@ object FakeYardBackend {
             path == "/api/auth/security" -> json(YouSecurity(method = "password", emailVerified = true, hasPassword = true))
             path == "/api/notifications/preferences" -> rawJson(PREFERENCES_JSON)
             path == "/api/inbox/settings" -> rawJson("""{"readReceipts":true}""")
+            path == "/api/activity/settings" -> rawJson("""{"personalPicks":true}""")
             else -> notFound
         }
     }
