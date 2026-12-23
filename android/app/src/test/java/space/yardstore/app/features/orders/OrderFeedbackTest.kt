@@ -23,7 +23,7 @@ class OrderFeedbackTest {
     private fun question(item: OrderFeedbackItem = asked, save: suspend (OrderFeedbackBody) -> OrderFeedbackItem = { body ->
         saved += body
         item.copy(answer = OrderAnswer(body.answer, body.about, body.note, "2026-12-23T10:00:00.000Z"))
-    }) = OrderQuestion(item, scope, save)
+    }) = OrderQuestion(item, scope, save = save)
 
     @Test fun readsWhatTheServerSends() {
         val json = """{"items":[{"lineId":"l1","productId":"p1","title":"Boxy tee","variantLabel":"","image":{"src":"/m/a","alt":"","width":3,"height":4},

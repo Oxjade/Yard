@@ -37,8 +37,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
@@ -118,7 +122,10 @@ data class OrderFeedbackSaved(val item: OrderFeedbackItem)
 @Stable
 class OrderQuestion(
     item: OrderFeedbackItem,
+    /** Not the screen's own: going back straight after the tap doesn't stop the save. */
     private val scope: CoroutineScope,
+    /** Hears why an answer wasn't saved. */
+    private val onFailure: (String) -> Unit = {},
     private val save: suspend (OrderFeedbackBody) -> OrderFeedbackItem,
 ) {
     var item: OrderFeedbackItem by mutableStateOf(item)
@@ -196,7 +203,10 @@ class OrderQuestion(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = (e as? APIError)?.message ?: "That wasn't saved. Check your connection and try again."
+                val why = (e as? APIError)?.message
+                val notSaved = "That wasn't saved. ${why ?: "Check your connection and try again."}"
+                error = why ?: notSaved
+                onFailure(notSaved)
             } finally {
                 isSaving = false
                 tapped = null
@@ -211,13 +221,25 @@ class OrderQuestion(
 }
 
 /** The questions of one order. Nothing shows until the server answers, and nothing at all when it can't (an older server, offline). */
-class OrderFeedbackModel(private val orderId: String, private val api: APIClient = APIClient.shared) : ViewModel() {
+class OrderFeedbackModel(
+    private val orderId: String,
+    private val api: APIClient = APIClient.shared,
+    /** Says that an answer wasn't saved once the order is no longer open. */
+    private val onLateFailure: (String) -> Unit = {},
+) : ViewModel() {
     var questions: List<OrderQuestion> by mutableStateOf(emptyList())
         private set
+    /** For an answer that must be saved, and say when it isn't, after the order has gone from the screen. */
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var isLeft = false
+
+    override fun onCleared() {
+        isLeft = true
+    }
 
     fun load(): Job = viewModelScope.launch {
         val items = try {
-            OrdersAPI.feedback(orderId, api)
+            oneAtATime.withLock { OrdersAPI.feedback(orderId, api) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -227,8 +249,15 @@ class OrderFeedbackModel(private val orderId: String, private val api: APIClient
         val before = questions.associateBy { it.item.lineId }
         questions = items.map { item ->
             before[item.lineId]?.apply { refresh(item) }
-                ?: OrderQuestion(item, viewModelScope) { OrdersAPI.saveFeedback(orderId, it, api) }
+                ?: OrderQuestion(item, saveScope, onFailure = { if (isLeft) onLateFailure(it) }) { answer ->
+                    oneAtATime.withLock { OrdersAPI.saveFeedback(orderId, answer, api) }
+                }
         }
+    }
+
+    private companion object {
+        /** An order opened again while an answer is still on its way waits for it, and never shows the piece as not answered. */
+        val oneAtATime = Mutex()
     }
 }
 

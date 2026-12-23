@@ -361,7 +361,12 @@ private fun OrderDetailLoaded(
     val snapshot = OrderTrackingSnapshot.from(order, model.brandCity)
     // "How is it?" once the order is delivered; asked again whenever the order itself is loaded again.
     val delivered = order.summary.states.fulfilment == "delivered"
-    val feedback: OrderFeedbackModel? = if (delivered && !isPreview) viewModel(key = "order-feedback-${order.id}") { OrderFeedbackModel(order.id) } else null
+    val toast = LocalToastCenter.current
+    val feedback: OrderFeedbackModel? = if (delivered && !isPreview) {
+        viewModel(key = "order-feedback-${order.id}") { OrderFeedbackModel(order.id) { problem -> toast.show(problem, Toast.Style.Error) } }
+    } else {
+        null
+    }
     LaunchedEffect(feedback, order) { feedback?.load() }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 

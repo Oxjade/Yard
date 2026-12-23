@@ -1,5 +1,6 @@
 package space.yardstore.app.features.orders
 
+import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -25,7 +26,9 @@ class OrderFeedbackModelTest {
             else -> null
         }
     }
-    private val model by lazy { OrderFeedbackModel("or_1", server.api) }
+    private val late = mutableListOf<String>()
+    private val screen = ViewModelStore()
+    private val model by lazy { OrderFeedbackModel("or_1", server.api, late::add).also { screen.put("feedback", it) } }
 
     @Before fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
 
@@ -44,6 +47,35 @@ class OrderFeedbackModelTest {
         model.load().join()
         assertSame(question, model.questions.single())
         assertTrue(question.isOpen)
+    }
+
+    @Test fun goingBackStraightAfterTheTapStillSavesIt() = runTest {
+        model.load().join()
+        val gate = server.hold("PUT /api/orders/or_1/feedback")
+        val job = model.questions.single().choose(OrderAnswerChoice.Love)!!
+        server.waitFor { server.to("/api/orders/or_1/feedback", "PUT").size == 1 }
+        screen.clear()
+        // The order opened again meanwhile waits for the answer, so it never asks what was just answered.
+        val again = OrderFeedbackModel("or_1", server.api)
+        val loading = again.load()
+        assertEquals(1, server.to("/api/orders/or_1/feedback", "GET").size)
+        gate.open()
+        job.join()
+        loading.join()
+        assertEquals(listOf("GET", "PUT", "GET"), server.sent.map { it.method })
+        assertTrue(late.isEmpty())
+    }
+
+    @Test fun anAnswerThatIsNotSavedAfterGoingBackSaysSo() = runTest {
+        model.load().join()
+        server.route = { FakeApi.failure(422, "You can no longer answer this.") }
+        val gate = server.hold("PUT /api/orders/or_1/feedback")
+        val job = model.questions.single().choose(OrderAnswerChoice.Love)!!
+        server.waitFor { server.to("/api/orders/or_1/feedback", "PUT").size == 1 }
+        screen.clear()
+        gate.open()
+        job.join()
+        assertEquals(listOf("That wasn't saved. You can no longer answer this."), late)
     }
 
     @Test fun nothingToAskOrAnOlderServerShowsNothing() = runTest {
