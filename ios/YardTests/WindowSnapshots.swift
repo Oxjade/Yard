@@ -92,7 +92,29 @@ enum WindowSnapshot {
         }
     }
 
-    static func frame<V: View>(_ view: V, scheme: ColorScheme, size: CGSize = WindowSnapshot.size, statusBar: CGFloat = WindowSnapshot.statusBar) throws -> Frame {
+    /// The tallest vertically scrolling scroll view (skips the horizontal chip rows).
+    static func mainScrollView(in view: UIView) -> UIScrollView? {
+        var best: UIScrollView?
+        func visit(_ v: UIView) {
+            if let s = v as? UIScrollView, s.contentSize.height > s.bounds.height + 1 {
+                if best == nil || s.bounds.height > best!.bounds.height { best = s }
+            }
+            for sub in v.subviews { visit(sub) }
+        }
+        visit(view)
+        return best
+    }
+
+    /// Scrolls the screen's main scroll view to `offset` points from its top, or as far as it goes.
+    static func scroll(_ view: UIView, to offset: CGFloat) {
+        guard let scroll = mainScrollView(in: view) else { return }
+        let top = -scroll.adjustedContentInset.top
+        let bottom = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+        scroll.setContentOffset(CGPoint(x: 0, y: min(top + offset, bottom)), animated: false)
+    }
+
+    /// `scrolledBy`: draws it with its main scroll view moved that many points down.
+    static func frame<V: View>(_ view: V, scheme: ColorScheme, size: CGSize = WindowSnapshot.size, statusBar: CGFloat = WindowSnapshot.statusBar, scrolledBy offset: CGFloat = 0) throws -> Frame {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             throw XCTSkip("No window scene in the test host")
         }
@@ -118,6 +140,10 @@ enum WindowSnapshot {
         )
         window.layoutIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+        if offset > 0 {
+            scroll(host.view, to: offset)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        }
         return Frame(image: image(of: window), size: size, safeTop: host.view.safeAreaInsets.top)
     }
 }

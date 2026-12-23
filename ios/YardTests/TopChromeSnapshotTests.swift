@@ -21,19 +21,6 @@ final class TopChromeSnapshotTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
-    /// The tallest vertically scrolling scroll view (skips the horizontal chip rows).
-    private func mainScrollView(in view: UIView) -> UIScrollView? {
-        var best: UIScrollView?
-        func visit(_ v: UIView) {
-            if let s = v as? UIScrollView, s.contentSize.height > s.bounds.height + 1 {
-                if best == nil || s.bounds.height > best!.bounds.height { best = s }
-            }
-            for sub in v.subviews { visit(sub) }
-        }
-        visit(view)
-        return best
-    }
-
     private func capture<Content: View>(_ content: Content, offsets: [CGFloat], name: String, dir: URL) throws {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             throw XCTSkip("No window scene in the test host")
@@ -47,11 +34,7 @@ final class TopChromeSnapshotTests: XCTestCase {
             window.makeKeyAndVisible()
             spin(1.2)
             for offset in offsets {
-                if let scroll = mainScrollView(in: host.view) {
-                    let top = -scroll.adjustedContentInset.top
-                    let maxY = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-                    scroll.setContentOffset(CGPoint(x: 0, y: min(top + offset, maxY)), animated: false)
-                }
+                WindowSnapshot.scroll(host.view, to: offset)
                 spin(0.8)
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 2

@@ -296,24 +296,27 @@ final class StudioShopColoursModel {
             }
             return
         }
-        // The picture is a bonus: the colours work without it.
-        await withTaskGroup(of: Void.self) { group in
-            group.addTask { await self.loadCover(studio: studio) }
-            group.addTask { await self.loadPieces(studio: studio) }
-        }
+        // The picture is a bonus: the colours work without it. Set together, so one photo never
+        // replaces another.
+        async let foundCover: URL? = self.findCover(studio: studio)
+        async let foundPieces: [StudioProduct] = self.findPieces(studio: studio)
+        let found = await (foundCover, foundPieces)
+        cover = found.0
+        pieces = found.1
     }
 
-    private func loadCover(studio: StudioStore) async {
+    private func findCover(studio: StudioStore) async -> URL? {
         let service = self.service
-        guard let url = try? await studio.call({ try await service.cover() }) else { return }
-        cover = url
+        guard let url = try? await studio.call({ try await service.cover() }) else { return nil }
+        return url
     }
 
-    private func loadPieces(studio: StudioStore) async {
+    /// Pieces with a photo, the ones on sale first.
+    private func findPieces(studio: StudioStore) async -> [StudioProduct] {
         let service = self.service
-        guard let all = try? await studio.call({ try await service.pieces() }) else { return }
+        guard let all = try? await studio.call({ try await service.pieces() }) else { return [] }
         let pictured = all.filter { $0.imageURL != nil }
-        pieces = pictured.filter { $0.isLive } + pictured.filter { !$0.isLive }
+        return pictured.filter { $0.isLive } + pictured.filter { !$0.isLive }
     }
 
     private func show(_ data: StudioShopColours) {
