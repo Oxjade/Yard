@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -70,6 +71,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,14 +79,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,6 +99,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -125,7 +132,12 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
+import space.yardstore.app.designsystem.LocalShopPalette
 import space.yardstore.app.designsystem.LocalYardWindow
+import space.yardstore.app.designsystem.ShopTheme
+import space.yardstore.app.designsystem.YardOwnColours
+import space.yardstore.app.designsystem.appIsDark
+import space.yardstore.app.designsystem.shopMainEdge
 import space.yardstore.app.designsystem.YardTabletPreviews
 import space.yardstore.app.designsystem.components.adaptiveContentWidth
 import space.yardstore.app.designsystem.yard
@@ -170,6 +182,58 @@ private val BrandProfileLogoSize = 64.dp
 /** Hero height for the current window. */
 @Composable
 private fun brandHeroHeight(): Dp = if (LocalYardWindow.current.isWide) WideHeroHeight else HeroHeight
+
+/** In a shop's own colours the photo is shorter: the name stands on the page under it, not over it. */
+private val ShopHeroHeight: Dp = 356.dp
+private val WideShopHeroHeight: Dp = 240.dp
+
+/** How far the shade behind the status bar reaches down that photo. */
+private val ShopHeroShade: Dp = 110.dp
+
+@Composable
+private fun shopHeroHeight(): Dp = if (LocalYardWindow.current.isWide) WideShopHeroHeight else ShopHeroHeight
+
+/**
+ * The identity block's colours: white on the brand's photo, or the page's own in a shop with its
+ * own colours (there the block stands on the page).
+ */
+@Immutable
+private class BrandIdentityColours(
+    val text: Color,
+    /** Quieter text in a shop's colours; null: [text] at the alpha each line asks for. */
+    private val quiet: Color?,
+    /** Cards inside the block (story, "Opening soon"). */
+    val panel: Color,
+    val panelLine: Color,
+    val follow: Color,
+    val onFollow: Color,
+    val following: Color,
+    val followingLine: Color,
+    val button: Color,
+    val buttonLine: Color,
+) {
+    fun soft(alpha: Float): Color = quiet ?: text.copy(alpha = alpha)
+}
+
+@Composable
+private fun brandIdentityColours(): BrandIdentityColours {
+    val c = Color.yard
+    return if (LocalShopPalette.current == null) {
+        BrandIdentityColours(
+            text = c.onPhoto, quiet = null,
+            panel = c.onPhoto.copy(alpha = 0.1f), panelLine = c.onPhoto.copy(alpha = 0.18f),
+            follow = c.onPhoto, onFollow = c.onPhotoInk, following = c.onPhoto.copy(alpha = 0.16f), followingLine = c.onPhoto.copy(alpha = 0.4f),
+            button = c.onPhoto.copy(alpha = 0.12f), buttonLine = c.onPhoto.copy(alpha = 0.35f),
+        )
+    } else {
+        BrandIdentityColours(
+            text = c.ink, quiet = c.ink2,
+            panel = c.surface, panelLine = c.line,
+            follow = c.acid, onFollow = c.onAcid, following = c.surface2, followingLine = c.line,
+            button = c.surface2, buttonLine = c.line,
+        )
+    }
+}
 /** Grid tiles sit 6dp from the screen edge; full-width rows add this to reach the 16dp gutter. */
 private val InnerGutter: Dp = Spacing.gutter - Spacing.gridGap
 
@@ -179,8 +243,19 @@ fun BrandProfileView(handle: String) {
     BrandProfileContent(model)
 }
 
+/** The page, in the brand's own shop colours when it has them (status bar included). */
 @Composable
 private fun BrandProfileContent(model: BrandProfileModel) {
+    // With no photo at all the page starts with a block of the main colour (ShopHeroBackdrop), and the
+    // status bar is over that until it is scrolled away.
+    var overHero by remember { mutableStateOf(true) }
+    val block = model.palette?.main?.takeIf { overHero && model.heroUrl == null && !model.heroPending }
+    ShopTheme(model.palette, top = block) { BrandProfilePage(model, onOverHero = { overHero = it }) }
+}
+
+/** [onOverHero]: whether the status bar still has the top of the page (the photo or block) behind it. */
+@Composable
+private fun BrandProfilePage(model: BrandProfileModel, onOverHero: (Boolean) -> Unit) {
     val follows = LocalFollowStore.current
     val router = LocalRouter.current
     LaunchedEffect(model) { model.start(follows) }
@@ -203,11 +278,12 @@ private fun BrandProfileContent(model: BrandProfileModel) {
             ) { model.load(follows) }
             BrandProfileModel.Phase.Loaded -> {
                 val brand = model.brand
-                if (brand != null) BrandProfileLoaded(model, brand) else BrandProfileLoading()
+                if (brand != null) BrandProfileLoaded(model, brand, onOverHero) else BrandProfileLoading()
             }
         }
       }
-        BrandProfileTopBar(model)
+        // Glass over the photo, and the menu it opens: Yard's own colours.
+        YardOwnColours { BrandProfileTopBar(model) }
     }
 }
 
@@ -219,7 +295,7 @@ private fun BrandProfileTopBar(model: BrandProfileModel) {
     val router = LocalRouter.current
     val toast = LocalToastCenter.current
     val context = LocalContext.current
-    val isDark = Color.yard.isDark
+    val isDark = appIsDark()
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -293,7 +369,7 @@ private fun brandsShare(context: Context, name: String, link: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand) {
+private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand, onOverHero: (Boolean) -> Unit) {
     val follows = LocalFollowStore.current
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
@@ -302,6 +378,13 @@ private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand)
     var refreshing by remember { mutableStateOf(false) }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxxl
     val isWide = LocalYardWindow.current.isWide
+    if (LocalShopPalette.current != null) {
+        // Half the status bar's height: where its icons are.
+        val heroEnd = with(LocalDensity.current) { shopHeroHeight().toPx() - WindowInsets.statusBars.getTop(this) / 2 }
+        LaunchedEffect(gridState, heroEnd) {
+            snapshotFlow { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset < heroEnd }.collect { onOverHero(it) }
+        }
+    }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -476,10 +559,13 @@ private fun BrandProfileIdentity(
     modifier: Modifier = Modifier,
 ) {
     val c = Color.yard
-    val heroHeight = brandHeroHeight()
+    val look = brandIdentityColours()
+    val shop = LocalShopPalette.current != null
+    val heroHeight = if (shop) shopHeroHeight() else brandHeroHeight()
     Box(modifier.fillMaxWidth()) {
         BrandHeroBackdrop(
             url = model.heroUrl,
+            pending = model.heroPending,
             heroHeight = heroHeight,
             scrollOffset = { if (gridState.firstVisibleItemIndex == 0) gridState.firstVisibleItemScrollOffset.toFloat() else 0f },
             modifier = Modifier.matchParentSize(),
@@ -489,7 +575,11 @@ private fun BrandProfileIdentity(
             Modifier
                 .align(Alignment.TopCenter)
                 .adaptiveContentWidth()
-                .padding(top = heroHeight - 150.dp - BrandProfileLogoSize - Spacing.xs, bottom = 64.dp),
+                .padding(
+                    // On the photo, or (a shop's own colours) the logo across its edge and the rest on the page.
+                    top = if (shop) heroHeight - BrandProfileLogoSize / 2 else heroHeight - 150.dp - BrandProfileLogoSize - Spacing.xs,
+                    bottom = if (shop) Spacing.l else 64.dp,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
@@ -501,7 +591,7 @@ private fun BrandProfileIdentity(
                 BrandLogo(
                     brand.name,
                     brand.logoUrl,
-                    Modifier.border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.25f)), logoTileShape(BrandProfileLogoSize)),
+                    if (shop) Modifier.brandLogoRing(c.bg) else Modifier.border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.25f)), logoTileShape(BrandProfileLogoSize)),
                     size = BrandProfileLogoSize,
                     contentDescription = null,
                 )
@@ -513,10 +603,10 @@ private fun BrandProfileIdentity(
                     }
                     Text(
                         brand.name.uppercase(),
-                        style = YardFonts.display(size).copy(
+                        style = if (shop) YardFonts.display(size) else YardFonts.display(size).copy(
                             shadow = Shadow(c.scrim.copy(alpha = 0.35f), Offset(0f, 4f), blurRadius = 24f),
                         ),
-                        color = c.onPhoto,
+                        color = look.text,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -526,12 +616,12 @@ private fun BrandProfileIdentity(
                         Icon(
                             Icons.Filled.Verified,
                             contentDescription = "Verified brand",
-                            tint = c.onPhoto,
+                            tint = if (shop) c.violet else c.onPhoto,
                             modifier = Modifier.size(24.dp),
                         )
                     }
                 }
-                Text("@${brand.handle}", style = YardFonts.callout, color = c.onPhoto.copy(alpha = 0.72f))
+                Text("@${brand.handle}", style = YardFonts.callout, color = look.soft(0.72f))
                 BrandMetaLine(brand, Modifier.padding(top = Spacing.xxs))
             }
 
@@ -549,10 +639,10 @@ private fun BrandProfileIdentity(
 private fun BrandMetaLine(brand: StorefrontBrand, modifier: Modifier = Modifier) {
     val place = BrandsPlace.text(brand.city, brand.country)
     val category = BrandsCategory.firstName(brand.categories)
-    val tint = Color.yard.onPhoto.copy(alpha = 0.8f)
+    val tint = brandIdentityColours().soft(0.8f)
     if (!brand.foundingBadge && place.isEmpty() && category == null) return
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-        if (brand.foundingBadge) BrandsFoundingBadge(onPhoto = true)
+        if (brand.foundingBadge) BrandsFoundingBadge(onPhoto = LocalShopPalette.current == null)
         if (place.isNotEmpty()) BrandsCompactLabel(place, Icons.Outlined.Place, tint, Modifier.weight(1f, fill = false))
         if (category != null) BrandsCompactLabel(category, Icons.Outlined.LocalOffer, tint)
     }
@@ -596,7 +686,7 @@ private fun rememberBrandFollowAction(model: BrandProfileModel, brand: Storefron
 
 @Composable
 private fun BrandProfileActions(model: BrandProfileModel, brand: StorefrontBrand, modifier: Modifier = Modifier) {
-    val c = Color.yard
+    val c = brandIdentityColours()
     val session = LocalSessionStore.current
     val router = LocalRouter.current
     val following = LocalFollowStore.current.isFollowing(brand.id)
@@ -608,9 +698,9 @@ private fun BrandProfileActions(model: BrandProfileModel, brand: StorefrontBrand
         tapped = true
         follow()
     }
-    val fill by animateColorAsState(if (following) c.onPhoto.copy(alpha = 0.16f) else c.onPhoto, Motion.or(reduce) { Motion.spring() }, label = "follow-fill")
-    val stroke by animateFloatAsState(if (following) 0.4f else 0f, Motion.or(reduce) { Motion.spring() }, label = "follow-stroke")
-    val fg by animateColorAsState(if (following) c.onPhoto else c.onPhotoInk, Motion.or(reduce) { Motion.snappy() }, label = "follow-fg")
+    val fill by animateColorAsState(if (following) c.following else c.follow, Motion.or(reduce) { Motion.spring() }, label = "follow-fill")
+    val stroke by animateFloatAsState(if (following) 1f else 0f, Motion.or(reduce) { Motion.spring() }, label = "follow-stroke")
+    val fg by animateColorAsState(if (following) c.text else c.onFollow, Motion.or(reduce) { Motion.snappy() }, label = "follow-fg")
     // The pill settles with a small pop when the user's own tap turns following on (the store flips
     // optimistically and rolls back on failure, so this follows real state).
     val pop = remember { Animatable(1f) }
@@ -633,7 +723,8 @@ private fun BrandProfileActions(model: BrandProfileModel, brand: StorefrontBrand
                 }
                 .clip(YardShapes.pill)
                 .background(fill, YardShapes.pill)
-                .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = stroke)), YardShapes.pill)
+                .border(BorderStroke(1.dp, c.followingLine.copy(alpha = c.followingLine.alpha * stroke)), YardShapes.pill)
+                .then(if (following) Modifier else Modifier.shopMainEdge(YardShapes.pill))
                 .semantics {
                     contentDescription = if (following) "Following ${brand.name}. Double-tap to unfollow." else "Follow ${brand.name}"
                 }
@@ -653,15 +744,15 @@ private fun BrandProfileActions(model: BrandProfileModel, brand: StorefrontBrand
             Modifier
                 .size(54.dp)
                 .clip(CircleShape)
-                .background(c.onPhoto.copy(alpha = 0.12f), CircleShape)
-                .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.35f)), CircleShape)
+                .background(c.button, CircleShape)
+                .border(BorderStroke(1.dp, c.buttonLine), CircleShape)
                 .semantics { contentDescription = "Message ${brand.name}" }
                 .pressableClick {
                     if (!session.isSignedIn) router.present(Route.SignIn) else router.push(Route.MessageBrand(brandId = brand.id))
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = c.onPhoto, modifier = Modifier.size(22.dp))
+            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = c.text, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -676,7 +767,7 @@ private fun BrandProfileStats(model: BrandProfileModel, modifier: Modifier = Mod
         model.dropsCount?.let { if (it > 0) add(BrandStat("drops", it, if (it == 1) "Drop" else "Drops")) }
     }
     if (items.isEmpty()) return
-    val c = Color.yard
+    val c = brandIdentityColours()
     Row(modifier.fillMaxWidth().padding(vertical = Spacing.xs).animateContentSize(Motion.spring())) {
         items.forEach { item ->
             Column(
@@ -688,9 +779,9 @@ private fun BrandProfileStats(model: BrandProfileModel, modifier: Modifier = Mod
             ) {
                 // Counts roll up when they grow (a follow) and down when they shrink.
                 RollingValue(item.value, rising = { from, to -> to > from }, label = "stat-${item.id}") { value ->
-                    Text(Formatters.count(value), style = YardFonts.number(28.sp), color = c.onPhoto)
+                    Text(Formatters.count(value), style = YardFonts.number(28.sp), color = c.text)
                 }
-                Text(item.label, style = YardFonts.caption, color = c.onPhoto.copy(alpha = 0.68f))
+                Text(item.label, style = YardFonts.caption, color = c.soft(0.68f))
             }
         }
     }
@@ -699,27 +790,28 @@ private fun BrandProfileStats(model: BrandProfileModel, modifier: Modifier = Mod
 @Composable
 private fun BrandOpeningSoon(model: BrandProfileModel, brand: StorefrontBrand, modifier: Modifier = Modifier) {
     val c = Color.yard
+    val look = brandIdentityColours()
     val following = LocalFollowStore.current.isFollowing(brand.id)
     var busy by remember { mutableStateOf(false) }
     val toggle = rememberBrandFollowAction(model, brand, busy) { busy = it }
     Row(
         modifier
             .fillMaxWidth()
-            .background(c.onPhoto.copy(alpha = 0.1f), YardShapes.card)
-            .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.18f)), YardShapes.card)
+            .background(look.panel, YardShapes.card)
+            .border(BorderStroke(1.dp, look.panelLine), YardShapes.card)
             .padding(Spacing.m),
         horizontalArrangement = Arrangement.spacedBy(Spacing.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp).background(c.acid, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).background(c.acid, CircleShape).shopMainEdge(CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = c.onAcid, modifier = Modifier.size(20.dp))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Opening soon on Yard", style = YardFonts.bodyEmphasis, color = c.onPhoto)
+            Text("Opening soon on Yard", style = YardFonts.bodyEmphasis, color = look.text)
             Text(
                 if (following) "You'll hear the day they open." else "Pieces aren't for sale yet. Get notified the day they open.",
                 style = YardFonts.caption,
-                color = c.onPhoto.copy(alpha = 0.72f),
+                color = look.soft(0.72f),
             )
         }
         if (!following) {
@@ -729,6 +821,7 @@ private fun BrandOpeningSoon(model: BrandProfileModel, brand: StorefrontBrand, m
                     .height(34.dp)
                     .clip(YardShapes.pill)
                     .background(c.acid, YardShapes.pill)
+                    .shopMainEdge(YardShapes.pill)
                     .pressableClick(enabled = !busy, onClick = toggle)
                     .padding(horizontal = Spacing.m),
                 contentAlignment = Alignment.Center,
@@ -743,12 +836,53 @@ private fun BrandOpeningSoon(model: BrandProfileModel, brand: StorefrontBrand, m
 
 // region Hero backdrop
 
+/** The logo across the photo's edge: a ring of the page around it. */
+private fun Modifier.brandLogoRing(page: Color): Modifier = drawBehind {
+    val ring = 4.dp.toPx()
+    val radius = BrandProfileLogoSize.toPx() * 0.24f + ring
+    drawRoundRect(page, Offset(-ring, -ring), Size(size.width + ring * 2, size.height + ring * 2), CornerRadius(radius))
+}.border(BorderStroke(1.dp, page), logoTileShape(BrandProfileLogoSize)) // over the tile's own hairline
+
+/**
+ * The top of a shop with its own colours: the cover (parallax when scrolled) melting into the page
+ * at its lower edge, or, with no photo at all, a plain block of the shop's main colour. [pending]:
+ * a piece may still bring a photo, so the block waits in the page's quiet shade.
+ */
+@Composable
+private fun ShopHeroBackdrop(url: String?, pending: Boolean, heroHeight: Dp, scrollOffset: () -> Float, modifier: Modifier = Modifier) {
+    val c = Color.yard
+    Box(modifier.clipToBounds().background(c.bg).clearAndSetSemantics { }) {
+        if (url == null) {
+            Box(Modifier.fillMaxWidth().height(heroHeight).background(if (pending) c.surface2 else c.acid))
+            return@Box
+        }
+        Box(Modifier.fillMaxWidth().height(heroHeight).clipToBounds()) {
+            RemoteImage(
+                url,
+                Modifier.matchParentSize().graphicsLayer { translationY = scrollOffset() * 0.35f },
+                maxPixelSize = 1600,
+                placeholder = {},
+            )
+            // Lightens or darkens the very top the way the page does, so the status bar's icons (in the
+            // page's tone) read over any photo. White or black, never the page's own colour: that would
+            // stain the photo.
+            val shade = if (c.isDark) c.scrim else c.onPhoto
+            Box(Modifier.fillMaxWidth().height(ShopHeroShade).background(Brush.verticalGradient(listOf(shade.copy(alpha = 0.45f), shade.copy(alpha = 0f)))))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp).background(Brush.verticalGradient(listOf(c.bg.copy(alpha = 0f), c.bg))))
+        }
+    }
+}
+
 /**
  * The sharp cover on top (parallax when scrolled), fading into a blurred copy of itself that
  * fills the identity block, then into the page background.
  */
 @Composable
-fun BrandHeroBackdrop(url: String?, heroHeight: Dp, scrollOffset: () -> Float, modifier: Modifier = Modifier) {
+fun BrandHeroBackdrop(url: String?, heroHeight: Dp, scrollOffset: () -> Float, modifier: Modifier = Modifier, pending: Boolean = false) {
+    if (LocalShopPalette.current != null) {
+        ShopHeroBackdrop(url, pending, heroHeight, scrollOffset, modifier)
+        return
+    }
     val c = Color.yard
     Box(modifier.clipToBounds().clearAndSetSemantics { }) {
         // Blurred fill behind the whole identity block. A tiny decode keeps it soft on API < 31,
@@ -819,14 +953,14 @@ fun BrandHeroBackdrop(url: String?, heroHeight: Dp, scrollOffset: () -> Float, m
 /** The brand's story in a frosted card on the photo; long stories expand on tap. */
 @Composable
 fun BrandStoryCard(text: String, modifier: Modifier = Modifier) {
-    val c = Color.yard
+    val c = brandIdentityColours()
     var expanded by rememberSaveable { mutableStateOf(false) }
     val isLong = text.length > 180
     Column(
         modifier
             .fillMaxWidth()
-            .background(c.onPhoto.copy(alpha = 0.1f), YardShapes.card)
-            .border(BorderStroke(1.dp, c.onPhoto.copy(alpha = 0.18f)), YardShapes.card)
+            .background(c.panel, YardShapes.card)
+            .border(BorderStroke(1.dp, c.panelLine), YardShapes.card)
             .padding(Spacing.l)
             .animateContentSize(Motion.spring()),
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -834,7 +968,7 @@ fun BrandStoryCard(text: String, modifier: Modifier = Modifier) {
         Text(
             text,
             style = YardFonts.callout,
-            color = c.onPhoto,
+            color = c.text,
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
         )
@@ -842,7 +976,7 @@ fun BrandStoryCard(text: String, modifier: Modifier = Modifier) {
             Text(
                 if (expanded) "Show less" else "Read more",
                 style = YardFonts.captionEmphasis,
-                color = c.onPhoto.copy(alpha = 0.75f),
+                color = c.soft(0.75f),
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .clickable { expanded = !expanded },
@@ -855,12 +989,18 @@ fun BrandStoryCard(text: String, modifier: Modifier = Modifier) {
 private fun BrandAnnouncementRow(announcement: StorefrontConfig.Announcement) {
     val router = LocalRouter.current
     val context = LocalContext.current
-    val isDark = Color.yard.isDark
+    val isDark = appIsDark()
     val href = announcement.href?.takeIf { it.isNotEmpty() }
+    // In a shop's own colours the news is a solid bar of the main colour, like on the website.
+    val shop = LocalShopPalette.current != null
+    val ink = if (shop) Color.yard.onAcid else Color.yard.ink
     Row(
         Modifier
             .fillMaxWidth()
-            .yardCard(background = Color.yard.surface)
+            .then(
+                if (shop) Modifier.clip(YardShapes.card).background(Color.yard.acid, YardShapes.card).shopMainEdge(YardShapes.card)
+                else Modifier.yardCard(background = Color.yard.surface),
+            )
             .pressableClick(enabled = href != null) {
                 if (href == null) return@pressableClick
                 val route = Route.fromPath(href)
@@ -875,10 +1015,10 @@ private fun BrandAnnouncementRow(announcement: StorefrontConfig.Announcement) {
         horizontalArrangement = Arrangement.spacedBy(Spacing.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Campaign, contentDescription = null, tint = Color.yard.violet, modifier = Modifier.size(20.dp))
-        Text(announcement.text, style = YardFonts.callout, color = Color.yard.ink, modifier = Modifier.weight(1f))
+        Icon(Icons.Filled.Campaign, contentDescription = null, tint = if (shop) ink else Color.yard.violet, modifier = Modifier.size(20.dp))
+        Text(announcement.text, style = YardFonts.callout, color = ink, modifier = Modifier.weight(1f))
         if (href != null) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = if (shop) ink else Color.yard.ink3, modifier = Modifier.size(18.dp))
         }
     }
 }

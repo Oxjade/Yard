@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import space.yardstore.app.core.ShopColoursFixtures
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.PersistentCookieJar
 import java.util.Collections
@@ -226,6 +227,30 @@ class ShopViewModelsTest {
 
         model.sort = ShopCollectionSort.PriceAsc
         assertEquals(3, model.sortedProducts.size)
+    }
+
+    @Test fun collectionWearsTheBrandsColours() {
+        route("/api/catalog/storefronts/acme") { ShopJson.ok(ShopJson.storefront) }
+        // Sent with the collection itself.
+        route("/api/catalog/storefronts/acme/collections/loud") { ShopJson.ok(ShopJson.collection(emptyList(), ShopColoursFixtures.configJson("loud"))) }
+        val loud = CollectionModel("acme", "loud", api, base)
+        loud.load()
+        awaitUntil { loud.isLoaded }
+        assertEquals(ShopColoursFixtures.palette("loud"), loud.palette)
+
+        // Or with the brand's storefront, which the page reads anyway.
+        route("/api/catalog/storefronts/acme/collections/plain") { ShopJson.ok(ShopJson.collection(emptyList())) }
+        val plain = CollectionModel("acme", "plain", api, base)
+        plain.load()
+        awaitUntil { plain.isLoaded }
+        assertNull(plain.palette)
+        route("/api/catalog/storefronts/acme") {
+            ShopJson.ok(ShopJson.storefront.replace("\"storefront\": null", "\"storefront\": {\"version\": 2, \"config\": {${ShopColoursFixtures.configJson("forest")}}}"))
+        }
+        val forest = CollectionModel("acme", "plain", api, base)
+        forest.load()
+        awaitUntil { forest.isLoaded }
+        assertEquals(ShopColoursFixtures.palette("forest"), forest.palette)
     }
 
     @Test fun collectionChunksIdsBySixty() {

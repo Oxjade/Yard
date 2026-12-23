@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalLayoutDirection
+import space.yardstore.app.designsystem.LocalScreenShown
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.ProvideYardWindow
 import androidx.compose.foundation.BorderStroke
@@ -200,6 +201,8 @@ fun RootView(container: AppContainer) {
             // this source, never inside it.
             val backdrop = rememberGlassBackdrop()
             val studioShowing = studio.isStudio
+            // Something full-screen over the shopping shell: its pages stay composed but aren't on screen.
+            val covered = studioShowing || admin.showing || (studio.showsApplication && session.isSignedIn) || (studio.needsRoleChoice && router.sheet == null)
             // Toasts wear the icons of the side they show over (Studio's screens provide their own too).
             CompositionLocalProvider(LocalYardGlyphs provides if (studioShowing || admin.showing) YardGlyphs.Studio else YardGlyphs.Shopping) {
              YardToastHost(toast, Modifier.fillMaxSize().background(Color.yard.bg)) {
@@ -211,7 +214,12 @@ fun RootView(container: AppContainer) {
                 Box(Modifier.fillMaxSize().glassBackdropSource(backdrop).background(Color.yard.bg).padding(start = railReserve)) {
                     for (tab in AppTab.entries) {
                         if (tab.name in visitedTabs) {
-                            key(tab) { TabStack(tab, router, container.tabTops, selected = router.selectedTab == tab, wide = wide) }
+                            key(tab) {
+                                val selected = router.selectedTab == tab
+                                CompositionLocalProvider(LocalScreenShown provides (selected && !covered)) {
+                                    TabStack(tab, router, container.tabTops, selected = selected, wide = wide)
+                                }
+                            }
                         }
                     }
                 }

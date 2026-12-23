@@ -11,6 +11,8 @@ Mirrors `ios/Yard/Features/Shop` and `ios/Docs/shop.md`.
 | `CollectionView(brand, handle)` | `Route.Collection` | 440dp cover hero (collection photo, else first piece), glass brand chip → brand profile, "A collection by …", name, description. "N pieces" + client-side sort (Featured / Newest / Price low→high / high→low). Masonry (no brand line). "More from {brand}" rail of the other collections → `Route.Collection`. Share button (Android share sheet with the web URL). "Collection not found" (server message) and error states, skeleton, pull to refresh. |
 
 ViewModels: `ShopListingModel`, `CategoriesModel`, `CollectionModel` (same names/logic as Swift).
+**Shop colours**: a brand's own colours reach its collection pages too (`ShopTheme`, see [brands.md](brands.md)): the palette comes with the collection (`ShopCollectionResponse.storefront`, sent only when the brand has colours) or with the storefront the page reads anyway. The hero's text stays white on its photo; the brand chip, hearts, share button and sort menu keep Yard's own colours. No palette: today's page.
+
 Models: `ShopModels.kt` (`ShopCategory`, `ShopCategoriesResponse`, `ShopCategoryCache` (5 min in-memory, Mutex), `ShopSort`, `ShopCollectionSort`, `ShopCollectionResponse`, `ShopText`).
 Private helpers: `ShopComponents.kt` (`ShopDisplayText` = display face with `minimumScaleFactor` via `TextAutoSize`, `shopBleed`, `ShopRefreshBox`, `ShopSortMenu`, `shopShare`).
 
@@ -42,4 +44,4 @@ Private helpers: `ShopComponents.kt` (`ShopDisplayText` = display face with `min
 
 ## Tests
 
-`app/src/test/java/space/yardstore/app/features/shop/`: `ShopModelsTest` (DTO decoding, count/pieces wording, sorts, mosaic layout on phone / Medium / Expanded windows) and `ShopViewModelsTest` (listing load/paging/dedupe/filters/sort/errors, category cache, collection order/chunking/not-found/storefront failure, categories load/fail) against MockWebServer.
+`app/src/test/java/space/yardstore/app/features/shop/`: `ShopModelsTest` (DTO decoding, count/pieces wording, sorts, mosaic layout on phone / Medium / Expanded windows) and `ShopViewModelsTest` (listing load/paging/dedupe/filters/sort/errors, category cache, collection order/chunking/not-found/storefront failure/shop colours, categories load/fail) against MockWebServer.

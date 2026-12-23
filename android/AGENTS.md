@@ -53,7 +53,9 @@ and behaviour (`src/app/api/**/route.ts`, `src/lib/api/**`, `src/server/**`).
 
 Same as `ios/AGENTS.md` › Brand look. Tokens: `Color.yard.bg, surface, surface2, line, ink, ink2,
 ink3, acid, onAcid, purple, violet, danger, success, onPhoto, onPhotoInk, scrim`. Text on acid =
-`onAcid`. Cards 20dp, images 16dp, buttons/chips full pills. Primary = acid pill + black text,
+`onAcid`. On a brand's page and its collections these can be the shop's own colours (`ShopTheme`,
+Docs/brands.md): shared parts must keep reading the tokens, and glass over a photo goes inside
+`YardOwnColours { }`. Cards 20dp, images 16dp, buttons/chips full pills. Primary = acid pill + black text,
 secondary = `surface2` pill + `ink`, on a photo = white pill + black text. Display headlines are
 heavy condensed capitals (`YardDisplayText`). Motion = `Motion.spring()`; haptics
 (`LocalHapticFeedback`) on taps that change state (follow, add to bag, pay). Design references:

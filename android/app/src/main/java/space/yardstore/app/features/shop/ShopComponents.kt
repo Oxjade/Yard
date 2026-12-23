@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardOwnColours
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
@@ -153,29 +154,32 @@ internal fun <T> ShopSortMenu(
                 maxLines = 1,
             )
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = Color.yard.surface,
-            shape = YardShapes.small,
-            border = BorderStroke(1.dp, Color.yard.line),
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(title(option), style = YardFonts.body, color = Color.yard.ink) },
-                    trailingIcon = {
-                        if (option == selection) {
-                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.yard.ink, modifier = Modifier.size(18.dp))
-                        } else {
-                            Spacer(Modifier.width(18.dp))
-                        }
-                    },
-                    onClick = {
-                        expanded = false
-                        if (option != selection) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSelect(option)
-                    },
-                )
+        // A menu is Yard's own, also on a page in a shop's colours.
+        YardOwnColours {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = Color.yard.surface,
+                shape = YardShapes.small,
+                border = BorderStroke(1.dp, Color.yard.line),
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(title(option), style = YardFonts.body, color = Color.yard.ink) },
+                        trailingIcon = {
+                            if (option == selection) {
+                                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.yard.ink, modifier = Modifier.size(18.dp))
+                            } else {
+                                Spacer(Modifier.width(18.dp))
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            if (option != selection) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(option)
+                        },
+                    )
+                }
             }
         }
     }

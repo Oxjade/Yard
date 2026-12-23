@@ -68,7 +68,7 @@ object BrandsJson {
     fun productsPage(ids: List<String>, total: Int, nextOffset: Int?) =
         """{"products": [${ids.joinToString(",") { product(it) }}], "total": $total, "nextOffset": ${nextOffset ?: "null"}}"""
 
-    fun storefront(story: String? = "Heavyweight basics cut and sewn in Lagos.", intro: String = "Basics from Lagos.", coverMediaId: String? = "cover1", forSale: Boolean = true) = """
+    fun storefront(story: String? = "Heavyweight basics cut and sewn in Lagos.", intro: String = "Basics from Lagos.", coverMediaId: String? = "cover1", forSale: Boolean = true, colours: String = "") = """
         {"brand": {"id": "brd_1", "handle": "acme", "name": "Acme Studio", "city": "Lagos", "citySlug": "lagos", "country": "NG",
                    "currency": "NGN", "categories": ["streetwear", "fashion"], "verified": true, "reviewStatus": "verified",
                    "joinedAt": "2026-01-01T00:00:00.000Z", "followersBase": 0, "timeZone": "Africa/Lagos", "foundingBadge": true,
@@ -76,7 +76,7 @@ object BrandsJson {
          "storefront": {"version": 3, "publishedAt": "2026-10-01T00:00:00.000Z",
                         "config": {"template": "editorial", "accent": "acid", "typePreset": "condensed", "intro": "$intro",
                                    "announcement": {"text": "Summer drop Friday", "href": "/drops/summer"}, "sections": [],
-                                   "coverMediaId": ${coverMediaId?.let { "\"$it\"" } ?: "null"}}},
+                                   "coverMediaId": ${coverMediaId?.let { "\"$it\"" } ?: "null"}${if (colours.isEmpty()) "" else ", $colours"}}},
          "collections": [{"id": "col_1", "handle": "core", "name": "Core", "description": "Always made.", "imageSrc": null, "imageMediaId": "m9", "productIds": ["p1", "p2"]}]}
     """.trimIndent()
 

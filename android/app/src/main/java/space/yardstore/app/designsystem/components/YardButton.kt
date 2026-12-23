@@ -42,6 +42,7 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
+import space.yardstore.app.designsystem.shopMainEdge
 import space.yardstore.app.designsystem.yard
 
 /** iOS `YardButton.Style`. */
@@ -171,6 +172,7 @@ fun YardPillSurface(
             }
             .clip(YardShapes.pill)
             .background(style.background, YardShapes.pill)
+            .then(if (style == YardButtonStyle.Primary) Modifier.shopMainEdge(YardShapes.pill) else Modifier)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 1.dp),
         contentAlignment = Alignment.Center,

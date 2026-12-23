@@ -13,6 +13,7 @@ import space.yardstore.app.core.Config
 import space.yardstore.app.core.Formatters
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.models.StorefrontCollection
+import space.yardstore.app.core.models.StorefrontVersion
 import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
@@ -147,6 +148,8 @@ enum class ShopCollectionSort {
 data class ShopCollectionResponse(
     val collection: StorefrontCollection,
     val brand: Brand,
+    /** The brand's live storefront, sent only when its shop has colours of its own (its collection pages wear them). */
+    val storefront: StorefrontVersion? = null,
 ) {
     @Serializable
     data class Brand(

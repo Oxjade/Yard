@@ -30,11 +30,12 @@ internal object ShopJson {
         ]}
     """.trimIndent()
 
-    fun collection(productIds: List<String>) = """
+    /** [colours]: `"colours": …, "palette": …` of a brand with its own (then the live storefront comes along). */
+    fun collection(productIds: List<String>, colours: String? = null) = """
         {"collection": {"id": "col_winter", "handle": "winter-uniform", "name": "Winter uniform",
           "description": "Heavyweight fleece and wool.", "imageSrc": null, "imageMediaId": "med_cover",
           "productIds": [${productIds.joinToString(",") { "\"$it\"" }}]},
-         "brand": {"id": "brd_acme", "handle": "acme", "name": "Acme Studio"}}
+         "brand": {"id": "brd_acme", "handle": "acme", "name": "Acme Studio"}${colours?.let { """, "storefront": {"version": 2, "publishedAt": "", "config": {"template": "studio", "accent": "acid", $it}}""" } ?: ""}}
     """.trimIndent()
 
     val storefront = """

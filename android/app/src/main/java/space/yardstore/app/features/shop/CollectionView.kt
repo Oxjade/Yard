@@ -65,6 +65,7 @@ import space.yardstore.app.core.Config
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.models.ProductsPage
 import space.yardstore.app.core.models.PublicStorefront
+import space.yardstore.app.core.models.ShopPalette
 import space.yardstore.app.core.models.StorefrontCollection
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.APIError
@@ -73,7 +74,9 @@ import space.yardstore.app.designsystem.PreviewFixtures
 import space.yardstore.app.designsystem.YardTabletPreviews
 import space.yardstore.app.designsystem.Radius
 import space.yardstore.app.designsystem.Spacing
+import space.yardstore.app.designsystem.ShopTheme
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardOwnColours
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.BrandAvatar
@@ -125,11 +128,13 @@ class CollectionModel private constructor(
             brand: ShopCollectionResponse.Brand,
             products: List<Product>,
             others: List<StorefrontCollection>,
+            palette: ShopPalette? = null,
         ) = CollectionModel(brand.handle, previewCollection.handle, fetches = false).apply {
             this.collection = previewCollection
             this.brand = brand
             this.products = products
             this.others = others
+            this.palette = palette
             this.phase = Phase.Loaded
         }
     }
@@ -168,6 +173,8 @@ class CollectionModel private constructor(
     var collection by mutableStateOf<StorefrontCollection?>(null); private set
     var brand by mutableStateOf<ShopCollectionResponse.Brand?>(null); private set
     var brandLogoUrl by mutableStateOf<String?>(null); private set
+    /** The brand's own shop colours; null → the app's look. */
+    var palette by mutableStateOf<ShopPalette?>(null); private set
     /** In the collection's own order. */
     var products by mutableStateOf<List<Product>>(emptyList()); private set
     var others by mutableStateOf<List<StorefrontCollection>>(emptyList()); private set
@@ -216,6 +223,9 @@ class CollectionModel private constructor(
                 brand = response.brand
                 products = pieces
                 brandLogoUrl = storefront?.brand?.logoUrl
+                val colours = response.storefront?.config?.palette ?: storefront?.storefront?.config?.palette
+                // Kept when a refresh couldn't read the storefront: the page never drops back to Yard's look by accident.
+                if (colours != null || storefront != null) palette = colours
                 others = (storefront?.collections ?: emptyList()).filter { it.id != response.collection.id }
                 phase = Phase.Loaded
             }
@@ -235,8 +245,12 @@ fun CollectionView(brand: String, handle: String) {
     CollectionScreen(model)
 }
 
+/** The page, in the brand's own shop colours when it has them (status bar included). */
 @Composable
-internal fun CollectionScreen(model: CollectionModel) {
+internal fun CollectionScreen(model: CollectionModel) = ShopTheme(model.palette) { CollectionPage(model) }
+
+@Composable
+private fun CollectionPage(model: CollectionModel) {
     val router = LocalRouter.current
     val context = LocalContext.current
     LaunchedEffect(model) { model.load() }
@@ -374,7 +388,8 @@ private fun CollectionHero(model: CollectionModel, onBrand: () -> Unit) {
                 Text(description, style = YardFonts.callout, color = Color.yard.onPhoto.copy(alpha = 0.85f), maxLines = 4)
             }
         }
-        CollectionBrandChip(model, onBrand, Modifier.align(Alignment.TopStart).padding(Spacing.m))
+        // A glass chip over the photo keeps Yard's own colours.
+        Box(Modifier.align(Alignment.TopStart).padding(Spacing.m)) { YardOwnColours { CollectionBrandChip(model, onBrand) } }
     }
 }
 

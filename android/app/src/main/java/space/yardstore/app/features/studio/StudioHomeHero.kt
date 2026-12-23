@@ -1,8 +1,5 @@
 package space.yardstore.app.features.studio
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
@@ -109,6 +106,7 @@ import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.or
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
+import space.yardstore.app.designsystem.hostActivity
 import space.yardstore.app.designsystem.yard
 
 // The top of Studio Home and Admin Home: the page they share (pull to refresh, the canvas behind the
@@ -238,12 +236,6 @@ internal fun HomeStatusBarIcons(homeVisible: Boolean, onViolet: Boolean) {
         onDispose { controller?.isAppearanceLightStatusBars = if (before != null && darkThen == darkNow) before else !darkNow }
     }
     LaunchedEffect(controller, light, dark) { controller?.isAppearanceLightStatusBars = !light }
-}
-
-private tailrec fun Context.hostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.hostActivity()
-    else -> null
 }
 
 // endregion
