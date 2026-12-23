@@ -1,11 +1,11 @@
 "use client"
 
-import Link from "next/link"
 import { useState } from "react"
 import { toast } from "sonner"
-import { PlugsConnectedIcon } from "@phosphor-icons/react"
+import { ArrowUpRightIcon, PlugsConnectedIcon } from "@phosphor-icons/react"
 import { EmptyState } from "@/components/dashboard/empty-state"
 import { AdminPageHead } from "@/components/admin/marketplace/page-head"
+import { CopyValue } from "@/components/admin/marketplace/bits"
 import { formatDateTime } from "@/components/admin/marketplace/format"
 import { Panel, PanelError, PanelSkeleton } from "@/components/admin/ui/panel"
 import { actionError, ActionErrorNote, ReauthCodeField, useReauth, type ActionError } from "@/components/admin/finance/reauth"
@@ -15,6 +15,7 @@ import { useSearchParam } from "@/hooks/use-search-param"
 import { errorMessage } from "@/lib/api/errors"
 import { decideMcpConsent, disconnectMcp, getMcpConnections, getMcpConsent, MCP_CONNECTIONS_KEY, mcpConsentKey, type McpConnectionDto } from "@/lib/api/mcp"
 import { useApi } from "@/lib/api/use-api"
+import { CHATGPT_PLUGINS_URL, claudeAddLink, cursorAddLink } from "@/lib/mcp/add-links"
 import { adminRoles } from "@/lib/data/admin"
 import type { AdminRole } from "@/lib/permissions"
 import { relTime } from "../format"
@@ -23,14 +24,15 @@ import { relTime } from "../format"
  * Admin › AI connections (/admin/connect). With ?request= (an AI app's sign-in sends the admin here):
  * who is asking, as whom, and what it may do, with Allow and Deny. Allow asks for the
  * authenticator code (the server's 403 reauth, as refunds do), then hands back to the app. Without
- * a request: the admin's own AI connections, each with Disconnect. Read-only access only.
+ * a request: a button to add each app, then the admin's own AI connections, each with Disconnect.
+ * Read-only access only.
  */
 export function ConnectView() {
   const request = useSearchParam("request")
   return (
     <div className="@container grid gap-3">
       <AdminPageHead live title="AI connections" description="Claude, ChatGPT or Cursor can read the Control Center as you: orders, brands, payouts and the support queue. They can't change anything." />
-      {request ? <ConsentPanel request={request} /> : null}
+      {request ? <ConsentPanel request={request} /> : <AddPanel />}
       <ConnectionsPanel />
     </div>
   )
@@ -102,6 +104,71 @@ function ConsentPanel({ request }: { request: string }) {
   )
 }
 
+/**
+ * One button per AI app: it opens that app's own "add" page, filled in where the app allows it.
+ * The app then sends the admin back here with ?request= to allow it. Coming back to this tab
+ * re-reads the list (useApi's focus refresh), so a new connection shows by itself.
+ */
+function AddPanel() {
+  const q = useApi(MCP_CONNECTIONS_KEY, () => getMcpConnections())
+  const address = q.data?.address
+
+  // The list panel below says why when the read failed; there is nothing to add without it.
+  if (!address) return q.error ? null : <PanelSkeleton className="h-64" />
+
+  function copyForChatGpt(value: string) {
+    // Not awaited: the link opens ChatGPT in the same click.
+    navigator.clipboard.writeText(value).then(
+      () => toast.success("Address copied", { description: "Paste it in ChatGPT." }),
+      () => toast.error("Couldn't reach the clipboard", { description: "Copy the address from this page, then paste it in ChatGPT." }),
+    )
+  }
+
+  return (
+    <Panel title="Add an AI app" description="Confirm in the app. It sends you back here to allow it." className="rounded-[20px]">
+      <ul className="grid gap-2">
+        <AddRow name="Claude" body="Opens Claude with everything filled in. Press Add there, then Connect.">
+          <Button asChild size="sm" variant="primary" className="h-10 sm:h-8">
+            <a href={claudeAddLink(address)} target="_blank" rel="noopener noreferrer">
+              Add to Claude <ArrowUpRightIcon aria-hidden />
+            </a>
+          </Button>
+        </AddRow>
+        <AddRow name="ChatGPT" body="Copies the address and opens Plugins in ChatGPT. Press +, choose Add custom MCP server and paste it. ChatGPT allows this on Business, Enterprise and Edu plans.">
+          <Button asChild size="sm" variant="secondary" className="h-10 sm:h-8">
+            <a href={CHATGPT_PLUGINS_URL} target="_blank" rel="noopener noreferrer" onClick={() => copyForChatGpt(address)}>
+              Copy and open ChatGPT <ArrowUpRightIcon aria-hidden />
+            </a>
+          </Button>
+        </AddRow>
+        <AddRow name="Cursor" body="Opens Cursor with everything filled in. Press Install there, then sign in.">
+          <Button asChild size="sm" variant="secondary" className="h-10 sm:h-8">
+            <a href={cursorAddLink(address)} target="_blank" rel="noopener noreferrer">
+              Add to Cursor <ArrowUpRightIcon aria-hidden />
+            </a>
+          </Button>
+        </AddRow>
+      </ul>
+      <p className="mt-3 flex flex-wrap items-center gap-x-2 text-xs text-ink-3">
+        If an app asks for the address:
+        <CopyValue value={address} label="Copy the address" className="text-ink-2" />
+      </p>
+    </Panel>
+  )
+}
+
+function AddRow({ name, body, children }: { name: string; body: string; children: React.ReactNode }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-soft p-3">
+      <span className="min-w-0 flex-1 basis-64">
+        <span className="block text-sm text-ink">{name}</span>
+        <span className="block max-w-prose text-xs leading-relaxed text-pretty text-ink-2">{body}</span>
+      </span>
+      {children}
+    </li>
+  )
+}
+
 function ConnectionsPanel() {
   const q = useApi(MCP_CONNECTIONS_KEY, () => getMcpConnections())
   const now = useNow(60_000)
@@ -113,7 +180,7 @@ function ConnectionsPanel() {
     setBusy(c.id)
     try {
       await disconnectMcp(c.id)
-      q.mutate({ connections: (list ?? []).filter((x) => x.id !== c.id) })
+      if (q.data) q.mutate({ ...q.data, connections: q.data.connections.filter((x) => x.id !== c.id) })
       toast.success(`${c.clientName} disconnected`, { description: `It can't read the Control Center any more. Connect again from ${c.clientName} when you need it.` })
     } catch (cause) {
       toast.error("Couldn't disconnect", { description: errorMessage(cause, "Try again in a moment.") })
@@ -129,16 +196,7 @@ function ConnectionsPanel() {
       ) : !list ? (
         <PanelSkeleton className="h-24" />
       ) : !list.length ? (
-        <EmptyState
-          icon={PlugsConnectedIcon}
-          title="No AI connections"
-          body="In Claude, ChatGPT or Cursor, add a custom connector (MCP server) with this site's address followed by /api/mcp, then sign in here."
-          action={
-            <Button asChild variant="secondary">
-              <Link href="/admin">Back to the overview</Link>
-            </Button>
-          }
-        />
+        <EmptyState icon={PlugsConnectedIcon} title="Nothing connected yet" body="An app you add and allow shows up here." />
       ) : (
         <ul className="grid gap-2">
           {list.map((c) => (

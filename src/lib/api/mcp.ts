@@ -21,9 +21,12 @@ export function decideMcpConsent(body: { request: string; decision: "allow" | "d
   return api<{ redirectTo: string }>("/api/mcp/oauth/consent", { method: "POST", body })
 }
 
+/** `address`: what an AI app is given to connect (this site's /api/mcp). */
+export type McpConnectionsDto = { address: string; connections: McpConnectionDto[] }
+
 export const MCP_CONNECTIONS_KEY = "admin:mcp:connections"
 export function getMcpConnections() {
-  return api<{ connections: McpConnectionDto[] }>("/api/mcp/connections")
+  return api<McpConnectionsDto>("/api/mcp/connections")
 }
 export function disconnectMcp(id: string) {
   return api<{ ok: true }>(`/api/mcp/connections/${encodeURIComponent(id)}`, { method: "DELETE" })

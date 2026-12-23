@@ -11,6 +11,7 @@ import {
   MCP_GRANT_TTL_MS,
   MCP_REQUEST_TTL_MS,
   MCP_SECRET_RE,
+  mcpResourceUrl,
   parseRegistration,
   parseAuthorize,
   PKCE_VERIFIER_RE,
@@ -368,6 +369,8 @@ export async function listConnections(actor: AdminActor) {
     .orderBy(desc(mcpGrants.createdAt))
     .limit(50)
   return {
+    // What an AI app is given to connect: this site's MCP endpoint, from the configured address.
+    address: mcpResourceUrl(publicUrl()),
     connections: rows.map((r) => ({ id: r.g.id, clientName: r.clientName, scope: r.g.scope, createdAt: r.g.createdAt.toISOString(), lastUsedAt: r.g.lastUsedAt?.toISOString() ?? null, expiresAt: r.g.expiresAt.toISOString() })),
   }
 }
