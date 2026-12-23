@@ -12,7 +12,7 @@ places where it asks something. Server side: `docs/APP.md` on the website's bran
 | `core/activity/ActivityRecorder.kt` | collects events in memory and sends them in batches, on a background thread |
 | `core/activity/ActivityLook.kt` | the rules without Android in them: `ActivityTrail` (what a piece was opened from), `ProductLook` (seconds in front), `SeenVisit` (seen once per visit), `SearchReports` (the same words once in ten minutes) |
 | `core/activity/ActivityPlace.kt` | `ActivityPlaceHost` around every shopper screen (`RootView`), `Modifier.seenCard(productId)`, `Route.activitySource` |
-| `core/activity/ActivityCenter.kt` | one for the app (`AppContainer.activity`, `LocalActivityCenter`): the recorder, the funnel, the opinions, Personal picks and Clear my activity, `withoutNotForMe(list)` |
+| `core/activity/ActivityCenter.kt` | one for the app (`AppContainer.activity`, `LocalActivityCenter`): the recorder, the funnel, the opinions, Personal picks (`picks`) and Clear my activity, `withoutNotForMe(list)` |
 | `core/activity/FunnelReporter.kt` | steps and errors of the checkout and the seller application |
 | `core/activity/ShareSheet.kt` | `Context.openShareSheet(intent) { shared }`: answers only when somewhere to share to was picked |
 | `features/product/PieceOpinion.kt` | "More like this" and "Not for me" |
@@ -29,17 +29,25 @@ places where it asks something. Server side: `docs/APP.md` on the website's bran
 - **Never in the way.** `record` adds to a list; encoding and sending run on the app's one background thread.
   A batch goes about ten seconds after its first event and when the app leaves the screen (`ON_STOP`).
 - **Nothing is tried twice.** A batch that fails is dropped with what was to go with it. At most 300 events wait.
-- **Older server.** A 404 from `/api/activity` or `/api/funnel` turns that one off until the app is started again;
-  a 404 from an opinion, the setting, the order question or feedback hides that part.
+- **Nothing is sent while Personal picks is off.** Signed in, the switch is read once per start and sign-in
+  (`RootView`, after the bag). Until it is known, what happens waits in memory; a batch that is due before then
+  reads the switch first, and is dropped when it can't. Off: nothing is collected.
+- **A tap outlives its screen.** An opinion, the switch, Clear my activity and an order answer run in a scope that
+  lives as long as the app, so going back straight after the tap doesn't stop them. What fails after that says so in
+  a toast ("That wasn't saved. …").
+- **Older server.** A 404 from `/api/activity` (a batch, an opinion, the setting) turns all of it off until the app is
+  started again: nothing is collected, and no product shows the opinions nor Settings the rows
+  (`ActivityCenter.isSupported`). `/api/funnel`, the order question and feedback each go by themselves.
 - **Never sent:** saves, follows, the bag, checkouts, orders. The server sees those itself.
 - **Emptied** on sign-out, when the account changes, by Clear my activity and when Personal picks is switched off.
-  Signing in keeps what is waiting: it joins the account, as on the website.
+  So are the seconds a product that is still open had counted (`ActivityCenter.forgotten`), and the pieces marked
+  "Not for me". Signing in keeps what is waiting: it joins the account, as on the website.
 
 ## Events
 
 | Event | When |
 |---|---|
-| `product_view` | the product screen stops being in front (left, covered, another tab, the app put away), with the seconds in front so far. Under 1 s: nothing. Back on it within 30 minutes: a larger number for the same look. |
+| `product_view` | the product screen stops being in front (left, covered, another tab, the app put away), with the seconds in front so far. Under 1 s: nothing. Back on it within 30 minutes: a larger number for the same look. Of two looks at one piece still waiting, the longer time goes. |
 | `seen` | a card at least half on screen for 1 s, once per piece per visit. Leaving the tab or screen and coming back is a new visit; a sheet over it isn't. Opened before it was sent: only the view goes. |
 | `search` | results shown (`SearchResultsView`), or a result opened from the type-ahead. Never per letter. `results` is left out when filters narrowed them. |
 | `share` | a piece or a brand, when somewhere to share to was picked. |
@@ -59,16 +67,21 @@ Use it on a new kind of product card with `Modifier.seenCard(product.id)`; `Prod
 
 Two quiet text buttons under the Details card, with the website's words: "Thanks. We'll show you more like this.",
 "Thanks. We'll show you less like this." + Undo, "Personal picks is off." + "Turn it on in Settings" (asked first when
-signed in; nothing is sent then). Left out for a member of the piece's own brand, for Yard's own team
-(`session.admin` or `AdminStore`) and with an older server.
+signed in; nothing is sent then, and the buttons are back once it is on). Left out for a member of the piece's own
+brand, for Yard's own team (`session.admin` or `AdminStore`) and with an older server.
 
 "Not for me" takes the piece out of every list that is already open (`withoutNotForMe`: Home, the shop, a category,
-search, a brand, a collection, a drop, Following, "More from…" and "You may also like"); Undo puts it back. A list
-opened later shows what the server answers. Saved is the shopper's own list and stays whole.
+search, a brand, a collection, a drop, Following, "More from…" and "You may also like") with the tap, before the
+server answers; Undo and "More like this" put it back, and so does a "Not for me" that couldn't be saved. Opinions are
+sent one after the other, in the order they were given. A list opened later shows what the server answers. Saved is
+the shopper's own list and stays whole.
 
 ## Settings › General
 
-**Personal picks** (signed in): "Use what I look at and save to choose what I see." It turns back when saving fails.
+**Personal picks** (signed in): "Use what I look at and save to choose what I see." It turns back when saving fails;
+when no answer came at all it is read again before anything is sent. An answer from before the tap never moves it.
+Off also means the plain order in Home: the phone's own list of pieces already shown (`HomeSeenStore`, which moves
+those down within a page) is emptied and none is kept.
 **Clear my activity**: asks once, then `DELETE /api/activity`; it also empties what Home remembers having shown
 (`HomeSeenStore`). It is there signed out too, for this device's activity. The phone's "Recent" searches stay: they
 have their own Clear in Search, as on the website. The app keeps no "recently viewed" list.
@@ -94,7 +107,7 @@ sign-out, or after 30 minutes without anything. `detail` is always a code.
 On the order screen, a card under Status / Details once the order is delivered (`GET /api/orders/{id}/feedback`; no
 items, a failure or an older server: no card). One question for one piece; with more, each has its picture and name.
 A tap on Love it / It's okay / Not for me saves at once, with the saved chips and note, because a field left out is
-emptied by the server. Then "What stood out? (optional)", "Note (optional)" (300 characters) and Save; after that the
+emptied by the server. The order opened again while that is still on its way waits for it before it asks. Then "What stood out? (optional)", "Note (optional)" (300 characters) and Save; after that the
 answer, what was added, and Edit or Say more. `canAnswer: false`: "You said: Love it", no buttons.
 
 ## Send feedback
@@ -102,6 +115,7 @@ answer, what was added, and Edit or Say more. `canAnswer: false`: "You said: Lov
 A row in You › Help, after Help centre, and in Studio › Me › Messages, after Yard Support (`?as=brand`). A sheet:
 Idea / Problem / Praise, the text (1,000 characters, counted near the end), and, signed out only, Email (optional).
 Signed out it carries `X-Yard-Attest` (`APIClient.sendAttested`). A 404 hides both rows until the app is started again.
+What is wrong is read out by TalkBack, and the three kinds are named "Kind of feedback".
 
 ## Google Play › Data safety
 
@@ -115,8 +129,8 @@ The app sends these to Yard's own server only, over HTTPS, and they must be on t
 | Personal info › Email address | also when someone signed out leaves it with their feedback (accounts already declare it) | App functionality | optional for feedback |
 | Device or other IDs | the ID in the `yard_anon` cookie that activity belongs to while signed out | Personalisation, Analytics, App functionality | required |
 
-"Required" because the form takes one answer for everybody: Personal picks needs an account, the steps are always
-counted, and with Personal picks off the app may still send what happened and the server keeps none of it. Nothing
+"Required" because the form takes one answer for everybody: signed out there is no switch, and the steps are always
+counted. Signed in with Personal picks off the app sends none of the first two rows but the steps. Nothing
 here is processed only in passing. Signed in, all of it is linked to the account. People can have it deleted: Clear my
 activity in the app (feedback and answers aren't part of that), and the Data deletion page.
 
@@ -126,5 +140,6 @@ activity in the app (feedback and answers aren't part of that), and the Data del
 `ActivityPlaceTest`, `FunnelReporterTest`), `features/product/PieceOpinionModelTest`,
 `features/you/PersonalPicksModelTest`, `features/orders/OrderFeedbackTest` and `OrderFeedbackModelTest`,
 `features/feedback/SendFeedbackTest`, `features/bag/CheckoutFunnelTest`, `features/sell/SellApplicationFunnelTest`,
-and `features/home/HomeFeedModelTest` for seed, `nextOffset` and short pages. They talk to `core/FakeApi` (MockWebServer).
+and `features/home/HomeFeedModelTest` and `HomeFreshnessTest` for seed, `nextOffset`, short pages and the plain order.
+They talk to `core/FakeApi` (MockWebServer).
 Pictures: `screenshots/LearningScreenshotTest` → `build/outputs/roborazzi/taste-*.png` with `-Proborazzi.test.record=true`.

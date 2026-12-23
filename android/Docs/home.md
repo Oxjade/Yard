@@ -35,7 +35,7 @@ Package: `features/home/` (mirrors `ios/Yard/Features/Home/`).
 
 ## Personal picks and paging
 - Only `nextOffset` says whether there is more. A short page isn't the end; a page that adds nothing new goes on to the next (at most ten in a row, `HomeFeedModel.firstPageWithNew`); an offset that doesn't move on ends the feed. `total` is never read. One seed for all pages, a new one on every refresh.
-- For you starts over with a new seed when Personal picks is switched, the activity is cleared or an account is left (`ActivityCenter.feedVersion`, `HomeViewModel.startsOverFor`). Clear my activity also empties `HomeSeenStore`.
+- For you starts over with a new seed when Personal picks is switched, the activity is cleared or an account is left (`ActivityCenter.feedVersion`, `HomeViewModel.startsOverFor`). Clear my activity also empties `HomeSeenStore`. With Personal picks off that list isn't kept at all (`HomeSeenStore.personalPicks`), so every page stays in the server's order; until the switch is known it is kept in memory only.
 - A piece marked "Not for me" leaves the tabs already on screen at once (`withoutNotForMe`). See [activity.md](activity.md).
 
 ## Freshness (same rules as iOS)
