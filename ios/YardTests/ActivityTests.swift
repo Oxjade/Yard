@@ -3,7 +3,7 @@ import XCTest
 
 // Activity (Core/Activity): what an event looks like, how events are put together and sent, the
 // seconds a piece was in front, the cards that count as seen, and what "Not for me", the Personal
-// picks switch and Clear my activity change. Nothing here reaches a server.
+// picks switch, Clear my activity, signing in and signing out change. Nothing here reaches a server.
 
 /// Stands in for POST /api/activity.
 private actor ActivitySink {
@@ -18,6 +18,9 @@ private actor ActivitySink {
         batches.append(events)
         return answer
     }
+
+    var productIds: [String] { batches.flatMap { $0 }.compactMap(\.productId) }
+    var seconds: [Int] { batches.flatMap { $0 }.compactMap(\.seconds) }
 }
 
 private extension ActivityRecorder {
@@ -191,6 +194,44 @@ final class ActivityRecorderTests: XCTestCase {
         XCTAssertEqual(batches.count, 1)
     }
 
+    func testShutItCollectsNothing() async {
+        let sink = ActivitySink()
+        let recorder = makeRecorder(sink)
+        recorder.record(.seen("p_1", source: .shop))
+        recorder.setGate(.shut)
+        recorder.record(.seen("p_2", source: .shop))
+        recorder.recordSearch("silver ring", results: 12)
+        await recorder.flushed()
+        let whileShut = await sink.batches
+        XCTAssertTrue(whileShut.isEmpty)
+        // Open again, only what comes after it goes; the search made meanwhile wasn't kept either.
+        recorder.setGate(.open)
+        recorder.record(.seen("p_3", source: .shop))
+        recorder.recordSearch("silver ring", results: 12)
+        await recorder.flushed()
+        let batches = await sink.batches
+        XCTAssertEqual(batches.map { $0.map(\.kind) }, [[.seen, .search]])
+        XCTAssertEqual(batches.first?.first?.productId, "p_3")
+    }
+
+    func testHeldItKeepsWhatHappensUntilItOpens() async throws {
+        let sink = ActivitySink()
+        let recorder = ActivityRecorder(send: { await sink.take($0) }, interval: 0.05, gate: .held)
+        recorder.record(.seen("p_1", source: .shop))
+        await recorder.flushed()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let whileHeld = await sink.batches
+        XCTAssertTrue(whileHeld.isEmpty)
+        recorder.setGate(.open)
+        var sent = 0
+        for _ in 0..<100 where sent == 0 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            sent = await sink.batches.count
+        }
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_1"])
+    }
+
     func testAnOlderServerEndsIt() async {
         let sink = ActivitySink(answer: .notThere)
         let recorder = makeRecorder(sink)
@@ -245,6 +286,103 @@ final class ViewClockTests: XCTestCase {
         clock.start(at: 4_000)
         clock.pause(at: 5_000)
         XCTAssertNil(clock.secondsToSend())
+    }
+}
+
+@MainActor
+final class ProductViewTimerTests: XCTestCase {
+    private final class Uptime {
+        var now: TimeInterval = 0
+        init() {}
+    }
+
+    private let sink = ActivitySink()
+
+    /// Looks at p_1 for `seconds` and leaves.
+    private func look(_ timer: ProductViewTimer, _ uptime: Uptime, seconds: TimeInterval) {
+        timer.front(true, productId: "p_1", source: .shop)
+        uptime.now += seconds
+        timer.front(false, productId: "p_1", source: .shop)
+    }
+
+    func testComingBackMakesItOneLongerLook() async {
+        let uptime = Uptime()
+        let recorder = ActivityRecorder(send: { [sink] in await sink.take($0) }, interval: 60)
+        let timer = ProductViewTimer(recorder: recorder, picks: PersonalPicks(recorder: recorder), uptime: { uptime.now })
+        look(timer, uptime, seconds: 5)
+        await recorder.flushed()
+        uptime.now += 100
+        look(timer, uptime, seconds: 3)
+        await recorder.flushed()
+        let seconds = await sink.seconds
+        XCTAssertEqual(seconds, [5, 8])
+    }
+
+    func testWhatWasLookedAtBeforeAResetIsNotSentAfterIt() async {
+        let uptime = Uptime()
+        let recorder = ActivityRecorder(send: { [sink] in await sink.take($0) }, interval: 60)
+        let picks = PersonalPicks(recorder: recorder)
+        let timer = ProductViewTimer(recorder: recorder, picks: picks, uptime: { uptime.now })
+        picks.settingChanged(isOn: false)
+        look(timer, uptime, seconds: 60)
+        // "Turn it on in Settings", and back to the same screen.
+        picks.settingChanged(isOn: true)
+        look(timer, uptime, seconds: 2)
+        await recorder.flushed()
+        let seconds = await sink.seconds
+        XCTAssertEqual(seconds, [2])
+    }
+
+    func testAResetWhileTheScreenIsInFront() async {
+        let uptime = Uptime()
+        let recorder = ActivityRecorder(send: { [sink] in await sink.take($0) }, interval: 60)
+        let picks = PersonalPicks(recorder: recorder)
+        let timer = ProductViewTimer(recorder: recorder, picks: picks, uptime: { uptime.now })
+        picks.sessionAnswered(shopperId: "u_1")
+        timer.front(true, productId: "p_1", source: .shop)
+        uptime.now += 30
+        // The session ended elsewhere: the thirty seconds were u_1's.
+        picks.sessionAnswered(shopperId: nil)
+        timer.startOverIfReset()
+        uptime.now += 4
+        timer.front(false, productId: "p_1", source: .shop)
+        await recorder.flushed()
+        let seconds = await sink.seconds
+        XCTAssertEqual(seconds, [4])
+    }
+}
+
+/// What the root puts over a screen stops it from counting (`FrontScreen`).
+@MainActor
+final class RootCoverTests: XCTestCase {
+    func testTheRootsSheetAndTheNotificationsPrompt() {
+        let center = YardPushCenter.shared
+        let before = center.primingReason
+        defer { center.primingReason = before }
+        center.primingReason = nil
+        let router = Router()
+        XCTAssertFalse(RootCover.isUp(router: router, session: nil, studio: nil))
+        router.sheet = .signIn
+        XCTAssertTrue(RootCover.isUp(router: router, session: nil, studio: nil))
+        router.sheet = nil
+        center.primingReason = .follow
+        XCTAssertTrue(RootCover.isUp(router: router, session: nil, studio: nil))
+    }
+
+    func testWhatBringsYouToYard() throws {
+        let center = YardPushCenter.shared
+        let before = center.primingReason
+        defer { center.primingReason = before }
+        center.primingReason = nil
+        let name = "root.cover.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let studio = StudioStore(gate: StudioSessionGate(switcher: { _ in StudioSwitchResult(profile: nil) }), preferences: StudioPreferences(defaults: defaults))
+        let session = SessionStore.preview()
+        studio.sync(shopper: session.shopper)
+        XCTAssertTrue(RootCover.isUp(router: Router(), session: session, studio: studio))
+        studio.recordRole(.shop)
+        XCTAssertFalse(RootCover.isUp(router: Router(), session: session, studio: studio))
     }
 }
 
@@ -343,17 +481,191 @@ final class PersonalPicksTests: XCTestCase {
         XCTAssertFalse(picks.isHidden("prd_1"))
     }
 
-    func testOffAndSignOutEmptyWhatIsWaiting() async {
+    // MARK: Who is signed in, and their switch
+
+    /// Stands in for GET /api/activity/settings: answers in order, then the last one again.
+    private actor Switch {
+        private(set) var reads: Int = 0
+        private var answers: [Result<Bool, APIError>]
+
+        init(_ answers: [Result<Bool, APIError>]) {
+            self.answers = answers
+        }
+
+        func read() throws -> Bool {
+            reads += 1
+            let answer = answers[0]
+            if answers.count > 1 { answers.removeFirst() }
+            return try answer.get()
+        }
+    }
+
+    /// A recorder that waits for the first session answer, as the app's does.
+    private func waitingRecorder(_ sink: ActivitySink) -> ActivityRecorder {
+        ActivityRecorder(send: { await sink.take($0) }, interval: 60, gate: .held)
+    }
+
+    /// The session answered, and the switch was read when it had to be.
+    private func answer(_ picks: PersonalPicks, _ shopperId: String?) async {
+        picks.sessionAnswered(shopperId: shopperId)
+        await picks.settingRead?.value
+    }
+
+    func testNothingIsSentWhileItIsOff() async {
         let sink = ActivitySink()
-        let recorder = ActivityRecorder(send: { await sink.take($0) }, interval: 60)
+        let recorder = waitingRecorder(sink)
         let picks = PersonalPicks(recorder: recorder)
+        await answer(picks, "u_1")
         recorder.record(.seen("p_1", source: .shop))
         picks.settingChanged(isOn: false)
+        // Still signed in, still looking around.
         recorder.record(.seen("p_2", source: .shop))
-        picks.signedOut()
+        recorder.record(.shareProduct("p_2", source: .product))
+        recorder.recordSearch("silver ring", results: 12)
+        await recorder.flushed()
+        // The app comes back: the same person, the same switch.
+        await answer(picks, "u_1")
+        recorder.record(.seen("p_3", source: .shop))
+        await recorder.flushed()
+        let whileOff = await sink.batches
+        XCTAssertTrue(whileOff.isEmpty)
+        picks.settingChanged(isOn: true)
+        recorder.record(.seen("p_4", source: .shop))
+        await recorder.flushed()
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_4"])
+    }
+
+    func testTheSwitchIsReadOnceBeforeAnythingIsSent() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        let setting = Switch([.success(true)])
+        let picks = PersonalPicks(recorder: recorder, readSetting: { try await setting.read() })
+        recorder.record(.seen("p_1", source: .shop))
+        await recorder.flushed()
+        let beforeItIsKnown = await sink.batches
+        XCTAssertTrue(beforeItIsKnown.isEmpty)
+        await answer(picks, "u_1")
+        await answer(picks, "u_1")
+        await recorder.flushed()
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_1"])
+        let reads = await setting.reads
+        XCTAssertEqual(reads, 1)
+    }
+
+    func testOffSinceBeforeTheAppStarted() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        let picks = PersonalPicks(recorder: recorder, readSetting: { false })
+        recorder.record(.seen("p_1", source: .shop))
+        await answer(picks, "u_1")
+        recorder.record(.seen("p_2", source: .shop))
         await recorder.flushed()
         let batches = await sink.batches
         XCTAssertTrue(batches.isEmpty)
+    }
+
+    func testAnUnreadSwitchHoldsEverythingAndIsAskedAgain() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        let setting = Switch([.failure(APIError(status: 0, code: "network", message: "You're offline.")), .success(true)])
+        let picks = PersonalPicks(recorder: recorder, readSetting: { try await setting.read() })
+        await answer(picks, "u_1")
+        recorder.record(.seen("p_1", source: .shop))
+        await recorder.flushed()
+        let unread = await sink.batches
+        XCTAssertTrue(unread.isEmpty)
+        await answer(picks, "u_1")
+        await recorder.flushed()
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_1"])
+    }
+
+    func testALateAnswerAboutSomeoneElsesSwitchIsIgnored() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        // u_1's switch is off, but the answer comes only after u_2, whose switch is on, signed in.
+        let late = Late([false, true])
+        let picks = PersonalPicks(recorder: recorder, readSetting: { await late.answer() })
+        picks.sessionAnswered(shopperId: "u_1")
+        let first = picks.settingRead
+        while await late.asked < 1 { await Task.yield() }
+        picks.sessionAnswered(shopperId: "u_2")
+        let second = picks.settingRead
+        while await late.asked < 2 { await Task.yield() }
+        recorder.record(.seen("p_1", source: .shop))
+        await late.open()
+        await first?.value
+        await second?.value
+        await recorder.flushed()
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_1"])
+    }
+
+    func testSigningOutTakesWhatWaitsWithIt() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        let picks = PersonalPicks(recorder: recorder, readSetting: { false })
+        await answer(picks, "u_1")
+        picks.settingChanged(isOn: true)
+        picks.hide("prd_1")
+        recorder.record(.seen("p_1", source: .shop))
+        picks.signingOut()
+        recorder.record(.seen("p_2", source: .shop))
+        picks.signedOut()
+        XCTAssertFalse(picks.isHidden("prd_1"))
+        // Signed out there is no switch; it goes once the session says so too.
+        recorder.record(.seen("p_3", source: .shop))
+        await recorder.flushed()
+        let before = await sink.batches
+        XCTAssertTrue(before.isEmpty)
+        await answer(picks, nil)
+        await recorder.flushed()
+        let ids = await sink.productIds
+        XCTAssertEqual(ids, ["p_3"])
+    }
+
+    func testWhatWasDoneSignedOutWaitsForTheNewAccountsSwitch() async {
+        let sink = ActivitySink()
+        let recorder = waitingRecorder(sink)
+        let picks = PersonalPicks(recorder: recorder, readSetting: { false })
+        await answer(picks, nil)
+        recorder.record(.seen("p_1", source: .shop))
+        picks.signedIn()
+        await recorder.flushed()
+        await answer(picks, "u_1")
+        await recorder.flushed()
+        let batches = await sink.batches
+        XCTAssertTrue(batches.isEmpty)
+    }
+
+    func testSomeoneElseStartsForYouOver() async {
+        let picks = PersonalPicks(recorder: .silent())
+        // The first answer only says who it already was: the feed on screen is theirs.
+        await answer(picks, "u_1")
+        await answer(picks, "u_1")
+        XCTAssertEqual(picks.feedResets, 0)
+        await answer(picks, nil)
+        XCTAssertEqual(picks.feedResets, 1)
+        await answer(picks, nil)
+        XCTAssertEqual(picks.feedResets, 1)
+        picks.hide("prd_1")
+        picks.signedIn()
+        await answer(picks, "u_2")
+        XCTAssertEqual(picks.feedResets, 2)
+        // What was marked signed out joins the account.
+        XCTAssertTrue(picks.isHidden("prd_1"))
+        await answer(picks, "u_3")
+        XCTAssertEqual(picks.feedResets, 3)
+        XCTAssertFalse(picks.isHidden("prd_1"))
+    }
+
+    func testSigningInBeforeTheSessionEverAnswered() async {
+        let picks = PersonalPicks(recorder: .silent())
+        picks.signedIn()
+        await answer(picks, "u_1")
+        XCTAssertEqual(picks.feedResets, 1)
     }
 
     func testClearingAlsoForgetsThisPhonesSearches() {
@@ -467,6 +779,55 @@ final class PersonalPicksTests: XCTestCase {
             XCTFail("the failure is for the person to read")
         } catch {}
         XCTAssertEqual(picks.feedResets, 0)
+    }
+
+    func testAnAnswerFromBeforeTheSwitchMovedIsIgnored() async throws {
+        let picks = PersonalPicks(recorder: .silent())
+        let late = Late([true])
+        let model = PersonalPicksModel(picks: picks, recorder: .silent(), calls: PersonalPicksModel.Calls(load: { await late.answer() }, save: { $0 }, clear: {}))
+        await late.open()
+        await model.load()
+        XCTAssertTrue(model.isOn)
+        // Settings shows again: it asks, and the switch is moved before the answer is there.
+        await late.close()
+        let again = Task { @MainActor in await model.load() }
+        while await late.asked < 2 { await Task.yield() }
+        try await model.set(false)
+        await late.open()
+        await again.value
+        XCTAssertFalse(model.isOn)
+    }
+
+    /// A switch whose answer comes only while open.
+    private actor Late {
+        /// In the order asked; the last one again after that.
+        private let answers: [Bool]
+        private(set) var asked: Int = 0
+        private var isOpen: Bool = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        init(_ answers: [Bool]) {
+            self.answers = answers
+        }
+
+        func open() {
+            isOpen = true
+            for one in waiting { one.resume() }
+            waiting = []
+        }
+
+        func close() {
+            isOpen = false
+        }
+
+        func answer() async -> Bool {
+            let isOn: Bool = answers[min(asked, answers.count - 1)]
+            asked += 1
+            if !isOpen {
+                await withCheckedContinuation { (one: CheckedContinuation<Void, Never>) in waiting.append(one) }
+            }
+            return isOn
+        }
     }
 
     func testAnOlderServerHasNoSwitch() async {

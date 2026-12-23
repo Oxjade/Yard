@@ -128,7 +128,9 @@ function (not just `body`), mark the view struct `@MainActor`. Spawn work with
   still reloads on every sign-in and sign-out.
 - `func didSignIn() async` — call after a successful sign-in/up
 - `func signOut() async` — POST /api/auth/sign-out?actor=shopper; never throws. Drops the activity still waiting and
-  the pieces hidden in this run (`PersonalPicks.signedOut()`)
+  the pieces hidden in this run (`PersonalPicks.signingOut()`, then `signedOut()`)
+- Every 2xx answer goes to `PersonalPicks.sessionAnswered(shopperId:)`: whether activity may be sent, and For you
+  starts over when it is someone else (activity.md). `init(…, picks:)` for tests
 - `static func preview(signedIn: Bool = true) -> SessionStore`
 
 ### CartStore (`Core/Stores/CartStore.swift`)

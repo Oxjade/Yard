@@ -17,7 +17,17 @@ searches, search.md. "Clear my activity" empties both.)
   background (`flushInBackground()`, with a little time from iOS). At most 50 events and 16 KB a request;
   more go in the next request, in order. At most 300 wait.
 - What fails is dropped: no retry, no message.
-- `drop()` empties it and stops what is on its way: sign-out, Clear my activity, Personal picks off.
+- `drop()` empties it and stops what is on its way: sign-out, Clear my activity.
+- Its gate (`setGate`) follows who is signed in and their Personal picks switch; `PersonalPicks` sets it:
+  - **open**: signed out, or signed in with the switch on.
+  - **held**: events wait in memory and nothing is sent. From launch, sign-in or sign-out until the next
+    session answer, then signed in until the switch is read (`GET /api/activity/settings`, once per person).
+    When it can't be read it stays held and the next session answer (the app coming back) asks again.
+  - **shut**: the switch is off. Nothing is collected, and what was waiting is dropped.
+
+  Every answer about the switch counts: that read, Settings, and a tap on "More like this" or "Not for me". A
+  switch moved on the website is noticed at the next of those, or when the app starts again; the server keeps
+  nothing meanwhile.
 - A 404 (an older server) ends it until the app starts again, and hides the buttons and Settings rows below
   (`PersonalPicks.isSupported`).
 - `at` is when it happened, in UTC.
@@ -31,8 +41,12 @@ searches, search.md. "Clear my activity" empties both.)
 | `search` | A results page answered, or a result under the search field was opened. Same words once in 10 minutes | `recordSearch` |
 | `share` | The share sheet was used, not when it was dismissed | `YardShareSheet.present(…, onShared:)` |
 
-"In front" (`FrontScreen`) means: on screen, in the tab showing, the app active, and neither the root's
-sheet nor Yard Admin over it. A screen's own sheets (sizes, photos) count as the screen.
+"In front" (`FrontScreen`) means: on screen, in the tab showing, the app active, and nothing of the root's
+over it (`RootCover`: its sheet, the notifications prompt, "What brings you to Yard?", Yard Admin). A screen's
+own sheets (sizes, photos) count as the screen. Anything new the root presents over the app goes in `RootCover`.
+
+A product screen's seconds start from zero again when Personal picks is switched, the activity is cleared or
+someone else is signed in, so an earlier look is never sent with a later one.
 
 Sources: Home's For you `for_you`, Following `home`, category tabs `category`; Shop `shop` or `category`;
 `search`, `brand`, `collection`, `drop`, `saved`, `product` (the rails under a piece), `link` (a link from
@@ -59,7 +73,10 @@ server sent. Saved, the bag and orders keep it.
   when that fails.
 - **Clear my activity** (signed in or not): one confirmation, then `DELETE /api/activity`.
 
-After either, For you loads again with a new seed (`PersonalPicks.feedResets`, followed by `HomeView`).
+After either, For you loads again with a new seed (`PersonalPicks.feedResets`, followed by `HomeView`). The same
+when someone signs in or out, or the session ends elsewhere: the order is the person's, and the server keeps it
+per person and seed, so the next page of the old feed would come from another order. The first session answer
+after launch changes nothing: the feed on screen was already asked for with those cookies.
 
 ## Send feedback (`SendFeedbackSheet`)
 
@@ -91,7 +108,8 @@ checkout is one page, so how far it is filled in stands for the website's steps 
 
 Errors: `shipping_quote_failed` (`http_502`, `offline`), `shipping_quote_slow` (`over_5s`, `over_10s`),
 `place_order_failed` (`http_409`, `offline`, `payment_failed`, `checkout_expired`, `no_payment_page`). A field
-left empty isn't an error.
+left empty isn't an error. `payment_failed` and `checkout_expired` count whether the first answer says so or the
+checkout ends while the payment page is open or being confirmed. Leaving the payment page isn't an error.
 
 **Seller setup** is the short application (`SellerApplicationView`): name and category `brand`, city
 `business`, the last screen `publish`, sent `submitted`. It has no `account`, `storefront`, `product` or

@@ -67,13 +67,13 @@ final class SessionStoreRefreshTests: XCTestCase {
     private let badGateway = #"{"error":{"code":"bad_gateway","message":"Yard is restarting."}}"#
 
     /// A store whose requests get `answers`; long delays by default, so no retry fires mid-test.
-    private func store(_ answers: [(status: Int, body: String)], delays: [Double] = [60, 60, 60, 60, 60]) -> SessionStore {
+    private func store(_ answers: [(status: Int, body: String)], delays: [Double] = [60, 60, 60, 60, 60], picks: PersonalPicks? = nil) -> SessionStore {
         SessionStubProtocol.answers = answers
         SessionStubProtocol.latency = []
         SessionStubProtocol.requests = 0
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SessionStubProtocol.self]
-        return SessionStore(api: APIClient(session: URLSession(configuration: config)), retryDelays: delays)
+        return SessionStore(api: APIClient(session: URLSession(configuration: config)), retryDelays: delays, picks: picks)
     }
 
     private func waitUntilLoaded(_ s: SessionStore) async throws {
@@ -92,6 +92,21 @@ final class SessionStoreRefreshTests: XCTestCase {
         XCTAssertTrue(s.isConfirmedSignedOut)
         XCTAssertFalse(s.isRetrying)
         XCTAssertNil(s.lastError)
+    }
+
+    func testForYouStartsOverForSomeoneElseOnly() async {
+        let picks = PersonalPicks(recorder: ActivityRecorder(send: { _ in .done }, isEnabled: false))
+        let s = store([(status: 200, body: signedOut), (status: 200, body: signedIn), (status: 503, body: badGateway), (status: 200, body: signedIn), (status: 200, body: signedOut)], picks: picks)
+        await s.refresh()
+        XCTAssertEqual(picks.feedResets, 0, "the first answer: the feed on screen is already this person's")
+        await s.didSignIn()
+        XCTAssertEqual(picks.feedResets, 1)
+        await s.refresh()
+        await s.refresh()
+        XCTAssertEqual(picks.feedResets, 1, "a failed read, then the same person")
+        await s.refresh()
+        XCTAssertFalse(s.isSignedIn)
+        XCTAssertEqual(picks.feedResets, 2, "the session ended elsewhere")
     }
 
     func testAFailedFirstReadIsNotSignedOutAndRetries() async {

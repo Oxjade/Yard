@@ -33,7 +33,7 @@ Folder: `ios/Yard/Features/Home/`
 - Picks change (Your interests saved, Welcome finished): `HomeView` watches the two `@AppStorage` keys (`onChange`, and `onAppear` for a change made while Home was off screen) and compares them with For you's `requestedPicks`. Different → For you starts over with a new seed: `freshRequest` when For you is the visible tab (scrolls to the top; `topOnNextFeed` scrolls again when the new feed arrives, in case Home was covered), otherwise a quiet refresh (that tab starts at the top when picked).
 
 ## Personal picks
-- For you is ordered by what the person likes when Yard knows. A piece marked "Not for me" leaves every tab at once (`HomeFeedModel.visibleItems`); the Personal picks switch and Clear my activity start For you over with a new seed (`PersonalPicks.feedResets`). Seen tiles and shares are counted per tab (activity.md).
+- For you is ordered by what the person likes when Yard knows. A piece marked "Not for me" leaves every tab at once (`HomeFeedModel.visibleItems`); the Personal picks switch, Clear my activity and someone signing in or out start For you over with a new seed (`PersonalPicks.feedResets`). Seen tiles and shares are counted per tab (activity.md).
 
 ## Offer strip
 - One acid line (`Color.yard.acid`, `onAcid` text) at the very top of every Home tab's scroll content, under the fixed header: it scrolls with the feed and never covers the header or the tab pill. Words (`.yardCaptionEmphasis`), the link underlined with an arrow, and × ("Dismiss offer"). On a phone it is one line: the words truncate, the link stays whole; at accessibility text sizes the words wrap (up to 3 lines) and the link goes under them. No animation loop; dismissing fades it out (Reduce Motion: a short fade).
