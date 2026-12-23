@@ -297,7 +297,7 @@ object YardScreens {
                 WelcomeModel(previewCategories = listOf(WelcomeCategory("tops", "Tops"), WelcomeCategory("outerwear", "Outerwear"), WelcomeCategory("bottoms", "Bottoms"), WelcomeCategory("accessories", "Accessories")))
             })
             "product" -> Reflect.PrivateComposable("$F.product.ProductDetailViewKt", "ProductDetailScreen",
-                remember { ProductDetailModel(ProductDetailPreviewData.product) })
+                remember { ProductDetailModel(ProductDetailPreviewData.product) }, null)
             "brand" -> Reflect.PrivateComposable("$F.brands.BrandProfileViewKt", "BrandProfileContent",
                 remember { Reflect.call("$F.brands.BrandProfileViewKt", "brandProfilePreviewModel") })
             "brands" -> BrandsDirectoryView()

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import space.yardstore.app.core.AppearanceStore
 import space.yardstore.app.core.Config
+import space.yardstore.app.core.activity.ActivityCenter
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.AppAttestChallenge
 import space.yardstore.app.core.networking.AppAttestConfig
@@ -18,6 +19,7 @@ import space.yardstore.app.core.stores.FollowStore
 import space.yardstore.app.core.stores.SavedStore
 import space.yardstore.app.core.stores.SessionStore
 import space.yardstore.app.designsystem.components.ToastCenter
+import space.yardstore.app.features.home.HomeSeenStore
 import space.yardstore.app.features.studio.StudioStore
 import space.yardstore.app.features.admin.AdminStore
 import space.yardstore.app.features.you.YouRegion
@@ -59,6 +61,15 @@ class AppContainer(context: Context) {
     val router = Router()
     val toast = ToastCenter()
     val appearance = AppearanceStore(context)
+    /**
+     * What Yard learns about what the shopper likes, and the funnel steps (core/activity,
+     * Docs/activity.md). Its work runs one thing at a time on a background thread.
+     */
+    val activity = ActivityCenter(
+        api,
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+        onCleared = { HomeSeenStore.shared.clear() },
+    )
     /** The route on top of each tab's stack, kept by `RootView` (for app-level link handling). */
     val tabTops = TabTopRoutes()
 }

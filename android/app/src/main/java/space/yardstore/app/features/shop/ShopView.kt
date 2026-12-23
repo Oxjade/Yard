@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.core.stores.LocalCartStore
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -106,6 +107,7 @@ internal fun ShopScreen(model: ShopListingModel) {
     var showsPrice by rememberSaveable { mutableStateOf(false) }
     val openPrice = { showsPrice = true }
 
+    val pieces = withoutNotForMe(model.products)
     val gridState = rememberLazyStaggeredGridState()
     // The filter bar is grid item 1 (after the header): once it reaches the top it pins.
     val pinned by remember { derivedStateOf { gridState.firstVisibleItemIndex >= 1 } }
@@ -121,7 +123,7 @@ internal fun ShopScreen(model: ShopListingModel) {
             modifier = Modifier.fillMaxSize(),
         ) {
             MasonryGrid(
-                products = if (model.isLoaded) model.products else emptyList(),
+                products = if (model.isLoaded) pieces else emptyList(),
                 modifier = Modifier.fillMaxSize(),
                 state = gridState,
                 contentPadding = PaddingValues(start = Spacing.gridGap, end = Spacing.gridGap, bottom = bottom),

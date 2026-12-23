@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.Route
+import space.yardstore.app.core.activity.seenCard
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.stores.LocalSavedStore
 import space.yardstore.app.core.stores.LocalSessionStore
@@ -75,6 +76,9 @@ object ProductTileDefaults {
  * The tile does not navigate by itself; make it tappable from outside:
  *   ProductTile(product, Modifier.pressableClick { router.push(Route.Product(product.slug)) })
  *
+ * On a shopper's screen it also counts as seen after a second at least half on screen
+ * ([seenCard], Docs/activity.md); in Studio, Admin and previews it records nothing.
+ *
  * Needs the stores, router and toasts in composition (the root provides them; previews use `YardPreview`).
  */
 @Composable
@@ -87,7 +91,7 @@ fun ProductTile(
     /** Decoded image size cap (pixels). */
     maxPixelSize: Int = 700,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.seenCard(product.id), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             RemoteImage(
                 product.coverUrl,

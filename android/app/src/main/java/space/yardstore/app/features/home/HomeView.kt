@@ -1,5 +1,10 @@
 package space.yardstore.app.features.home
 
+import space.yardstore.app.core.activity.ActivityCenter
+import space.yardstore.app.core.activity.ActivitySource
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.LocalActivityPlace
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.designsystem.components.YardCrossfade
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -49,6 +54,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -121,7 +127,8 @@ import kotlin.math.roundToInt
  * tapped again while its feed is showing ([space.yardstore.app.app.Router.reselectCount]), and when
  * Home resumes (the app back in the foreground, or back from a pushed screen) with a feed that
  * loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when the device's
- * picks change (Your interests saved, Welcome finished: [AuthOnboarding.picksVersion]).
+ * picks change (Your interests saved, Welcome finished: [AuthOnboarding.picksVersion]), and after
+ * Personal picks is switched or the activity cleared in Settings ([ActivityCenter.feedVersion]).
  *
  * Above the feed, on every tab: the offer strip Yard's admins set ([HomeOfferStrip]), when there is
  * one for this person.
@@ -153,6 +160,8 @@ fun HomeView() {
         model.categories.filter { it.productCount > 0 }.forEach { add(HomeTab.Category(it)) }
     }
     val selectedTab = tabs.firstOrNull { it.id == selectedTabId } ?: HomeTab.ForYou
+    val place = LocalActivityPlace.current
+    SideEffect { place?.source = if (selectedTab == HomeTab.ForYou) ActivitySource.ForYou else ActivitySource.Home }
 
     LaunchedEffect(Unit) { model.loadCategories() }
     LaunchedEffect(session.shopper?.id ?: "signed-out") { model.loadBadges(session.isSignedIn) }
@@ -181,6 +190,13 @@ fun HomeView() {
     val picksVersion = AuthOnboarding.picksVersion
     LaunchedEffect(picksVersion) {
         if (model.cache.model(HomeTab.ForYou).picksChanged(HomePicks.stored())) showFreshFeed(HomeTab.ForYou, animated = false)
+    }
+
+    // Personal picks was switched or the activity cleared (Settings): For you starts over too, now or
+    // when Home is next opened.
+    val activityVersion = LocalActivityCenter.current?.feedVersion ?: 0
+    LaunchedEffect(activityVersion) {
+        if (model.startsOverFor(activityVersion)) showFreshFeed(HomeTab.ForYou, animated = false)
     }
 
     // Home tapped again while its feed was showing (not when it only popped back to it).
@@ -515,7 +531,7 @@ private fun HomeFeedGrid(
             .collect { keys -> model.markSeen(keys) }
     }
     MasonryGrid(
-        items = model.itemsFor(version),
+        items = withoutNotForMe(model.itemsFor(version)) { (it as? HomeFeedItem.ProductItem)?.product?.id },
         key = { it.id },
         modifier = Modifier.fillMaxSize().tabPillScrollSensor(),
         spacing = Spacing.gridGap,

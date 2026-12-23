@@ -36,6 +36,10 @@ class YardApp : Application(), SingletonImageLoader.Factory {
         // Signing out of the app: DELETE /api/devices (above), then the brand session, then the
         // shopper's (docs/APP.md › Sessions).
         container.session.addBeforeSignOutListener { container.studio.signOutBrand() }
+        // What was looked at and searched for is dropped, before and after: nothing is sent for the
+        // account that is leaving, or for the next one.
+        container.session.addBeforeSignOutListener { container.activity.forget() }
+        container.session.addSignOutListener { container.activity.forget() }
         LiveTrackingManager.install(this)
         // App attestation warm-up: read the server's config and prepare Play Integrity's token
         // provider now, so sign-up and friends don't wait for it (failures are silent).

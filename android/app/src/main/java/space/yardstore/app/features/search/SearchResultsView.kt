@@ -48,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.features.shop.PriceFilter
 import space.yardstore.app.features.shop.PriceSheet
 import androidx.compose.ui.Alignment
@@ -118,6 +120,13 @@ fun SearchResultsView(model: SearchResultsModel) {
 
     LaunchedEffect(model.reloadKey(currency)) { model.ensureLoaded(currency) }
     LaunchedEffect(model.query) { SearchRecents.record(model.query) }
+    // The search counts once its first page is in; how much it found only when nothing narrows it.
+    val activity = LocalActivityCenter.current
+    LaunchedEffect(model.phase) {
+        if (model.phase == SearchResultsModel.Phase.Loaded) {
+            activity?.searched(model.query, results = model.total.takeIf { !model.hasFilters }, categorySlug = model.category)
+        }
+    }
 
     fun selectionChanged() = haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     var showsPrice by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +143,7 @@ fun SearchResultsView(model: SearchResultsModel) {
     }
 
     val phase = model.phase
+    val pieces = withoutNotForMe(model.products)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxl
     val refreshState = rememberPullToRefreshState()
 
@@ -160,7 +170,7 @@ fun SearchResultsView(model: SearchResultsModel) {
             },
         ) {
             MasonryGrid(
-                products = if (phase == SearchResultsModel.Phase.Loaded) model.products else emptyList(),
+                products = if (phase == SearchResultsModel.Phase.Loaded) pieces else emptyList(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = Spacing.gridGap, end = Spacing.gridGap, bottom = bottom),
                 header = {

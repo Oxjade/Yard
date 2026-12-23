@@ -83,6 +83,10 @@ import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.Route
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.Formatters
+import space.yardstore.app.core.activity.ActivityEvent
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.LocalActivityPlace
+import space.yardstore.app.core.activity.openShareSheet
 import space.yardstore.app.core.models.BrandCard
 import space.yardstore.app.core.models.Drop
 import space.yardstore.app.core.models.Product
@@ -157,6 +161,8 @@ fun HomeProductTile(product: Product, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var menuOpen by remember { mutableStateOf(false) }
+    val activity = LocalActivityCenter.current
+    val place = LocalActivityPlace.current
 
     fun toggleSave() {
         if (!session.isSignedIn) {
@@ -187,7 +193,7 @@ fun HomeProductTile(product: Product, modifier: Modifier = Modifier) {
             putExtra(Intent.EXTRA_SUBJECT, product.title)
             putExtra(Intent.EXTRA_TEXT, link)
         }
-        context.startActivity(Intent.createChooser(send, null))
+        context.openShareSheet(send) { activity?.record(ActivityEvent.shareProduct(product.id, place?.source)) }
     }
 
     Box(modifier) {

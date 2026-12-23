@@ -167,6 +167,7 @@ class MainActivity : ComponentActivity() {
         // The payment provider's redirect back to /checkout/confirmation: the bag's checkout flow
         // pushes that confirmation itself, so don't stack a second one (see Docs/bag.md).
         if (AppLinkRouting.isDuplicateConfirmation(route, container.tabTops.all)) return
+        (route as? Route.Product)?.let { container.activity.trail.linkedTo(it.slug) }
         if (!container.router.open(url)) {
             val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES

@@ -77,6 +77,7 @@ import kotlinx.coroutines.withContext
 import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.LocalTabPillClearance
 import space.yardstore.app.app.Route
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.core.models.BrandCard
 import space.yardstore.app.core.models.BrandsPage
 import space.yardstore.app.core.models.Drop
@@ -394,7 +395,7 @@ private fun FollowingLoaded(
     val refreshState = rememberPullToRefreshState()
     val followedDrops = model.drops.filter { follows.isFollowing(it.brand.id) }
     val suggestions = model.suggestions(follows)
-    val pieces = model.pieces
+    val pieces = model.pieces?.let { withoutNotForMe(it) }
     val window = LocalYardWindow.current
     // The suggestions card keeps a readable width on tablets (start-aligned with the headers).
     val readable = if (window.contentMaxWidth.isSpecified) Modifier.widthIn(max = window.contentMaxWidth) else Modifier

@@ -11,11 +11,17 @@ data class Session(
     val shopper: Shopper? = null,
     val brand: BrandMember? = null,
     val sampleData: Boolean = false,
+    /** Yard's own team is signed in to the Control Center on this device (the profile itself is `AdminStore`'s). */
+    val admin: SessionAdmin? = null,
 ) {
     companion object {
         val signedOut = Session(shopper = null, brand = null, sampleData = false)
     }
 }
+
+/** Only that there is one; nothing of it is read here. */
+@Serializable
+data class SessionAdmin(val role: String = "")
 
 /** The signed-in shopper. */
 @Serializable

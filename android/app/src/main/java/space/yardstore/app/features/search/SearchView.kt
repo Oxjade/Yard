@@ -82,6 +82,7 @@ import space.yardstore.app.app.LocalTabPillClearance
 import space.yardstore.app.app.Route
 import space.yardstore.app.app.tabPillScrollSensor
 import space.yardstore.app.core.Formatters
+import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.core.models.Money
 import space.yardstore.app.core.stores.LocalCartStore
 import space.yardstore.app.designsystem.LocalYardWindow
@@ -156,6 +157,14 @@ fun SearchHomeView(
 
     fun recordRecent(value: String) {
         recents = SearchRecents.record(value)
+    }
+
+    // A suggestion was opened: that was a search too, with what it found if the answer is in.
+    val activity = LocalActivityCenter.current
+    fun openedResult() {
+        recordRecent(term)
+        val settled = model.term == term && model.phase == SearchLiveModel.Phase.Loaded
+        activity?.searched(term, results = if (settled) model.total.takeIf { it > 0 } ?: model.brands.size else null)
     }
 
     fun dismissKeyboard() {
@@ -263,7 +272,7 @@ fun SearchHomeView(
                             SearchBrandRow(
                                 brand,
                                 Modifier.animateItem().clickable {
-                                    recordRecent(term)
+                                    openedResult()
                                     dismissKeyboard()
                                     router.push(Route.Brand(handle = brand.handle))
                                 },
@@ -279,7 +288,7 @@ fun SearchHomeView(
                                 SearchFlowLayout(Modifier.padding(horizontal = Spacing.gutter)) {
                                     categories.forEach { category ->
                                         Chip(category.name, icon = Icons.Outlined.GridView) {
-                                            recordRecent(term)
+                                            openedResult()
                                             dismissKeyboard()
                                             router.push(Route.Category(slug = category.slug))
                                         }
@@ -298,7 +307,7 @@ fun SearchHomeView(
                             SearchProductRow(
                                 item,
                                 Modifier.animateItem().clickable {
-                                    recordRecent(term)
+                                    openedResult()
                                     dismissKeyboard()
                                     router.push(productRoute(item))
                                 },

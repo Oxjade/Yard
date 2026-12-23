@@ -1,5 +1,10 @@
 package space.yardstore.app.features.brands
 
+import space.yardstore.app.core.activity.ActivityEvent
+import space.yardstore.app.core.activity.ActivitySource
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.openShareSheet
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.designsystem.components.RollingValue
 import space.yardstore.app.designsystem.components.YardCrossfade
 import space.yardstore.app.designsystem.rememberReducedMotion
@@ -296,6 +301,7 @@ private fun BrandProfileTopBar(model: BrandProfileModel) {
     val toast = LocalToastCenter.current
     val context = LocalContext.current
     val isDark = appIsDark()
+    val activity = LocalActivityCenter.current
     var menuOpen by remember { mutableStateOf(false) }
 
     Row(
@@ -324,7 +330,9 @@ private fun BrandProfileTopBar(model: BrandProfileModel) {
                     val link = Config.webUrl("/brands/${brand.handle}")
                     BrandsMenuItem("Share", Icons.Outlined.Share) {
                         menuOpen = false
-                        brandsShare(context, brand.name, link)
+                        brandsShare(context, brand.name, link) {
+                            activity?.record(ActivityEvent.shareBrand(brand.id, ActivitySource.Brand))
+                        }
                     }
                     BrandsMenuItem("Copy link", Icons.Outlined.Link) {
                         menuOpen = false
@@ -354,13 +362,13 @@ private fun BrandsMenuItem(title: String, icon: androidx.compose.ui.graphics.vec
     )
 }
 
-private fun brandsShare(context: Context, name: String, link: String) {
+private fun brandsShare(context: Context, name: String, link: String, onShared: () -> Unit) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, name)
         putExtra(Intent.EXTRA_TEXT, "$name on Yard\n$link")
     }
-    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.openShareSheet(send, onShared)
 }
 
 // endregion
@@ -374,6 +382,7 @@ private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand,
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyStaggeredGridState()
+    val pieces = withoutNotForMe(model.products)
     var tab by rememberSaveable { mutableStateOf(BrandProfileTab.Products) }
     var refreshing by remember { mutableStateOf(false) }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxxl
@@ -397,7 +406,7 @@ private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand,
         modifier = Modifier.fillMaxSize(),
     ) {
         MasonryGrid(
-            items = if (tab == BrandProfileTab.Products) model.products else emptyList(),
+            items = if (tab == BrandProfileTab.Products) pieces else emptyList(),
             key = { it.id },
             modifier = Modifier.fillMaxSize(),
             state = gridState,
