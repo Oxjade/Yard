@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import space.yardstore.app.core.ShopColoursFixtures
 import space.yardstore.app.core.models.FollowResult
 import space.yardstore.app.core.stores.FollowStore
 
@@ -75,6 +76,25 @@ class BrandProfileModelTest {
         assertEquals("2", t.requests.first().getHeader("X-Yard-Client"))
     }
 
+    @Test fun aShopsOwnColoursAndNone() = runBlocking {
+        val plain = model()
+        plain.load(follows)
+        assertNull("no colours saved: the app's look", plain.palette)
+
+        t.json("/api/catalog/storefronts/acme", BrandsJson.storefront(colours = ShopColoursFixtures.configJson("loud")))
+        val loud = model()
+        loud.load(follows)
+        assertEquals(ShopColoursFixtures.palette("loud"), loud.palette)
+
+        // Colours the app can't read are no colours; the shop still opens.
+        t.json("/api/catalog/storefronts/acme", BrandsJson.storefront(colours = """"colours": "loud", "palette": {"page": "#f5ff00"}"""))
+        val broken = model()
+        broken.load(follows)
+        assertEquals(BrandProfileModel.Phase.Loaded, broken.phase)
+        assertNull(broken.palette)
+        assertEquals("Summer drop Friday", broken.storefront?.storefront?.config?.announcement?.text)
+    }
+
     @Test fun storyFallsBackToIntroThenNull() = runBlocking {
         t.json("/api/catalog/storefronts/acme", BrandsJson.storefront(story = "   "))
         val m = model()
@@ -90,8 +110,19 @@ class BrandProfileModelTest {
     @Test fun heroFallsBackToFirstProductPhoto() = runBlocking {
         t.json("/api/catalog/storefronts/acme", BrandsJson.storefront(coverMediaId = null))
         val m = model()
+        assertTrue("a piece may still bring one", m.heroPending)
         m.load(follows)
         assertEquals("https://yardstore.space/api/media/m_p1", m.heroUrl)
+        assertFalse(m.heroPending)
+    }
+
+    @Test fun aShopWithNoPhotoAtAllStopsWaiting() = runBlocking {
+        t.json("/api/catalog/storefronts/acme", BrandsJson.storefront(coverMediaId = null))
+        t.json("/api/catalog/products", BrandsJson.productsPage(emptyList(), 0, null))
+        val m = model()
+        m.load(follows)
+        assertNull(m.heroUrl)
+        assertFalse(m.heroPending)
     }
 
     @Test fun notFoundShowsServerMessage() = runBlocking {

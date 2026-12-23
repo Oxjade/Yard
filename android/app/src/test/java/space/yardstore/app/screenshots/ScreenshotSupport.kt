@@ -25,6 +25,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import space.yardstore.app.core.Config
+import space.yardstore.app.core.ShopColoursFixtures
+import space.yardstore.app.core.models.ShopColours
 import space.yardstore.app.core.models.BrandCard
 import space.yardstore.app.core.models.BrandsPage
 import space.yardstore.app.core.models.Cart
@@ -141,6 +143,7 @@ object FakeYardBackend {
     fun respond(request: RecordedRequest): MockResponse {
         val url = request.requestUrl ?: return notFound
         val path = url.encodedPath
+        if (path.startsWith("/api/studio/storefront")) return storefront(path, url, request)
         if (path.startsWith("/api/studio/")) return studio(path, url)
         if (path.startsWith("/api/admin/")) return AdminFixtures.respond(path) ?: notFound
         return when {
@@ -183,9 +186,29 @@ object FakeYardBackend {
         }
     }
 
+    /** The member behind the Studio session (their role and permissions). */
+    @Volatile var studioProfile = StudioFixtures.profile
+
+    /** The last PUT /api/studio/storefront/colours, as sent. */
+    @Volatile var savedColours: String? = null
+
+    /** Shop colours: every look, a preview of the pairs the fixture has, and a save that is live at once. */
+    private fun storefront(path: String, url: okhttp3.HttpUrl, request: RecordedRequest): MockResponse = when (path) {
+        "/api/studio/storefront/colours" -> if (request.method == "PUT") {
+            savedColours = request.body.readUtf8()
+            rawJson("""{"live":true,"version":2}""")
+        } else {
+            rawJson(ShopColoursFixtures.json)
+        }
+        "/api/studio/storefront/colours/preview" ->
+            ShopColoursFixtures.previewJson(ShopColours(url.queryParameter("page").orEmpty(), url.queryParameter("main").orEmpty()))?.let(::rawJson) ?: notFound
+        "/api/studio/storefront" -> rawJson("""{"draft":{"config":{"coverPath":"/media/covers/kachi.jpg"}},"live":null}""")
+        else -> notFound
+    }
+
     /** Studio (docs/APP.md › Studio in the app), served from [StudioFixtures]. */
     private fun studio(path: String, url: okhttp3.HttpUrl): MockResponse = when {
-        path == "/api/studio/session/switch" -> json(StudioSwitchResult(profile = StudioFixtures.profile))
+        path == "/api/studio/session/switch" -> json(StudioSwitchResult(profile = studioProfile))
         path == "/api/studio/dashboard" -> when (dashboardMode) {
             StudioDashboardMode.Normal -> json(StudioFixtures.dashboard(if (url.queryParameter("days") == "30") 30 else 7))
             StudioDashboardMode.NewShop -> json(StudioFixtures.newShopDashboard)
