@@ -599,13 +599,9 @@ struct ProductDetailView: View {
                 Skeleton(cornerRadius: 6)
                     .frame(width: 180, height: 18)
                     .padding(.horizontal, Spacing.gutter)
-                HStack(spacing: Spacing.m) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        Skeleton()
-                            .frame(width: 150, height: 190)
-                    }
+                SkeletonRail(count: 3) {
+                    Skeleton().frame(width: 150, height: 190)
                 }
-                .padding(.horizontal, Spacing.gutter)
             }
             .accessibilityHidden(true)
         }

@@ -126,6 +126,25 @@ struct MasonrySkeleton: View {
     }
 }
 
+/// Loading placeholder for a row that scrolls sideways (product rails, brand avatars). It runs off the
+/// screen's edge like the real row; a plain `HStack` of fixed sizes would make the whole page wider
+/// than the phone.
+struct SkeletonRail<Item: View>: View {
+    var count: Int
+    var spacing: CGFloat = Spacing.m
+    @ViewBuilder let item: () -> Item
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: spacing) {
+                ForEach(0..<count, id: \.self) { _ in item() }
+            }
+            .padding(.horizontal, Spacing.gutter)
+        }
+        .scrollDisabled(true)
+    }
+}
+
 #Preview("Skeleton — dark") {
     ScrollView { MasonrySkeleton() }
         .background(Color.yard.bg)

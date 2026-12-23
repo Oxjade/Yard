@@ -180,15 +180,11 @@ struct FollowingDropCard: View {
 /// Loading placeholder for the brand avatar row.
 struct FollowingAvatarSkeleton: View {
     var body: some View {
-        HStack(spacing: Spacing.l) {
-            ForEach(0..<5, id: \.self) { _ in
-                VStack(spacing: Spacing.s) {
-                    Skeleton(shape: .circle).frame(width: 64, height: 64)
-                    Skeleton(cornerRadius: 6).frame(width: 56, height: 10)
-                }
+        SkeletonRail(count: 5, spacing: Spacing.l) {
+            VStack(spacing: Spacing.s) {
+                Skeleton(shape: .circle).frame(width: 64, height: 64)
+                Skeleton(cornerRadius: 6).frame(width: 56, height: 10)
             }
         }
-        .padding(.horizontal, Spacing.gutter)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

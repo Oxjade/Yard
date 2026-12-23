@@ -4,8 +4,9 @@ import UIKit
 @testable import Yard
 
 /// A product's screen is never wider than the phone: nothing on it may push the page (and with it the
-/// bar at the bottom) past the edges. Each part is measured on its own too, so a failure names the one
-/// that is too wide.
+/// bar at the bottom) past the edges. The preview product's related pieces never arrive, so this is the
+/// screen while they load: their placeholder row once made it 506 pt wide. Each part is measured on its
+/// own too, so a failure names the one that is too wide.
 @MainActor
 final class ProductWidthTests: XCTestCase {
     private func product(images: Int = 1, description: String = "Soft heavyweight jersey with a relaxed, boxy cut.",
@@ -76,6 +77,8 @@ final class ProductWidthTests: XCTestCase {
                 ("gallery alone", try laidOutWidth(part { gallery(1) }, width: width)),
                 ("empty gallery alone", try laidOutWidth(part { gallery(0) }, width: width)),
                 ("opinion alone", try laidOutWidth(part { PieceOpinion(productId: "p_1").padding(.horizontal, Spacing.gutter) }, width: width)),
+                ("a product still loading", try laidOutWidth(part { ProductDetailSkeleton().frame(height: 700) }, width: width)),
+                ("Following still loading", try laidOutWidth(part { FollowingAvatarSkeleton() }, width: width)),
             ]
             let wide = measured.filter { $0.1 > width + 0.5 }
             XCTAssertTrue(wide.isEmpty, "at \(Int(width)) pt: " + measured.map { "\($0.0) \(Int($0.1.rounded()))" }.joined(separator: ", "))
