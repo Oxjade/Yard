@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -64,7 +63,6 @@ import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardDisplayText
 import space.yardstore.app.designsystem.YardFonts
-import space.yardstore.app.designsystem.YardIcons
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.components.AdaptiveContent
 import space.yardstore.app.designsystem.components.BackAction
@@ -101,9 +99,9 @@ internal fun StudioShopColoursScreen(model: StudioShopColoursModel) {
     val nav = LocalStudioNav.current
     val toast = LocalToastCenter.current
     val haptics = rememberYardHaptics()
-    val scope = rememberCoroutineScope()
+    val studio = LocalStudioStore.current
     val back = remember(nav) { BackAction(isClose = false) { nav.pop() } }
-    val shopName = LocalStudioStore.current.activeBrand?.name?.ifBlank { null } ?: "Your shop"
+    val shopName = studio.activeBrand?.name?.ifBlank { null } ?: "Your shop"
     var editing by rememberSaveable { mutableStateOf<ShopColourPart?>(null) }
 
     // A pair of their own is drawn from a guess for a moment, then in the colours the shop will have.
@@ -138,7 +136,8 @@ internal fun StudioShopColoursScreen(model: StudioShopColoursModel) {
                 }
                 Row(Modifier.fillMaxWidth().background(Color.yard.bg).navigationBarsPadding().padding(horizontal = Spacing.gutter, vertical = Spacing.m)) {
                     YardButton("Save", isLoading = model.saving, enabled = model.dirty) {
-                        scope.launch {
+                        // Not the screen's scope: Back before the answer neither stops the save nor hides how it went.
+                        studio.saveScope.launch {
                             val (line, worked) = model.save() ?: return@launch
                             if (worked) haptics.success() else haptics.reject()
                             toast.show(line, if (worked) Toast.Style.Success else Toast.Style.Error, durationMillis = if (worked) 2600 else 5000)
@@ -156,13 +155,7 @@ internal fun StudioShopColoursScreen(model: StudioShopColoursModel) {
                     )
                 }
             }
-            error != null -> EmptyState(
-                "Couldn't load your shop colours.",
-                Modifier.weight(1f),
-                message = error,
-                icon = YardIcons.Palette,
-                actionTitle = "Retry",
-            ) { scope.launch { model.load() } }
+            error != null -> EmptyState.Error(error, Modifier.weight(1f)) { model.load() }
             else -> Column(Modifier.padding(Spacing.gutter), verticalArrangement = Arrangement.spacedBy(Spacing.xl)) {
                 Skeleton(Modifier.fillMaxWidth().height(340.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) { repeat(6) { Skeleton(Modifier.size(DotSize), cornerRadius = DotSize / 2) } }

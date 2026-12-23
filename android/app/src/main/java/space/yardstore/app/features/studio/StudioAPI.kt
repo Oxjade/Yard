@@ -215,7 +215,10 @@ suspend fun StudioStore.saveShopColours(choice: ShopColoursChoice): StudioShopCo
 /** The shop's cover from its live version, or its draft before the first publish; null without one. */
 suspend fun StudioStore.shopCover(): String? {
     val shop = call { it.get<StudioStorefrontCover>(p("/api/studio/storefront")) }
-    return (shop.live ?: shop.draft)?.config?.coverUrl
+    val config = (shop.live ?: shop.draft)?.config ?: return null
+    // Read as the brand: before the shop is listed its uploaded cover is private.
+    val media = config.coverMediaId?.ifEmpty { null } ?: return config.coverUrl
+    return Config.url("${Config.mediaPath(media)}?as=brand")
 }
 
 // endregion

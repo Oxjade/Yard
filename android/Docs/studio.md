@@ -246,8 +246,9 @@ The website editor's Colours, on the phone. What shoppers see with them: [brands
 - `GET /api/studio/storefront/colours` → what the shop wears (`current`), `live`, and Yard's `looks`,
   each with a complete palette (a classic look describes the black page and its accent). A look
   without a palette is left out. The picture of the shop on top also uses the cover from
-  `GET /api/studio/storefront` (live version, else the draft) and two pieces with a photo, live ones
-  first; either may fail without a word.
+  `GET /api/studio/storefront` (live version, else the draft; an uploaded one is read `?as=brand`, as it
+  is private until the shop is listed) and two pieces with a photo, live ones first; either may fail
+  without a word.
 - **Looks** are dots like the seller film's: the ring is the buttons, the middle the page; the picked
   one grows inside a thin ring with its name under it and stays in the middle. A tick on each change.
 - **Your own colours**: two wells, Page and Buttons, start from whatever is picked. Each opens a sheet
@@ -260,7 +261,8 @@ The website editor's Colours, on the phone. What shoppers see with them: [brands
 - **Save** (off when nothing changed): `PUT …/colours { accent, colours }`, `colours: null` spelled out
   for a classic look. Toast "Your shop has its new colours.", or "Saved. They show when you publish your
   shop." when `live` is false. An error shows the server's sentence and keeps the choice. The model
-  lives in the screen, so leaving drops an unsaved choice.
+  lives in the screen, so leaving drops an unsaved choice; a save already sent finishes and shows its
+  toast wherever the seller went (`StudioStore.saveScope`).
 - Tests: `StudioShopColoursTest`; screens and the whole way from Me to Save in `ShopColoursScreenshotTest`.
 
 ### Payout account (`StudioPayoutAccountView`, `StudioPayoutAccountModel`)

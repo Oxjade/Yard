@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.core.content.edit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import space.yardstore.app.core.Config
@@ -152,6 +155,12 @@ class StudioStore(
     fun courierSaved() {
         courierRevision += 1
     }
+
+    /**
+     * For a save that must finish, and say how it went, after its screen has gone (iOS: a free-standing
+     * Task). Everything else belongs to the screen's own scope.
+     */
+    val saveScope: CoroutineScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
 
     private var switchedBrandId: String? = null
     private val switchLock = Mutex()

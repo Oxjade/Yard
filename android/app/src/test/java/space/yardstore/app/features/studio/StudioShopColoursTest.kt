@@ -147,13 +147,24 @@ class StudioShopColoursModelTest {
         // A classic look's wells show the black page and its accent.
         assertEquals(ShopColours("#080808", "#9452ff"), m.pair)
         // The live cover, and pieces with a photo, live ones first.
-        assertTrue(m.cover!!.endsWith("/api/media/cover1"))
+        assertTrue(m.cover!!.endsWith("/api/media/cover1?as=brand"))
         assertEquals(listOf("p2", "p1"), m.pieces.map { it.id })
     }
 
     @Test fun aShopThatIsntLiveShowsItsDraftCover() = runBlocking {
         storefront = """{"draft":{"config":{"coverPath":"/media/covers/one.jpg"}},"live":null}"""
         assertTrue(loaded().cover!!.endsWith("/media/covers/one.jpg"))
+    }
+
+    /** An uploaded cover is private until the shop is listed: only the brand may read it, so the address says so. */
+    @Test fun anUploadedCoverIsReadAsTheBrand() = runBlocking {
+        storefront = """{"draft":{"config":{"coverMediaId":"draft1","coverPath":"/media/covers/one.jpg"}},"live":null}"""
+        assertTrue(loaded().cover!!.endsWith("/api/media/draft1?as=brand"))
+    }
+
+    @Test fun aShopWithoutACoverHasNone() = runBlocking {
+        storefront = """{"draft":{"config":{}},"live":null}"""
+        assertNull(loaded().cover)
     }
 
     @Test fun picturesFailingLeavesTheColours() = runBlocking {

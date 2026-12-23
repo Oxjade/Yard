@@ -192,10 +192,14 @@ object FakeYardBackend {
     /** The last PUT /api/studio/storefront/colours, as sent. */
     @Volatile var savedColours: String? = null
 
+    /** That save is answered only once this opens (null: at once). */
+    @Volatile var saveGate: CountDownLatch? = null
+
     /** Shop colours: every look, a preview of the pairs the fixture has, and a save that is live at once. */
     private fun storefront(path: String, url: okhttp3.HttpUrl, request: RecordedRequest): MockResponse = when (path) {
         "/api/studio/storefront/colours" -> if (request.method == "PUT") {
             savedColours = request.body.readUtf8()
+            saveGate?.await(30, TimeUnit.SECONDS)
             rawJson("""{"live":true,"version":2}""")
         } else {
             rawJson(ShopColoursFixtures.json)
