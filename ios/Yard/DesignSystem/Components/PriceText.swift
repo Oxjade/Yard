@@ -10,9 +10,11 @@ struct PriceText: View {
     let currency: String
     var compareAtMinor: Int? = nil
     var font: Font = .yardBodyEmphasis
-    var color: Color = Color.yard.ink
+    /// The price's colour; nil is `ink` (the shop's own on a coloured shop's pages).
+    var color: Color? = nil
+    @Environment(\.yard) private var yard
 
-    init(minor: Int, currency: String, compareAtMinor: Int? = nil, font: Font = .yardBodyEmphasis, color: Color = Color.yard.ink) {
+    init(minor: Int, currency: String, compareAtMinor: Int? = nil, font: Font = .yardBodyEmphasis, color: Color? = nil) {
         self.minor = minor
         self.currency = currency
         self.compareAtMinor = compareAtMinor
@@ -20,11 +22,11 @@ struct PriceText: View {
         self.color = color
     }
 
-    init(money: Money, compareAtMinor: Int? = nil, font: Font = .yardBodyEmphasis, color: Color = Color.yard.ink) {
+    init(money: Money, compareAtMinor: Int? = nil, font: Font = .yardBodyEmphasis, color: Color? = nil) {
         self.init(minor: money.amount, currency: money.currency, compareAtMinor: compareAtMinor, font: font, color: color)
     }
 
-    init(product: Product, font: Font = .yardBodyEmphasis, color: Color = Color.yard.ink) {
+    init(product: Product, font: Font = .yardBodyEmphasis, color: Color? = nil) {
         self.init(minor: product.priceMinor, currency: product.currency, compareAtMinor: product.compareAtMinor, font: font, color: color)
     }
 
@@ -37,13 +39,13 @@ struct PriceText: View {
         HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(Formatters.price(minor: minor, currency: currency))
                 .font(font)
-                .foregroundStyle(color)
+                .foregroundStyle(color ?? yard.ink)
                 .monospacedDigit()
             if showsCompare, let c = compareAtMinor {
                 Text(Formatters.price(minor: c, currency: currency))
                     .font(.yardCaption)
-                    .strikethrough(true, color: Color.yard.ink3)
-                    .foregroundStyle(Color.yard.ink3)
+                    .strikethrough(true, color: yard.ink3)
+                    .foregroundStyle(yard.ink3)
             }
         }
         .accessibilityElement(children: .ignore)

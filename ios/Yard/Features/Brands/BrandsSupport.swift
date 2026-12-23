@@ -108,7 +108,24 @@ struct BrandsGlassCircle: View {
     let systemImage: String
     var size: CGFloat = 40
 
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
+
     var body: some View {
+        if shop == nil {
+            onDarkGlass
+        } else {
+            // On a shop's own colours: `GlassIconButton`'s glass, which is mostly the page colour.
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .foregroundStyle(yard.ink)
+                .frame(width: size, height: size)
+                .yardGlass(Circle())
+                .contentShape(Circle())
+        }
+    }
+
+    private var onDarkGlass: some View {
         Image(systemName: systemImage)
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(Color.yard.onPhoto)
@@ -126,24 +143,25 @@ struct BrandsGlassCircle: View {
 @MainActor
 struct BrandsFoundingBadge: View {
     var onPhoto: Bool = false
+    @Environment(\.yard) private var yard
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "sparkle")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(onPhoto ? Color.yard.onPhoto : Color.yard.violet)
+                .foregroundStyle(onPhoto ? yard.onPhoto : yard.violet)
             Text("Founding brand")
                 .font(.yardMicro)
-                .foregroundStyle(onPhoto ? Color.yard.onPhoto : Color.yard.ink)
+                .foregroundStyle(onPhoto ? yard.onPhoto : yard.ink)
                 .lineLimit(1)
         }
         .padding(.horizontal, 8)
         .frame(height: 22)
         .background(
-            Capsule().fill(onPhoto ? Color.yard.onPhoto.opacity(0.16) : Color.yard.violet.opacity(0.12))
+            Capsule().fill(onPhoto ? yard.onPhoto.opacity(0.16) : yard.violet.opacity(0.12))
         )
         .overlay(
-            Capsule().strokeBorder(onPhoto ? Color.yard.onPhoto.opacity(0.3) : Color.yard.violet.opacity(0.4), lineWidth: 1)
+            Capsule().strokeBorder(onPhoto ? yard.onPhoto.opacity(0.3) : yard.violet.opacity(0.4), lineWidth: 1)
         )
         .fixedSize()
         .accessibilityElement(children: .combine)

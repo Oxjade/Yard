@@ -15,6 +15,7 @@ struct Skeleton: View {
 
     var cornerRadius: CGFloat = Radius.image
     var shape: ShapeKind = .rounded
+    @Environment(\.yard) private var yard
 
     init(cornerRadius: CGFloat = Radius.image, shape: ShapeKind = .rounded) {
         self.cornerRadius = cornerRadius
@@ -25,11 +26,11 @@ struct Skeleton: View {
         Group {
             switch shape {
             case .rounded:
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(Color.yard.surface2)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(yard.surface2)
             case .circle:
-                Circle().fill(Color.yard.surface2)
+                Circle().fill(yard.surface2)
             case .capsule:
-                Capsule().fill(Color.yard.surface2)
+                Capsule().fill(yard.surface2)
             }
         }
         .shimmering()

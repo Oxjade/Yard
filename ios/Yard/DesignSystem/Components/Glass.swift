@@ -24,13 +24,14 @@ private struct YardGlassModifier<S: InsettableShape>: ViewModifier {
     let onPhoto: Bool
     let elevation: YardGlassElevation
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.yard) private var yard
 
     func body(content: Content) -> some View {
         content
             .background {
                 ZStack {
                     shape.fill(onPhoto ? AnyShapeStyle(.thinMaterial) : AnyShapeStyle(.ultraThinMaterial))
-                    shape.fill(onPhoto ? Color.yard.scrim.opacity(0.18) : Color.yard.glassTint)
+                    shape.fill(onPhoto ? Color.yard.scrim.opacity(0.18) : yard.glassTint)
                 }
                 .environment(\.colorScheme, onPhoto ? .dark : scheme)
             }
@@ -38,8 +39,8 @@ private struct YardGlassModifier<S: InsettableShape>: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            onPhoto ? Color.yard.onPhoto.opacity(0.32) : Color.yard.glassEdge,
-                            onPhoto ? Color.yard.onPhoto.opacity(0.06) : Color.yard.line,
+                            onPhoto ? Color.yard.onPhoto.opacity(0.32) : yard.glassEdge,
+                            onPhoto ? Color.yard.onPhoto.opacity(0.06) : yard.line,
                         ],
                         startPoint: .top,
                         endPoint: .bottom

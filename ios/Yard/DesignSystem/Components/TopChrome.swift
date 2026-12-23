@@ -95,20 +95,22 @@ enum YardChromeSurfaceMode: Sendable {
 struct YardChromeEdge: View {
     let isVisible: Bool
 
+    @Environment(\.yard) private var yard
+
     /// Height of the fade under the hairline.
     static let fadeHeight: CGFloat = 24
 
     var body: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(Color.yard.line)
+                .fill(yard.line)
                 .frame(height: 0.5)
             // Solid for the first third (swallows the tail of a half-hidden text line), then fades.
             LinearGradient(
                 stops: [
-                    .init(color: Color.yard.bg, location: 0),
-                    .init(color: Color.yard.bg, location: 0.35),
-                    .init(color: Color.yard.bg.opacity(0), location: 1),
+                    .init(color: yard.bg, location: 0),
+                    .init(color: yard.bg, location: 0.35),
+                    .init(color: yard.bg.opacity(0), location: 1),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -127,6 +129,7 @@ struct YardChromeEdge: View {
 private struct YardChromeSurface: View {
     let state: YardTopChromeState
     var mode: YardChromeSurfaceMode = .always
+    @Environment(\.yard) private var yard
 
     /// 1 always paints the surface; `.whenScrolled` paints it only while content is under it.
     private var surfaceOpacity: Double {
@@ -148,7 +151,7 @@ private struct YardChromeSurface: View {
         .frame(height: 0)
         .frame(maxWidth: .infinity)
         // Paints from the top of the safe area up through the nav bar and the status bar.
-        .background(Color.yard.bg.opacity(surfaceOpacity), ignoresSafeAreaEdges: .top)
+        .background(yard.bg.opacity(surfaceOpacity), ignoresSafeAreaEdges: .top)
         .animation(Motion.fade, value: surfaceOpacity)
         .overlay(alignment: .top) {
             YardChromeEdge(isVisible: state.isScrolled && !state.isSubheaderPinned)
@@ -162,14 +165,30 @@ private struct YardChromeSurface: View {
 private struct YardTopChromeModifier: ViewModifier {
     var surface: YardChromeSurfaceMode = .always
     @State private var state = YardTopChromeState()
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content
-            .environment(state)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .overlay(alignment: .top) {
-                YardChromeSurface(state: state, mode: surface)
-            }
+        if let shop {
+            // A shop's own colours: the bar's title and buttons are UIKit's and follow the app's
+            // light/dark mode unless the bar has its own background, so here it gets one (the page's).
+            content
+                .environment(state)
+                .toolbarBackground(yard.bg, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(shop.colorScheme, for: .navigationBar)
+                .overlay(alignment: .top) {
+                    YardChromeSurface(state: state, mode: surface)
+                }
+        } else {
+            content
+                .environment(state)
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .overlay(alignment: .top) {
+                    YardChromeSurface(state: state, mode: surface)
+                }
+        }
     }
 }
 
@@ -196,10 +215,11 @@ struct YardScrollEdgeProbe: View {
 @MainActor
 private struct YardPinnedSubheaderModifier: ViewModifier {
     @Environment(YardTopChromeState.self) private var chrome: YardTopChromeState?
+    @Environment(\.yard) private var yard
 
     func body(content: Content) -> some View {
         content
-            .background(Color.yard.bg)
+            .background(yard.bg)
             .background {
                 GeometryReader { geo in
                     let frame = geo.frame(in: .global)

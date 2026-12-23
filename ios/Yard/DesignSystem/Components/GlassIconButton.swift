@@ -12,6 +12,7 @@ struct GlassIconButton: View {
     /// Icon colour; defaults to `ink` (readable on the material in both modes).
     var tint: Color? = nil
     let action: () -> Void
+    @Environment(\.yard) private var yard
 
     init(systemImage: String, accessibilityLabel: String, size: CGFloat = 40, tint: Color? = nil, action: @escaping () -> Void) {
         self.init(glyph: .symbol(systemImage), accessibilityLabel: accessibilityLabel, size: size, tint: tint, action: action)
@@ -33,7 +34,7 @@ struct GlassIconButton: View {
         Button(action: action) {
             YardGlyphView(glyph: glyph, size: size * 0.45)
                 .font(.system(size: size * 0.4, weight: .semibold))
-                .foregroundStyle(tint ?? Color.yard.ink)
+                .foregroundStyle(tint ?? yard.ink)
                 .frame(width: size, height: size)
                 .yardGlass(Circle())
                 // A 44pt touch target even for the 34pt sheet close button, without changing

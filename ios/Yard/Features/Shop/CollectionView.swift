@@ -2,7 +2,8 @@ import SwiftUI
 import Observation
 
 // A brand collection (website: /brands/{handle}/collections/{collection}).
-//   GET /api/catalog/storefronts/{brand}/collections/{handle}  → collection + brand
+//   GET /api/catalog/storefronts/{brand}/collections/{handle}  → collection + brand (+ the storefront of a
+//                                                                  shop with its own colours)
 //   GET /api/catalog/products?ids=…&limit=60                    → its public pieces (chunks of 60, kept in collection order)
 //   GET /api/catalog/storefronts/{brand}                         → the brand's other collections ("More from …"), optional
 
@@ -26,6 +27,8 @@ final class CollectionModel {
     /// In the collection's own order.
     private(set) var products: [Product] = []
     private(set) var others: [StorefrontCollection] = []
+    /// The shop's own colours, or Yard's when it has none. A shop seen before opens in them.
+    private(set) var theme: ShopTheme = ShopTheme()
     var sort: ShopCollectionSort = .featured
 
     private let fetches: Bool
@@ -34,10 +37,11 @@ final class CollectionModel {
         self.brandHandle = brand
         self.collectionHandle = handle
         self.fetches = true
+        self.theme = ShopTheme(ShopPaletteMemory.palette(for: brand))
     }
 
     /// Previews only: fixed data, no network.
-    init(previewCollection: StorefrontCollection, brand: ShopCollectionResponse.Brand, products: [Product], others: [StorefrontCollection]) {
+    init(previewCollection: StorefrontCollection, brand: ShopCollectionResponse.Brand, products: [Product], others: [StorefrontCollection], palette: ShopPalette? = nil) {
         self.brandHandle = brand.handle
         self.collectionHandle = previewCollection.handle
         // `let`s first: assigning an @Observable property uses its setter, which needs every
@@ -47,6 +51,7 @@ final class CollectionModel {
         self.brand = brand
         self.products = products
         self.others = others
+        self.theme = ShopTheme(palette)
         self.phase = .loaded
     }
 
@@ -87,6 +92,9 @@ final class CollectionModel {
             products = pieces
             brandLogoURL = storefront?.brand.logoURL
             others = (storefront?.collections ?? []).filter { $0.id != response.collection.id }
+            let palette = (response.storefront ?? storefront?.storefront)?.config.shopPalette
+            ShopPaletteMemory.remember(palette, for: brandHandle)
+            if palette != theme.palette { theme = ShopTheme(palette) }
             phase = .loaded
         } catch {
             if ShopListingModel.isCancellation(error) { return }
@@ -147,6 +155,12 @@ struct CollectionView: View {
     @State private var model: CollectionModel
     @Environment(Router.self) private var router
 
+    /// The shop's colours, or Yard's. Read from the model: this view hands them to the environment, so
+    /// its own `\.yard` would still be its parent's.
+    private var yard: YardPalette { model.theme.yard }
+    /// Set only for a shop with its own colours.
+    private var shop: ShopPalette? { model.theme.palette }
+
     init(brand: String, handle: String) {
         self.brand = brand
         self.handle = handle
@@ -172,11 +186,14 @@ struct CollectionView: View {
                     if model.isLoaded {
                         ShareLink(item: model.shareURL) {
                             Image(systemName: "square.and.arrow.up")
+                                .foregroundStyle(shop == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(yard.ink))
                         }
                         .accessibilityLabel(Text("Share collection"))
                     }
                 }
             }
+            .shopColours(model.theme)
+            .shopStatusBar(shop)
             .task { await model.load() }
     }
 
@@ -227,7 +244,7 @@ struct CollectionView: View {
 
     private var hero: some View {
         ZStack(alignment: .bottomLeading) {
-            Color.yard.surface2
+            yard.surface2
             RemoteImage(url: model.coverURL, maxPixelSize: 1400)
             LinearGradient(
                 colors: [Color.yard.scrim.opacity(0.25), Color.yard.scrim.opacity(0), Color.yard.scrim.opacity(0.78)],
@@ -272,16 +289,16 @@ struct CollectionView: View {
                 BrandLogo(name: model.brandName, logoURL: model.brandLogoURL, size: 26)
                 Text(model.brandName)
                     .font(.yardCaptionEmphasis)
-                    .foregroundStyle(Color.yard.ink)
+                    .foregroundStyle(yard.ink)
                     .lineLimit(1)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.yard.ink2)
+                    .foregroundStyle(yard.ink2)
             }
             .padding(.leading, Spacing.xs)
             .padding(.trailing, Spacing.m)
             .padding(.vertical, Spacing.xs)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(shop == nil ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(yard.bg), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressableButtonStyle())
@@ -295,7 +312,7 @@ struct CollectionView: View {
             Text(ShopText.pieces(model.products.count))
                 .font(.yardHeadline)
                 .monospacedDigit()
-                .foregroundStyle(Color.yard.ink)
+                .foregroundStyle(yard.ink)
             Spacer(minLength: Spacing.s)
             if model.products.count > 1 {
                 sortMenu
@@ -325,11 +342,11 @@ struct CollectionView: View {
                     .font(.yardCallout.weight(.semibold))
                     .lineLimit(1)
             }
-            .foregroundStyle(Color.yard.ink)
+            .foregroundStyle(yard.ink)
             .padding(.horizontal, Spacing.l)
             .frame(minHeight: 36)
-            .background(Color.yard.surface2, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.yard.line, lineWidth: 1))
+            .background(yard.surface2, in: Capsule())
+            .overlay(Capsule().strokeBorder(yard.line, lineWidth: 1))
             .contentShape(Capsule())
         }
         .sensoryFeedback(.selection, trigger: model.sort)
@@ -389,10 +406,11 @@ struct CollectionView: View {
 @MainActor
 struct CollectionCard: View {
     let collection: StorefrontCollection
+    @Environment(\.yard) private var yard
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            Color.yard.surface2
+            yard.surface2
             RemoteImage(url: collection.imageURL, maxPixelSize: 900)
             LinearGradient(
                 colors: [Color.yard.scrim.opacity(0), Color.yard.scrim.opacity(0.75)],

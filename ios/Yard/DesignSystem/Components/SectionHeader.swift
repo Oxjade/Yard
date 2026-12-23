@@ -11,6 +11,7 @@ struct SectionHeader: View {
     var display: Bool = false
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.yard) private var yard
 
     init(_ title: String, subtitle: String? = nil, display: Bool = false, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
@@ -26,16 +27,16 @@ struct SectionHeader: View {
                 if display {
                     Text(title)
                         .yardDisplay(26)
-                        .foregroundStyle(Color.yard.ink)
+                        .foregroundStyle(yard.ink)
                 } else {
                     Text(title)
                         .font(.yardTitle)
-                        .foregroundStyle(Color.yard.ink)
+                        .foregroundStyle(yard.ink)
                 }
                 if let subtitle {
                     Text(subtitle)
                         .font(.yardCaption)
-                        .foregroundStyle(Color.yard.ink2)
+                        .foregroundStyle(yard.ink2)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -48,7 +49,7 @@ struct SectionHeader: View {
                         Image(systemName: "chevron.right").font(.yardMicro)
                     }
                     .font(.yardCallout.weight(.semibold))
-                    .foregroundStyle(Color.yard.ink2)
+                    .foregroundStyle(yard.ink2)
                 }
                 .buttonStyle(.plain)
             }

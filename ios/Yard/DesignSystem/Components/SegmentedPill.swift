@@ -9,6 +9,8 @@ struct SegmentedPill<Value: Hashable>: View {
     let options: [Value]
     let title: (Value) -> String
     @Namespace private var namespace
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
 
     init(selection: Binding<Value>, options: [Value], title: @escaping (Value) -> String) {
         self._selection = selection
@@ -25,15 +27,16 @@ struct SegmentedPill<Value: Hashable>: View {
                 } label: {
                     Text(title(option))
                         .font(.yardCallout.weight(.semibold))
-                        .foregroundStyle(isSelected ? Color.yard.ink : Color.yard.ink2)
+                        .foregroundStyle(isSelected ? selectedInk : yard.ink2)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
                         .background {
                             if isSelected {
                                 Capsule()
-                                    .fill(Color.yard.surface)
-                                    .shadow(color: Color.yard.scrim.opacity(0.08), radius: 4, y: 1)
+                                    .fill(selectedFill)
+                                    .shopButtonEdge(Capsule())
+                                    .shadow(color: yard.scrim.opacity(shop == nil ? 0.08 : 0), radius: 4, y: 1)
                                     .matchedGeometryEffect(id: "segment", in: namespace)
                             }
                         }
@@ -44,9 +47,13 @@ struct SegmentedPill<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Color.yard.surface2, in: Capsule())
+        .background(yard.surface2, in: Capsule())
         .sensoryFeedback(.selection, trigger: selection)
     }
+
+    /// In a shop's own colours the selection is filled like its buttons.
+    private var selectedFill: Color { shop == nil ? yard.surface : yard.acid }
+    private var selectedInk: Color { shop == nil ? yard.ink : yard.onAcid }
 }
 
 #Preview("Segmented — dark") {

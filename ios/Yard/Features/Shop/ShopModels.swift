@@ -186,6 +186,17 @@ struct ShopCollectionResponse: Decodable, Sendable {
 
     let collection: StorefrontCollection
     let brand: Brand
+    /// The brand's live storefront, sent only when the shop has its own colours.
+    let storefront: StorefrontVersion?
+
+    enum CodingKeys: String, CodingKey { case collection, brand, storefront }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        collection = try c.decode(StorefrontCollection.self, forKey: .collection)
+        brand = try c.decode(Brand.self, forKey: .brand)
+        storefront = c.lenientOptional(.storefront)
+    }
 }
 
 /// Shared piece-count wording ("1 piece", "12 pieces").

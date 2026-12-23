@@ -7,10 +7,11 @@ import SwiftUI
 ///   anyView.yardCard()                          // the same look as a modifier
 struct Card<Content: View>: View {
     var padding: CGFloat = Spacing.l
-    var background: Color = Color.yard.surface
+    /// Nil: `surface`.
+    var background: Color? = nil
     @ViewBuilder let content: () -> Content
 
-    init(padding: CGFloat = Spacing.l, background: Color = Color.yard.surface, @ViewBuilder content: @escaping () -> Content) {
+    init(padding: CGFloat = Spacing.l, background: Color? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.padding = padding
         self.background = background
         self.content = content
@@ -24,20 +25,38 @@ struct Card<Content: View>: View {
     }
 }
 
-extension View {
-    /// Card chrome: `surface` fill, 20pt continuous corners, hairline border.
-    func yardCard(background: Color = Color.yard.surface, radius: CGFloat = Radius.card) -> some View {
-        self
-            .background(background, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+private struct YardCardModifier: ViewModifier {
+    let background: Color?
+    let radius: CGFloat
+    @Environment(\.yard) private var yard
+
+    func body(content: Content) -> some View {
+        content
+            .background(background ?? yard.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Color.yard.line, lineWidth: 1)
+                    .strokeBorder(yard.line, lineWidth: 1)
             )
+    }
+}
+
+private struct YardScreenFill: View {
+    @Environment(\.yard) private var yard
+
+    var body: some View {
+        yard.bg.ignoresSafeArea()
+    }
+}
+
+extension View {
+    /// Card chrome: `surface` fill, 20pt continuous corners, hairline border.
+    func yardCard(background: Color? = nil, radius: CGFloat = Radius.card) -> some View {
+        modifier(YardCardModifier(background: background, radius: radius))
     }
 
     /// The app background, full-bleed (use on every screen's root).
     func yardScreenBackground() -> some View {
-        background(Color.yard.bg.ignoresSafeArea())
+        background(YardScreenFill())
     }
 }
 

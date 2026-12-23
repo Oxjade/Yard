@@ -8,6 +8,11 @@ import UIKit
 // place; a wide white Follow pill, a round Message button and a "…" menu (Share, Report); real
 // stats only (followers from /api/follows/counts, products from ProductsPage.total, drops when
 // the drops list is complete); the story card; then Products / Collections / Drops.
+//
+// A shop with its own colours (`model.theme`, ShopTheme.swift) is drawn in them: the photo fades
+// straight into the page colour, the name and everything under it sits on that page in its own text
+// colours, and Follow, the tabs and the announcement are filled with the shop's button colour. One
+// without draws exactly as described above.
 // Data: BrandProfileModel.
 
 @MainActor
@@ -27,6 +32,12 @@ struct BrandProfileView: View {
     @State private var followBusy = false
     @State private var followTick = 0
 
+    /// The shop's colours, or Yard's. Read from the model: this view hands them to the environment, so
+    /// its own `\.yard` would still be its parent's.
+    private var yard: YardPalette { model.theme.yard }
+    /// Set only for a shop with its own colours.
+    private var shop: ShopPalette? { model.theme.palette }
+
     private let heroHeight: CGFloat = 470
     private let scrollSpace = "brandProfileScroll"
 
@@ -43,11 +54,13 @@ struct BrandProfileView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color.yard.bg.ignoresSafeArea()
+            yard.bg.ignoresSafeArea()
             content
                 .yardCrossfade(model.phase)
             topBar
         }
+        .shopColours(model.theme)
+        .shopStatusBar(shop)
         .toolbar(.hidden, for: .navigationBar)
         .task {
             if model.storefront == nil { await model.load(follows: follows) }
@@ -148,32 +161,43 @@ struct BrandProfileView: View {
 
     // MARK: Identity block (on the photo)
 
+    /// The name and numbers: white on the photo, or the shop's own text on its page.
+    private var heroInk: Color { shop == nil ? Color.yard.onPhoto : yard.ink }
+
+    /// Quieter words there: white at `opacity`, or the shop's second text.
+    private func heroInk2(_ opacity: Double) -> Color {
+        shop == nil ? Color.yard.onPhoto.opacity(opacity) : yard.ink2
+    }
+
+    /// The soft shadow that lifts white text off a photo; a flat page doesn't need one.
+    private var heroShadow: Color { Color.yard.scrim.opacity(shop == nil ? 0.35 : 0) }
+
     private func identity(_ brand: StorefrontBrand) -> some View {
         VStack(spacing: Spacing.m) {
             VStack(spacing: Spacing.xs) {
                 BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 64)
-                    .shadow(color: Color.yard.scrim.opacity(0.35), radius: 12, y: 2)
+                    .shadow(color: heroShadow, radius: 12, y: 2)
                     .padding(.bottom, Spacing.xs)
                     .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(brand.name)
                         .yardDisplay(58)
-                        .foregroundStyle(Color.yard.onPhoto)
+                        .foregroundStyle(heroInk)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                         .minimumScaleFactor(0.5)
                     if brand.verified {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(Color.yard.onPhoto)
+                            .foregroundStyle(heroInk)
                             .accessibilityLabel("Verified brand")
                     }
                 }
-                .shadow(color: Color.yard.scrim.opacity(0.35), radius: 12, y: 2)
+                .shadow(color: heroShadow, radius: 12, y: 2)
 
                 Text("@\(brand.handle)")
                     .font(.yardCallout)
-                    .foregroundStyle(Color.yard.onPhoto.opacity(0.72))
+                    .foregroundStyle(heroInk2(0.72))
 
                 metaLine(brand)
                     .padding(.top, Spacing.xxs)
@@ -204,7 +228,7 @@ struct BrandProfileView: View {
         let category = BrandsCategory.firstName(in: brand.categories)
         HStack(spacing: Spacing.s) {
             if brand.foundingBadge {
-                BrandsFoundingBadge(onPhoto: true)
+                BrandsFoundingBadge(onPhoto: shop == nil)
             }
             if !place.isEmpty {
                 Label(place, systemImage: "mappin.and.ellipse")
@@ -216,7 +240,7 @@ struct BrandProfileView: View {
             }
         }
         .font(.yardCaption)
-        .foregroundStyle(Color.yard.onPhoto.opacity(0.8))
+        .foregroundStyle(heroInk2(0.8))
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }
@@ -229,7 +253,7 @@ struct BrandProfileView: View {
             } label: {
                 HStack(spacing: Spacing.s) {
                     if followBusy {
-                        ProgressView().tint(Color.yard.onPhotoInk)
+                        ProgressView().tint(shop == nil ? yard.onPhotoInk : (following ? yard.ink : yard.onAcid))
                     } else if following {
                         Image(systemName: "checkmark")
                             .font(.system(size: 15, weight: .bold))
@@ -238,17 +262,10 @@ struct BrandProfileView: View {
                     Text(following ? "Following" : "Follow")
                         .font(.yardBodyEmphasis)
                 }
-                .foregroundStyle(following ? Color.yard.onPhoto : Color.yard.onPhotoInk)
+                .foregroundStyle(followInk(following))
                 .frame(maxWidth: .infinity)
                 .frame(height: 54)
-                .background {
-                    // Following: the pill turns to dark glass so the photo shows through.
-                    if following {
-                        Color.clear.yardGlass(Capsule(), onPhoto: true)
-                    } else {
-                        Capsule().fill(Color.yard.onPhoto)
-                    }
-                }
+                .background { followPill(following) }
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
@@ -266,13 +283,46 @@ struct BrandProfileView: View {
             } label: {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.yard.onPhoto)
+                    .foregroundStyle(heroInk)
                     .frame(width: 54, height: 54)
-                    .yardGlass(Circle(), onPhoto: true)
+                    .background { messageCircle }
                     .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle(scale: Motion.pressScale))
             .accessibilityLabel("Message \(brand.name)")
+        }
+    }
+
+    private func followInk(_ following: Bool) -> Color {
+        guard shop != nil else { return following ? yard.onPhoto : yard.onPhotoInk }
+        return following ? yard.ink : yard.onAcid
+    }
+
+    @ViewBuilder
+    private func followPill(_ following: Bool) -> some View {
+        if shop != nil {
+            if following {
+                Capsule().fill(yard.surface2)
+                    .overlay(Capsule().strokeBorder(yard.line, lineWidth: 1))
+            } else {
+                Capsule().fill(yard.acid)
+                    .shopButtonEdge(Capsule())
+            }
+        } else if following {
+            // Following: the pill turns to dark glass so the photo shows through.
+            Color.clear.yardGlass(Capsule(), onPhoto: true)
+        } else {
+            Capsule().fill(Color.yard.onPhoto)
+        }
+    }
+
+    @ViewBuilder
+    private var messageCircle: some View {
+        if shop != nil {
+            Circle().fill(yard.surface2)
+                .overlay(Circle().strokeBorder(yard.line, lineWidth: 1))
+        } else {
+            Color.clear.yardGlass(Circle(), onPhoto: true)
         }
     }
 
@@ -320,11 +370,11 @@ struct BrandProfileView: View {
                     VStack(spacing: 2) {
                         Text(Formatters.count(item.value))
                             .font(.yardNumber(28))
-                            .foregroundStyle(Color.yard.onPhoto)
+                            .foregroundStyle(heroInk)
                             .yardNumericTransition(Double(item.value))
                         Text(item.label)
                             .font(.yardCaption)
-                            .foregroundStyle(Color.yard.onPhoto.opacity(0.68))
+                            .foregroundStyle(heroInk2(0.68))
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -343,16 +393,16 @@ struct BrandProfileView: View {
         return HStack(alignment: .center, spacing: Spacing.m) {
             Image(systemName: "bell.badge")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color.yard.onAcid)
+                .foregroundStyle(yard.onAcid)
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(Color.yard.acid))
+                .background(Circle().fill(yard.acid))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Opening soon on Yard")
                     .font(.yardBodyEmphasis)
-                    .foregroundStyle(Color.yard.onPhoto)
+                    .foregroundStyle(heroInk)
                 Text(following ? "You'll hear the day they open." : "Pieces aren't for sale yet. Get notified the day they open.")
                     .font(.yardCaption)
-                    .foregroundStyle(Color.yard.onPhoto.opacity(0.72))
+                    .foregroundStyle(heroInk2(0.72))
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -362,18 +412,17 @@ struct BrandProfileView: View {
                 } label: {
                     Text("Notify me")
                         .font(.yardCaptionEmphasis)
-                        .foregroundStyle(Color.yard.onAcid)
+                        .foregroundStyle(yard.onAcid)
                         .padding(.horizontal, Spacing.m)
                         .frame(height: 34)
-                        .background(Capsule().fill(Color.yard.acid))
+                        .background(Capsule().fill(yard.acid).shopButtonEdge(Capsule()))
                 }
                 .buttonStyle(PressableButtonStyle())
                 .disabled(followBusy)
             }
         }
         .padding(Spacing.m)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Color.yard.onPhoto.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.yard.onPhoto.opacity(0.18), lineWidth: 1))
+        .brandHeroCard()
     }
 
     // MARK: Story card
@@ -419,20 +468,22 @@ struct BrandProfileView: View {
         } label: {
             HStack(spacing: Spacing.s) {
                 Image(systemName: "megaphone.fill")
-                    .foregroundStyle(Color.yard.violet)
+                    .foregroundStyle(shop == nil ? yard.violet : yard.onAcid)
                 Text(announcement.text)
                     .font(.yardCallout)
-                    .foregroundStyle(Color.yard.ink)
+                    .foregroundStyle(shop == nil ? yard.ink : yard.onAcid)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 if hasLink {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.yard.ink3)
+                        .foregroundStyle(shop == nil ? yard.ink3 : yard.onAcid)
                 }
             }
             .padding(Spacing.m)
-            .yardCard(background: Color.yard.surface)
+            // On a shop's own colours: a solid bar like its buttons, as on the website.
+            .yardCard(background: shop == nil ? yard.surface : yard.acid)
+            .shopButtonEdge(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
         .disabled(!hasLink)
@@ -572,14 +623,70 @@ struct BrandProfileView: View {
 // MARK: - Hero backdrop
 
 /// The sharp cover on top (stretches when pulled down, parallax when scrolled), fading into a
-/// blurred copy of itself that fills the identity block, then into the page background.
+/// blurred copy of itself that fills the identity block, then into the page background. A shop with
+/// its own colours has no blurred copy: the cover fades straight into its page.
 @MainActor
 struct BrandHeroBackdrop: View {
     let url: URL?
     let heroHeight: CGFloat
     let scrollSpace: String
 
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
+
     var body: some View {
+        if let shop {
+            onOwnPage(shop)
+        } else {
+            onBlurredCopy
+        }
+    }
+
+    // MARK: A shop's own colours
+
+    /// The cover (the button colour when there is no photo) dissolves into the page above the name,
+    /// so the name and everything under it sits on the flat page colour. No parallax: the cover would
+    /// slide under the text.
+    private func onOwnPage(_ shop: ShopPalette) -> some View {
+        ZStack(alignment: .top) {
+            GeometryReader { geo in
+                let pull = max(geo.frame(in: .named(scrollSpace)).minY, 0)
+                Group {
+                    if url != nil {
+                        RemoteImage(url: url, maxPixelSize: 1600)
+                    } else {
+                        yard.acid
+                    }
+                }
+                .frame(width: geo.size.width, height: heroHeight + pull)
+                .clipped()
+                .mask {
+                    LinearGradient(
+                        stops: [
+                            Gradient.Stop(color: Color.yard.scrim, location: 0),
+                            Gradient.Stop(color: Color.yard.scrim, location: 0.58),
+                            Gradient.Stop(color: Color.yard.scrim.opacity(0), location: 0.82),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                .offset(y: -pull)
+            }
+            .frame(height: heroHeight)
+
+            // Lightens or darkens the very top the way the page does, so the clock and battery read.
+            let shade = shop.tone == .light ? Color.yard.onPhoto : Color.yard.scrim
+            LinearGradient(colors: [shade.opacity(0.45), shade.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 110)
+                .allowsHitTesting(false)
+        }
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Yard's own look
+
+    private var onBlurredCopy: some View {
         ZStack(alignment: .top) {
             // Blurred fill behind the whole identity block.
             Group {
@@ -652,6 +759,8 @@ struct BrandHeroBackdrop: View {
 struct BrandStoryCard: View {
     let text: String
     @State private var expanded = false
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
 
     private var isLong: Bool { text.count > 180 }
 
@@ -659,7 +768,7 @@ struct BrandStoryCard: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(text)
                 .font(.yardCallout)
-                .foregroundStyle(Color.yard.onPhoto)
+                .foregroundStyle(shop == nil ? yard.onPhoto : yard.ink)
                 .lineLimit(expanded ? nil : 4)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -668,13 +777,29 @@ struct BrandStoryCard: View {
                     withAnimation(Motion.spring) { expanded.toggle() }
                 }
                 .font(.yardCaptionEmphasis)
-                .foregroundStyle(Color.yard.onPhoto.opacity(0.75))
+                .foregroundStyle(shop == nil ? yard.onPhoto.opacity(0.75) : yard.violet)
             }
         }
         .padding(Spacing.l)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Color.yard.onPhoto.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Color.yard.onPhoto.opacity(0.18), lineWidth: 1))
+        .brandHeroCard()
     }
+}
+
+/// A card in the identity block: white at 10% on the photo, or the shop's own card on its page.
+private struct BrandHeroCardModifier: ViewModifier {
+    @Environment(\.yard) private var yard
+    @Environment(\.shopPalette) private var shop
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        content
+            .background(shape.fill(shop == nil ? yard.onPhoto.opacity(0.1) : yard.surface))
+            .overlay(shape.strokeBorder(shop == nil ? yard.onPhoto.opacity(0.18) : yard.line, lineWidth: 1))
+    }
+}
+
+private extension View {
+    func brandHeroCard() -> some View { modifier(BrandHeroCardModifier()) }
 }
 
 // MARK: - Collection card
@@ -683,10 +808,11 @@ struct BrandStoryCard: View {
 struct BrandCollectionCard: View {
     let collection: StorefrontCollection
     let fallbackURL: URL?
+    @Environment(\.yard) private var yard
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
-            Color.yard.surface2
+            yard.surface2
                 .aspectRatio(16.0 / 10.0, contentMode: .fit)
                 .overlay {
                     if let url = collection.imageURL ?? fallbackURL {
@@ -710,7 +836,7 @@ struct BrandCollectionCard: View {
                 if !collection.description.isEmpty {
                     Text(collection.description)
                         .font(.yardCaption)
-                        .foregroundStyle(Color.yard.ink2)
+                        .foregroundStyle(yard.ink2)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
@@ -718,7 +844,7 @@ struct BrandCollectionCard: View {
                 let count = collection.productIds.count
                 Text("\(count) \(count == 1 ? "piece" : "pieces")")
                     .font(.yardCaptionEmphasis)
-                    .foregroundStyle(Color.yard.ink3)
+                    .foregroundStyle(yard.ink3)
             }
             .padding(.horizontal, Spacing.xxs)
         }
@@ -730,6 +856,7 @@ struct BrandCollectionCard: View {
 @MainActor
 struct BrandDropRow: View {
     let drop: Drop
+    @Environment(\.yard) private var yard
 
     private var statusText: String {
         if drop.isLive {
@@ -743,14 +870,14 @@ struct BrandDropRow: View {
 
     var body: some View {
         HStack(spacing: Spacing.m) {
-            Color.yard.surface2
+            yard.surface2
                 .frame(width: 72, height: 72)
                 .overlay {
                     if drop.imageURL != nil {
                         RemoteImage(url: drop.imageURL, maxPixelSize: 300)
                     } else {
                         Image(systemName: "flame.fill")
-                            .foregroundStyle(Color.yard.ink3)
+                            .foregroundStyle(yard.ink3)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
@@ -764,20 +891,20 @@ struct BrandDropRow: View {
                 }
                 Text(drop.name)
                     .font(.yardBodyEmphasis)
-                    .foregroundStyle(Color.yard.ink)
+                    .foregroundStyle(yard.ink)
                     .lineLimit(1)
                 Text(statusText)
                     .font(.yardCaption)
-                    .foregroundStyle(drop.isLive ? Color.yard.success : Color.yard.ink2)
+                    .foregroundStyle(drop.isLive ? yard.success : yard.ink2)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Color.yard.ink3)
+                .foregroundStyle(yard.ink3)
         }
         .padding(Spacing.m)
-        .yardCard(background: Color.yard.surface)
+        .yardCard(background: yard.surface)
         .opacity(drop.isEnded ? 0.7 : 1)
     }
 }

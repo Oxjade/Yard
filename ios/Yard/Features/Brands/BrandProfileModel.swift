@@ -59,13 +59,18 @@ final class BrandProfileModel {
     /// Real follower count from the API; nil until known (then the stat is omitted).
     private(set) var followers: Int?
 
+    /// The shop's own colours, or Yard's when it has none. A shop seen before opens in them.
+    private(set) var theme: ShopTheme = ShopTheme()
+
     init(handle: String) {
         self.handle = handle
+        self.theme = ShopTheme(ShopPaletteMemory.palette(for: handle))
     }
 
     /// Preview-only initializer with already-loaded values.
     init(previewStorefront: PublicStorefront, story: String?, products: [Product], followers: Int?, drops: [Drop] = []) {
         self.handle = previewStorefront.brand.handle
+        self.theme = ShopTheme(previewStorefront.storefront?.config.shopPalette)
         self.storefront = previewStorefront
         self.story = story
         self.products = products
@@ -114,6 +119,7 @@ final class BrandProfileModel {
             }
             let extras = try? decoder.decode(BrandsStorefrontExtras.self, from: data)
             storefront = decoded
+            setPalette(decoded.storefront?.config.shopPalette)
             let rawStory = extras?.brand?.story?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let intro = decoded.storefront?.config.intro.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             story = !rawStory.isEmpty ? rawStory : (!intro.isEmpty ? intro : nil)
@@ -122,6 +128,7 @@ final class BrandProfileModel {
             if let apiError = error as? APIError {
                 if apiError.isCancelled { return }
                 if apiError.isNotFound {
+                    setPalette(nil)
                     phase = .notFound(apiError.message)
                     return
                 }
@@ -206,6 +213,12 @@ final class BrandProfileModel {
         if let counts = try? await follows.followerCounts(for: [brandId]), let n = counts[brandId] {
             followers = n
         }
+    }
+
+    /// The colours the storefront came with (nil: the classic look), remembered for the next visit.
+    private func setPalette(_ palette: ShopPalette?) {
+        ShopPaletteMemory.remember(palette, for: handle)
+        if palette != theme.palette { theme = ShopTheme(palette) }
     }
 
     /// After a follow/unfollow the server returns the new count.

@@ -51,6 +51,7 @@ struct YardButton: View {
     var isLoading: Bool = false
     var fullWidth: Bool = true
     let action: () -> Void
+    @Environment(\.yard) private var yard
 
     init(_ title: String, systemImage: String? = nil, style: Style = .primary, size: Size = .large, isLoading: Bool = false, fullWidth: Bool = true, action: @escaping () -> Void) {
         self.title = title
@@ -82,7 +83,7 @@ struct YardButton: View {
                 .opacity(isLoading ? 0 : 1)
                 if isLoading {
                     ProgressView()
-                        .tint(YardButton.foreground(for: style))
+                        .tint(YardButton.foreground(for: style, in: yard))
                 }
             }
             .font(size == .small ? Font.yardCaptionEmphasis : Font.yardBodyEmphasis)
@@ -96,25 +97,26 @@ struct YardButton: View {
         .accessibilityValue(isLoading ? Text("Loading") : Text(""))
     }
 
-    static func foreground(for style: Style) -> Color {
+    /// `yard`: the colours to draw in (a shop's own on its pages).
+    static func foreground(for style: Style, in yard: YardPalette = Color.yard) -> Color {
         switch style {
-        case .primary: return Color.yard.onAcid
-        case .secondary: return Color.yard.ink
-        case .onPhoto: return Color.yard.onPhotoInk
-        case .destructive: return Color.yard.danger
-        case .ghost: return Color.yard.ink
-        case .inverted: return Color.yard.bg
+        case .primary: return yard.onAcid
+        case .secondary: return yard.ink
+        case .onPhoto: return yard.onPhotoInk
+        case .destructive: return yard.danger
+        case .ghost: return yard.ink
+        case .inverted: return yard.bg
         }
     }
 
-    static func background(for style: Style) -> Color {
+    static func background(for style: Style, in yard: YardPalette = Color.yard) -> Color {
         switch style {
-        case .primary: return Color.yard.acid
-        case .secondary: return Color.yard.surface2
-        case .onPhoto: return Color.yard.onPhoto
-        case .destructive: return Color.yard.surface2
+        case .primary: return yard.acid
+        case .secondary: return yard.surface2
+        case .onPhoto: return yard.onPhoto
+        case .destructive: return yard.surface2
         case .ghost: return Color.clear
-        case .inverted: return Color.yard.ink
+        case .inverted: return yard.ink
         }
     }
 }
@@ -124,6 +126,7 @@ struct YardButton: View {
 struct YardPillButtonStyle: ButtonStyle {
     var style: YardButton.Style = .primary
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.yard) private var yard
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(style: YardButton.Style = .primary) {
@@ -132,8 +135,9 @@ struct YardPillButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(YardButton.foreground(for: style))
-            .background(YardButton.background(for: style), in: Capsule())
+            .foregroundStyle(YardButton.foreground(for: style, in: yard))
+            .background(YardButton.background(for: style, in: yard), in: Capsule())
+            .shopButtonEdge(Capsule(), when: style == .primary)
             .overlay {
                 // A brief darkening on press: the button reads as pushed even with Reduce Motion on.
                 Capsule().fill(Color.yard.scrim.opacity(configuration.isPressed ? 0.08 : 0))

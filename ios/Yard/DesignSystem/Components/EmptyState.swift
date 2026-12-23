@@ -14,6 +14,7 @@ struct EmptyState: View {
     var action: (() -> Void)? = nil
 
     @Environment(\.yardIconSet) private var iconSet
+    @Environment(\.yard) private var yard
 
     /// The icon of `EmptyState.error(…)`.
     private static let errorGlyph: YardGlyph = .symbol("wifi.exclamationmark")
@@ -36,16 +37,16 @@ struct EmptyState: View {
             Label {
                 Text(title)
                     .font(.yardTitle)
-                    .foregroundStyle(Color.yard.ink)
+                    .foregroundStyle(yard.ink)
             } icon: {
                 YardGlyphView(glyph: shownGlyph, size: 48)
-                    .foregroundStyle(Color.yard.ink3)
+                    .foregroundStyle(yard.ink3)
             }
         } description: {
             if let message {
                 Text(message)
                     .font(.yardCallout)
-                    .foregroundStyle(Color.yard.ink2)
+                    .foregroundStyle(yard.ink2)
             }
         } actions: {
             if let actionTitle, let action {

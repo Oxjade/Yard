@@ -118,6 +118,10 @@ struct StorefrontConfig: Decodable, Hashable, Sendable {
     let coverPath: String?
     let mark: BrandMark?
     let social: BrandSocial?
+    /// The shop's own page and button colours; nil for the classic black shop with its `accent`.
+    let colours: ShopColours?
+    /// Every colour worked out from `colours` by the server; sent only with them.
+    let palette: ShopPalette?
 
     struct Announcement: Decodable, Hashable, Sendable {
         let text: String
@@ -131,7 +135,10 @@ struct StorefrontConfig: Decodable, Hashable, Sendable {
         return Config.url(for: coverPath)
     }
 
-    enum CodingKeys: String, CodingKey { case template, accent, typePreset, intro, announcement, sections, coverMediaId, coverAlt, coverPath, mark, social }
+    /// What the shop's pages are drawn in, or nil for Yard's own look: both parts have to be there.
+    var shopPalette: ShopPalette? { colours == nil ? nil : palette }
+
+    enum CodingKeys: String, CodingKey { case template, accent, typePreset, intro, announcement, sections, coverMediaId, coverAlt, coverPath, mark, social, colours, palette }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         template = c.lenient(.template, "editorial")
@@ -145,9 +152,11 @@ struct StorefrontConfig: Decodable, Hashable, Sendable {
         coverPath = c.lenientOptional(.coverPath)
         mark = c.lenientOptional(.mark)
         social = c.lenientOptional(.social)
+        colours = c.lenientOptional(.colours)
+        palette = c.lenientOptional(.palette)
     }
 
-    init(template: String = "editorial", accent: String = "ink", typePreset: String = "grotesk", intro: String = "", announcement: Announcement? = nil, sections: [StorefrontSection] = [], coverMediaId: String? = nil, coverAlt: String? = nil, coverPath: String? = nil, mark: BrandMark? = nil, social: BrandSocial? = nil) {
+    init(template: String = "editorial", accent: String = "ink", typePreset: String = "grotesk", intro: String = "", announcement: Announcement? = nil, sections: [StorefrontSection] = [], coverMediaId: String? = nil, coverAlt: String? = nil, coverPath: String? = nil, mark: BrandMark? = nil, social: BrandSocial? = nil, colours: ShopColours? = nil, palette: ShopPalette? = nil) {
         self.template = template
         self.accent = accent
         self.typePreset = typePreset
@@ -159,6 +168,8 @@ struct StorefrontConfig: Decodable, Hashable, Sendable {
         self.coverPath = coverPath
         self.mark = mark
         self.social = social
+        self.colours = colours
+        self.palette = palette
     }
 }
 
