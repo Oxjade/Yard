@@ -6,6 +6,7 @@ import { PRICE_FILTER_DEFAULT_CURRENCY, PRICE_FILTER_MAX_MAJOR } from "@/lib/pri
 import { safeId, safeLine, safeText } from "@/lib/api/contracts/common"
 import { PROPOSAL_STATUSES } from "@/lib/api/contracts/proposals"
 import type { Aesthetic, CategorySlug } from "@/lib/data/types"
+import { parseShopColour } from "@/lib/storefront/colours"
 
 /**
  * CATALOG request contracts (zod 4). Bodies are strict: unknown fields are a 400, so a client can
@@ -227,9 +228,24 @@ const section = z.strictObject({
   postIds: z.array(safeId()).max(12).optional(),
 })
 
+const accent = z.enum(["violet", "acid", "ink", "ember", "aqua", "rose"])
+
+/** "#RRGGBB" in any case, kept as "#rrggbb". */
+const shopColour = z.string().transform((v, ctx) => {
+  const colour = parseShopColour(v)
+  if (colour) return colour
+  ctx.addIssue({ code: "custom", message: "Use a colour like #6d19d9." })
+  return z.NEVER
+})
+
+/** The shop's own two colours (src/lib/storefront/colours.ts); every other colour is worked out from them, never stored. */
+export const shopColourPair = z.strictObject({ page: shopColour, main: shopColour })
+
 export const storefrontConfig = z.strictObject({
   template: z.enum(["editorial", "minimal", "street", "studio"]),
-  accent: z.enum(["violet", "acid", "ink", "ember", "aqua", "rose"]),
+  accent,
+  /** Null or left out: the classic black shop with its accent. */
+  colours: shopColourPair.nullable().optional(),
   typePreset: z.enum(["condensed", "grotesk", "expanded"]),
   intro: safeText({ max: 600 }).default(""),
   announcement: z
@@ -255,6 +271,11 @@ export const storefrontDraftBody = z.strictObject({ config: storefrontConfig, ba
 export const storefrontPublishBody = z.strictObject({ draftRevision: z.number().int().positive(), expectedVersion: z.number().int().min(0), note: safeLine({ max: 200 }).optional() })
 /** PUT /api/studio/storefront/logo: the brand's image logo (an own storefront_cover upload), or null for the text mark. */
 export const storefrontLogoBody = z.strictObject({ logoMediaId: safeId().nullable() })
+/** PUT /api/studio/storefront/colours: `colours` null (or left out, which some JSON writers do with null) is the classic black shop. */
+export const storefrontColoursBody = z.strictObject({ accent, colours: shopColourPair.nullable().default(null) })
+export type StorefrontColoursBody = z.output<typeof storefrontColoursBody>
+/** GET /api/studio/storefront/colours/preview?page=%23rrggbb&main=%23rrggbb. */
+export const storefrontColoursPreviewQuery = z.object({ page: shopColour, main: shopColour })
 
 /* ---------- Onboarding ---------- */
 
@@ -278,7 +299,8 @@ export const onboardingStepSchemas = {
   storefront: z.strictObject({
     coverMediaId: safeId().nullable().optional(),
     coverPath: z.string().regex(/^\/media\/[\w./-]+$/).optional(),
-    accent: z.enum(["violet", "acid", "ink", "ember", "aqua", "rose"]),
+    accent,
+    colours: shopColourPair.nullable().optional(),
     typePreset: z.enum(["condensed", "grotesk", "expanded"]),
     template: z.enum(["editorial", "minimal", "street", "studio"]),
   }),

@@ -3,6 +3,7 @@
 import { countries, currencies } from "@/config/markets"
 import { api } from "@/lib/api/client"
 import { apiUpload } from "@/lib/api/upload"
+import { parseShopColours } from "@/lib/storefront/colours"
 import { readImageBlob } from "./image-utils"
 import { parsePrice } from "./validation"
 import type { ImageRef, OnboardingData, StepId } from "./store"
@@ -90,6 +91,7 @@ export function onboardingDataFromServer(raw: Record<string, unknown>, user: { n
     storefront: {
       cover,
       accent: (text(storefront.accent) || "violet") as OnboardingData["storefront"]["accent"],
+      colours: parseShopColours(storefront.colours),
       typePreset: (text(storefront.typePreset) || "condensed") as OnboardingData["storefront"]["typePreset"],
       template: (text(storefront.template) || null) as OnboardingData["storefront"]["template"],
       templateEdited: !!storefront.template,
@@ -148,6 +150,7 @@ export function onboardingStepData(step: Exclude<StepId, "publish">, data: Onboa
         coverMediaId: data.storefront.cover?.mediaId ?? null,
         coverPath: data.storefront.cover && !data.storefront.cover.mediaId ? data.storefront.cover.src : undefined,
         accent: data.storefront.accent,
+        colours: data.storefront.colours,
         typePreset: data.storefront.typePreset,
         template: data.storefront.template,
       }

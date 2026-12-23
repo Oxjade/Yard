@@ -1,7 +1,8 @@
 import { api } from "@/lib/api/client"
 import type { CountryCode, CurrencyCode } from "@/config/markets"
-import type { Brand, BrandMark, Collection, Drop, ImageAsset, Product, StorefrontConfig } from "@/lib/data/types"
+import type { Brand, BrandMark, Collection, Drop, ImageAsset, Product, ShopColourPair, StorefrontAccent, StorefrontConfig } from "@/lib/data/types"
 import { toCatalogProduct, type PublicCatalogProduct } from "@/lib/api/catalog-products"
+import type { ShopLook, ShopPalette } from "@/lib/storefront/colours"
 
 export type StorefrontConfigDto = StorefrontConfig & {
   coverMediaId?: string | null
@@ -9,6 +10,8 @@ export type StorefrontConfigDto = StorefrontConfig & {
   coverPath?: string | null
   mark?: BrandMark
   social?: Brand["social"]
+  /** Public reads only, with `colours`: worked out by the server for the apps, never saved (the mappers below drop it). */
+  palette?: ShopPalette
 }
 
 export type StorefrontDraftDto = {
@@ -102,7 +105,8 @@ export function storefrontConfigFromDto(dto: StorefrontConfigDto | null): Storef
       sections: [],
     }
   }
-  const { coverMediaId: _mediaId, coverAlt: _alt, coverPath: _path, mark: _mark, social: _social, ...config } = dto
+  const { coverMediaId: _mediaId, coverAlt: _alt, coverPath: _path, mark: _mark, social: _social, palette: _palette, ...config } = dto
+  void _palette
   return config
 }
 
@@ -158,6 +162,30 @@ export function publishStudioStorefront(draftRevision: number, expectedVersion: 
 /** The brand's image logo (an own storefront_cover upload), or null for the text mark. Applies at once. */
 export function setStudioBrandLogo(logoMediaId: string | null) {
   return api<{ logoSrc: string | null }>("/api/studio/storefront/logo", { method: "PUT", body: { logoMediaId } })
+}
+
+/** A shop's colours with their complete palette. `colours` null is the classic black shop with its accent. */
+export type ShopColoursDto = { accent: StorefrontAccent; colours: ShopColourPair | null; palette: ShopPalette }
+
+export type StudioShopColoursDto = {
+  /** The live shop's colours, or the draft's before the first publish (`live` false). */
+  current: ShopColoursDto
+  live: boolean
+  looks: (ShopLook & { palette: ShopPalette })[]
+}
+
+export function getStudioShopColours(signal?: AbortSignal) {
+  return api<StudioShopColoursDto>("/api/studio/storefront/colours", { signal })
+}
+
+/** The palette a pair would give (the web works it out itself with resolveShopPalette; the apps ask here). */
+export function previewStudioShopColours(colours: ShopColourPair, signal?: AbortSignal) {
+  return api<{ colours: ShopColourPair; palette: ShopPalette }>("/api/studio/storefront/colours/preview", { query: colours, signal })
+}
+
+/** Sets only the shop's colours, live at once when it has been published; every other draft edit stays a draft. */
+export function saveStudioShopColours(accent: StorefrontAccent, colours: ShopColourPair | null) {
+  return api<{ live: boolean; version: number | null; current: ShopColoursDto }>("/api/studio/storefront/colours", { method: "PUT", body: { accent, colours } })
 }
 
 export function getStudioStorefrontVersion(version: number, signal?: AbortSignal) {
@@ -264,7 +292,8 @@ export type StorefrontEditorConfig = StorefrontConfig & {
 }
 
 export function editorConfigFromDto(dto: StorefrontConfigDto, brand: Brand): StorefrontEditorConfig {
-  const { coverMediaId, coverAlt, coverPath, mark, social, ...base } = dto
+  const { coverMediaId, coverAlt, coverPath, mark, social, palette: _palette, ...base } = dto
+  void _palette
   const coverSrc = coverMediaId ? `/api/media/${encodeURIComponent(coverMediaId)}?as=brand` : coverPath
   return {
     ...base,

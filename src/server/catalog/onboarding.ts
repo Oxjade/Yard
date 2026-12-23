@@ -257,6 +257,7 @@ export async function submitOnboarding(actor: ShopperActor, body: { revision: nu
       ...DEFAULT_STOREFRONT,
       template: store.template,
       accent: store.accent,
+      ...(store.colours ? { colours: store.colours } : {}),
       typePreset: store.typePreset,
       intro: brand.description,
       ...(store.coverMediaId ? { coverMediaId: store.coverMediaId } : {}),

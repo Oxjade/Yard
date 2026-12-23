@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react"
 import { create } from "zustand"
 import type { CountryCode, CurrencyCode } from "@/config/markets"
-import type { BrandMark, CategorySlug, StorefrontAccent, StorefrontTemplate, StorefrontTypePreset } from "@/lib/data/types"
+import type { BrandMark, CategorySlug, ShopColourPair, StorefrontAccent, StorefrontTemplate, StorefrontTypePreset } from "@/lib/data/types"
 import { useSession, type SessionUser } from "@/lib/stores/session"
 import { errorMessage } from "@/lib/api/errors"
 import { stepComplete } from "./validation"
@@ -48,7 +48,7 @@ export type OnboardingData = {
     markStyle: BrandMark["style"]
     description: string
   }
-  storefront: { cover: ImageRef | null; accent: StorefrontAccent; typePreset: StorefrontTypePreset; template: StorefrontTemplate | null; templateEdited: boolean }
+  storefront: { cover: ImageRef | null; accent: StorefrontAccent; colours: ShopColourPair | null; typePreset: StorefrontTypePreset; template: StorefrontTemplate | null; templateEdited: boolean }
   business: {
     country: CountryCode | null
     city: string
@@ -78,7 +78,7 @@ export type OnboardingData = {
 export const emptyData: OnboardingData = {
   account: { name: "", email: "", provider: null },
   brand: { name: "", handle: "", handleEdited: false, category: null, logoMode: "mark", logo: null, markText: "", markEdited: false, markStyle: "condensed", description: "" },
-  storefront: { cover: null, accent: "violet", typePreset: "condensed", template: null, templateEdited: false },
+  storefront: { cover: null, accent: "violet", colours: null, typePreset: "condensed", template: null, templateEdited: false },
   business: { country: null, city: "", address: "", currency: null, currencyEdited: false, sellerType: "individual", legalName: "", contactEmail: "", phone: "" },
   product: { images: [], name: "", description: "", price: "", sizeSystem: null, sizes: [] },
   payments: { method: null, holder: "", bankName: "", accountLast4: "", accountSaved: false, delivery: ["domestic"], processingMin: "1", processingMax: "3", returnsDays: "14" },

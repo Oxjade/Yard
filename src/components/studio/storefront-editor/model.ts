@@ -2,6 +2,7 @@ import type { Brand, BrandMark, Collection, Drop, ImageAsset, Product, Story, St
 import { storefrontSections } from "@/components/storefront/theme"
 import { brandWithStorefront } from "@/components/storefront/brand-with-storefront"
 import { site } from "@/config/site"
+import { sameShopColours } from "@/lib/storefront/colours"
 
 /**
  * The storefront editor's model. The draft is a StorefrontConfig kept in the Studio store;
@@ -72,6 +73,8 @@ export function normalize(config: EditorConfig, brand: Brand): EditorConfig {
   const out: EditorConfig = {
     template: config.template,
     accent: config.accent,
+    // Only when the shop has its own: a classic one stays the same document it always was.
+    ...(config.colours ? { colours: { page: config.colours.page, main: config.colours.main } } : {}),
     typePreset: config.typePreset,
     intro: config.intro ?? "",
     announcement: config.announcement ? { text: config.announcement.text, ...(config.announcement.href ? { href: config.announcement.href } : {}) } : null,
@@ -217,7 +220,7 @@ export function validate(config: EditorConfig, brand: Brand): FieldErrors {
 export function changeSummary(draft: EditorConfig, live: EditorConfig): string[] {
   const out: string[] = []
   if (draft.template !== live.template) out.push("template")
-  if (draft.accent !== live.accent) out.push("colour")
+  if (draft.accent !== live.accent || !sameShopColours(draft.colours, live.colours)) out.push("colours")
   if (draft.typePreset !== live.typePreset) out.push("type")
   if (draft.intro !== live.intro) out.push("introduction")
   if (fingerprint(draft.announcement) !== fingerprint(live.announcement)) out.push("announcement")
