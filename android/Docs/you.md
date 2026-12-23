@@ -12,6 +12,11 @@ Mirrors `ios/Yard/Features/You` file for file (same names, copy, endpoints and s
 - `LegalView(page)` — the website page in an `android.webkit.WebView`, skeleton while loading, error + retry, "Open in browser" (Custom Tab) top-bar action.
 - Sheets (`YouSheet` = `YardSheet` + own toast host + hide animation + dismiss lock): `YouRegionSheet`, `YouChangePasswordSheet`, `YouDeleteAccountSheet`. Your details is a page (`YouAccountView`).
 
+## Personal picks, Clear my activity, Send feedback
+- Settings › General, after Your interests: **Personal picks** (`YardSwitch`, signed in only) and **Clear my activity** (asks once in an `AlertDialog`, as Disconnect does; also signed out). `PersonalPicksSetting.kt`, `PersonalPicksModel`.
+- You › Help, after Help centre: **Send feedback** opens a sheet (`features/feedback/SendFeedback.kt`).
+- An older server hides them. Rules and words: [activity.md](activity.md).
+
 ## Your details (name and email) — `YouAccountView()`, `Route.Account`
 
 Settings › Account › Your details is a page (two-pane: `YouSettingsPage.Account`). It replaced the read-only sheet and its "isn't available in the app yet" note.

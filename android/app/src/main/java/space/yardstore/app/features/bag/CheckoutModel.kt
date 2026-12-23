@@ -11,6 +11,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import space.yardstore.app.core.Config
+import space.yardstore.app.core.activity.FunnelCodes
+import space.yardstore.app.core.activity.FunnelReporter
+import space.yardstore.app.core.activity.FunnelStep
 import space.yardstore.app.core.models.Cart
 import space.yardstore.app.core.models.CartGroup
 import space.yardstore.app.core.models.ChargeBreakdown
@@ -38,6 +41,10 @@ import kotlin.coroutines.cancellation.CancellationException
 class CheckoutModel(
     quotes: BagQuoteLoader? = null,
     private val api: APIClient = APIClient.shared,
+    /** Where the steps and errors of this checkout are counted (codes only); null in previews. */
+    private val funnel: FunnelReporter? = null,
+    /** A clock in ms for how long a delivery price takes. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
 ) : ViewModel() {
     // region Form
 
@@ -395,6 +402,10 @@ class CheckoutModel(
             missingFields = localErrors.keys,
         )
 
+    /** How far down the page the shopper is, for the funnel ([CheckoutFunnel.reached]). */
+    val stepsReached: List<FunnelStep>
+        get() = CheckoutFunnel.reached(localErrors.keys, deliveryPriced = shippingBlockReason == null, canPay = payBarState.isReady)
+
     fun brandName(group: CartGroup): String {
         cart?.lines(group)?.firstOrNull { !it.brandName.isNullOrEmpty() }?.brandName?.let { return it }
         val q = quote(group.brandId)
@@ -531,7 +542,9 @@ class CheckoutModel(
     }
 
     suspend fun loadQuotes() {
+        val started = clock()
         quotes.load(chargeCurrency, country, quoteCity)
+        CheckoutFunnel.quoted(funnel, clock() - started, quotes.error)
     }
 
     // endregion
@@ -606,6 +619,7 @@ class CheckoutModel(
         }
         courierLoading = true
         courierError = null
+        val started = clock()
         try {
             val answer = api.post<BagShippingQuoteResponse>("/api/shipping/quote", body = body)
             val map = answer.groups.map { it.normalized() }.associateBy { it.brandId }
@@ -613,6 +627,7 @@ class CheckoutModel(
             if (courierKey != key) return
             courierQuotes = map
             courierLoadedKey = key
+            CheckoutFunnel.quoted(funnel, clock() - started, null)
             // A chosen option the courier no longer offers falls back to the default (store pickup when it's all there is).
             var next = choices
             for ((brandId, q) in map) {
@@ -624,8 +639,11 @@ class CheckoutModel(
             throw e
         } catch (e: APIError) {
             if (!e.isCancelled) courierError = e
+            CheckoutFunnel.quoted(funnel, clock() - started, e)
         } catch (e: Exception) {
-            courierError = APIError.network(e)
+            val error = APIError.network(e)
+            courierError = error
+            CheckoutFunnel.quoted(funnel, clock() - started, error)
         } finally {
             courierLoading = false
         }
@@ -730,12 +748,14 @@ class CheckoutModel(
             handleStartError(e)
         } catch (e: Exception) {
             phase = Phase.Idle
+            CheckoutFunnel.orderFailed(funnel, FunnelCodes.of(e))
             placeError = "Your order wasn't placed. Nothing was charged. Try again."
         }
     }
 
     private fun handleStartError(e: APIError) {
         if (e.isCancelled) return
+        CheckoutFunnel.orderFailed(funnel, FunnelCodes.of(e))
         if (e.isUnauthorized) {
             placeError = "Sign in again to continue with your order."
             needsSignIn = true
@@ -780,12 +800,14 @@ class CheckoutModel(
             "failed" -> {
                 phase = Phase.Idle
                 idempotencyKey = null
+                CheckoutFunnel.orderFailed(funnel, CheckoutFunnel.PAYMENT_FAILED)
                 placeError = checkout.failureReason ?: "The payment didn't go through. Nothing was charged. Try again."
                 return
             }
             "expired" -> {
                 phase = Phase.Idle
                 idempotencyKey = null
+                CheckoutFunnel.orderFailed(funnel, CheckoutFunnel.PAYMENT_EXPIRED)
                 placeError = "This checkout expired before payment. Nothing was charged. Place your order again."
                 return
             }
@@ -805,6 +827,7 @@ class CheckoutModel(
             return
         }
         phase = Phase.Idle
+        CheckoutFunnel.orderFailed(funnel, CheckoutFunnel.NO_PAYMENT_PAGE)
         placeError = checkout.payment?.message ?: "We couldn't reach the payment provider. Nothing was charged. Try again."
     }
 
@@ -854,6 +877,10 @@ class CheckoutModel(
                     paymentPage = null
                     phase = Phase.Idle
                     idempotencyKey = null
+                    CheckoutFunnel.orderFailed(
+                        funnel,
+                        if (checkout.status == "expired") CheckoutFunnel.PAYMENT_EXPIRED else CheckoutFunnel.PAYMENT_FAILED,
+                    )
                     placeError = if (checkout.status == "expired") {
                         "This checkout expired before payment. Nothing was charged. Place your order again."
                     } else {
@@ -888,6 +915,7 @@ class CheckoutModel(
         pollJob = null
         idempotencyKey = null
         phase = Phase.Done
+        CheckoutFunnel.placed(funnel)
         completedCheckoutId = checkoutId
     }
 

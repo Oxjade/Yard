@@ -118,7 +118,8 @@ import space.yardstore.app.features.auth.InterestsView
 
 // You › Settings, in the style of reference 08 (grouped rounded cards, icon tile per row).
 // Mirrors SettingsView.swift.
-//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Ship to, Currency
+//   General: Appearance, Notifications, Your interests (Auth's InterestsView), Personal picks and
+//            Clear my activity (PersonalPicksSetting.kt), Ship to, Currency
 //   Account: Your details, Addresses, Password, Delete account; Sign-in methods
 //            (GET /api/auth/security?as=shopper, DELETE /api/auth/identities/{id}?as=shopper)
 //   Help and legal: Help, Terms, Privacy, Refunds, Data deletion; Sign out
@@ -256,6 +257,7 @@ fun SettingsView() {
                                 InterestsEditing.rowValue(AuthOnboarding.interests, AuthOnboarding.aesthetics)
                             }
                             SettingsRow(InterestsEditing.TITLE, Icons.Outlined.AutoAwesome, Modifier.pageRow(YouSettingsPage.Interests), value = interestsValue)
+                            PersonalPicksRows()
                             SettingsRow(
                                 "Ship to", Icons.Outlined.Inventory2,
                                 Modifier.youRowClick { regionSheet = YouRegionSheetMode.Country },

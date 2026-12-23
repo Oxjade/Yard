@@ -29,6 +29,10 @@ Same as iOS: `GET /api/cart?currency=&to=&city=` (CartStore + `BagQuoteLoader`),
 address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`), `GET /api/checkout/{id}`,
 `POST /api/checkout/{id}/verify`.
 
+## Funnel steps
+
+`CheckoutFunnel.kt` tells `POST /api/funnel` how far someone gets (`bag`, `sign_in`, `contact`, `address`, `shipping`, `payment`, `review`, each once in a run) and that something failed (codes only). See [activity.md](activity.md) › Funnel. Tests: `CheckoutFunnelTest`.
+
 ## Charges and courier delivery (as iOS, see `ios/Docs/bag.md`)
 
 - `core/models/Charges.kt` ports `src/lib/charges.ts` (tests: `app/src/test/.../core/ChargesTest.kt`, mirroring

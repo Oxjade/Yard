@@ -62,6 +62,7 @@ import kotlinx.coroutines.launch
 import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.Route
 import space.yardstore.app.core.Config
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.models.ProductsPage
 import space.yardstore.app.core.models.PublicStorefront
@@ -287,7 +288,7 @@ private fun CollectionLoaded(model: CollectionModel, onBrand: () -> Unit) {
 
     ShopRefreshBox(isRefreshing = model.isPullRefreshing, onRefresh = { model.refresh() }, modifier = Modifier.fillMaxSize()) {
         MasonryGrid(
-            products = model.sortedProducts,
+            products = withoutNotForMe(model.sortedProducts),
             modifier = Modifier.fillMaxSize(),
             state = rememberLazyStaggeredGridState(),
             contentPadding = PaddingValues(start = Spacing.gridGap, end = Spacing.gridGap, bottom = bottom),

@@ -65,6 +65,7 @@ import space.yardstore.app.app.LocalRouter
 import space.yardstore.app.app.Route
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.Formatters
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.core.models.Drop
 import space.yardstore.app.core.models.DropEntry
 import space.yardstore.app.core.models.DropViewerState
@@ -180,7 +181,7 @@ private fun DropDetailLoaded(model: DropDetailViewModel, drop: Drop) {
         // A reading page: on wide windows the column is capped (720 / 960dp) and centered.
         AdaptiveContent(Modifier.weight(1f)) {
             MasonryGrid(
-                products = model.products,
+                products = withoutNotForMe(model.products),
                 modifier = Modifier.fillMaxSize(),
                 state = grid,
                 contentPadding = PaddingValues(

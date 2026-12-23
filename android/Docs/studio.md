@@ -84,6 +84,10 @@ list." A rejected application pre-fills the name.
 You tab (`YouSellerCard`): "{Brand}: in review" (violet, Open Studio), "Run {Brand}" (members,
 Switch to Studio), or "needs changes" + `reviewNote` with Apply again.
 
+Steps go to `POST /api/funnel` once per opening (`SellRules.funnelStep`: `brand`, `business`, `publish`, then
+`submitted`, or `submit_failed` with a code); an application that is already waiting sends nothing. See
+[activity.md](activity.md) › Funnel.
+
 ## 3. Studio mode
 
 ### Sessions (`StudioStore`, app-scoped, `LocalStudioStore`)
@@ -234,7 +238,7 @@ open the list with Accept all in focus; the dashboard has no count, so both call
 Balance card (available with the eye button, pending, on its way, hold reason), then the **Payout account** group (also on
 Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
-(`/api/studio/support/…`). View shop (Custom Tab), **Shop colours** (only with `content.publish`) and Share shop. Notification switches
+(`/api/studio/support/…`), then Send feedback (a sheet, `POST /api/feedback?as=brand`, [activity.md](activity.md)). View shop (Custom Tab), **Shop colours** (only with `content.publish`) and Share shop. Notification switches
 (`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.

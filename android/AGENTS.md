@@ -90,7 +90,7 @@ android/
   app/src/main/java/space/yardstore/app/
     app/            foundation  YardApp, AppContainer, MainActivity, RootView (tab pill), Router (Route), RouteView
     designsystem/   foundation  Theme, Typography, Metrics, YardLogo, PreviewSupport, components/
-    core/           foundation  Config, Formatters, AppearancePreference, WebPages, networking/, models/, stores/
+    core/           foundation  Config, Formatters, AppearancePreference, WebPages, networking/, models/, stores/, activity/ (Docs/activity.md)
     features/home/          home
     features/search/        search
     features/brands/        brands         (directory + brand profile)
@@ -106,6 +106,7 @@ android/
     features/charts/        charts
     features/around/        around
     features/notifications/ notifications
+    features/feedback/      feedback       (Send feedback; Docs/activity.md)
     features/liveactivity/  live-activity  (Android: ongoing order notification, if built)
   app/src/test/java/space/yardstore/app/features/<folder>/   that feature's owner
   Docs/<folder>.md                                           that feature's owner
@@ -304,6 +305,7 @@ Components (`designsystem/components/`, trailing lambda = action):
 - `Toast`, `ToastView`, `YardToastHost(center) { }` (root and route sheet already host)
 - `QuantityStepper(value, modifier, range = 0..10, isBusy) { newQty -> }`
 - `Card(modifier, padding = 16.dp, background) { }`, `Modifier.yardCard()`, `Modifier.yardScreenBackground()`, `YardDivider()`
+- `YardTextArea(…)`: a multi-line field (label, limit, count near it, error). A new kind of product card also needs `Modifier.seenCard(product.id)`, and a list of pieces `withoutNotForMe(list)` (Docs/activity.md)
 - `SettingsRow(title, icon, modifier, value, tint, showsChevron) { optional accessory }`, `YardSwitch(checked, onCheckedChange)`
 - `YardSheet(onDismissRequest, skipPartiallyExpanded = false, presentAsDialogOnWide = false) { YardSheetHeader(title, subtitle) { close } … }`; `YardDialogSheet(onDismissRequest, maxWidth = 560.dp) { }` (centered dialog surface for wide windows)
 - `AdaptiveContent(modifier, maxWidth = LocalYardWindow.current.contentMaxWidth) { }`, `Modifier.adaptiveContentWidth()`, `ListDetailLayout(list = { }, detail = { }, twoPane = isExpanded)` — see **Tablet & large screens**

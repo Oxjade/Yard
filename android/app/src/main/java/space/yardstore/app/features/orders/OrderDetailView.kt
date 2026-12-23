@@ -221,6 +221,8 @@ internal fun OrderDetailScreen(
     onClose: (() -> Unit)? = null,
     /** Called after the order changed here (cancelled, return requested). */
     onOrderChanged: (() -> Unit)? = null,
+    /** Previews and pictures only: "How is it?" without the network. */
+    previewQuestions: List<OrderQuestion> = emptyList(),
 ) {
     val router = LocalRouter.current
     val session = LocalSessionStore.current
@@ -273,6 +275,8 @@ internal fun OrderDetailScreen(
                 onRefresh = { orderDetailReload(id, model) },
                 onCancel = { showsCancelConfirm = true },
                 onRequestReturn = { showsReturnSheet = true },
+                isPreview = isPreview,
+                previewQuestions = previewQuestions,
             )
             shown == "error" && error != null -> {
                 if (error is APIError && error.isNotFound) {
@@ -347,12 +351,23 @@ private fun OrderDetailLoaded(
     onRefresh: suspend () -> Unit,
     onCancel: () -> Unit,
     onRequestReturn: () -> Unit,
+    isPreview: Boolean,
+    previewQuestions: List<OrderQuestion>,
 ) {
     val context = LocalContext.current
     val dark = Color.yard.isDark
     var tabName by rememberSaveable { mutableStateOf(OrderDetailTab.Status.name) }
     val tab = OrderDetailTab.valueOf(tabName)
     val snapshot = OrderTrackingSnapshot.from(order, model.brandCity)
+    // "How is it?" once the order is delivered; asked again whenever the order itself is loaded again.
+    val delivered = order.summary.states.fulfilment == "delivered"
+    val toast = LocalToastCenter.current
+    val feedback: OrderFeedbackModel? = if (delivered && !isPreview) {
+        viewModel(key = "order-feedback-${order.id}") { OrderFeedbackModel(order.id) { problem -> toast.show(problem, Toast.Style.Error) } }
+    } else {
+        null
+    }
+    LaunchedEffect(feedback, order) { feedback?.load() }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     OrderRefreshBox(onRefresh = onRefresh) {
@@ -393,6 +408,10 @@ private fun OrderDetailLoaded(
                         OrderDetailTab.Details -> OrderDetailsTab(order, model.isCancelling, onCancel, onRequestReturn)
                     }
                 }
+            }
+            val questions = feedback?.questions ?: previewQuestions
+            if (questions.isNotEmpty()) {
+                item(key = "how-is-it") { OrderFeedbackCard(questions) }
             }
             item(key = "footnote") {
                 Text(

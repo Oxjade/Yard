@@ -76,6 +76,8 @@ import space.yardstore.app.designsystem.components.YardSwitch
 import space.yardstore.app.designsystem.components.YardTopBar
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.features.feedback.FeedbackAvailability
+import space.yardstore.app.features.feedback.SendFeedbackSheet
 import space.yardstore.app.features.inbox.InboxMessage
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
@@ -225,6 +227,8 @@ internal fun StudioMeScreen(model: StudioMeModel) {
     val brand = studio.activeBrand
     val dark = Color.yard.isDark
     var signingOut by remember { mutableStateOf(false) }
+    var showsFeedback by remember { mutableStateOf(false) }
+    if (showsFeedback) SendFeedbackSheet(asBrand = true, onDismiss = { showsFeedback = false })
 
     Column(
         Modifier
@@ -266,6 +270,9 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         StudioGroup("Messages") {
             if (studio.can("inbox.read")) StudioRow("Inbox", if (model.unread > 0) "${model.unread} unread" else "Customer messages", YardIcons.ChatCircleDots, count = model.unread) { nav.push(StudioRoute.Inbox) }
             StudioRow("Yard Support", "Questions about Studio, payouts or your shop", YardIcons.Lifebuoy) { nav.push(StudioRoute.Support) }
+            if (FeedbackAvailability.isAvailable) {
+                StudioRow("Send feedback", "An idea, a problem or some praise", YardIcons.ChatText) { showsFeedback = true }
+            }
         }
 
         StudioGroup("Your shop") {

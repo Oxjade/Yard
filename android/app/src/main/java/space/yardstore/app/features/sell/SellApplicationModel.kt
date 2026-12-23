@@ -7,6 +7,11 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.activity.FunnelCodes
+import space.yardstore.app.core.activity.FunnelError
+import space.yardstore.app.core.activity.FunnelFlow
+import space.yardstore.app.core.activity.FunnelReporter
+import space.yardstore.app.core.activity.FunnelStep
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.features.studio.StudioApplication
 import space.yardstore.app.features.studio.StudioApplyBody
@@ -104,6 +109,13 @@ object SellRules {
             country = country,
         )
 
+    /** The step of the website's setup a question belongs to: the brand, the business, or sending it. */
+    fun funnelStep(step: SellStep): FunnelStep = when (step) {
+        SellStep.Name, SellStep.Presence, SellStep.Category -> FunnelStep.SellerBrand
+        SellStep.Location -> FunnelStep.SellerBusiness
+        SellStep.Review -> FunnelStep.SellerPublish
+    }
+
     /** Which step shows the server's field error. */
     fun stepFor(field: String): SellStep = when (field) {
         "brandName" -> SellStep.Name
@@ -190,7 +202,14 @@ class SellApplicationModel(
     private val store: StudioStore?,
     previewCategories: List<StudioCategory>? = null,
     initialCountry: String? = SellRules.defaultCountry(),
+    /** Where the steps and errors of this application are counted (codes only); null in previews. */
+    private val funnel: FunnelReporter? = null,
 ) : ViewModel() {
+    init {
+        // Opened again: another run through it.
+        funnel?.startOver(FunnelFlow.SellerSetup)
+    }
+
     var step by mutableStateOf(SellStep.Name)
         private set
     /** True after moving back (the screen slides the other way). */
@@ -227,6 +246,18 @@ class SellApplicationModel(
     var existing by mutableStateOf<StudioApplication?>(null)
         private set
 
+    /** Whether an application is already waiting is known (or couldn't be read): the questions count from then on. */
+    var hasChecked by mutableStateOf(false)
+        private set
+
+    /** The step on screen, for the funnel; null while it isn't a question of a new application. */
+    val funnelStep: FunnelStep?
+        get() = when {
+            !hasChecked || existing != null -> null
+            result != null -> FunnelStep.SellerSubmitted
+            else -> SellRules.funnelStep(step)
+        }
+
     val progress: Float get() = (step.index + 1).toFloat() / SellStep.COUNT
     val primaryCategory: StudioCategory? get() = SellRules.primaryCategory(selected)?.let { slug -> categories.firstOrNull { it.slug == slug } }
 
@@ -251,6 +282,7 @@ class SellApplicationModel(
             } catch (_: Exception) {
                 // Optional: the application still works without it.
             }
+            hasChecked = true
         }
         loadCategories()
     }
@@ -351,6 +383,7 @@ class SellApplicationModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: APIError) {
+            if (!e.isCancelled) funnel?.error(FunnelError.SubmitFailed, FunnelCodes.of(e))
             val field = e.fields.keys.firstOrNull()
             when {
                 e.status == 400 && field != null -> {
@@ -368,7 +401,9 @@ class SellApplicationModel(
             }
             return false
         } catch (e: Exception) {
-            submitError = APIError.network(e).message
+            val error = APIError.network(e)
+            funnel?.error(FunnelError.SubmitFailed, FunnelCodes.of(error))
+            submitError = error.message
             return false
         } finally {
             isSubmitting = false

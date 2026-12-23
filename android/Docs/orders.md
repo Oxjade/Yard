@@ -27,6 +27,10 @@ References: `06-order-confirmed-ticket.jpg`, `07-order-status-timeline.jpg`.
 - **TrackingCard** + `OrderTrackingSnapshot.from(order, brandCity)`: acid card, big ETA, route arc
   (dashed, solid travelled part via `PathMeasure`, marker at progress), Details / Track.
 
+## How is it?
+
+Once an order is delivered, a card under Status / Details asks about each piece (`OrderFeedback.kt`: `OrderFeedbackModel`, `OrderQuestion`, `OrderFeedbackCard`; `GET`/`PUT /api/orders/{id}/feedback`). An answer saves as it is tapped; chips and a note are optional; Yard alone sees it. No card when there is nothing to ask, when it can't be loaded and with an older server. Full text in [activity.md](activity.md).
+
 ## Tablet & large screens
 
 - **Orders → Order detail** (`OrdersListDetail`): `ListDetailLayout` on Expanded (≥ 840dp). The list

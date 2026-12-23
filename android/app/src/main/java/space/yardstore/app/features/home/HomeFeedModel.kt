@@ -49,7 +49,13 @@ sealed interface HomeFeedPhase {
  * - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
  *
  * For you and category pages put pieces the shopper hasn't seen first ([HomeSeenStore]: tiles that
- * appeared in the last 3 days), each page on its own, so pages on screen never move.
+ * appeared in the last 3 days), each page on its own, so pages on screen never move. With Personal
+ * picks off nothing is remembered there, and pages stay in the server's order.
+ * The server decides where a page ends: only `nextOffset` says whether there is more. A page can be
+ * short, or add nothing that isn't on screen already (pieces marked "Not for me" are left out), so
+ * [loadMore] goes on to the next one until something new arrives. `total` is never read: it can
+ * count pieces that don't come.
+ *
  * [lastLoadedAt] (any network load: first page or next) lets the view refresh a feed that is 15
  * minutes old when the app comes back; [feedVersion] changes when a refresh replaces the feed, so
  * the view cross-fades the old feed ([itemsFor]) into the new one.
@@ -161,7 +167,7 @@ class HomeFeedModel(
                     }
                     HomeTab.Following -> loadFollowing(followIds)
                     is HomeTab.Category -> {
-                        val page = fetchProducts(listOf("category" to tab.category.slug), offset = 0)
+                        val page = firstPageWithNew(0) { at -> fetchProducts(listOf("category" to tab.category.slug), at) }
                         products = HomeFeedOrder.seenFirst(page.products, seenIds) { it.id }.map(HomeShape::shaped)
                         nextOffset = page.nextOffset
                     }
@@ -207,14 +213,15 @@ class HomeFeedModel(
         isLoadingMore = true
         loadMoreFailed = false
         val pageSeed = seed
-        val picks = pagePicks
         val job = scope.launch {
             try {
-                val page = when (tab) {
-                    is HomeTab.Category -> fetchProducts(listOf("category" to tab.category.slug), offset)
-                    else -> fetchForYouProducts(offset, pageSeed, picks).also { pagePicks = it.picks }.page
-                }
                 val known = products.mapTo(HashSet()) { it.id }
+                val page = firstPageWithNew(offset, known) { at ->
+                    when (tab) {
+                        is HomeTab.Category -> fetchProducts(listOf("category" to tab.category.slug), at)
+                        else -> fetchForYouProducts(at, pageSeed, pagePicks).also { pagePicks = it.picks }.page
+                    }
+                }
                 val added = page.products.filter { it.id !in known }
                 products = products + HomeFeedOrder.seenFirst(added, seen.seenIds()) { it.id }.map(HomeShape::shaped)
                 nextOffset = page.nextOffset
@@ -245,6 +252,21 @@ class HomeFeedModel(
             "/api/catalog/products",
             listOf("sort" to "new", "limit" to PAGE_SIZE.toString(), "offset" to offset.toString()) + extra,
         )
+
+    /**
+     * The page at [offset], or when it adds nothing to [known] the next one that does. An offset that
+     * doesn't move on ends the feed; after ten empty pages in a row the next scroll goes on.
+     */
+    private suspend fun firstPageWithNew(offset: Int, known: Set<String> = emptySet(), fetch: suspend (Int) -> ProductsPage): ProductsPage {
+        var at = offset
+        repeat(MAX_EMPTY_PAGES) {
+            val page = fetch(at)
+            val next = page.nextOffset?.takeIf { it > at }
+            if (next == null || page.products.any { it.id !in known }) return page.copy(nextOffset = next)
+            at = next
+        }
+        return ProductsPage(nextOffset = at)
+    }
 
     /** One For you page and the picks it was fetched with. */
     private class ForYouPage(val page: ProductsPage, val picks: HomePicks)
@@ -284,21 +306,23 @@ class HomeFeedModel(
 
     private suspend fun loadForYou(seenIds: Set<String>, picks: HomePicks) = coroutineScope {
         val pageSeed = seed
-        val productsTask = async { fetchForYouProducts(offset = 0, seed = pageSeed, picks = picks) }
+        // Paging keeps the picks this page went out with (none once the server refused them).
+        var sentPicks = picks
+        val productsTask = async {
+            firstPageWithNew(0) { at -> fetchForYouProducts(at, pageSeed, sentPicks).also { sentPicks = it.picks }.page }
+        }
         val brandsTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("sort" to "new", "limit" to "24")) } }
         val foundingTask = async { optional { api.get<BrandsPage>("/api/catalog/brands", listOf("founding" to "1", "limit" to "8")) } }
         val liveTask = async { optional { api.get<DropsPage>("/api/drops", listOf("phase" to "live", "limit" to "8")) } }
         val upcomingTask = async { optional { api.get<DropsPage>("/api/drops", listOf("phase" to "upcoming", "limit" to "8")) } }
 
-        val result = productsTask.await()
-        val page = result.page
+        val page = productsTask.await()
         val brandsPage = brandsTask.await()
         val foundingPage = foundingTask.await()
         val livePage = liveTask.await()
         val upcomingPage = upcomingTask.await()
 
-        // Paging keeps the picks this page went out with (none once the server refused them).
-        pagePicks = result.picks
+        pagePicks = sentPicks
         products = HomeFeedOrder.seenFirst(page.products, seenIds) { it.id }.map(HomeShape::shaped)
         nextOffset = page.nextOffset
         founding = foundingPage?.brands ?: emptyList()
@@ -376,6 +400,7 @@ class HomeFeedModel(
         private const val PAGE_SIZE = 24
         private const val PER_BRAND = 6
         private const val MAX_BRANDS = 24
+        private const val MAX_EMPTY_PAGES = 10
 
         /**
          * Set when the server answered 400 to `sort=fresh` (an older server): For you uses
@@ -421,6 +446,14 @@ class HomeViewModel(private val api: APIClient = APIClient.shared) : ViewModel()
 
     private var categoriesJob: Job? = null
     private var badgesJob: Job? = null
+    private var activityVersion: Int? = null
+
+    /** Whether For you must start over: Personal picks was switched or the activity cleared since the last look at [version]. */
+    fun startsOverFor(version: Int): Boolean {
+        val before = activityVersion
+        activityVersion = version
+        return before != null && before != version
+    }
 
     /** For tests: wait for the running category / badge loads. */
     internal suspend fun awaitLoads() {

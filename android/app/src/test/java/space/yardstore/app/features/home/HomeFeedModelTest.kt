@@ -494,6 +494,22 @@ class HomeFeedModelTest {
         )
     }
 
+    @Test fun withPersonalPicksOffPagesStayInTheServersOrder() = runTest {
+        val f = serve { path, _ ->
+            when (path) {
+                "/api/catalog/products" -> json(productsPage((1..3).map { productJson("prd_$it") }, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        seen.markSeen("prd_1")
+        seen.personalPicks(false)
+        val model = freshModel(HomeTab.ForYou, f, this, seen = seen)
+        model.markSeen(listOf("p-prd_2"))
+        model.refresh(emptyList()).join()
+        assertEquals(listOf("p-prd_1", "p-prd_2", "p-prd_3"), model.items.map { it.id })
+    }
+
     @Test fun categoryPagesPutSeenPiecesLastAndKeepSortNew() = runTest {
         val f = serve { _, _ -> json(productsPage((1..3).map { productJson("prd_$it") }, nextOffset = null)) }
         val seen = HomeSeenStore(prefsProvider = { null })
@@ -577,6 +593,80 @@ class HomeFeedModelTest {
         assertEquals(HomeFeedPhase.Loaded, model.phase)
         assertEquals(1, model.feedVersion)
         assertSame(items, model.items)
+    }
+
+    // endregion
+
+    // region Seed, nextOffset, short pages (Docs/activity.md)
+
+    @Test fun pagesKeepTheSeedAndARefreshTakesANewOne() = runTest {
+        var next = 100
+        val f = forYouServer()
+        val model = HomeFeedModel(HomeTab.ForYou, this, f.api, makeSeed = { next++ })
+        model.refresh(emptyList()).join()
+        model.loadMore()!!.join()
+        assertEquals(listOf("100", "100"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("seed") })
+        model.refresh(emptyList()).join()
+        assertEquals("101", f.requestsTo("/api/catalog/products").last().requestUrl!!.queryParameter("seed"))
+    }
+
+    @Test fun aPageThatAddsNothingGoesOnToTheNext() = runTest {
+        // Pieces marked "Not for me" are left out: the first page is empty, the third holds only what is shown already.
+        val pages = mapOf(
+            "0" to productsPage(emptyList(), nextOffset = 24, total = 90),
+            "24" to productsPage(listOf(productJson("prd_1")), nextOffset = 48, total = 90),
+            "48" to productsPage(listOf(productJson("prd_1")), nextOffset = 72, total = 90),
+            "72" to productsPage(listOf(productJson("prd_2")), nextOffset = null, total = 90),
+        )
+        val f = serve { path, q ->
+            when (path) {
+                "/api/catalog/products" -> json(pages.getValue(q("offset")!!))
+                "/api/drops" -> json(dropsPage(emptyList()))
+                else -> json(brandsPage(emptyList()))
+            }
+        }
+        val model = HomeFeedModel(HomeTab.ForYou, this, f.api)
+        model.refresh(emptyList()).join()
+        assertEquals(HomeFeedPhase.Loaded, model.phase)
+        assertEquals(listOf("p-prd_1"), model.items.map { it.id })
+        assertTrue(model.hasMore)
+        model.loadMore()!!.join()
+        assertEquals(listOf("p-prd_1", "p-prd_2"), model.items.map { it.id })
+        // The end is where nextOffset is null, however many `total` promised.
+        assertFalse(model.hasMore)
+        assertEquals(listOf("0", "24", "48", "72"), f.requestsTo("/api/catalog/products").map { it.requestUrl!!.queryParameter("offset") })
+    }
+
+    @Test fun emptyPagesNeverLoopForEver() = runTest {
+        var asked = 0
+        val f = serve { path, q ->
+            when (path) {
+                "/api/catalog/products" -> {
+                    asked += 1
+                    json(productsPage(emptyList(), nextOffset = q("offset")!!.toInt() + 24))
+                }
+                "/api/drops" -> json(dropsPage(emptyList()))
+                else -> json(brandsPage(emptyList()))
+            }
+        }
+        val model = HomeFeedModel(HomeTab.ForYou, this, f.api)
+        model.refresh(emptyList()).join()
+        assertEquals(10, asked)
+        assertTrue(model.hasMore)
+    }
+
+    @Test fun anOffsetThatDoesNotMoveOnIsTheEnd() = runTest {
+        val f = serve { path, _ ->
+            when (path) {
+                "/api/catalog/products" -> json(productsPage(emptyList(), nextOffset = 0))
+                "/api/drops" -> json(dropsPage(emptyList()))
+                else -> json(brandsPage(emptyList()))
+            }
+        }
+        val model = HomeFeedModel(HomeTab.ForYou, this, f.api)
+        model.refresh(emptyList()).join()
+        assertFalse(model.hasMore)
+        assertEquals(1, f.requestsTo("/api/catalog/products").size)
     }
 
     // endregion

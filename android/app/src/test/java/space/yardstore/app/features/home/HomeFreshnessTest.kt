@@ -135,6 +135,34 @@ class HomeFreshnessTest {
         assertTrue(written.contains("prd_2") && written.contains("prd_3"))
     }
 
+    @Test fun withPersonalPicksOffNoListIsKept() {
+        val prefs = HomeMemoryPrefs()
+        val store = HomeSeenStore(prefsProvider = { prefs })
+        store.markSeen("prd_1")
+        store.personalPicks(false)
+        assertNull(prefs.getString(HomeSeenStore.STORAGE_KEY, null))
+        store.markSeen("prd_2")
+        store.flush()
+        assertTrue(store.seenIds().isEmpty())
+        assertNull(prefs.getString(HomeSeenStore.STORAGE_KEY, null))
+        // Switched on again: it starts from nothing.
+        store.personalPicks(true)
+        store.markSeen("prd_3")
+        assertEquals(setOf("prd_3"), store.seenIds())
+    }
+
+    @Test fun untilPersonalPicksIsKnownNothingIsWritten() {
+        val prefs = HomeMemoryPrefs()
+        val store = HomeSeenStore(prefsProvider = { prefs })
+        store.personalPicks(null)
+        store.markSeen("prd_1")
+        store.flush()
+        assertEquals(setOf("prd_1"), store.seenIds())
+        assertNull(prefs.getString(HomeSeenStore.STORAGE_KEY, null))
+        store.personalPicks(true)
+        assertTrue(prefs.getString(HomeSeenStore.STORAGE_KEY, null)!!.contains("prd_1"))
+    }
+
     @Test fun seenStoreWithoutPreferencesKeepsMarksInMemory() {
         val store = HomeSeenStore(prefsProvider = { null })
         store.markSeen("prd_1")

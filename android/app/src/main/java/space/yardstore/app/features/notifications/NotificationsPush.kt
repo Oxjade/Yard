@@ -55,6 +55,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.core.stores.SessionStore
 import kotlin.coroutines.cancellation.CancellationException
 import space.yardstore.app.app.AppTab
@@ -614,6 +615,7 @@ fun YardPushNotifications() {
         }
     }
 
+    val activity = LocalActivityCenter.current
     val pendingHref = center.pendingHref
     LaunchedEffect(pendingHref) {
         val href = pendingHref ?: return@LaunchedEffect
@@ -622,7 +624,9 @@ fun YardPushNotifications() {
             router.show(Route.Notifications, AppTab.You)
             return@LaunchedEffect
         }
-        when (val route = NotificationsRouting.route(href)) {
+        val route = NotificationsRouting.route(href)
+        (route as? Route.Product)?.let { activity?.trail?.linkedTo(it.slug) }
+        when (route) {
             null -> router.show(Route.Notifications, AppTab.You)
             is Route.Order, Route.Orders, is Route.Conversation, is Route.YardSupport, Route.Inbox, Route.MyDrops, Route.Notifications ->
                 router.show(route, AppTab.You)

@@ -45,6 +45,14 @@ object OrdersAPI {
         return api.post<OrderDetailResponse>("/api/orders/${encoded(id)}/returns", body = body).order
     }
 
+    /** GET /api/orders/{id}/feedback: the delivered pieces to ask about, or what was said ("How is it?"). */
+    suspend fun feedback(id: String, api: APIClient = this.api): List<OrderFeedbackItem> =
+        api.get<OrderFeedbackResult>("/api/orders/${encoded(id)}/feedback").items
+
+    /** PUT /api/orders/{id}/feedback: the whole answer about one piece. Returns the piece as it is now. */
+    suspend fun saveFeedback(id: String, body: OrderFeedbackBody, api: APIClient = this.api): OrderFeedbackItem =
+        api.put<OrderFeedbackSaved>("/api/orders/${encoded(id)}/feedback", body = body).item
+
     /** The brand's city for the tracking route line (public storefront). Null when unavailable. */
     suspend fun brandCity(handle: String): String? {
         if (handle.isEmpty()) return null

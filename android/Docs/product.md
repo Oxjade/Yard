@@ -8,6 +8,9 @@ Mirrors `ios/Yard/Features/Product/` (see `ios/Docs/product.md`) file for file.
 - `ProductPhotoViewer`: full-screen `Dialog` (always dark): pager, pinch / double-tap zoom (towards the tap), pan while zoomed, drag down to close, × and system/predictive back close.
 - `ProductOptionPicker` (chips, or hex swatches for colour), `ProductStockLineView`.
 
+## More like this, Not for me
+Under the Details card (`PieceOpinion.kt`, item `opinion`): two quiet text buttons, or what was answered. Hidden for the brand's own team, for Yard's admins and with an older server. The screen also counts its own seconds in front (`ProductLookModel`), and Share is reported when somewhere to share to was picked. Rules and words: [activity.md](activity.md).
+
 ## Tablet & large screens
 - `ProductDetailView` on Medium+ (`isWide`): two columns. Left (55% Medium / 58% Expanded): `ProductWideGalleryPane`, the gallery in its own vertical scroll, the photo capped to the pane height (`ProductGallery(pagerMaxHeight =)`) so it is seen whole. Right: the buy box (brand row, title, price, options, quantity, stock, drop card, description, details, delivery, rails) in its own `LazyColumn` with pull to refresh, and the sticky bar under that column only. When the buy box is narrower than 360dp (Medium) the bar leaves out the "Choose size" pill (the size chips are right above). Compact: one column as before.
 - `ProductDetailSkeleton` follows the same two-column shape on Medium+.

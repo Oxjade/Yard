@@ -104,6 +104,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.activity.ActivityPlaceHost
+import space.yardstore.app.core.activity.ActivitySource
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.activitySource
 import space.yardstore.app.core.stores.LocalAppearanceStore
 import space.yardstore.app.core.stores.LocalCartStore
 import space.yardstore.app.core.stores.LocalFollowStore
@@ -181,6 +185,7 @@ fun RootView(container: AppContainer) {
         LocalSavedStore provides saved,
         LocalToastCenter provides toast,
         LocalAppearanceStore provides container.appearance,
+        LocalActivityCenter provides container.activity,
     ) {
         var visitedTabs by rememberSaveable { mutableStateOf(setOf(AppTab.Home.name)) }
         LaunchedEffect(router.selectedTab) { visitedTabs = visitedTabs + router.selectedTab.name }
@@ -306,8 +311,10 @@ fun RootView(container: AppContainer) {
     val shopperDataKey = if (session.hasLoaded) (session.shopper?.id ?: "signed-out") else "pending"
     LaunchedEffect(shopperDataKey) {
         if (shopperDataKey == "pending") return@LaunchedEffect
+        container.activity.accountChanged(session.shopper?.id)
         cart.load()
         if (session.isSignedIn) {
+            container.activity.askPicks()
             launch { follows.load() }
             launch { saved.load() }
         } else {
@@ -329,7 +336,17 @@ fun RootView(container: AppContainer) {
         }
         resumedOnce = true
     }
+    // Leaving the app: what was looked at goes now (the screens have already counted their last look).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { container.activity.flush() }
 }
+
+/** What kind of screen a tab's root is, for the shopper's activity (Home follows its own tabs). */
+private val AppTab.activitySource: ActivitySource?
+    get() = when (this) {
+        AppTab.Home -> ActivitySource.ForYou
+        AppTab.Search -> ActivitySource.Search
+        AppTab.Bag, AppTab.You -> null
+    }
 
 /** Keeps a subtree composed but unplaced (not drawn, not touchable) while [hidden]. */
 private fun Modifier.hiddenWhen(hidden: Boolean): Modifier = layout { measurable, constraints ->
@@ -386,18 +403,20 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
             ) {
                 composable<TabRoot> {
                     CompositionLocalProvider(LocalBackAction provides null, LocalTabPillClearance provides clearance.value) {
-                        when (tab) {
-                            AppTab.Home -> HomeView()
-                            AppTab.Search -> SearchView(query = "")
-                            AppTab.Bag -> BagView()
-                            AppTab.You -> YouView()
+                        ActivityPlaceHost(tab.activitySource) {
+                            when (tab) {
+                                AppTab.Home -> HomeView()
+                                AppTab.Search -> SearchView(query = "")
+                                AppTab.Bag -> BagView()
+                                AppTab.You -> YouView()
+                            }
                         }
                     }
                 }
                 yardRouteDestinations { _, route ->
                     val back = remember(controller) { BackAction(isClose = false) { controller.popBackStack() } }
                     CompositionLocalProvider(LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
-                        RouteView(route)
+                        ActivityPlaceHost(route.activitySource) { RouteView(route) }
                     }
                 }
             }

@@ -85,6 +85,8 @@ import space.yardstore.app.app.LocalTabPillClearance
 import space.yardstore.app.app.Route
 import space.yardstore.app.app.tabPillScrollSensor
 import space.yardstore.app.core.Formatters
+import space.yardstore.app.core.activity.FunnelStep
+import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.core.models.Cart
 import space.yardstore.app.core.models.ChargeBreakdown
 import space.yardstore.app.core.models.Charges
@@ -175,6 +177,11 @@ fun BagView(quotes: BagQuoteLoader) {
         }
     }
 
+    // The first step of a checkout: the bag on screen, with something in it.
+    val funnel = LocalActivityCenter.current?.funnel
+    val hasPieces = !cart.cart?.lines.isNullOrEmpty()
+    LaunchedEffect(funnel, onScreen, hasPieces) { if (onScreen && hasPieces) funnel?.step(FunnelStep.Bag) }
+
     suspend fun loadQuotes() {
         val c = cart.cart ?: return
         if (c.lines.isEmpty()) return
@@ -196,6 +203,7 @@ fun BagView(quotes: BagQuoteLoader) {
     fun goToCheckout() {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (!session.isSignedIn) {
+            if (session.isConfirmedSignedOut) funnel?.step(FunnelStep.SignIn)
             router.present(Route.SignIn)
             return
         }

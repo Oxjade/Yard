@@ -1,6 +1,5 @@
 package space.yardstore.app.features.product
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -18,6 +17,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.minimumInteractiveComponentSize
+import space.yardstore.app.core.activity.ActivityCenter
+import space.yardstore.app.core.activity.ActivityEvent
+import space.yardstore.app.core.activity.ActivitySource
+import space.yardstore.app.core.activity.LocalActivityCenter
+import space.yardstore.app.core.activity.LocalActivityPlace
+import space.yardstore.app.core.activity.ProductLook
+import space.yardstore.app.core.activity.openShareSheet
+import space.yardstore.app.core.activity.withoutNotForMe
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.YardTabletPreviews
 import space.yardstore.app.designsystem.YardWindow
@@ -69,6 +76,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -93,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -159,12 +168,48 @@ import space.yardstore.app.designsystem.components.YardScrollEdgeReporter
 @Composable
 fun ProductDetailView(slug: String) {
     val model: ProductDetailModel = viewModel(key = "product:$slug") { ProductDetailModel(slug) }
-    ProductDetailScreen(model)
+    val activity = LocalActivityCenter.current
+    if (activity != null) {
+        val look: ProductLookModel = viewModel(key = "look:$slug") { ProductLookModel(slug, activity) }
+        look.CountWhileInFront(productId = model.product?.id)
+    }
+    val toast = LocalToastCenter.current
+    ProductDetailScreen(
+        model,
+        opinion = activity?.let { viewModel(key = "opinion:$slug") { PieceOpinionModel(it) { problem -> toast.show(problem, Toast.Style.Error) } } },
+    )
+}
+
+/**
+ * How long this product was in front, and what it was opened from (asked once, when the screen is
+ * first built; coming back to it from a piece further on doesn't change it).
+ */
+internal class ProductLookModel(slug: String, private val activity: ActivityCenter) : ViewModel() {
+    private val from: ActivitySource? = activity.trail.arrivalAt(slug)
+    private var productId: String? = null
+    private val look = ProductLook(activity.elapsed, { activity.forgotten }) { seconds ->
+        productId?.let { activity.record(ActivityEvent.productView(it, seconds, from)) }
+    }
+
+    /** Counts from when the product is there to look at. */
+    @Composable
+    fun CountWhileInFront(productId: String?) {
+        val place = LocalActivityPlace.current ?: return
+        if (productId == null) return
+        DisposableEffect(place, productId) {
+            this@ProductLookModel.productId = productId
+            val stop = place.whileInFront(look::front)
+            onDispose {
+                stop()
+                look.front(false)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ProductDetailScreen(model: ProductDetailModel) {
+private fun ProductDetailScreen(model: ProductDetailModel, opinion: PieceOpinionModel? = null) {
     val session = LocalSessionStore.current
     val cart = LocalCartStore.current
     val follows = LocalFollowStore.current
@@ -362,6 +407,7 @@ private fun ProductDetailScreen(model: ProductDetailModel) {
                                             onToggleDescription = { descriptionExpanded = !descriptionExpanded },
                                             onToggleFollow = ::toggleFollow,
                                             onMessageBrand = ::messageBrand,
+                                            opinion = opinion,
                                         )
                                     }
                                     ProductBottomBar(
@@ -438,8 +484,12 @@ private fun ProductDetailList(
     onToggleDescription: () -> Unit,
     onToggleFollow: (BrandSummary) -> Unit,
     onMessageBrand: (BrandSummary) -> Unit,
+    opinion: PieceOpinionModel?,
 ) {
     val router = LocalRouter.current
+    val moreFromBrand = withoutNotForMe(model.moreFromBrand)
+    val similar = withoutNotForMe(model.similar)
+    val asksOpinion = opinion != null && !opinion.isHidden && !isTheirOwnPiece(product.brandId)
     val listState = rememberLazyListState()
     YardScrollEdgeReporter(listState)
     LazyColumn(
@@ -479,28 +529,33 @@ private fun ProductDetailList(
                 ProductDetailsCard(product, model.variant, Modifier.padding(horizontal = Spacing.gutter))
             }
         }
+        if (asksOpinion && opinion != null) {
+            item(key = "opinion") {
+                PieceOpinionLine(product.id, opinion, Modifier.padding(horizontal = Spacing.gutter))
+            }
+        }
         item(key = "delivery") {
             ProductDeliveryCard(product, model, onMessageBrand, Modifier.padding(horizontal = Spacing.gutter))
         }
         val brand = product.brand
-        if (brand != null && model.moreFromBrand.isNotEmpty()) {
+        if (brand != null && moreFromBrand.isNotEmpty()) {
             item(key = "rail-brand") {
                 ProductRail(
                     title = "More from ${brand.name}",
                     subtitle = "Independent pieces from ${brand.name}.",
                     actionTitle = "Visit storefront",
-                    products = model.moreFromBrand,
+                    products = moreFromBrand,
                     showsBrand = false,
                 ) { router.push(Route.Brand(brand.handle)) }
             }
         }
-        if (model.similar.isNotEmpty()) {
+        if (similar.isNotEmpty()) {
             item(key = "rail-similar") {
                 ProductRail(
                     title = "You might also like",
                     subtitle = "Pieces from other independent brands, close to this one.",
                     actionTitle = if (product.category.isEmpty()) null else "See all",
-                    products = model.similar,
+                    products = similar,
                     showsBrand = true,
                 ) { router.push(Route.Category(product.category)) }
             }
@@ -1065,6 +1120,7 @@ private fun ProductNotifyButton(model: ProductDetailModel, onNotify: () -> Unit,
 @Composable
 private fun ProductShareButton(product: Product) {
     val context = LocalContext.current
+    val activity = LocalActivityCenter.current
     GlassIconButton(Icons.Outlined.Share, contentDescription = "Share", modifier = Modifier.minimumInteractiveComponentSize(), size = 38.dp) {
         val url = Config.webUrl("/products/${Config.encodePath(product.slug)}")
         val message = product.brand?.let { "${product.title} by ${it.name} on Yard" } ?: product.title
@@ -1073,10 +1129,7 @@ private fun ProductShareButton(product: Product) {
             putExtra(Intent.EXTRA_SUBJECT, product.title)
             putExtra(Intent.EXTRA_TEXT, "$message\n$url")
         }
-        try {
-            context.startActivity(Intent.createChooser(send, null))
-        } catch (_: ActivityNotFoundException) {
-        }
+        context.openShareSheet(send) { activity?.record(ActivityEvent.shareProduct(product.id, ActivitySource.Product)) }
     }
 }
 
