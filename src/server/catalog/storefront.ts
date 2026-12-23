@@ -1,12 +1,13 @@
 import "server-only"
 import { and, desc, eq, inArray, isNull } from "drizzle-orm"
 import { writeAudit, type AuditActor } from "../audit"
-import { assertBrandMayPublish, type BrandActor } from "../auth/dal"
+import { assertBrandMayPublish, brandListed, type BrandActor } from "../auth/dal"
 import { db, withTx, type Executor } from "../db"
 import { brands } from "../db/schema"
-import { catalogCollections, catalogProducts, storefrontDrafts, storefrontVersions } from "../db/schema/catalog"
+import { brandOnboardings, catalogCollections, catalogProducts, storefrontDrafts, storefrontVersions } from "../db/schema/catalog"
 import { badRequest, conflict, notFound, restricted, rule } from "../http/errors"
 import { newId } from "../ids"
+import type { ShopColourPair } from "@/lib/data/types"
 import { sameShopColours, shopColoursOf, shopLooks, shopPaletteOf } from "@/lib/storefront/colours"
 import type { StorefrontColoursBody, StorefrontConfigInput } from "./contracts"
 import { catalogChanged } from "./hooks"
@@ -122,12 +123,15 @@ export async function saveStorefrontDraft(actor: BrandActor, body: { config: Sto
     await assertConfigRefs(tx, actor.brandId, body.config)
     const draft = await ensureDraft(tx, actor)
     if (draft.revision !== body.baseRevision) throw conflict("Someone else saved this storefront since you opened it. Reload to see their changes.")
+    const config = keepShopColours(body.config, draft.config)
     const [row] = await tx
       .update(storefrontDrafts)
-      .set({ config: body.config as Record<string, unknown>, revision: draft.revision + 1, updatedAt: new Date(), updatedBy: actor.userId })
+      .set({ config: config as Record<string, unknown>, revision: draft.revision + 1, updatedAt: new Date(), updatedBy: actor.userId })
       .where(and(eq(storefrontDrafts.brandId, actor.brandId), eq(storefrontDrafts.revision, draft.revision)))
       .returning()
     if (!row) throw conflict("Someone else saved this storefront since you opened it. Reload to see their changes.")
+    const colours = shopColoursOf(config)
+    if (!hasShopColours(draft.config, colours)) await recolourApplication(tx, actor.brandId, colours)
     const live = await latestVersion(tx, actor.brandId)
     return { draft: draftDto(row, live?.version ?? 0) }
   })
@@ -150,9 +154,12 @@ export type StorefrontPublisher = {
   meta?: Record<string, unknown>
 }
 
+/** What decides whether a brand may publish, and whether shoppers can see its shop (brandListed). */
+const brandState = { id: brands.id, name: brands.name, reviewStatus: brands.reviewStatus, founding: brands.founding, launchedAt: brands.launchedAt, unpublishedAt: brands.unpublishedAt }
+
 /** The brand's row, locked, so two publishes can't race. */
 async function lockBrand(tx: Executor, brandId: string) {
-  const [b] = await tx.select({ id: brands.id, name: brands.name, reviewStatus: brands.reviewStatus }).from(brands).where(eq(brands.id, brandId)).for("update").limit(1)
+  const [b] = await tx.select(brandState).from(brands).where(eq(brands.id, brandId)).for("update").limit(1)
   if (!b) throw notFound("That brand doesn't exist.")
   return b
 }
@@ -219,8 +226,9 @@ export async function restoreStorefrontVersion(actor: BrandActor, version: numbe
     const [row] = await tx
       .update(storefrontDrafts)
       .set({ config: v.config, revision: draft.revision + 1, updatedAt: new Date(), updatedBy: actor.userId })
-      .where(eq(storefrontDrafts.brandId, actor.brandId))
+      .where(and(eq(storefrontDrafts.brandId, actor.brandId), eq(storefrontDrafts.revision, draft.revision)))
       .returning()
+    if (!row) throw conflict("Someone else saved this storefront since you opened it. Reload to see their changes.")
     await writeAudit({ actor: auditActor(actor), action: "storefront.version_restored_to_draft", target: `${actor.brand.name} storefront v${version}`, subjectType: "storefront", subjectId: actor.brandId, brandId: actor.brandId, ipHash, meta: { version } })
     const live = await latestVersion(tx, actor.brandId)
     return { draft: draftDto(row, live?.version ?? 0) }
@@ -259,20 +267,63 @@ export async function setBrandLogo(actor: BrandActor, body: { logoMediaId: strin
 
 /* ---------- Shop colours (docs/APP.md › Shop colours) ---------- */
 
+type ShopColourChoice = ReturnType<typeof shopColoursOf>
+
 /** What a config's colours are, with the complete palette (a classic look describes the black shop). */
 function coloursDto(config: Parameters<typeof shopColoursOf>[0]) {
   const now = shopColoursOf(config)
   return { ...now, palette: shopPaletteOf(now) }
 }
 
+function hasShopColours(config: Record<string, unknown>, choice: ShopColourChoice) {
+  const now = shopColoursOf(config)
+  return now.accent === choice.accent && sameShopColours(now.colours, choice.colours)
+}
+
+/** The classic shop has no `colours` key at all, so its config is the same document as before shops had colours. */
+function withShopColours<T extends { colours?: unknown }>({ colours: _old, ...config }: T, colours: ShopColourPair | null) {
+  void _old
+  return { ...config, ...(colours ? { colours } : {}) }
+}
+
+/**
+ * A config as it is stored, from one a client sent for a whole document. Null takes the shop's
+ * colours away; left out, they stay as they are in `had`: a Studio tab opened before shops had
+ * colours doesn't know about them, and must not remove what it can't show.
+ */
+export function keepShopColours<T extends { colours?: ShopColourPair | null }>(config: T, had: Parameters<typeof shopColoursOf>[0]) {
+  return withShopColours(config, config.colours === undefined ? shopColoursOf(had).colours : config.colours)
+}
+
+/**
+ * Colours changed while a brand's application is open go into the application too: sending it
+ * again after a rejection makes the storefront draft anew from those answers (submitOnboarding).
+ */
+async function recolourApplication(tx: Executor, brandId: string, choice: ShopColourChoice) {
+  const [open] = await tx
+    .select({ id: brandOnboardings.id, data: brandOnboardings.data, revision: brandOnboardings.revision })
+    .from(brandOnboardings)
+    .where(and(eq(brandOnboardings.brandId, brandId), inArray(brandOnboardings.status, ["submitted", "rejected", "draft"])))
+    .orderBy(desc(brandOnboardings.createdAt))
+    .for("update")
+    .limit(1)
+  const answers = open?.data.storefront as Record<string, unknown> | undefined
+  if (!answers || hasShopColours(answers, choice)) return
+  await tx
+    .update(brandOnboardings)
+    .set({ data: { ...open.data, storefront: { ...withShopColours(answers, choice.colours), accent: choice.accent } }, revision: open.revision + 1, updatedAt: new Date() })
+    .where(eq(brandOnboardings.id, open.id))
+}
+
 const looksDto = shopLooks.map((look) => ({ ...look, palette: shopPaletteOf(look) }))
 
-/** GET /api/studio/storefront/colours: the live shop's colours (the draft's before the first publish) and the looks to pick from. */
+/** GET /api/studio/storefront/colours: the published shop's colours (the draft's before the first publish), whether shoppers can see that shop now, and the looks to pick from. */
 export async function getShopColours(actor: BrandActor) {
   const d = await db()
+  const [b] = await d.select(brandState).from(brands).where(eq(brands.id, actor.brandId)).limit(1)
   const live = await latestVersion(d, actor.brandId)
   const [draft] = live ? [] : await d.select({ config: storefrontDrafts.config }).from(storefrontDrafts).where(eq(storefrontDrafts.brandId, actor.brandId)).limit(1)
-  return { current: coloursDto(live?.config ?? draft?.config ?? DEFAULT_STOREFRONT), live: !!live, looks: looksDto }
+  return { current: coloursDto(live?.config ?? draft?.config ?? DEFAULT_STOREFRONT), live: !!live && !!b && brandListed(b), looks: looksDto }
 }
 
 /**
@@ -283,15 +334,7 @@ export async function getShopColours(actor: BrandActor) {
  * version yet only the draft changes, which a brand may do at any time, as in the editor.
  */
 export async function setShopColours(actor: BrandActor, body: StorefrontColoursBody, ipHash: string | null) {
-  const changed = (config: Record<string, unknown>) => {
-    const now = shopColoursOf(config)
-    return now.accent !== body.accent || !sameShopColours(now.colours, body.colours)
-  }
-  /** The classic shop has no `colours` key at all, so its config is the same document as before. */
-  const recoloured = ({ colours: _old, ...config }: Record<string, unknown>) => {
-    void _old
-    return { ...config, accent: body.accent, ...(body.colours ? { colours: body.colours } : {}) }
-  }
+  const recoloured = (config: Record<string, unknown>) => ({ ...withShopColours(config, body.colours), accent: body.accent })
   return withTx(async (tx) => {
     const b = await lockBrand(tx, actor.brandId)
     await ensureDraft(tx, actor)
@@ -299,8 +342,8 @@ export async function setShopColours(actor: BrandActor, body: StorefrontColoursB
     // either lands first and gets these colours on top, or is told the draft moved on (409).
     const [draft] = await tx.select().from(storefrontDrafts).where(eq(storefrontDrafts.brandId, b.id)).for("update").limit(1)
     const live = await latestVersion(tx, b.id)
-    const saves = changed(draft.config)
-    const publishes = !!live && changed(live.config)
+    const saves = !hasShopColours(draft.config, body)
+    const publishes = !!live && !hasShopColours(live.config, body)
     let version = live?.version ?? null
     if (publishes) {
       await assertStorefrontMayPublish(tx, b)
@@ -316,6 +359,7 @@ export async function setShopColours(actor: BrandActor, body: StorefrontColoursB
       ...(publishes && draft.baseVersion >= live.version ? { baseVersion: live.version + 1 } : {}),
     }
     if (Object.keys(patch).length) await tx.update(storefrontDrafts).set(patch).where(eq(storefrontDrafts.brandId, b.id))
+    await recolourApplication(tx, b.id, body)
     if (saves || publishes) {
       await writeAudit({
         actor: auditActor(actor),
@@ -328,6 +372,6 @@ export async function setShopColours(actor: BrandActor, body: StorefrontColoursB
         meta: { version, published: publishes, from: shopColoursOf((publishes ? live : draft).config), to: body },
       })
     }
-    return { live: !!live, version, current: coloursDto(body) }
+    return { live: !!live && brandListed(b), version, current: coloursDto(body) }
   })
 }

@@ -23,7 +23,7 @@ import { applicationRisks } from "./application-risk"
 import { catalogChanged } from "./hooks"
 import { onboardingProductOf, syncOnboardingProduct } from "./onboarding-product"
 import { moveStock } from "./stock"
-import { DEFAULT_STOREFRONT } from "./storefront"
+import { DEFAULT_STOREFRONT, keepShopColours } from "./storefront"
 import { slugify } from "./studio"
 
 /**
@@ -182,7 +182,8 @@ export async function saveOnboardingStep(actor: ShopperActor, step: OnboardingSt
   return withTx(async (tx) => {
     let row = await currentRow(tx, actor.userId)
     if (row && (row.status === "submitted" || row.status === "approved")) throw rule(row.status === "submitted" ? "Your brand is with Yard for review, so it can't be edited right now." : "Your brand is approved. Make changes in Brand Studio.")
-    const data = await validateStep(tx, actor, step, body.data, row)
+    let data = await validateStep(tx, actor, step, body.data, row)
+    if (step === "storefront") data = keepShopColours(data as NonNullable<Data["storefront"]>, row?.data.storefront as Partial<Data["storefront"]>)
     if (!row) {
       if (body.revision !== 0) throw conflict("This application changed in another tab. Reload to continue.")
       ;[row] = await tx

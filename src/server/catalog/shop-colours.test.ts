@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, before, describe, it } from "node:test"
 import { fileURLToPath } from "node:url"
-import { editorConfigFromDto, editorConfigToDto, storefrontBrandFromApi, storefrontConfigFromDto, type StorefrontConfigDto } from "../../lib/api/storefront"
+import { editorConfigFromDto, editorConfigToDto, saveStudioStorefrontDraft, storefrontBrandFromApi, storefrontConfigFromDto, type StorefrontConfigDto } from "../../lib/api/storefront"
 import { resolveShopPalette, shopLooks, shopPaletteOf } from "../../lib/storefront/colours"
 import { changeSummary, normalize } from "../../components/studio/storefront-editor/model"
 import { onboardingDataFromServer, onboardingStepData } from "../../components/studio/onboarding/remote"
@@ -56,6 +56,10 @@ type Result = {
   unpublished: { before: Colours; saved: Saved; state: State; public: Public; after: Colours }
   refused: Record<string, { colours: Refusal | null; publish: Refusal | null; state: State }>
   reviewDraft: { saved: Saved; state: State }
+  /** Whole-document saves from the editor: one that doesn't know about colours, then one that takes them away. */
+  editor: { without: State["draft"]; gone: State["draft"] }
+  takenDown: { before: Colours; saved: Saved; after: Colours }
+  application: { tapped: Json; edited: Json; same: Json; revisions: number[]; approved: Json }
   founding: { saved: Saved; launched: boolean }
 }
 
@@ -114,6 +118,18 @@ if (!CHILD) {
       assert.deepEqual(changeSummary({ ...a, colours: LOUD, accent: "rose" }, a), ["colours"])
       assert.deepEqual(changeSummary({ ...a, accent: "rose" }, a), ["colours"])
       assert.deepEqual(changeSummary({ ...a, colours: null }, a), [])
+    })
+
+    it("a save says it when a shop has no colours, so the server never has to guess", async (t) => {
+      const sent: Json[] = []
+      t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+        sent.push((JSON.parse(String(init.body)) as { config: Json }).config)
+        return Response.json({ draft: {} })
+      })
+      const doc = normalize(editorConfigFromDto(LIVE as StorefrontConfigDto, brand), brand)
+      await saveStudioStorefrontDraft(editorConfigToDto(doc, brand), 1)
+      await saveStudioStorefrontDraft(editorConfigToDto({ ...doc, colours: LOUD }, brand), 2)
+      assert.deepEqual(sent.map((c) => c.colours), [null, LOUD])
     })
 
     it("onboarding's storefront step keeps them there and back", () => {
@@ -234,6 +250,28 @@ if (!CHILD) {
       assert.deepEqual(r.reviewDraft.state.draft?.config.colours, FOREST)
     })
 
+    it("an editor save that leaves colours out keeps them; null takes them away, key and all", () => {
+      assert.deepEqual(r.editor.without, { config: { ...EDITED, accent: "violet", colours: LOUD }, revision: 5, baseVersion: 2 })
+      assert.deepEqual(r.editor.gone, { config: { ...EDITED, accent: "violet" }, revision: 6, baseVersion: 2 })
+    })
+
+    it("a shop Yard took down isn't live, though its colours still change", () => {
+      assert.equal(r.takenDown.before.live, false)
+      assert.equal(r.takenDown.saved.live, false)
+      assert.equal(r.takenDown.saved.version, 2)
+      assert.equal(r.takenDown.after.live, false)
+      assert.deepEqual(r.takenDown.after.current, r.takenDown.saved.current)
+    })
+
+    it("colours picked while an application is open go into its answers, so sending it again keeps them", () => {
+      const answers = { template: "street", typePreset: "expanded", coverPath: "/media/fashion/cover.jpg" }
+      assert.deepEqual(r.application.tapped, { brand: { handle: "kept" }, storefront: { ...answers, accent: "acid", colours: FOREST } })
+      assert.deepEqual(r.application.edited.storefront, { ...answers, accent: "rose" })
+      assert.deepEqual(r.application.same, r.application.edited)
+      assert.deepEqual(r.application.revisions, [2, 3, 3], "the wizard is told when its copy is old, and only then")
+      assert.deepEqual(r.application.approved, r.application.edited, "an answered application is left alone")
+    })
+
     it("never opens a founding brand's shop", () => {
       assert.equal(r.founding.saved.version, 2)
       assert.equal(r.founding.launched, false)
@@ -294,9 +332,9 @@ if (!CHILD) {
 
     const refused: Result["refused"] = {}
     /** An application Yard hasn't answered yet (one open application per person). */
-    const waiting = async (brandId: string) => {
+    const waiting = async (brandId: string, data: Json = {}) => {
       await d.insert(users).values({ id: `u_${brandId}`, kind: "brand_staff", name: "Applicant", email: `${brandId}@example.test` })
-      await d.insert(brandOnboardings).values({ id: `onb_${brandId}`, userId: `u_${brandId}`, status: "submitted", brandId, submittedAt: new Date() })
+      await d.insert(brandOnboardings).values({ id: `onb_${brandId}`, userId: `u_${brandId}`, status: "submitted", brandId, data, submittedAt: new Date() })
     }
     for (const [key, reviewStatus] of [["review", "pending_review"], ["restricted", "restricted"], ["suspended", "suspended"]] as const) {
       const a = await shop(key, { reviewStatus })
@@ -307,10 +345,38 @@ if (!CHILD) {
     await waiting(applicant.brandId)
     const reviewDraft = { saved: await setShopColours(applicant, { accent: "acid", colours: FOREST }, "ip"), state: await state(applicant) }
 
+    const tab = await shop("editor")
+    await setShopColours(tab, loud, "ip")
+    await saveStorefrontDraft(tab, { config: { ...EDITED, accent: "violet" }, baseRevision: 4 })
+    const without = (await state(tab)).draft
+    await saveStorefrontDraft(tab, { config: { ...EDITED, accent: "violet", colours: null }, baseRevision: 5 })
+    const editor = { without, gone: (await state(tab)).draft }
+
+    const down = await shop("down", { unpublishedAt: new Date() })
+    const takenDown = { before: await getShopColours(down), saved: await setShopColours(down, loud, "ip"), after: await getShopColours(down) }
+
+    const applying = await shop("applying", { reviewStatus: "pending_review", versions: 0 })
+    await waiting(applying.brandId, { brand: { handle: "kept" }, storefront: { template: "street", accent: "violet", colours: LOUD, typePreset: "expanded", coverPath: "/media/fashion/cover.jpg" } })
+    const revisions: number[] = []
+    const answers = async () => {
+      const [o] = await d.select({ data: brandOnboardings.data, revision: brandOnboardings.revision }).from(brandOnboardings).where(eq(brandOnboardings.brandId, applying.brandId))
+      revisions.push(o.revision)
+      return o.data
+    }
+    await setShopColours(applying, { accent: "acid", colours: FOREST }, "ip")
+    const tapped = await answers()
+    await saveStorefrontDraft(applying, { config: { ...EDITED, accent: "rose", colours: null }, baseRevision: 4 })
+    const edited = await answers()
+    await saveStorefrontDraft(applying, { config: { ...EDITED, accent: "rose", colours: null, intro: "Other words" }, baseRevision: 5 })
+    const same = await answers()
+    await d.update(brandOnboardings).set({ status: "approved" }).where(eq(brandOnboardings.brandId, applying.brandId))
+    await setShopColours(applying, loud, "ip")
+    const application = { tapped, edited, same, revisions: revisions.slice(), approved: await answers() }
+
     const f = await shop("founding", { founding: true, claimStatus: "claimed" })
     const opened = await setShopColours(f, loud, "ip")
     const [row] = await d.select({ launchedAt: brands.launchedAt }).from(brands).where(eq(brands.id, f.brandId))
-    return { classic, first, again, draftOnly, back, published, race, behind, unpublished, refused, reviewDraft, founding: { saved: opened, launched: !!row.launchedAt } }
+    return { classic, first, again, draftOnly, back, published, race, behind, unpublished, refused, reviewDraft, editor, takenDown, application, founding: { saved: opened, launched: !!row.launchedAt } }
   }
   // The public reads start with connection() (requestScope), which needs a request scope: a static
   // work store stands in for one, with AsyncLocalStorage on globalThis first (as in fresh-sort.test.ts).

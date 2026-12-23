@@ -143,10 +143,11 @@ export function getStudioStorefront(signal?: AbortSignal) {
   return api<StudioStorefrontDto>("/api/studio/storefront", { signal })
 }
 
+/** A document without `colours` is the classic shop, and says so: left out, the server keeps the colours the draft has. */
 export function saveStudioStorefrontDraft(config: StorefrontConfigDto, baseRevision: number, options?: { signal?: AbortSignal; keepalive?: boolean }) {
   return api<{ draft: StorefrontDraftDto }>("/api/studio/storefront/draft", {
     method: "PUT",
-    body: { config, baseRevision },
+    body: { config: { ...config, colours: config.colours ?? null }, baseRevision },
     signal: options?.signal,
     keepalive: options?.keepalive,
   })
@@ -168,8 +169,9 @@ export function setStudioBrandLogo(logoMediaId: string | null) {
 export type ShopColoursDto = { accent: StorefrontAccent; colours: ShopColourPair | null; palette: ShopPalette }
 
 export type StudioShopColoursDto = {
-  /** The live shop's colours, or the draft's before the first publish (`live` false). */
+  /** The published shop's colours, or the draft's before the first publish. */
   current: ShopColoursDto
+  /** Whether shoppers can see the shop now: published, and not taken down or on hold. */
   live: boolean
   looks: (ShopLook & { palette: ShopPalette })[]
 }
