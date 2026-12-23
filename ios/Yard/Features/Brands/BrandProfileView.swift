@@ -10,9 +10,9 @@ import UIKit
 // the drops list is complete); the story card; then Products / Collections / Drops.
 //
 // A shop with its own colours (`model.theme`, ShopTheme.swift) is drawn in them: the photo fades
-// straight into the page colour, the name and everything under it sits on that page in its own text
-// colours, and Follow, the tabs and the announcement are filled with the shop's button colour. One
-// without draws exactly as described above.
+// straight into the page colour (with no photo: a plain block of the button colour), the name and
+// everything under it sits on that page in its own text colours, and Follow, the tabs and the
+// announcement are filled with the shop's button colour. One without draws exactly as described above.
 // Data: BrandProfileModel.
 
 @MainActor
@@ -38,7 +38,17 @@ struct BrandProfileView: View {
     /// Set only for a shop with its own colours.
     private var shop: ShopPalette? { model.theme.palette }
 
+    /// False once the block a coloured shop with no photo starts with is scrolled off the clock.
+    @State private var isBlockUnderClock = true
+
+    /// What the clock sits on when that isn't the page: that block.
+    private var clockColour: ShopHex? {
+        guard isBlockUnderClock, model.heroURL == nil, !model.heroPending else { return nil }
+        return shop?.main
+    }
+
     private let heroHeight: CGFloat = 470
+    private let logoSize: CGFloat = 64
     private let scrollSpace = "brandProfileScroll"
 
     init(handle: String) {
@@ -60,7 +70,7 @@ struct BrandProfileView: View {
             topBar
         }
         .shopColours(model.theme)
-        .shopStatusBar(shop)
+        .shopStatusBar(shop, top: clockColour)
         .toolbar(.hidden, for: .navigationBar)
         .task {
             if model.storefront == nil { await model.load(follows: follows) }
@@ -143,11 +153,18 @@ struct BrandProfileView: View {
         ScrollView {
             VStack(spacing: 0) {
                 identity(brand)
-                    .padding(.top, heroHeight - 150)
+                    // On the photo; or, in a shop's own colours, the logo across the edge of its block.
+                    .padding(.top, shop == nil ? heroHeight - 150 : BrandHeroBackdrop.blockHeight - logoSize / 2)
                     .padding(.bottom, 64)
                     .frame(maxWidth: .infinity)
                     .background(alignment: .top) {
-                        BrandHeroBackdrop(url: model.heroURL, heroHeight: heroHeight, scrollSpace: scrollSpace)
+                        BrandHeroBackdrop(
+                            url: model.heroURL,
+                            pending: model.heroPending,
+                            heroHeight: heroHeight,
+                            scrollSpace: scrollSpace,
+                            isBlockUnderClock: $isBlockUnderClock
+                        )
                     }
 
                 sections(brand)
@@ -172,10 +189,21 @@ struct BrandProfileView: View {
     /// The soft shadow that lifts white text off a photo; a flat page doesn't need one.
     private var heroShadow: Color { Color.yard.scrim.opacity(shop == nil ? 0.35 : 0) }
 
+    /// A ring of the page around the logo, where it crosses into a coloured shop's photo or block.
+    @ViewBuilder
+    private var logoRing: some View {
+        if shop != nil {
+            RoundedRectangle(cornerRadius: BrandLogo.cornerRadius(logoSize) + 4, style: .continuous)
+                .fill(yard.bg)
+                .padding(-4)
+        }
+    }
+
     private func identity(_ brand: StorefrontBrand) -> some View {
         VStack(spacing: Spacing.m) {
             VStack(spacing: Spacing.xs) {
-                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: 64)
+                BrandLogo(name: brand.name, logoURL: brand.logoURL, size: logoSize)
+                    .background { logoRing }
                     .shadow(color: heroShadow, radius: 12, y: 2)
                     .padding(.bottom, Spacing.xs)
                     .accessibilityHidden(true)
@@ -189,7 +217,7 @@ struct BrandProfileView: View {
                     if brand.verified {
                         Image(systemName: "checkmark.seal.fill")
                             .font(.system(size: 22, weight: .semibold))
-                            .foregroundStyle(heroInk)
+                            .foregroundStyle(shop == nil ? heroInk : yard.violet)
                             .accessibilityLabel("Verified brand")
                     }
                 }
@@ -395,7 +423,7 @@ struct BrandProfileView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(yard.onAcid)
                 .frame(width: 40, height: 40)
-                .background(Circle().fill(yard.acid))
+                .background(Circle().fill(yard.acid).shopButtonEdge(Circle()))
             VStack(alignment: .leading, spacing: 2) {
                 Text("Opening soon on Yard")
                     .font(.yardBodyEmphasis)
@@ -624,19 +652,32 @@ struct BrandProfileView: View {
 
 /// The sharp cover on top (stretches when pulled down, parallax when scrolled), fading into a
 /// blurred copy of itself that fills the identity block, then into the page background. A shop with
-/// its own colours has no blurred copy: the cover fades straight into its page.
+/// its own colours has no blurred copy: the cover fades straight into its page, and without a cover
+/// it starts with a plain block of its button colour.
 @MainActor
 struct BrandHeroBackdrop: View {
+    /// The block a coloured shop without a photo starts with.
+    static let blockHeight: CGFloat = 356
+    /// Where the clock is, from the top of the screen.
+    private static let clockLevel: CGFloat = 30
+
     let url: URL?
+    /// A piece may still bring a photo.
+    let pending: Bool
     let heroHeight: CGFloat
     let scrollSpace: String
+    @Binding var isBlockUnderClock: Bool
 
     @Environment(\.yard) private var yard
     @Environment(\.shopPalette) private var shop
 
     var body: some View {
         if let shop {
-            onOwnPage(shop)
+            if url == nil {
+                block
+            } else {
+                onOwnPage(shop)
+            }
         } else {
             onBlurredCopy
         }
@@ -644,34 +685,46 @@ struct BrandHeroBackdrop: View {
 
     // MARK: A shop's own colours
 
-    /// The cover (the button colour when there is no photo) dissolves into the page above the name,
-    /// so the name and everything under it sits on the flat page colour. No parallax: the cover would
-    /// slide under the text.
+    /// No photo at all: the button colour, flat, with a straight edge and no shade, as in the film (the
+    /// clock follows this colour, see `shopStatusBar`). Until the pieces have answered it waits in the
+    /// page's quiet shade, so a photo never replaces a flash of colour.
+    private var block: some View {
+        GeometryReader { geo in
+            let place = geo.frame(in: .named(scrollSpace))
+            let pull = max(place.minY, 0)
+            let colour = pending ? yard.surface2 : yard.acid
+            colour
+                .frame(width: geo.size.width, height: Self.blockHeight + pull)
+                .offset(y: -pull)
+                .onChange(of: place.maxY > Self.clockLevel, initial: true) { _, isUnder in
+                    isBlockUnderClock = isUnder
+                }
+        }
+        .frame(height: Self.blockHeight)
+        .accessibilityHidden(true)
+    }
+
+    /// The cover dissolves into the page above the name, so the name and everything under it sits on
+    /// the flat page colour. No parallax: the cover would slide under the text.
     private func onOwnPage(_ shop: ShopPalette) -> some View {
         ZStack(alignment: .top) {
             GeometryReader { geo in
                 let pull = max(geo.frame(in: .named(scrollSpace)).minY, 0)
-                Group {
-                    if url != nil {
-                        RemoteImage(url: url, maxPixelSize: 1600)
-                    } else {
-                        yard.acid
+                RemoteImage(url: url, maxPixelSize: 1600)
+                    .frame(width: geo.size.width, height: heroHeight + pull)
+                    .clipped()
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                Gradient.Stop(color: Color.yard.scrim, location: 0),
+                                Gradient.Stop(color: Color.yard.scrim, location: 0.58),
+                                Gradient.Stop(color: Color.yard.scrim.opacity(0), location: 0.82),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
                     }
-                }
-                .frame(width: geo.size.width, height: heroHeight + pull)
-                .clipped()
-                .mask {
-                    LinearGradient(
-                        stops: [
-                            Gradient.Stop(color: Color.yard.scrim, location: 0),
-                            Gradient.Stop(color: Color.yard.scrim, location: 0.58),
-                            Gradient.Stop(color: Color.yard.scrim.opacity(0), location: 0.82),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
-                .offset(y: -pull)
+                    .offset(y: -pull)
             }
             .frame(height: heroHeight)
 

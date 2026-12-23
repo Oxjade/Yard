@@ -69,6 +69,7 @@ struct Tag: View {
         .padding(.horizontal, Spacing.s)
         .padding(.vertical, 4)
         .background(background, in: Capsule())
+        .shopButtonEdge(Capsule(), when: style == .acid)
     }
 }
 

@@ -4,10 +4,10 @@ import UIKit
 @testable import Yard
 
 /// A shop's own colours in a real window: the brand page in acid with violet, white with violet and a
-/// dark green (top, and scrolled to the pieces), the same page without colours, a collection page, and
-/// Studio › Shop colours. Each coloured shop is drawn in the app mode that suits it least. Checks that
-/// the page really is the colour the shop picked, and that a shop without colours is on Yard's own. CI
-/// publishes the frames (`TEST_RUNNER_SNAPSHOT_DIR`); locally they go to the temporary directory.
+/// dark green (top, and scrolled to the pieces), without a photo, the same page without colours, a
+/// collection page, and Studio › Shop colours. Each coloured shop is drawn in the app mode that suits it
+/// least. Checks that the page really is the colour the shop picked, and that a shop without colours is
+/// on Yard's own. CI publishes the frames (`TEST_RUNNER_SNAPSHOT_DIR`); locally they go to the temporary directory.
 @MainActor
 final class ShopColoursSnapshotTests: XCTestCase {
     private func outputDirectory() throws -> URL {
@@ -95,13 +95,13 @@ final class ShopColoursSnapshotTests: XCTestCase {
         StorefrontCollection(id: id, handle: id, name: name, description: description, imageSrc: Self.coverPath, productIds: ["prd_colour_0", "prd_colour_1"])
     }
 
-    private func brandPage(_ colours: ShopColours?, _ palette: ShopPalette?) -> some View {
+    private func brandPage(_ colours: ShopColours?, _ palette: ShopPalette?, photos: Bool = true) -> some View {
         let brand = StorefrontBrand(id: "brd_colour", handle: "kachi", name: "Kachi Studio", city: "Lagos", country: "NG", currency: "NGN", categories: ["streetwear"], verified: true, forSale: true)
         let config = StorefrontConfig(
             template: "street",
             intro: "Heavyweight basics cut in Lagos.",
             announcement: StorefrontConfig.Announcement(text: "The rain collection is here", href: "/brands/kachi"),
-            coverPath: Self.coverPath,
+            coverPath: photos ? Self.coverPath : nil,
             colours: colours,
             palette: palette
         )
@@ -110,7 +110,7 @@ final class ShopColoursSnapshotTests: XCTestCase {
             storefront: StorefrontVersion(version: 1, publishedAt: "2026-12-01T00:00:00Z", config: config),
             collections: [collection("rain", "Rain", "Coats for July.")]
         )
-        let model = BrandProfileModel(previewStorefront: storefront, story: "Heavyweight basics cut and sewn in Lagos, in small runs.", products: products(), followers: 1240)
+        let model = BrandProfileModel(previewStorefront: storefront, story: "Heavyweight basics cut and sewn in Lagos, in small runs.", products: photos ? products() : [], followers: 1240)
         return NavigationStack { BrandProfileView(previewModel: model) }
             .environment(\.yardIconSet, .symbols)
     }
@@ -170,6 +170,25 @@ final class ShopColoursSnapshotTests: XCTestCase {
             let pieces = try WindowSnapshot.frame(brandPage(shop.colours, palette), scheme: shop.app, scrolledBy: 560)
             try pieces.write("shop-colours-brand-\(shop.name)-pieces", to: dir)
             try assertPage(pieces, is: shop.colours.page.rgb, shop.name)
+        }
+    }
+
+    /// No cover and no pieces: a flat block of the button colour with a straight edge, then the page.
+    func testBrandPageWithoutAPhoto() throws {
+        let dir = try outputDirectory()
+        let palette = try ShopColoursFixtures.palette(ShopColoursFixtures.acid)
+        let frame = try WindowSnapshot.frame(brandPage(ShopColoursFixtures.pair(0xF5FF00, 0x6D19D9), palette, photos: false), scheme: .dark)
+        try frame.write("shop-colours-brand-acid-no-photo", to: dir)
+        let pixels = try XCTUnwrap(SnapshotPixels(frame.image))
+        let scale = CGFloat(pixels.width) / frame.size.width
+        let edge = Int(BrandHeroBackdrop.blockHeight * scale)
+        /// The very side of the screen, `row` pixels down.
+        func side(_ row: Int) -> (r: Int, g: Int, b: Int) { pixels.rgb(Int(2 * scale), row) }
+        for row in [1, edge / 4, edge / 2, edge - 3] {
+            XCTAssertTrue(isNear(side(row), 0x6D19D9), "row \(row) of the block is \(side(row))")
+        }
+        for row in [edge + 3, edge + 60] {
+            XCTAssertTrue(isNear(side(row), 0xF5FF00), "row \(row), under the block, is \(side(row))")
         }
     }
 
