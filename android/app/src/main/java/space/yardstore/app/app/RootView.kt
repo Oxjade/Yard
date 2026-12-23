@@ -314,6 +314,7 @@ fun RootView(container: AppContainer) {
         container.activity.accountChanged(session.shopper?.id)
         cart.load()
         if (session.isSignedIn) {
+            container.activity.askPicks()
             launch { follows.load() }
             launch { saved.load() }
         } else {

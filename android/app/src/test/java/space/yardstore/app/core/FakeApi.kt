@@ -8,6 +8,8 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import space.yardstore.app.core.networking.APIClient
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** A local server that keeps what it was sent and answers with [route] (null: 404, like an older Yard). */
 internal class FakeApi(route: (Sent) -> MockResponse?) {
@@ -29,7 +31,9 @@ internal class FakeApi(route: (Sent) -> MockResponse?) {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val one = Sent(request.method!!, request.requestUrl!!, request.body.readUtf8(), request)
                 sent += one
-                return this@FakeApi.route(one) ?: failure(404, "Not found.")
+                val answer = this@FakeApi.route(one) ?: failure(404, "Not found.")
+                gates.forEach { it.waitIfHeld(one) }
+                return answer
             }
         }
         server.start()
@@ -45,9 +49,39 @@ internal class FakeApi(route: (Sent) -> MockResponse?) {
         )
     }
 
+    private val gates = CopyOnWriteArrayList<Gate>()
+
+    /** From now on calls like "GET /api/orders" are answered only once [Gate.open] is called. */
+    fun hold(call: String): Gate = Gate(call).also { gates += it }
+
+    inner class Gate(private val call: String) {
+        private val latch = CountDownLatch(1)
+
+        internal fun waitIfHeld(one: Sent) {
+            if ("${one.method} ${one.path}" == call) latch.await(10, TimeUnit.SECONDS)
+        }
+
+        fun open() {
+            gates -= this
+            latch.countDown()
+        }
+    }
+
+    /** Waits (for real) until [what] is true. */
+    fun waitFor(what: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!what()) {
+            check(System.currentTimeMillis() < end) { "timed out; sent: $sent" }
+            Thread.sleep(5)
+        }
+    }
+
     fun to(path: String, method: String? = null) = sent.filter { it.path == path && (method == null || it.method == method) }
 
-    fun shutdown() = server.shutdown()
+    fun shutdown() {
+        gates.forEach { it.open() }
+        server.shutdown()
+    }
 
     companion object {
         fun ok(body: String, code: Int = 200): MockResponse =

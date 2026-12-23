@@ -12,7 +12,8 @@ class ActivityLookTest {
     // region Seconds in front
 
     private val looks = mutableListOf<Int>()
-    private val look = ProductLook({ now }, looks::add)
+    private var forgotten = 0
+    private val look = ProductLook({ now }, { forgotten }, looks::add)
 
     private fun front(value: Boolean, afterMs: Long = 0) {
         now += afterMs
@@ -60,6 +61,26 @@ class ActivityLookTest {
         front(true, 31 * 60_000L)
         front(false, 3_000)
         assertEquals(listOf(20, 3), looks)
+    }
+
+    @Test fun timeFromBeforeItWasForgottenNeverCountsAgain() {
+        front(true)
+        front(false, 60_000)
+        // Clear my activity, signed out, or Personal picks switched, all within the half hour.
+        forgotten += 1
+        front(true, 5_000)
+        front(false, 1_000)
+        assertEquals(listOf(60, 1), looks)
+    }
+
+    @Test fun aLookThatWasGoingOnWhenItWasForgottenIsNoLook() {
+        front(true)
+        now += 30_000
+        forgotten += 1
+        front(false, 1_000)
+        front(true, 1_000)
+        front(false, 2_000)
+        assertEquals(listOf(2), looks)
     }
 
     // endregion

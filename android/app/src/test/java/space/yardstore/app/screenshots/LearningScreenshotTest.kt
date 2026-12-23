@@ -24,6 +24,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -99,7 +100,7 @@ class LearningScreenshotTest {
         val context: Context = RuntimeEnvironment.getApplication()
         FakeYardBackend.sessionBrands = emptyList()
         val server = FakeYardBackend.start(context)
-        val activity = ActivityCenter(APIClient.shared, background)
+        val activity = ActivityCenter(APIClient.shared, background, CoroutineScope(Dispatchers.Main.immediate + background.coroutineContext[Job]!!))
         try {
             show(dark, signedIn) { CompositionLocalProvider(LocalActivityCenter provides activity, content = content) }
             act()

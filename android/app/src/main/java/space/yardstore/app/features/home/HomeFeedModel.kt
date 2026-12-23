@@ -49,7 +49,8 @@ sealed interface HomeFeedPhase {
  * - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
  *
  * For you and category pages put pieces the shopper hasn't seen first ([HomeSeenStore]: tiles that
- * appeared in the last 3 days), each page on its own, so pages on screen never move.
+ * appeared in the last 3 days), each page on its own, so pages on screen never move. With Personal
+ * picks off nothing is remembered there, and pages stay in the server's order.
  * The server decides where a page ends: only `nextOffset` says whether there is more. A page can be
  * short, or add nothing that isn't on screen already (pieces marked "Not for me" are left out), so
  * [loadMore] goes on to the next one until something new arrives. `total` is never read: it can

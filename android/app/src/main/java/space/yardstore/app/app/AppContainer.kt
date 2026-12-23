@@ -63,12 +63,14 @@ class AppContainer(context: Context) {
     val appearance = AppearanceStore(context)
     /**
      * What Yard learns about what the shopper likes, and the funnel steps (core/activity,
-     * Docs/activity.md). Its work runs one thing at a time on a background thread.
+     * Docs/activity.md). Batches are made and sent one at a time on a background thread.
      */
     val activity = ActivityCenter(
         api,
         CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+        saveScope = appScope,
         onCleared = { HomeSeenStore.shared.clear() },
+        onPicks = { HomeSeenStore.shared.personalPicks(it) },
     )
     /** The route on top of each tab's stack, kept by `RootView` (for app-level link handling). */
     val tabTops = TabTopRoutes()

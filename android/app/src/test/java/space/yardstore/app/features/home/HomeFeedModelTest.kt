@@ -494,6 +494,22 @@ class HomeFeedModelTest {
         )
     }
 
+    @Test fun withPersonalPicksOffPagesStayInTheServersOrder() = runTest {
+        val f = serve { path, _ ->
+            when (path) {
+                "/api/catalog/products" -> json(productsPage((1..3).map { productJson("prd_$it") }, nextOffset = null))
+                else -> errorJson(404, "Not found")
+            }
+        }
+        val seen = HomeSeenStore(prefsProvider = { null })
+        seen.markSeen("prd_1")
+        seen.personalPicks(false)
+        val model = freshModel(HomeTab.ForYou, f, this, seen = seen)
+        model.markSeen(listOf("p-prd_2"))
+        model.refresh(emptyList()).join()
+        assertEquals(listOf("p-prd_1", "p-prd_2", "p-prd_3"), model.items.map { it.id })
+    }
+
     @Test fun categoryPagesPutSeenPiecesLastAndKeepSortNew() = runTest {
         val f = serve { _, _ -> json(productsPage((1..3).map { productJson("prd_$it") }, nextOffset = null)) }
         val seen = HomeSeenStore(prefsProvider = { null })

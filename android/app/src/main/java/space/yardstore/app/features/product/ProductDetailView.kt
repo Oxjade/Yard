@@ -173,7 +173,11 @@ fun ProductDetailView(slug: String) {
         val look: ProductLookModel = viewModel(key = "look:$slug") { ProductLookModel(slug, activity) }
         look.CountWhileInFront(productId = model.product?.id)
     }
-    ProductDetailScreen(model, opinion = activity?.let { viewModel(key = "opinion:$slug") { PieceOpinionModel(it) } })
+    val toast = LocalToastCenter.current
+    ProductDetailScreen(
+        model,
+        opinion = activity?.let { viewModel(key = "opinion:$slug") { PieceOpinionModel(it) { problem -> toast.show(problem, Toast.Style.Error) } } },
+    )
 }
 
 /**
@@ -183,7 +187,7 @@ fun ProductDetailView(slug: String) {
 internal class ProductLookModel(slug: String, private val activity: ActivityCenter) : ViewModel() {
     private val from: ActivitySource? = activity.trail.arrivalAt(slug)
     private var productId: String? = null
-    private val look = ProductLook(activity.elapsed) { seconds ->
+    private val look = ProductLook(activity.elapsed, { activity.forgotten }) { seconds ->
         productId?.let { activity.record(ActivityEvent.productView(it, seconds, from)) }
     }
 

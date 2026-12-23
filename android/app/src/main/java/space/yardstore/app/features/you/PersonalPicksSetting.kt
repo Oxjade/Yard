@@ -37,49 +37,55 @@ import space.yardstore.app.designsystem.yard
  * its words. Both make For You start over with a new seed ([ActivityCenter]).
  */
 class PersonalPicksModel(private val activity: ActivityCenter) : ViewModel() {
-    enum class Phase { Loading, Loaded, Failed, /** An older server: no rows at all. */ Hidden }
+    enum class Phase { Loading, Loaded, Failed }
 
     /** What to say after a tap. */
     data class Outcome(val message: String, val ok: Boolean)
 
     var phase: Phase by mutableStateOf(Phase.Loading)
         private set
-    var isOn: Boolean by mutableStateOf(true)
-        private set
-    var isSaving: Boolean by mutableStateOf(false)
-        private set
+    /** What the switch was just moved to, until that is saved. */
+    private var wanted: Boolean? by mutableStateOf(null)
+    val isOn: Boolean get() = wanted ?: activity.picks ?: true
+    val isSaving: Boolean get() = wanted != null
+    /** An older server: no rows at all. */
+    val isHidden: Boolean get() = !activity.isSupported
+    private var reading: Job? = null
     var isClearing: Boolean by mutableStateOf(false)
         private set
 
-    fun load(): Job = viewModelScope.launch {
-        if (phase != Phase.Loaded) phase = Phase.Loading
-        try {
-            isOn = activity.personalPicks()
-            phase = Phase.Loaded
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (hides(e)) return@launch
-            if (phase != Phase.Loaded) phase = Phase.Failed
-        }
+    fun load(): Job {
+        reading?.cancel()
+        return viewModelScope.launch {
+            if (phase != Phase.Loaded) phase = Phase.Loading
+            try {
+                activity.personalPicks()
+                phase = Phase.Loaded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (phase != Phase.Loaded) phase = Phase.Failed
+            }
+        }.also { reading = it }
     }
+
+    // Both run in the app's own scope: leaving Settings neither stops them nor hides how they went.
 
     /** Switches at once and goes back when it couldn't be saved. */
     fun change(on: Boolean, onOutcome: (Outcome) -> Unit): Job? {
         if (isSaving) return null
-        isSaving = true
-        isOn = on
-        return viewModelScope.launch {
+        reading?.cancel()
+        wanted = on
+        return activity.saveScope.launch {
             try {
-                isOn = activity.setPersonalPicks(on)
-                onOutcome(Outcome("Personal picks ${if (isOn) "on" else "off"}. Saved.", ok = true))
+                val saved = activity.setPersonalPicks(on)
+                onOutcome(Outcome("Personal picks ${if (saved) "on" else "off"}. Saved.", ok = true))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                isOn = !on
-                if (!hides(e)) onOutcome(Outcome((e as? APIError)?.message ?: "That setting wasn't saved. Try again.", ok = false))
+                if (!isHidden) onOutcome(Outcome("That setting wasn't saved. ${APIError.messageFor(e)}", ok = false))
             } finally {
-                isSaving = false
+                wanted = null
             }
         }
     }
@@ -87,24 +93,18 @@ class PersonalPicksModel(private val activity: ActivityCenter) : ViewModel() {
     fun clear(onOutcome: (Outcome) -> Unit): Job? {
         if (isClearing) return null
         isClearing = true
-        return viewModelScope.launch {
+        return activity.saveScope.launch {
             try {
                 activity.clear()
                 onOutcome(Outcome("Your activity is cleared.", ok = true))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!hides(e)) onOutcome(Outcome((e as? APIError)?.message ?: "Your activity wasn't cleared. Try again.", ok = false))
+                if (!isHidden) onOutcome(Outcome("Your activity wasn't cleared. ${APIError.messageFor(e)}", ok = false))
             } finally {
                 isClearing = false
             }
         }
-    }
-
-    private fun hides(e: Exception): Boolean {
-        if ((e as? APIError)?.isNotFound != true) return false
-        phase = Phase.Hidden
-        return true
     }
 }
 
@@ -125,7 +125,7 @@ fun ColumnScope.PersonalPicksRows() {
     fun say(outcome: PersonalPicksModel.Outcome) =
         toast.show(outcome.message, if (outcome.ok) Toast.Style.Success else Toast.Style.Error)
 
-    if (model.phase == PersonalPicksModel.Phase.Hidden) return
+    if (model.isHidden) return
     if (session.isSignedIn) {
         when (model.phase) {
             PersonalPicksModel.Phase.Loading -> YouSkeletonRow()

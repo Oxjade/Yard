@@ -27,37 +27,53 @@ class ActivityTrail {
  * How long one product screen was in front, in seconds. The time stops while another screen, a
  * sheet or another app covers it. Each time it stops being in front the total so far goes to
  * [onLook]; the server makes looks at the same piece within half an hour one longer look, so the
- * total starts again after a longer break.
+ * total starts again after a longer break, and once what was collected is forgotten.
  */
 class ProductLook(
     private val now: () -> Long,
+    /** Goes up when what was collected is forgotten ([ActivityCenter.forgotten]). */
+    private val forgotten: () -> Int,
     private val onLook: (seconds: Int) -> Unit,
 ) {
     private var since: Long? = null
     private var total = 0L
     private var sent = 0
     private var leftAt: Long? = null
+    private var counted = forgotten()
 
     fun front(inFront: Boolean) {
         val at = now()
         if (inFront) {
             if (since != null) return
-            if (leftAt?.let { at - it > SAME_LOOK_MS } == true) {
-                total = 0
-                sent = 0
-            }
+            if (leftAt?.let { at - it > SAME_LOOK_MS } == true) startAgain()
+            startAgainIfForgotten()
             since = at
             return
         }
         val from = since ?: return
         since = null
         leftAt = at
+        // Signed out with the piece still on screen: that time was the last person's.
+        if (startAgainIfForgotten()) return
         total += (at - from).coerceAtLeast(0)
         if (total < 1000) return
         val seconds = Math.round(total / 1000.0).toInt().coerceAtMost(ActivityEvent.MAX_SECONDS)
         if (seconds <= sent) return
         sent = seconds
         onLook(seconds)
+    }
+
+    private fun startAgain() {
+        total = 0
+        sent = 0
+    }
+
+    private fun startAgainIfForgotten(): Boolean {
+        val times = forgotten()
+        if (times == counted) return false
+        counted = times
+        startAgain()
+        return true
     }
 
     companion object {

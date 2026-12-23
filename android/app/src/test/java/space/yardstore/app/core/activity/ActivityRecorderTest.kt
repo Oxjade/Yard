@@ -80,9 +80,10 @@ class ActivityRecorderTest {
 
     @Test fun anOlderServerEndsIt() = scope.runTest {
         var tries = 0
-        val r = recorder {
+        lateinit var r: ActivityRecorder
+        r = recorder {
             tries += 1
-            throw ActivityRecorder.Unsupported()
+            r.stop()
         }
         r.record(seen("p1"))
         advanceTimeBy(10_001)
@@ -102,6 +103,16 @@ class ActivityRecorderTest {
         advanceTimeBy(10_001)
         assertTrue(""""seconds":9""" in sent.single())
         assertFalse(""""seconds":4""" in sent.single())
+    }
+
+    @Test fun aShorterLookNeverTakesTheLongerOnesPlace() = scope.runTest {
+        val r = recorder()
+        r.record(ActivityEvent.productView("p1", 45, ActivitySource.Home))
+        // Opened again for a moment, on a new screen that counts from zero.
+        r.record(ActivityEvent.productView("p1", 2, ActivitySource.Search))
+        assertEquals(1, r.waitingCount)
+        advanceTimeBy(10_001)
+        assertTrue(""""seconds":45""" in sent.single())
     }
 
     @Test fun dropForgetsWhatWaitsAndWhatIsOnItsWay() = scope.runTest {

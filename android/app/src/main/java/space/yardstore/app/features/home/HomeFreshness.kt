@@ -127,7 +127,8 @@ object HomeSeenLog {
  * SharedPreferences `yard`, key `yard.home.seen`: a JSON object id → ms since 1970): the last 500,
  * none older than 3 days. New pages put unseen pieces first. Writes are batched (at most every few
  * seconds, plus [flush] when the app leaves the foreground). In memory when there are no
- * preferences (unit tests). iOS `HomeSeenStore` (UserDefaults).
+ * preferences (unit tests). With Personal picks off there is no such list ([personalPicks]).
+ * iOS `HomeSeenStore` (UserDefaults).
  */
 class HomeSeenStore(
     private val prefsProvider: () -> SharedPreferences? = { Config.preferences },
@@ -136,6 +137,18 @@ class HomeSeenStore(
     private var entries: MutableMap<String, Long>? = null
     private var lastSaveMs: Long = Long.MIN_VALUE
     private var hasUnsaved = false
+    /** Personal picks as last told; a store that isn't told keeps its list. */
+    private var picks: Boolean? = true
+
+    /**
+     * Personal picks: off forgets the list and keeps none, so every page stays in the server's order;
+     * null (not known yet) keeps it in memory and writes nothing.
+     */
+    @Synchronized
+    fun personalPicks(on: Boolean?) {
+        picks = on
+        if (on == false) clear() else flush()
+    }
 
     /** Ids seen in the last 3 days (at most 500). */
     @Synchronized
@@ -144,6 +157,7 @@ class HomeSeenStore(
     /** A product tile appeared on screen. */
     @Synchronized
     fun markSeen(productId: String, atMs: Long = clock()) {
+        if (picks == false) return
         val map = loaded()
         map[productId] = atMs
         if (map.size > HomeSeenLog.LIMIT + 100) replace(HomeSeenLog.trimmed(map, atMs))
@@ -178,6 +192,7 @@ class HomeSeenStore(
     }
 
     private fun save(nowMs: Long) {
+        if (picks != true) return
         val trimmed = HomeSeenLog.trimmed(loaded(), nowMs)
         replace(trimmed)
         prefsProvider()?.edit()?.putString(STORAGE_KEY, YardJson.encodeToString(serializer, trimmed))?.apply()
@@ -192,7 +207,7 @@ class HomeSeenStore(
 
         private val serializer = MapSerializer(String.serializer(), Long.serializer())
 
-        /** The app's record (Home feed models use it). */
-        val shared: HomeSeenStore by lazy { HomeSeenStore() }
+        /** The app's record (Home feed models use it); `ActivityCenter` tells it about Personal picks. */
+        val shared: HomeSeenStore by lazy { HomeSeenStore().apply { personalPicks(null) } }
     }
 }

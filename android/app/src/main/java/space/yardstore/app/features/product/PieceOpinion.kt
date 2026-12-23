@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -52,19 +51,27 @@ import space.yardstore.app.features.admin.LocalAdminStore
  * (`POST /api/activity`), never with the batch. A shopper who switched Personal picks off is told
  * so instead, and nothing is sent.
  */
-class PieceOpinionModel(private val activity: ActivityCenter) : ViewModel() {
+class PieceOpinionModel(
+    private val activity: ActivityCenter,
+    /** Says that an opinion wasn't saved once its own line is gone. */
+    private val onLateFailure: (String) -> Unit = {},
+) : ViewModel() {
     enum class Said { More, Less, PicksOff }
 
-    /** What the line answers; null: the two buttons. */
-    var said: Said? by mutableStateOf(null)
-        private set
+    private var answered: Said? by mutableStateOf(null)
+    /** What the line answers; null: the two buttons, also once Personal picks is on again. */
+    val said: Said? get() = answered.takeUnless { it == Said.PicksOff && activity.picks != false }
     var isSending: Boolean by mutableStateOf(false)
         private set
     var error: String? by mutableStateOf(null)
         private set
-    /** An older server doesn't take opinions: no line at all. */
-    var isHidden: Boolean by mutableStateOf(false)
-        private set
+    /** An older server doesn't take opinions: no line at all, on any piece. */
+    val isHidden: Boolean get() = !activity.isSupported
+    private var isLeft = false
+
+    override fun onCleared() {
+        isLeft = true
+    }
 
     fun moreLikeThis(productId: String, signedIn: Boolean) = say(ActivityKind.MoreLikeThis, productId, signedIn, Said.More)
 
@@ -76,18 +83,17 @@ class PieceOpinionModel(private val activity: ActivityCenter) : ViewModel() {
         if (isSending) return null
         isSending = true
         error = null
-        return viewModelScope.launch {
+        // Not this screen's scope: going back straight after the tap doesn't stop it.
+        return activity.saveScope.launch {
             try {
-                if (asksSetting && !activity.personalPicks()) {
-                    said = Said.PicksOff
-                    return@launch
-                }
-                activity.say(kind, productId)
-                said = then
+                answered = if (activity.say(kind, productId, asksSetting)) then else Said.PicksOff
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if ((e as? APIError)?.isNotFound == true) isHidden = true else error = APIError.messageFor(e)
+                if (isHidden) return@launch
+                val why = APIError.messageFor(e)
+                error = why
+                if (isLeft) onLateFailure("That wasn't saved. $why")
             } finally {
                 isSending = false
             }
@@ -97,8 +103,9 @@ class PieceOpinionModel(private val activity: ActivityCenter) : ViewModel() {
     companion object {
         /** Previews and pictures only. */
         internal fun preview(said: Said? = null, error: String? = null): PieceOpinionModel =
-            PieceOpinionModel(ActivityCenter(APIClient.shared, CoroutineScope(Job()))).apply {
-                this.said = said
+            PieceOpinionModel(CoroutineScope(Job()).let { ActivityCenter(APIClient.shared, it, it) }).apply {
+                activity.know(said != Said.PicksOff)
+                this.answered = said
                 this.error = error
             }
     }
@@ -140,7 +147,9 @@ internal fun PieceOpinionLine(productId: String, model: PieceOpinionModel, modif
                 }
             }
         }
-        model.error?.let { Text(it, style = YardFonts.caption, color = Color.yard.danger) }
+        model.error?.let {
+            Text(it, style = YardFonts.caption, color = Color.yard.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
 }
 

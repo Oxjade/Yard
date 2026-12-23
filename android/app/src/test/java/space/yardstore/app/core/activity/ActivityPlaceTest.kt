@@ -43,7 +43,7 @@ class ActivityPlaceTest {
 
     private val background = CoroutineScope(Job())
     private val center = ActivityCenter(
-        APIClient(APIClient.buildHttpClient(CookieJar.NO_COOKIES)), background,
+        APIClient(APIClient.buildHttpClient(CookieJar.NO_COOKIES)), background, background,
         elapsed = { compose.mainClock.currentTime },
     )
     private val router = Router()

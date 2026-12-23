@@ -25,12 +25,9 @@ class ActivityRecorder(
     private val scope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
     private val flushAfterMs: Long = FLUSH_AFTER_MS,
-    /** Sends one body. Throwing drops it; [Unsupported] stops the recorder for the rest of the run. */
+    /** Sends one body. Throwing drops it. */
     private val send: suspend (String) -> Unit,
 ) {
-    /** The server has no `/api/activity` (an older one). */
-    class Unsupported : Exception()
-
     private val lock = Any()
     private val oneAtATime = Mutex()
     private var waiting = ArrayList<ActivityEvent>()
@@ -47,14 +44,18 @@ class ActivityRecorder(
 
     /** How many events wait (for tests). */
     internal val waitingCount: Int get() = synchronized(lock) { waiting.size }
+    /** How many batches are on their way (for tests). */
+    internal val sendingCount: Int get() = synchronized(lock) { sending.size }
 
     fun record(event: ActivityEvent) {
-        val stamped = event.copy(at = Instant.ofEpochMilli(now()).toString())
+        var stamped = event.copy(at = Instant.ofEpochMilli(now()).toString())
         synchronized(lock) {
             if (stopped || !collects) return
-            // One longer look takes the place of the shorter one still waiting, and a piece that was opened wasn't just seen.
+            // Of two looks at one piece only one waits, with the longer time, and a piece that was opened wasn't just seen.
             if (event.kind == ActivityKind.ProductView.wire) {
-                waiting.removeAll { it.productId == event.productId && (it.kind == ActivityKind.ProductView.wire || it.kind == ActivityKind.Seen.wire) }
+                val same = waiting.filter { it.productId == event.productId && (it.kind == ActivityKind.ProductView.wire || it.kind == ActivityKind.Seen.wire) }
+                waiting.removeAll(same)
+                stamped = stamped.copy(seconds = (same + event).maxOf { it.seconds ?: 0 })
             }
             if (waiting.size >= MAX_WAITING) return
             waiting += stamped
@@ -88,9 +89,6 @@ class ActivityRecorder(
                 send(body)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Unsupported) {
-                stop()
-                return
             } catch (_: Exception) {
                 return
             }
@@ -108,7 +106,8 @@ class ActivityRecorder(
         inFlight.forEach { it.cancel() }
     }
 
-    private fun stop() {
+    /** The server has no `/api/activity` (an older one): nothing is collected any more in this run. */
+    fun stop() {
         synchronized(lock) { stopped = true }
         drop()
     }
