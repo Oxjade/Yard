@@ -5,7 +5,11 @@ import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -14,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -253,6 +258,8 @@ class LearningScreenshotTest {
         shoot("feedback-problem", dark, sheet = true)
     }
 
+    private val isReadOut = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
     private fun words(): SemanticsNodeInteraction = compose.onAllNodes(hasSetTextAction()).onFirst()
 
     @Test fun meDark() = me(true)
@@ -264,8 +271,10 @@ class LearningScreenshotTest {
         settle(6)
         compose.onNodeWithText("Send").performClick()
         settle(2)
-        compose.onNodeWithText("Choose one.").assertExists()
-        compose.onNodeWithText("Write a few words first.").assertExists()
+        // TalkBack reads both out, and says what the three kinds are for.
+        compose.onNodeWithText("Choose one.").assert(isReadOut)
+        compose.onNodeWithText("Write a few words first.").assert(isReadOut)
+        compose.onNodeWithContentDescription("Kind of feedback").assertExists()
         compose.onNodeWithText("Only if we may write back about this.").assertExists()
         shoot("feedback-signed-out", true, sheet = true)
     }

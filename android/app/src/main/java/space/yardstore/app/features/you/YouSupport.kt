@@ -38,8 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -298,7 +300,9 @@ fun YouTextField(
                 Box(Modifier.fillMaxWidth().padding(horizontal = Spacing.m), contentAlignment = Alignment.CenterStart) { inner() }
             },
         )
-        if (error != null) Text(error, style = YardFonts.caption, color = Color.yard.danger)
+        if (error != null) {
+            Text(error, style = YardFonts.caption, color = Color.yard.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
     }
 }
 

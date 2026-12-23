@@ -20,6 +20,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.CancellationException
@@ -214,12 +218,18 @@ internal fun SendFeedbackContent(form: SendFeedbackForm, onClose: () -> Unit, on
             verticalArrangement = Arrangement.spacedBy(Spacing.l),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                FlowRow(
+                    Modifier.semantics { contentDescription = "Kind of feedback" },
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                ) {
                     FeedbackKind.entries.forEach { kind ->
                         Chip(kind.title, isSelected = form.kind == kind, isEnabled = true) { form.choose(kind) }
                     }
                 }
-                form.errors["kind"]?.let { Text(it, style = YardFonts.caption, color = Color.yard.danger) }
+                form.errors["kind"]?.let {
+                    Text(it, style = YardFonts.caption, color = Color.yard.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
             }
             YardTextArea(
                 form.kind?.question ?: "Your feedback",
@@ -244,7 +254,9 @@ internal fun SendFeedbackContent(form: SendFeedbackForm, onClose: () -> Unit, on
                     }
                 }
             }
-            form.errors["form"]?.let { Text(it, style = YardFonts.callout, color = Color.yard.danger) }
+            form.errors["form"]?.let {
+                Text(it, style = YardFonts.callout, color = Color.yard.danger, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
             YardButton("Send", isLoading = form.isSending, onClick = onSend)
         }
     }
