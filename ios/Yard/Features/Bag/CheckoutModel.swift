@@ -703,22 +703,7 @@ final class CheckoutModel {
             finish(checkout.id)
             return
         }
-        switch checkout.status {
-        case "failed":
-            phase = .idle
-            idempotencyKey = nil
-            Funnel.shared.checkout(.placeOrderFailed, detail: "payment_failed")
-            placeError = checkout.failureReason ?? "The payment didn't go through. Nothing was charged. Try again."
-            return
-        case "expired":
-            phase = .idle
-            idempotencyKey = nil
-            Funnel.shared.checkout(.placeOrderFailed, detail: "checkout_expired")
-            placeError = "This checkout expired before payment. Nothing was charged. Place your order again."
-            return
-        default:
-            break
-        }
+        if endedUnpaid(checkout) { return }
         if let url = checkout.paymentURL {
             phase = .paying
             paymentPage = BagPaymentPage(checkoutId: checkout.id, url: url)
@@ -734,6 +719,29 @@ final class CheckoutModel {
         phase = .idle
         Funnel.shared.checkout(.placeOrderFailed, detail: "no_payment_page")
         placeError = checkout.payment?.message ?? "We couldn't reach the payment provider. Nothing was charged. Try again."
+    }
+
+    /// Whether the checkout is over without a payment, from the first answer or while the payment page
+    /// is open: says so and reports it. A new Pay starts a new checkout.
+    private func endedUnpaid(_ checkout: BagCheckout) -> Bool {
+        guard let code = CheckoutModel.unpaidCode(checkout.status) else { return false }
+        paymentPage = nil
+        phase = .idle
+        idempotencyKey = nil
+        Funnel.shared.checkout(.placeOrderFailed, detail: code)
+        placeError = checkout.status == "expired"
+            ? "This checkout expired before payment. Nothing was charged. Place your order again."
+            : (checkout.failureReason ?? "The payment didn't go through. Nothing was charged. Try again.")
+        return true
+    }
+
+    /// The funnel's code for a checkout that ended without a payment, or nil for any other status.
+    nonisolated static func unpaidCode(_ status: String) -> String? {
+        switch status {
+        case "failed": return "payment_failed"
+        case "expired": return "checkout_expired"
+        default: return nil
+        }
     }
 
     /// The shopper tapped Done on the payment page.
@@ -772,15 +780,7 @@ final class CheckoutModel {
                     finish(checkout.id)
                     return
                 }
-                if checkout.status == "failed" || checkout.status == "expired" {
-                    paymentPage = nil
-                    phase = .idle
-                    idempotencyKey = nil
-                    placeError = checkout.status == "expired"
-                        ? "This checkout expired before payment. Nothing was charged. Place your order again."
-                        : (checkout.failureReason ?? "The payment didn't go through. Nothing was charged. Try again.")
-                    return
-                }
+                if endedUnpaid(checkout) { return }
                 if !whilePaying, checkout.payment?.providerStatus == "abandoned" {
                     phase = .idle
                     notice = "You left the payment page before paying. Nothing was charged. Slide to pay to go back to it."

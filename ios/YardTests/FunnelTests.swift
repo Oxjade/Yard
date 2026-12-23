@@ -55,6 +55,14 @@ final class FunnelRunTests: XCTestCase {
         XCTAssertEqual(Funnel.detail(for: URLError(.badURL)), "other")
     }
 
+    func testACheckoutThatEndedWithoutAPayment() {
+        XCTAssertEqual(CheckoutModel.unpaidCode("failed"), "payment_failed")
+        XCTAssertEqual(CheckoutModel.unpaidCode("expired"), "checkout_expired")
+        for status in ["pending_payment", "paid", "review", ""] {
+            XCTAssertNil(CheckoutModel.unpaidCode(status), status)
+        }
+    }
+
     func testASlowQuote() {
         XCTAssertNil(Funnel.slowQuote(4.9))
         XCTAssertEqual(Funnel.slowQuote(5), "over_5s")
