@@ -36,5 +36,5 @@ export async function purgeFunnelEvents(now = new Date()) {
 }
 
 export { funnelCsv, monthOf }
-export { deviceOf } from "./core"
+export { deviceFrom } from "./core"
 export type { FunnelReport, FunnelRow } from "./report"

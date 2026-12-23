@@ -1,5 +1,8 @@
 import "server-only"
-import { and, asc, desc, eq, exists, inArray, lte, or, sql, type SQL } from "drizzle-orm"
+import { and, asc, desc, eq, exists, inArray, lte, notInArray, or, sql, type SQL } from "drizzle-orm"
+import { priceBand } from "../activity/core"
+import { feedState, hiddenBy, type FeedPerson, type FeedState } from "../activity/feed"
+import { likedBrands, likedCategories, rankForYou, type RankPiece } from "../activity/likes"
 import { requestScope } from "../auth/dal"
 import { memo } from "../cache"
 import { db } from "../db"
@@ -16,7 +19,7 @@ import { buyableNowSql, inStockFirstOrder, productInStockSql } from "./availabil
 import { brandPageVisibility, productPageVisibility } from "@/lib/page-visibility"
 import { demoSampleBrand, refusedSampleBrand } from "./sample-guard"
 import { priceRangeFacet, priceRangeSql } from "./price-sql"
-import { forYouOrder, freshOrder, freshSort, hasForYouPicks, type ForYouPicks } from "./fresh-sql"
+import { forYouOrder, freshOrder, freshScoreSql, freshSort, hasForYouPicks } from "./fresh-sql"
 import { PRICE_FILTER_DEFAULT_CURRENCY } from "@/lib/price-filter"
 import { parseShopColours, resolveShopPalette, type ShopPalette } from "@/lib/storefront/colours"
 
@@ -53,24 +56,34 @@ const brandSummary = {
 const FOR_YOU_MAX_FOLLOWS = 500
 
 /**
- * A For You request's picks: its `interests` and, for a signed-in shopper, the brands they follow
- * (one query), or null when there are none (the plain fresh order).
+ * How many pieces of a feed a person's likes put in order: the first this many of the plain order
+ * (in stock first, picks and likes 3 to 1). Pages past them carry on in the plain order, so a feed
+ * of any length costs the same to rank.
  */
-async function forYouPicks(interests: readonly string[] | undefined, shopperId: string | null | undefined): Promise<ForYouPicks | null> {
-  let brandIds: string[] = []
-  if (shopperId) {
-    const d = await db()
-    const rows = await d
-      .select({ brandId: shopperFollows.brandId })
-      .from(shopperFollows)
-      .where(eq(shopperFollows.userId, shopperId))
-      .orderBy(desc(shopperFollows.createdAt), asc(shopperFollows.brandId))
-      .limit(FOR_YOU_MAX_FOLLOWS)
-    brandIds = rows.map((r) => r.brandId)
-  }
-  const picks = { interests: interests ?? [], brandIds }
-  return hasForYouPicks(picks) ? picks : null
+const FOR_YOU_POOL = 1000
+
+/** The brands a shopper follows (their newest). */
+async function followedBrands(shopperId: string): Promise<string[]> {
+  const d = await db()
+  const rows = await d
+    .select({ brandId: shopperFollows.brandId })
+    .from(shopperFollows)
+    .where(eq(shopperFollows.userId, shopperId))
+    .orderBy(desc(shopperFollows.createdAt), asc(shopperFollows.brandId))
+    .limit(FOR_YOU_MAX_FOLLOWS)
+  return rows.map((r) => r.brandId)
 }
+
+/** Who a page is for (sort=fresh only): the signed-in shopper, else the browser by its anonymous id. */
+type ListOptions = {
+  priceRange?: boolean
+  shopperId?: string | null
+  /** Signed out: the yard_anon actor id and when the browser got it. */
+  anon?: { actorId: string; issuedAt: number } | null
+  /** One page and no more (the website's home): its order isn't held for the next one. */
+  once?: boolean
+}
+const personOf = (o: ListOptions): FeedPerson | null => (o.shopperId ? { id: o.shopperId, account: true, once: o.once } : o.anon ? { id: o.anon.actorId, account: false, since: o.anon.issuedAt, once: o.once } : null)
 
 /**
  * A page of public products. `opts.priceRange` (the public API) adds the `priceRange` facet: the
@@ -78,20 +91,31 @@ async function forYouPicks(interests: readonly string[] | undefined, shopperId: 
  * out, so a slider keeps its full bounds). It is null for an `ids` lookup or when nothing matches.
  *
  * `sort=fresh` is the For You order (fresh-sql.ts), shuffled by `seed` and personalised by the
- * `interests` picks and the follows of `opts.shopperId` (the signed-in shopper; the route reads the
- * session). A page for a client's own seed is not memoised: apps send a new seed on every refresh,
- * so those keys never repeat and would only pile up in the memo (it has no size cap). Nor is a
- * personalised page, so it never shares an entry with anyone else's. Plain `sort=fresh` (today's
- * seed, no picks) is memoised like the other sorts, keyed by the day.
+ * `interests` picks and by who is asking (`opts.shopperId` or `opts.anon`; the route reads the
+ * session and the anonymous id): the brands they follow, and what they like from what they did on
+ * Yard (src/server/activity), which puts the picks' side in order. Someone Yard knows nothing about
+ * gets exactly the order without it. A page for a client's own seed is not memoised: apps send a
+ * new seed on every refresh, so those keys never repeat and would only pile up in the memo (it has
+ * no size cap). Nor is a personalised page, so it never shares an entry with anyone else's. Plain
+ * `sort=fresh` (today's seed, no picks) is memoised like the other sorts, keyed by the day.
  */
-export async function listPublicProducts(query: PublicProductsQuery, opts: { priceRange?: boolean; shopperId?: string | null } = {}) {
+export async function listPublicProducts(query: PublicProductsQuery, opts: ListOptions = {}) {
   await requestScope()
   // Only sort=fresh reads the seed and the picks; the other sorts drop them, so they can't split
   // their memo keys. `looks` is accepted but unused: nothing on a product or brand records a look.
   const { seed, interests, looks: _looks, ...q } = query
   void _looks
   const fresh = q.sort === "fresh" ? freshSort(seed) : null
-  const picks = fresh ? await forYouPicks(interests, opts.shopperId) : null
+  const person = fresh ? personOf(opts) : null
+  const state: FeedState | null = person ? await feedState(person, seed, q.offset, async () => (person.account ? followedBrands(person.id) : [])) : null
+  const likes = state?.likes ?? null
+  const plainPicks = { interests: interests ?? [], brandIds: state?.follows ?? [] }
+  // With likes, the categories and brands they point to are on the picks' side too.
+  const allPicks = likes ? { interests: [...new Set([...plainPicks.interests, ...likedCategories(likes)])], brandIds: [...new Set([...plainPicks.brandIds, ...likedBrands(likes)])] } : plainPicks
+  const picks = hasForYouPicks(allPicks) ? allPicks : null
+  const hidden = state?.hidden ?? []
+  // Hidden since the feed began: gone from the page, while the places of the others stay as they were.
+  const gone = person && state && !state.off ? (await hiddenBy(person.id)).filter((id) => !hidden.includes(id)) : []
   const load = async () => {
     const d = await db()
     const cur = q.cur ?? PRICE_FILTER_DEFAULT_CURRENCY
@@ -116,6 +140,7 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
     // Everything but the price: what the priceRange facet spans.
     const facetWhere = and(...where)
     where.push(priceRangeSql({ min: q.minPrice, max: q.maxPrice }, cur))
+    if (hidden.length) where.push(notInArray(catalogProducts.id, hidden))
     // Pieces a shopper can buy first, sold out last; the asked-for sort applies within each group.
     const order = [
       inStockFirstOrder(brandForSaleSql()),
@@ -131,15 +156,35 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
                 : freshOrder(fresh)
               : [desc(sql`coalesce(${catalogProducts.publishedAt}, ${catalogProducts.createdAt})`), asc(catalogProducts.id)]),
     ]
-    const [rows, range] = await Promise.all([
+    const pageOf = (limit: number, offset: number, extra?: SQL) =>
       d
         .select({ p: catalogProducts, brand: brandSummary, total: sql<number>`count(*) over ()`.mapWith(Number) })
         .from(catalogProducts)
         .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
+        .where(and(...where, extra))
+        .orderBy(...order)
+        .limit(limit)
+        .offset(offset)
+    /** A page in the order of the person's likes: the first FOR_YOU_POOL pieces of `order` are put in theirs, the rest follow as they are. */
+    const likedPage = async () => {
+      const pool = await d
+        .select({ id: catalogProducts.id, brandId: catalogProducts.brandId, category: catalogProducts.categorySlug, priceMinor: catalogProducts.priceMinor, currency: catalogProducts.currency, fresh: freshScoreSql(fresh!).mapWith(Number), buyable: buyableNowSql(brandForSaleSql()), total: sql<number>`count(*) over ()`.mapWith(Number) })
+        .from(catalogProducts)
+        .innerJoin(brands, eq(brands.id, catalogProducts.brandId))
         .where(and(...where))
         .orderBy(...order)
-        .limit(q.limit)
-        .offset(q.offset),
+        .limit(FOR_YOU_POOL)
+      const pieces: RankPiece[] = pool.map((r) => ({ id: r.id, brandId: r.brandId, category: r.category, band: priceBand(r.priceMinor, r.currency), fresh: r.fresh, buyable: r.buyable }))
+      const ids = rankForYou(pieces, { interests: plainPicks.interests, follows: plainPicks.brandIds, likes: likes! }, fresh!.seed).slice(q.offset, q.offset + q.limit)
+      const at = new Map(ids.map((id, i) => [id, i]))
+      const ranked = ids.length ? (await pageOf(ids.length, 0, inArray(catalogProducts.id, ids))).sort((a, b) => at.get(a.p.id)! - at.get(b.p.id)!) : []
+      const from = Math.max(q.offset, FOR_YOU_POOL)
+      const rest = q.offset + q.limit - from
+      const tail = rest > 0 && pool.length === FOR_YOU_POOL ? await pageOf(rest, from) : []
+      return [...ranked, ...tail].map((r) => ({ ...r, total: pool[0]?.total ?? 0 }))
+    }
+    const [found, range] = await Promise.all([
+      likes ? likedPage() : pageOf(q.limit, q.offset),
       opts.priceRange && !q.ids?.length
         ? d
             .select({ currency: catalogProducts.currency, lo: sql<number | null>`min(${catalogProducts.priceMinor})`.mapWith(Number), hi: sql<number | null>`max(${catalogProducts.priceMinor})`.mapWith(Number) })
@@ -149,8 +194,9 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
             .groupBy(catalogProducts.currency)
         : Promise.resolve(null),
     ])
+    const rows = gone.length ? found.filter((r) => !gone.includes(r.p.id)) : found
     // Past the last page the window count is gone with the rows: count again so `total` stays true.
-    const total = rows[0]?.total ?? (q.offset > 0 ? await countWhere(d, and(...where)) : 0)
+    const total = found[0]?.total ?? (q.offset > 0 ? await countWhere(d, and(...where)) : 0)
     const kids = await loadChildren(
       d,
       rows.map((r) => r.p.id),
@@ -158,11 +204,11 @@ export async function listPublicProducts(query: PublicProductsQuery, opts: { pri
     return {
       products: rows.map((r) => ({ ...toPublicProduct(r.p, kids), brand: r.brand })),
       total,
-      nextOffset: q.offset + rows.length < total ? q.offset + rows.length : null,
+      nextOffset: q.offset + found.length < total ? q.offset + found.length : null,
       ...(opts.priceRange ? { priceRange: range ? priceRangeFacet(range, cur) : null } : {}),
     }
   }
-  if (fresh && (seed !== undefined || picks)) return load()
+  if (fresh && (seed !== undefined || picks || likes || hidden.length || gone.length)) return load()
   return memo(`catalog:list:${opts.priceRange ? "r:" : ""}${fresh ? `fresh:${fresh.day}:` : ""}${JSON.stringify(q)}`, TTL, load)
 }
 

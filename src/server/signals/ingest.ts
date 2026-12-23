@@ -2,6 +2,7 @@ import "server-only"
 import { and, asc, countDistinct, eq, inArray, isNull, ne, notInArray } from "drizzle-orm"
 import { drops } from "@/lib/data/catalog"
 import { productById } from "@/lib/data/products"
+import { noteFollowed, noteSaved } from "../activity/hooks"
 import { db, withTx } from "../db"
 import { brands, chartEvents, shopperFollows, shopperReminders, shopperWishlist } from "../db/schema"
 import { catalogProducts } from "../db/schema/catalog"
@@ -220,6 +221,9 @@ export async function ingestSignalDetailed(input: SignalInput, who: SignalActor)
     const isState = STATE_KINDS.has(input.kind)
     // State first: it's the shopper's own follow/wishlist/reminder list, whatever the verdict.
     const changed = isState && who.actorKind === "shopper" ? await applyState(input.kind, who.actorId, target) : false
+    // The shopper's own picks (src/server/activity) learn of it whatever the charts make of it.
+    if (changed && (input.kind === "follow" || input.kind === "unfollow")) noteFollowed(who.actorId, target.brandId, input.kind === "follow")
+    if (changed && (input.kind === "wishlist_add" || input.kind === "wishlist_remove")) noteSaved(who.actorId, target.productId!, input.kind === "wishlist_add")
 
     let verdict: SignalVerdict = "counted"
     if (who.actorKind === "shopper") {

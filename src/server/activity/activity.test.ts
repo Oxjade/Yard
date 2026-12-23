@@ -1,0 +1,561 @@
+import assert from "node:assert/strict"
+import { AsyncLocalStorage } from "node:async_hooks"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { after, before, describe, it } from "node:test"
+import { fileURLToPath } from "node:url"
+
+/*
+ * What people do, end to end on the real "server-only" modules and routes: a child process under
+ * the react-server condition with a throwaway database (every migration applied), real session and
+ * yard_anon cookies, and the routes called as the website and the apps call them. The child runs the
+ * checks below and reports each by name; this file turns them into tests.
+ */
+const SELF = fileURLToPath(import.meta.url)
+const CHILD = process.env.ACTIVITY_CHILD
+
+/** Every check the child runs, so one that never ran fails rather than going missing. */
+const CHECKS = [
+  "a signed-out browser gets an id, and its next batch is stored under it",
+  "one bad event doesn't lose the batch, and junk is still a 204",
+  "an app's request is stored as that app",
+  "an app's checkout steps are counted as that app's",
+  "views merge, seen adds up, the same search counts once",
+  "a search is kept with what it found and what it names",
+  "bots, admins, demo accounts and a member's own brand are not stored",
+  "saving, following and bag adds are recorded once, where they happen",
+  "a purchase is recorded with the checkout's device",
+  "likes are worked out in the background and lead For You",
+  "someone Yard knows nothing about gets exactly today's order",
+  "pages stay put while likes change, with no gaps or repeats",
+  "not for me: never again, undo brings it back",
+  "signing in joins what the browser did, once",
+  "Personal picks off: nothing new kept, today's order, and back on again",
+  "the settings are the signed-in shopper's own",
+  "Clear my activity deletes everything about that person and no one else",
+  "limits: over them nothing is stored and the answer is still 204",
+  "you might also like: only pieces three accounts share",
+  "weekly picks use the likes, and never a hidden piece",
+  "old rows go after 180 days, and a deleted account's at once",
+  "charts are untouched",
+] as const
+type Check = (typeof CHECKS)[number]
+
+if (!CHILD) {
+  describe("activity on the real modules", () => {
+    let dir: string
+    let out: Record<string, string | null> = {}
+    before(() => {
+      dir = mkdtempSync(path.join(tmpdir(), "yard-activity-"))
+      const text = execFileSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF], {
+        env: { ...process.env, ACTIVITY_CHILD: "run", NODE_ENV: "test", NODE_TEST_CONTEXT: "", YARD_DATA_DIR: dir, DATABASE_URL: "" },
+        encoding: "utf8",
+        timeout: 240_000,
+        maxBuffer: 16 * 1024 * 1024,
+      })
+      out = JSON.parse(text.trim().split("\n").at(-1)!)
+    })
+    after(() => rmSync(dir, { recursive: true, force: true }))
+    for (const name of CHECKS) it(name, () => assert.equal(name in out ? out[name] : "the check never ran", null))
+  })
+} else {
+  const DAY = 86_400_000
+  const WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+  const ORIGIN = "http://localhost:3000"
+
+  async function run() {
+    const { db, withTx } = await import("../db")
+    const { and, asc, eq, sql } = await import("drizzle-orm")
+    const s = await import("../db/schema")
+    const { activityEvents: A, personLikes, hiddenPieces, users, brands: B, brandMembers, adminMembers } = s
+    const { catalogCategories: C, catalogProducts: P, catalogVariants: V } = await import("../db/schema/catalog")
+    const { createSession } = await import("../auth/session")
+    const { openSession } = await import("../auth/identity")
+    const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external")
+    const { workUnitAsyncStorage } = await import("next/dist/server/app-render/work-unit-async-storage.external")
+    const { createRequestStoreForAPI } = await import("next/dist/server/async-storage/request-store")
+    const { POST, DELETE } = await import("../../app/api/activity/route")
+    const settings = await import("../../app/api/activity/settings/route")
+    const { GET: productsGET } = await import("../../app/api/catalog/products/route")
+    const activity = await import("./index")
+    const hooks = await import("./hooks")
+    const { listPublicProducts } = await import("../catalog/public")
+    const { picksFor } = await import("../promos/picks")
+    const { yard } = await import("../state")
+    const d = await db()
+
+    /* ---------- The world ---------- */
+    const cats = ["bags", "shoes", "jewelry", "streetwear"]
+    for (const slug of cats) await d.insert(C).values({ slug, name: slug[0].toUpperCase() + slug.slice(1) }).onConflictDoNothing()
+    for (let b = 0; b < 8; b++) await d.insert(B).values({ id: `ab${b}`, handle: `actbrand${b}`, name: b === 0 ? "Lagos Loom" : `Act Brand ${b}`, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["fashion"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+    const cat: Record<string, string> = {}
+    const brandOf: Record<string, string> = {}
+    const now = Date.now()
+    const piece = async (id: string, brandId: string, category: string, ageDays: number, status = "published") => {
+      await d.insert(P).values({ id, brandId, slug: id, title: id, categorySlug: category, tags: ["act"], priceMinor: 2_000_000, currency: "NGN", status, publishedAt: status === "published" ? new Date(now - ageDays * DAY) : null })
+      await d.insert(V).values({ id: `${id}_v`, productId: id, brandId, sku: `${id}-v`, options: { Size: "M" }, onHand: 5 })
+      cat[id] = category
+      brandOf[id] = brandId
+    }
+    // 80 pieces: eight brands and four categories, spread so every brand sells every category.
+    for (let i = 0; i < 80; i++) await piece(`a${String(i).padStart(2, "0")}`, `ab${i % 8}`, cats[(i + Math.floor(i / 8)) % 4], 5 + ((i * 7) % 60))
+    await piece("a_draft", "ab1", "bags", 1, "draft")
+    const person = (id: string, over: object = {}) => d.insert(users).values({ id, kind: "shopper", name: id, email: `${id}@example.test`, status: "active", demo: false, ...over } as never)
+    for (const id of ["ada", "bola", "chi", "dayo", "efe", "femi", "gbe", "hana", "ike", "maker", "boss"]) await person(id)
+    await person("demo", { demo: true })
+    await d.insert(brandMembers).values({ id: "mm1", brandId: "ab1", userId: "maker", role: "owner" } as never)
+    await d.insert(adminMembers).values({ userId: "boss", role: "owner" } as never)
+
+    /* ---------- Browsers and apps ---------- */
+    type Jar = Map<string, string>
+    const jar = (): Jar => new Map()
+    let ipN = 0
+    const inRequest = <T,>(req: Request, fn: () => Promise<T>, onCookies?: (c: string[]) => void) =>
+      workAsyncStorage.run({ route: "/api" } as never, () => workUnitAsyncStorage.run(createRequestStoreForAPI(req as never, new URL(req.url) as never, undefined as never, onCookies as never, undefined as never, undefined) as never, fn))
+    type Opts = { ua?: string; headers?: Record<string, string>; ip?: string; json?: boolean }
+    async function call(j: Jar, method: string, url: string, handler: (req: never, ctx: never) => Promise<Response>, body?: unknown, o: Opts = {}) {
+      const headers: Record<string, string> = { origin: ORIGIN, "user-agent": o.ua ?? WEB, "x-forwarded-for": o.ip ?? "203.0.113.5", "content-type": o.json ? "application/json" : "text/plain", ...(o.json ? { "x-yard-client": "2" } : {}), ...o.headers }
+      if (j.size) headers.cookie = [...j].map(([k, v]) => `${k}=${v}`).join("; ")
+      const req = new Request(`${ORIGIN}${url}`, { method, headers, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) })
+      return inRequest(req, () => handler(req as never, {} as never), (cs) => {
+        for (const c of cs) {
+          const [pair] = c.split(";")
+          const i = pair.indexOf("=")
+          j.set(pair.slice(0, i), pair.slice(i + 1))
+        }
+      })
+    }
+    const signIn = (j: Jar, kind: "shopper" | "brand", userId: string, brandId: string | null = null) =>
+      inRequest(new Request(`${ORIGIN}/x`, { method: "POST", headers: { origin: ORIGIN } }), () => createSession(kind as never, userId, brandId as never, {}), (cs) => {
+        for (const c of cs) {
+          const [pair] = c.split(";")
+          j.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1))
+        }
+      })
+    const send = (j: Jar, events: unknown, o?: Opts) => call(j, "POST", "/api/activity", POST as never, { events }, { ip: `198.51.100.${1 + (ipN++ % 250)}`, ...o })
+    const rowsOf = (personId: string) => d.select().from(A).where(eq(A.personId, personId)).orderBy(asc(A.seq))
+    const brief = async (personId: string) => (await rowsOf(personId)).map((r) => `${r.kind}:${r.productId ?? r.brandId ?? r.query}`)
+    const idle = async () => {
+      await hooks.activityHooksIdle()
+      await activity.activityIdle()
+    }
+    const feed = async (j: Jar, seed: number, offset = 0, limit = 24) => {
+      const res = await call(j, "GET", `/api/catalog/products?sort=fresh&tag=act&seed=${seed}&limit=${limit}&offset=${offset}`, productsGET as never)
+      const body = (await res.json()) as { products: { id: string }[]; total: number; nextOffset: number | null }
+      return { ids: body.products.map((p) => p.id), total: body.total, next: body.nextOffset, cache: res.headers.get("cache-control"), vary: res.headers.get("vary") }
+    }
+    const wholeFeed = async (j: Jar, seed: number) => {
+      const ids: string[] = []
+      for (let at: number | null = 0; at !== null; ) {
+        const page = await feed(j, seed, at, 9)
+        ids.push(...page.ids)
+        at = page.next
+      }
+      return ids
+    }
+    const all = Object.keys(cat).filter((id) => id !== "a_draft").sort()
+    const likesBags = (over = {}) => all.filter((id) => cat[id] === "bags").slice(0, 3).map((productId) => ({ kind: "more_like_this", productId, ...over }))
+
+    const out: Record<string, string | null> = {}
+    const check = async (name: Check, fn: () => Promise<void>) => {
+      try {
+        await fn()
+        out[name] = null
+      } catch (e) {
+        out[name] = String((e as Error)?.stack ?? e).slice(0, 1500)
+      }
+    }
+    const chartRows = async () => (await d.execute(sql`select count(*)::int as n from chart_events`)).rows[0] as { n: number }
+
+    /* ---------- The checks ---------- */
+    const web = jar()
+    let webId = ""
+    await check(CHECKS[0], async () => {
+      const first = await send(web, [{ kind: "product_view", productId: "a00", seconds: 3, source: "home" }])
+      assert.equal(first.status, 204)
+      const key = [...web.keys()].find((k) => k.includes("yard_anon"))
+      assert.ok(key, "the id is issued by the server")
+      const ids = await d.selectDistinct({ id: A.personId }).from(A)
+      assert.equal(ids.length, 1)
+      webId = ids[0].id
+      assert.match(webId, /^anon_[0-9a-f]{20}$/)
+      assert.ok(!web.get(key!)!.includes(webId.slice(5)), "stored as an HMAC of the cookie, never the cookie")
+      await send(web, [{ kind: "share", brandId: "ab2" }])
+      assert.deepEqual(await brief(webId), ["product_view:a00", "share:ab2"])
+      const [row] = await rowsOf(webId)
+      assert.deepEqual([row.brandId, row.categorySlug, row.seconds, row.source, row.device], ["ab0", cat.a00, 3, "home", "desktop"])
+    })
+
+    await check(CHECKS[1], async () => {
+      const j = jar()
+      await signIn(j, "shopper", "chi")
+      const mixed = [{ kind: "teleport", productId: "a01" }, { kind: "product_view", productId: "nope" }, { kind: "product_view", productId: "a_draft" }, { kind: "purchase", productId: "a01" }, "x", null, { kind: "product_view", productId: "a01", newField: 1, source: "vr" }]
+      assert.equal((await send(j, mixed)).status, 204)
+      assert.deepEqual(await brief("chi"), ["product_view:a01"], "not the unpublished or the unknown piece, nor a purchase a client claims")
+      for (const body of [{}, { events: "all" }, { events: [] }, { other: 1 }]) assert.equal((await call(j, "POST", "/api/activity", POST as never, body)).status, 204)
+      // Another site can't write someone's activity.
+      assert.equal((await send(j, [{ kind: "product_view", productId: "a02" }], { headers: { origin: "https://elsewhere.example" } })).status, 403)
+      assert.ok((await call(j, "POST", "/api/activity", POST as never, { events: [{ kind: "search", query: "x".repeat(20_000) }] })).status >= 400, "over 16 KB is refused")
+      assert.equal((await rowsOf("chi")).length, 1)
+    })
+
+    await check(CHECKS[2], async () => {
+      const j = jar()
+      await send(j, [{ kind: "product_view", productId: "a03", seconds: 12, source: "for_you" }], { ua: "Yard/42 CFNetwork/1568.100.1 Darwin/24.0.0", json: true })
+      await send(j, [{ kind: "seen", productId: "a04", source: "for_you" }], { ua: "okhttp/4.12.0", json: true })
+      const rows = await d.select().from(A).where(eq(A.source, "for_you")).orderBy(asc(A.seq))
+      assert.deepEqual(rows.map((r) => r.device), ["iphone_app", "android_app"])
+      assert.equal(new Set(rows.map((r) => r.personId)).size, 1, "the app keeps the id it was given")
+    })
+
+    await check(CHECKS[3], async () => {
+      const { POST: funnelPOST } = await import("../../app/api/funnel/route")
+      const { funnelEvents } = await import("../db/schema/funnel")
+      const j = jar()
+      const step = (name: string, ua: string) => call(j, "POST", "/api/funnel", funnelPOST as never, { flow: "checkout", kind: "step", name }, { ua, json: true })
+      assert.equal((await step("bag", "okhttp/4.12.0")).status, 204)
+      await step("payment", "okhttp/4.12.0")
+      await step("bag", "Yard/42 CFNetwork/1568.100.1 Darwin/24.0.0")
+      const rows = await d.select().from(funnelEvents).orderBy(asc(funnelEvents.at))
+      assert.deepEqual(rows.map((r) => `${r.device}:${r.name}`).sort(), ["android_app:bag", "android_app:payment", "iphone_app:bag"])
+      assert.equal(new Set(rows.map((r) => r.visitorId)).size, 1)
+    })
+
+    await check(CHECKS[4], async () => {
+      const j = jar()
+      await signIn(j, "shopper", "dayo")
+      await send(j, [{ kind: "product_view", productId: "a05", seconds: 4 }, { kind: "seen", productId: "a06" }, { kind: "search", query: "Red bags", results: 3 }])
+      await send(j, [{ kind: "product_view", productId: "a05", seconds: 31 }, { kind: "seen", productId: "a06" }, { kind: "search", query: "red  bags ", results: 3 }])
+      await send(j, [{ kind: "product_view", productId: "a05", seconds: 2 }])
+      const rows = await rowsOf("dayo")
+      assert.equal(rows.length, 3)
+      assert.equal(rows.find((r) => r.kind === "product_view")!.seconds, 31)
+      assert.equal(rows.find((r) => r.kind === "seen")!.count, 2)
+    })
+
+    await check(CHECKS[5], async () => {
+      const j = jar()
+      await signIn(j, "shopper", "dayo")
+      await send(j, [{ kind: "search", query: "lagos loom shoes", results: 0 }, { kind: "search", query: "zzz", results: 0, categorySlug: "bags" }])
+      const rows = (await rowsOf("dayo")).filter((r) => r.kind === "search" && r.query !== "red bags")
+      assert.deepEqual(rows.map((r) => [r.query, r.results, r.categorySlug, r.brandId]), [["lagos loom shoes", 0, "shoes", "ab0"], ["zzz", 0, "bags", null]])
+    })
+
+    await check(CHECKS[6], async () => {
+      const before = (await d.select({ n: sql<number>`count(*)::int` }).from(A))[0].n
+      const view = [{ kind: "product_view", productId: "a01" }, { kind: "share", brandId: "ab1" }]
+      await send(jar(), view, { ua: "Mozilla/5.0 (compatible; Googlebot/2.1)" })
+      for (const who of ["demo", "boss"]) {
+        const j = jar()
+        await signIn(j, "shopper", who)
+        await send(j, view)
+      }
+      // a01 is ab1's, the brand maker works for: as a shopper, and signed out there but in to Studio.
+      const own = jar()
+      await signIn(own, "shopper", "maker")
+      await send(own, view)
+      const studio = jar()
+      await signIn(studio, "brand", "maker", "ab1")
+      await send(studio, view)
+      assert.equal((await d.select({ n: sql<number>`count(*)::int` }).from(A))[0].n, before)
+      // Someone else's piece counts for them like for anyone.
+      await send(own, [{ kind: "product_view", productId: "a02" }])
+      assert.deepEqual(await brief("maker"), ["product_view:a02"])
+    })
+
+    await check(CHECKS[7], async () => {
+      const { addToWishlist, removeFromWishlist } = await import("../follows")
+      const { ingestSignalDetailed } = await import("../signals")
+      const { addLine } = await import("../cart")
+      const j = jar()
+      await signIn(j, "shopper", "efe")
+      const as = <T,>(fn: () => Promise<T>) => call(j, "POST", "/x", (async () => (await fn(), new Response(null))) as never, "{}")
+      const { getShopper } = await import("../auth/dal")
+      await as(async () => {
+        const me = (await getShopper())!
+        const meta = { ipHash: null, userAgent: WEB }
+        for (let i = 0; i < 2; i++) await addToWishlist(me, "a07", meta)
+        for (let i = 0; i < 2; i++) await removeFromWishlist(me, "a07", meta)
+      })
+      await as(async () => ingestSignalDetailed({ kind: "follow", brandId: "ab3" }, { actorKind: "shopper", actorId: "efe" } as never))
+      await as(async () => ingestSignalDetailed({ kind: "follow", brandId: "ab3" }, { actorKind: "shopper", actorId: "efe" } as never))
+      await as(async () => addLine({ kind: "customer", customerId: "efe" }, "a08_v", 1))
+      await as(async () => addLine({ kind: "customer", customerId: "efe" }, "a08_v", 1))
+      await idle()
+      assert.deepEqual((await brief("efe")).sort(), ["bag_add:a08", "follow:ab3", "save:a07", "unsave:a07"])
+      // Signed out, a bag add belongs to the browser.
+      await call(web, "POST", "/x", (async () => (await addLine({ kind: "anon", anonKey: "k".repeat(22) }, "a10_v", 1), new Response(null))) as never, "{}")
+      await idle()
+      assert.ok((await brief(webId)).includes("bag_add:a10"))
+    })
+
+    await check(CHECKS[8], async () => {
+      await activity.recordOwn("efe", "checkout", { variantIds: ["a08_v"] }, "iphone_app")
+      hooks.notePurchase("efe", ["a08_v"])
+      await idle()
+      const bought = (await rowsOf("efe")).filter((r) => r.kind === "purchase")
+      assert.deepEqual(bought.map((r) => [r.productId, r.device]), [["a08", "iphone_app"]])
+      const [l] = await d.select().from(personLikes).where(eq(personLikes.personId, "efe"))
+      assert.deepEqual((l.likes as { bought: string[] }).bought, ["a08"])
+      const page = await wholeFeed(await (async () => { const j = jar(); await signIn(j, "shopper", "efe"); return j })(), 5)
+      assert.equal(page.at(-1), "a08", "what they bought comes after the rest")
+    })
+
+    const plain = (seed: number) => listPublicProducts({ sort: "fresh", tag: "act", seed, limit: 100, offset: 0 } as never).then((r) => r.products.map((p) => p.id))
+    const fan = jar()
+    await check(CHECKS[9], async () => {
+      await signIn(fan, "shopper", "femi")
+      await send(fan, likesBags())
+      const [dirty] = await d.select().from(personLikes).where(eq(personLikes.personId, "femi"))
+      assert.ok(dirty.dirtyAt && !dirty.likes, "marked first, worked out after")
+      await idle()
+      const [done] = await d.select().from(personLikes).where(eq(personLikes.personId, "femi"))
+      assert.equal(done.dirtyAt, null)
+      const page = await feed(fan, 11, 0, 12)
+      assert.equal(page.ids.filter((id) => cat[id] === "bags").length, 9, "three places in four")
+      for (const b of new Set(page.ids.map((id) => brandOf[id]))) assert.ok(page.ids.filter((id) => brandOf[id] === b).length <= 3, "at most three of a brand")
+      assert.match(page.cache ?? "", /private/)
+      assert.equal(page.vary, "Cookie")
+      // The minute job does what the quick run missed.
+      await d.update(personLikes).set({ likes: null, dirtyAt: new Date(Date.now() - 60_000) }).where(eq(personLikes.personId, "femi"))
+      assert.deepEqual(await activity.jobs.refreshDueLikes(), { refreshed: 1 })
+      assert.deepEqual(await activity.jobs.refreshDueLikes(), { refreshed: 0 })
+    })
+
+    await check(CHECKS[10], async () => {
+      const j = jar()
+      await signIn(j, "shopper", "gbe")
+      for (const seed of [1, 2, 3]) {
+        assert.deepEqual(await wholeFeed(j, seed), await plain(seed), "signed in, nothing done yet")
+        assert.deepEqual(await wholeFeed(jar(), seed), await plain(seed), "no cookie at all")
+      }
+      // Seen a few pieces, opened none: still today's order.
+      await send(j, [{ kind: "seen", productId: "a10" }, { kind: "seen", productId: "a11" }])
+      await idle()
+      assert.deepEqual(await wholeFeed(j, 4), await plain(4))
+      assert.doesNotMatch((await feed(jar(), 1)).cache ?? "", /private/, "a request with no cookie can be cached as before")
+    })
+
+    await check(CHECKS[11], async () => {
+      const seed = 21
+      const ids: string[] = []
+      const first = await feed(fan, seed, 0, 9)
+      ids.push(...first.ids)
+      // While they page on, they fall for shoes.
+      await send(fan, all.filter((id) => cat[id] === "shoes").slice(0, 5).map((productId) => ({ kind: "more_like_this", productId })))
+      await idle()
+      for (let at = first.next; at !== null; ) {
+        const page = await feed(fan, seed, at, 9)
+        ids.push(...page.ids)
+        at = page.next
+      }
+      assert.deepEqual([...ids].sort(), all)
+      assert.deepEqual(await wholeFeed(fan, seed), ids, "the same seed is the same feed")
+      const next = await feed(fan, 22, 0, 12)
+      assert.ok(next.ids.filter((id) => cat[id] === "shoes").length >= 3, "a refresh picks up what is new")
+    })
+
+    await check(CHECKS[12], async () => {
+      const first = await feed(fan, 31, 0, 9)
+      const second = await feed(fan, 31, 9, 9)
+      const no = second.ids[4]
+      await send(fan, [{ kind: "not_for_me", productId: no }])
+      const again = await feed(fan, 31, 9, 9)
+      assert.deepEqual(again.ids, second.ids.filter((id) => id !== no), "gone from its page at once, the others where they were")
+      assert.equal(again.next, second.next)
+      assert.deepEqual((await feed(fan, 31, 0, 9)).ids, first.ids)
+      await idle()
+      assert.ok(!(await wholeFeed(fan, 32)).includes(no))
+      assert.equal((await feed(fan, 33)).total, all.length - 1)
+      await send(fan, [{ kind: "undo_not_for_me", productId: no }])
+      await idle()
+      assert.ok((await wholeFeed(fan, 34)).includes(no))
+      assert.ok(!(await brief("femi")).includes(`not_for_me:${no}`))
+      // Both in one batch: the last word.
+      await send(fan, [{ kind: "not_for_me", productId: no }, { kind: "undo_not_for_me", productId: no }])
+      assert.equal((await d.select().from(hiddenPieces).where(eq(hiddenPieces.personId, "femi"))).length, 0)
+      assert.ok(!(await brief("femi")).includes(`not_for_me:${no}`))
+      // Without a seed the plain page is shared by everyone: one person's hidden piece stays on it for the rest.
+      const daily = async (j: Jar, offset: number) => ((await (await call(j, "GET", `/api/catalog/products?sort=fresh&tag=act&limit=9&offset=${offset}`, productsGET as never)).json()) as { products: { id: string }[] }).products.map((p) => p.id)
+      const j = jar()
+      await signIn(j, "shopper", "hana")
+      await daily(j, 0)
+      const shared = (await listPublicProducts({ sort: "fresh", tag: "act", seed: Math.floor(Date.now() / DAY), limit: 9, offset: 9 } as never)).products.map((p) => p.id)
+      await send(j, [{ kind: "not_for_me", productId: shared[2] }])
+      assert.deepEqual(await daily(j, 9), shared.filter((id) => id !== shared[2]))
+      assert.deepEqual(await daily(jar(), 9), shared)
+      await activity.clearActivity(["hana"])
+      await idle()
+    })
+
+    await check(CHECKS[13], async () => {
+      await send(web, [...likesBags(), { kind: "not_for_me", productId: "a12" }, { kind: "product_view", productId: "a01" }])
+      const was = await brief(webId)
+      assert.ok(was.length >= 7)
+      const joinAs = async (userId: string) => {
+        // The one place every sign-in goes through: password, link, Google, Apple, on the web and in the apps.
+        const [user] = await d.select().from(users).where(eq(users.id, userId))
+        const j: Jar = new Map([...web].filter(([k]) => k.includes("yard_anon")))
+        await call(j, "POST", "/x", (async () => (await openSession({ actor: "shopper", user, brandId: null, method: "password", meta: { ipHash: null, userAgent: WEB } } as never), new Response(null))) as never, "{}")
+        await idle()
+      }
+      // maker works for ab1: a01, its piece, doesn't come along.
+      await joinAs("maker")
+      assert.deepEqual((await brief("maker")).sort(), [...was.filter((x) => x !== "product_view:a01"), "product_view:a02"].sort())
+      assert.deepEqual(await brief(webId), [])
+      assert.deepEqual((await d.select().from(hiddenPieces).where(eq(hiddenPieces.personId, "maker"))).map((h) => h.productId), ["a12"])
+      assert.equal((await d.select().from(personLikes).where(eq(personLikes.personId, webId))).length, 0)
+      const n = (await rowsOf("maker")).length
+      await joinAs("maker")
+      await joinAs("hana")
+      assert.equal((await rowsOf("maker")).length, n, "joined once")
+      assert.deepEqual(await brief("hana"), [], "the next person on that browser gets none of it")
+    })
+
+    const patch = (j: Jar, body: unknown) => call(j, "PATCH", "/api/activity/settings", settings.PATCH as never, body, { json: true })
+    const read = (j: Jar) => call(j, "GET", "/api/activity/settings", settings.GET as never)
+    await check(CHECKS[14], async () => {
+      assert.deepEqual(await (await read(fan)).json(), { personalPicks: true })
+      const n = (await rowsOf("femi")).length
+      const res = await patch(fan, { personalPicks: false })
+      assert.deepEqual([res.status, await res.json()], [200, { personalPicks: false }])
+      await send(fan, [{ kind: "product_view", productId: "a20" }, { kind: "not_for_me", productId: "a21" }])
+      hooks.noteSaved("femi", "a22", true)
+      await idle()
+      assert.equal((await rowsOf("femi")).length, n)
+      assert.deepEqual(await wholeFeed(fan, 41), await plain(41))
+      await patch(fan, { personalPicks: true })
+      assert.notDeepEqual(await wholeFeed(fan, 41), await plain(41), "back on: their own order again")
+      // Off when someone signs in on a browser with a history: it is deleted, not joined.
+      const j = jar()
+      await send(j, [{ kind: "product_view", productId: "a23" }])
+      const [anon] = await d.select({ id: A.personId }).from(A).where(and(eq(A.kind, "product_view"), eq(A.productId, "a23")))
+      await activity.setPersonalPicks("hana", false)
+      await activity.joinActivity(anon.id, "hana")
+      assert.deepEqual([await brief("hana"), await brief(anon.id)], [[], []])
+      await activity.setPersonalPicks("hana", true)
+    })
+
+    await check(CHECKS[15], async () => {
+      assert.equal((await read(jar())).status, 401)
+      assert.equal((await patch(jar(), { personalPicks: false })).status, 401)
+      for (const bad of [{}, { personalPicks: "no" }, { personalPicks: true, userId: "ada" }]) assert.equal((await patch(fan, bad)).status, 400)
+      const studio = jar()
+      await signIn(studio, "brand", "maker", "ab1")
+      assert.equal((await read(studio)).status, 401, "a Studio session isn't a shopper's")
+      assert.deepEqual(await activity.personalPicks("ada"), { personalPicks: true })
+    })
+
+    await check(CHECKS[16], async () => {
+      const other = (await rowsOf("maker")).length
+      await send(fan, [{ kind: "not_for_me", productId: "a24" }])
+      const res = await call(fan, "DELETE", "/api/activity", DELETE as never, undefined, { json: true })
+      assert.deepEqual([res.status, await res.json()], [200, { ok: true }])
+      await idle()
+      assert.equal((await rowsOf("femi")).length, 0)
+      assert.equal((await d.select().from(hiddenPieces).where(eq(hiddenPieces.personId, "femi"))).length, 0)
+      assert.equal((await d.select().from(personLikes).where(eq(personLikes.personId, "femi"))).length, 0)
+      assert.deepEqual(await wholeFeed(fan, 21), await plain(21), "and the feed they had open forgets it too")
+      assert.equal((await rowsOf("maker")).length, other)
+      // Signed out: the browser's own.
+      const j = jar()
+      await send(j, [{ kind: "product_view", productId: "a25" }])
+      assert.equal((await d.select().from(A).where(eq(A.productId, "a25"))).length, 1)
+      await call(j, "DELETE", "/api/activity", DELETE as never, undefined, { json: true })
+      assert.equal((await d.select().from(A).where(eq(A.productId, "a25"))).length, 0)
+      assert.equal((await call(j, "DELETE", "/api/activity", DELETE as never, undefined, { headers: { origin: "https://elsewhere.example" }, json: true })).status, 403)
+    })
+
+    await check(CHECKS[17], async () => {
+      const j = jar()
+      await signIn(j, "shopper", "ike")
+      for (let i = 0; i < 40; i++) assert.equal((await send(j, [{ kind: "share", productId: all[i] }])).status, 204)
+      const n = (await rowsOf("ike")).length
+      assert.ok(n >= 30 && n < 40, `${n} of 40 batches in a minute`)
+    })
+
+    await check(CHECKS[18], async () => {
+      await d.delete(A).where(eq(A.productId, "a30"))
+      const like = (who: string, productId: string, kind = "save") => activity.recordOwn(who, kind as never, { productIds: [productId] }, null)
+      const fresh = async () => {
+        for (const k of [...(yard.memo?.keys() ?? [])]) if (k.startsWith("activity:also:")) yard.memo!.delete(k)
+        return activity.alsoLiked("a30")
+      }
+      for (const who of ["ada", "bola"]) for (const id of ["a30", "a31"]) await like(who, id)
+      assert.deepEqual(await fresh(), [], "two people say nothing")
+      await like("chi", "a30")
+      await like("chi", "a31")
+      await like("chi", "a32")
+      assert.deepEqual(await fresh(), ["a31"], "a32 is one person's own choice")
+      // Signed-out browsers never make up the numbers.
+      for (const anon of ["anon_x1", "anon_x2", "anon_x3"]) await activity.recordOwn(anon, "bag_add", { productIds: ["a30", "a33"] }, null)
+      assert.deepEqual(await fresh(), ["a31"])
+      await like("bola", "a31", "unsave")
+      assert.deepEqual(await fresh(), [], "taken off a list, it is no longer liked")
+      await idle()
+    })
+
+    await check(CHECKS[19], async () => {
+      await piece("a_new1", "ab6", "jewelry", 0)
+      await piece("a_new2", "ab6", "jewelry", 0)
+      const count = async (id: string) => {
+        return (await picksFor([id], new Date(now - 3600_000), new Date())).get(id)!.count
+      }
+      await activity.clearActivity(["ada"])
+      const base = await count("ada")
+      const rings = all.filter((id) => cat[id] === "jewelry").slice(0, 3)
+      await activity.recordBatch(rings.map((productId) => ({ kind: "more_like_this", at: new Date(), productId, brandId: null, query: null, results: null, categorySlug: null, seconds: null, source: null })), { userId: "ada" }, "desktop")
+      await idle()
+      assert.equal(await count("ada"), base + 2)
+      await activity.recordBatch([{ kind: "not_for_me", at: new Date(), productId: "a_new1", brandId: null, query: null, results: null, categorySlug: null, seconds: null, source: null }], { userId: "ada" }, "desktop")
+      await idle()
+      assert.equal(await count("ada"), base + 1)
+      await activity.setPersonalPicks("ada", false)
+      assert.equal(await count("ada"), base)
+      await activity.setPersonalPicks("ada", true)
+    })
+
+    await check(CHECKS[20], async () => {
+      const old = new Date(Date.now() - 181 * DAY)
+      const kept = new Date(Date.now() - 179 * DAY)
+      await d.insert(A).values([{ personId: "ada", kind: "share", productId: "a40", at: old }, { personId: "ada", kind: "share", productId: "a41", at: kept }] as never)
+      await d.insert(hiddenPieces).values([{ personId: "anon_old", productId: "a40", at: old }, { personId: "bola", productId: "a40", at: old }])
+      assert.equal(await activity.purgeActivity(), 1)
+      assert.ok((await brief("ada")).includes("share:a41"))
+      assert.deepEqual((await d.select({ p: hiddenPieces.personId }).from(hiddenPieces).where(eq(hiddenPieces.productId, "a40"))).map((h) => h.p), ["bola"], "an account's stay hidden")
+      const others = (await d.select({ n: sql<number>`count(*)::int` }).from(A).where(sql`${A.personId} <> 'ada'`))[0].n
+      assert.ok((await withTx((tx) => activity.eraseCustomerData(tx, "ada"))).erased > 0)
+      assert.deepEqual([(await rowsOf("ada")).length, (await d.select().from(personLikes).where(eq(personLikes.personId, "ada"))).length], [0, 0])
+      assert.equal((await d.select({ n: sql<number>`count(*)::int` }).from(A))[0].n, others)
+      const { hookModules } = (await import("../auth/erasure")) as unknown as { hookModules?: Record<string, unknown> }
+      if (hookModules) assert.ok("activity" in hookModules)
+    })
+
+    await check(CHECKS[21], async () => {
+      // Only the follow sent through the charts' own path is there; no batch adds one.
+      const before = await chartRows()
+      const j = jar()
+      await signIn(j, "shopper", "bola")
+      await send(j, [{ kind: "product_view", productId: "a50", seconds: 60 }, { kind: "share", productId: "a50" }])
+      await idle()
+      assert.equal((await chartRows()).n, before.n)
+    })
+    return out
+  }
+
+  ;(globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage
+  import("next/dist/server/app-render/work-async-storage.external")
+    .then(({ workAsyncStorage }) => workAsyncStorage.run({ route: "/api/activity", forceStatic: true } as never, run))
+    .then(
+      (r) => {
+        process.stdout.write(`${JSON.stringify(r)}\n`)
+        process.exit(0)
+      },
+      (e) => {
+        process.stderr.write(`${String(e?.stack ?? e)}\n${e?.cause ? String(e.cause) : ""}`)
+        process.exit(1)
+      },
+    )
+}

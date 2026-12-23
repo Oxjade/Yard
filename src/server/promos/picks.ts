@@ -1,6 +1,8 @@
 import "server-only"
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm"
 import { cities, fold, type City } from "@/lib/around/gazetteer"
+import { likesOf } from "../activity/feed"
+import { likedBrands, likedCategories } from "../activity/likes"
 import { db } from "../db"
 import { brands, users } from "../db/schema"
 import { catalogProducts } from "../db/schema/catalog"
@@ -10,13 +12,14 @@ import { productPublicWhere } from "../catalog/sellable"
  * Weekly picks (Offers & picks kind 5): how many pieces published this week a shopper would care
  * about, and the shopper's city when Yard knows it.
  *
- * THE SEAM: picksFor() is the only thing weekly picks asks. Today it is a plain match count; the
- * personalised For You ranking replaces its body later (same signature: user ids, window, now →
- * count and city), and the push, its rules and its re-check don't change.
+ * THE SEAM: picksFor() is the only thing weekly picks asks (user ids, window, now → count and
+ * city); the push, its rules and its re-check don't know how a pick is chosen.
  *
  * A piece counts once when any of these holds: its brand is one the shopper follows; its category
  * is one of a piece they saved; its category is one of a piece they looked at in the last 30 days;
- * its brand is in their city.
+ * its category or brand is one their likes point to (src/server/activity, the same likes that lead
+ * their For You feed); its brand is in their city. A piece they marked "Not for me" never counts.
+ * With Personal picks off, what they looked at, saved and liked is left out: follows and city only.
  */
 export type Picks = { count: number; city: { slug: string; name: string } | null }
 
@@ -60,9 +63,14 @@ export async function picksFor(userIds: string[], since: Date, now: Date): Promi
   const out = new Map<string, Picks>()
   const d = await db()
   const cityOf = await userCities(userIds)
+  const likes = await likesOf(userIds, now)
   const viewedFrom = new Date(now.getTime() - VIEWED_DAYS * 86_400_000).toISOString().slice(0, 10)
   for (const userId of userIds) {
     const city = cityOf.get(userId) ?? null
+    const mine = likes.get(userId)
+    const personal = !mine?.off
+    const categories = likedCategories(mine?.likes ?? null)
+    const brandIds = likedBrands(mine?.likes ?? null)
     const [row] = await d
       .select({ n: sql<number>`count(distinct ${catalogProducts.id})::int` })
       .from(catalogProducts)
@@ -72,10 +80,13 @@ export async function picksFor(userIds: string[], since: Date, now: Date): Promi
           productPublicWhere(now),
           gt(catalogProducts.publishedAt, since),
           lte(catalogProducts.publishedAt, now),
+          personal ? sql`not exists (select 1 from hidden_pieces h where h.person_id = ${userId} and h.product_id = ${catalogProducts.id})` : undefined,
           or(
             sql`${catalogProducts.brandId} in (select f.brand_id from shopper_follows f where f.user_id = ${userId})`,
-            sql`${catalogProducts.categorySlug} in (select sp.category_slug from shopper_wishlist w join catalog_products sp on sp.id = w.product_id where w.user_id = ${userId})`,
-            sql`${catalogProducts.categorySlug} in (select vp.category_slug from chart_events e join catalog_products vp on vp.id = e.product_id where e.actor_id = ${userId} and e.kind = 'product_view' and e.day >= ${viewedFrom})`,
+            personal ? sql`${catalogProducts.categorySlug} in (select sp.category_slug from shopper_wishlist w join catalog_products sp on sp.id = w.product_id where w.user_id = ${userId})` : undefined,
+            personal ? sql`${catalogProducts.categorySlug} in (select vp.category_slug from chart_events e join catalog_products vp on vp.id = e.product_id where e.actor_id = ${userId} and e.kind = 'product_view' and e.day >= ${viewedFrom})` : undefined,
+            categories.length ? inArray(catalogProducts.categorySlug, categories) : undefined,
+            brandIds.length ? inArray(catalogProducts.brandId, brandIds) : undefined,
             city ? eq(brands.citySlug, city.slug) : undefined,
           ),
         ),

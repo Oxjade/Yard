@@ -27,8 +27,10 @@ export type FunnelStep<F extends FunnelFlow = FunnelFlow> = (typeof FUNNEL_FLOWS
 export type FunnelError<F extends FunnelFlow = FunnelFlow> = (typeof FUNNEL_FLOWS)[F]["errors"][number]
 
 export const FUNNEL_FLOW_IDS = Object.keys(FUNNEL_FLOWS) as FunnelFlow[]
-export const FUNNEL_DEVICES = ["phone", "tablet", "desktop"] as const
+/** What an event came from: the website by the size of the device, or one of the apps. */
+export const FUNNEL_DEVICES = ["phone", "tablet", "desktop", "iphone_app", "android_app"] as const
 export type FunnelDevice = (typeof FUNNEL_DEVICES)[number]
+export const FUNNEL_DEVICE_LABELS: Record<FunnelDevice, string> = { phone: "Phone", tablet: "Tablet", desktop: "Desktop", iphone_app: "iPhone app", android_app: "Android app" }
 
 /** A short machine code that adds to an error (an HTTP status, which upload, how slow): never free text. */
 export const FUNNEL_DETAIL = /^[a-z0-9_]{1,40}$/

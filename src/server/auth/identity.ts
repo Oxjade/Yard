@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, ne, sql } from "drizzle-orm"
 import { adminRolePermissions, brandRolePermissions, type AdminRole, type MemberRole } from "@/lib/permissions"
 import type { AdminProfile, BrandProfile, ShopperProfile } from "@/lib/api/contracts/session"
 import { maskEmail, type ResetLinkStatusDto } from "@/lib/sign-in-help"
+import { noteSignedIn } from "../activity/hooks"
 import { writeAudit } from "../audit"
 import { db, withTx, type Tx } from "../db"
 import { adminMembers, brandMembers, brands, sessions, users } from "../db/schema"
@@ -209,6 +210,8 @@ export async function openSession(input: {
   const row = await createSession(actor, user.id, brandId, { userAgent: meta.userAgent, ipHash: meta.ipHash }, carry ? { absoluteMs: carry.absoluteMs } : {})
   await recordSessionAuth({ sessionId: row.id, userId: user.id, method, mfa: input.mfa, carry: carry ? { mfaAt: carry.mfaAt, reauthAt: carry.reauthAt } : undefined })
   await upsertCredentials(user.id, { lastSignInAt: new Date() })
+  // What this browser looked at signed out goes with them (src/server/activity).
+  if (actor === "shopper") noteSignedIn(user.id)
   if (actor === "admin") {
     const d = await db()
     const [m] = await d.select().from(adminMembers).where(eq(adminMembers.userId, user.id)).limit(1)

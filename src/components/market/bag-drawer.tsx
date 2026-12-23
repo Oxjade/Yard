@@ -7,6 +7,7 @@ import { ShoppingBagOpenIcon as ShoppingBag, XIcon as X } from "@phosphor-icons/
 import { AnimatePresence, motion, useDragControls, type PanInfo } from "motion/react"
 import { spring, transition } from "@/lib/motion"
 import { Dialog as DialogPrimitive } from "radix-ui"
+import { useFunnelStep } from "@/components/funnel/report-funnel"
 import { Button } from "@/components/ui/button"
 import { RollNumber } from "@/components/ui/roll-number"
 import { canTakeFocus, useFocusReturn } from "@/components/ui/dialog"
@@ -52,6 +53,8 @@ export function BagDrawer() {
   const bag = priceCart(lines, shipTo, currency, quote.quotes, undefined, charges)
   const quoteFailed = !quote.isLoading && !!quote.error
   const count = bagCount(lines)
+  // Checking out from here never opens /bag, so the drawer is the bag step too (once per page load, as there).
+  useFunnelStep("checkout", isOpen && bag.groups.length ? "bag" : null)
   const drag = useDragControls()
   const onDragEnd = (_: unknown, info: PanInfo) => {
     if (info.offset.x > 96 || info.velocity.x > 600) setOpen(false)

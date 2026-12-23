@@ -379,6 +379,13 @@
       "when": 1797752802715,
       "tag": "0053_offer_strip",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798042640374,
+      "tag": "0054_activity",
+      "breakpoints": true
     }
   ]
 }

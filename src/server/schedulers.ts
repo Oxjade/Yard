@@ -36,9 +36,10 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   search: () => import("./search"),
   newsletter: () => import("./newsletter"),
   promos: () => import("./promos"),
+  activity: () => import("./activity"),
 }
 
-/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days. */
+/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days. */
 export async function purgeExpired() {
   const d = await db()
   const now = new Date()
@@ -47,7 +48,8 @@ export async function purgeExpired() {
   const o = await d.delete(oauthStates).where(or(isNotNull(oauthStates.usedAt), lt(oauthStates.expiresAt, now))).returning({ id: oauthStates.id })
   const b = await d.delete(rateLimitBuckets).where(lt(rateLimitBuckets.expiresAt, now)).returning({ key: rateLimitBuckets.key })
   const funnel = await purgeFunnelEvents(now)
-  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel }
+  const activity = await (await import("./activity")).purgeActivity(now)
+  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel, activityEvents: activity }
 }
 
 async function runFeatureJob(feature: string, job: string) {
@@ -168,6 +170,9 @@ export function startSchedulers() {
   every(3 * MIN, 5 * MIN, () => runFeatureJob("promos", "tick"))
   every(7 * MIN, 10 * MIN, () => runFeatureJob("promos", "daily"))
   every(31 * MIN, HOUR, () => runFeatureJob("promos", "cartReminders"))
+  // What people like (src/server/activity): normally worked out a second after they do something;
+  // this catches what a restart or a burst left, 200 a run. One indexed query a minute when idle.
+  every(2 * MIN, MIN, () => runFeatureJob("activity", "refreshDueLikes"))
   every(2 * MIN, 10 * MIN, () => runFeatureJob("search", "ensureIndex"))
   every(untilUtcMidnight() + 20 * MIN, untilUtcMidnight, () => runFeatureJob("search", "reindex"))
   // IndexNow (docs/SEO-AI.md): sends the public URLs that changed, deduplicated, at most 3 requests of

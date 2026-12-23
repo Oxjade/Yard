@@ -3,6 +3,7 @@ import { getEnv } from "@/server/env"
 import { countryOf } from "@/server/geo/country"
 import { noContent, route } from "@/server/http/route"
 import { hit } from "@/server/security/rate-limit"
+import { isBot } from "@/server/signals/bots"
 import { recordVisit, utcDay } from "@/server/traffic"
 
 /**
@@ -12,12 +13,10 @@ import { recordVisit, utcDay } from "@/server/traffic"
  * the browser's first view of the day, which counts it as a visitor. Crawlers and anything past
  * 60 views a minute per IP are not counted.
  */
-const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|monitor|curl|wget|python|go-http|java\//i
 const COOKIE = "yard_vd"
 
 export const POST = route({ auth: "public", csrf: "beacon", maxBody: 256 }, async ({ req, ip, ipHash }) => {
-  const ua = req.headers.get("user-agent") ?? ""
-  if (!ua || BOT.test(ua)) return noContent()
+  if (isBot(req.headers.get("user-agent"))) return noContent()
   if (!hit(ipHash ? `visit:ip:${ipHash}` : "visit:anon", ipHash ? 60 : 3000, 60).ok) return noContent()
 
   const env = getEnv()

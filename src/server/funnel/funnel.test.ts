@@ -4,12 +4,12 @@ import { after, before, describe, it } from "node:test"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
-import { FUNNEL_FLOWS, isFunnelName } from "../../lib/funnel"
+import { FUNNEL_DEVICES, FUNNEL_FLOWS, isFunnelName, type FunnelDevice } from "../../lib/funnel"
 import type { Db } from "../analytics/common"
 import { funnelEvents } from "../db/schema/funnel"
 import { checkouts, payments } from "../db/schema/payments"
 import { users } from "../db/schema/people"
-import { cleanPath, deviceOf } from "./core"
+import { appOf, cleanPath, deviceFrom, deviceOf } from "./core"
 import { funnelCsv, funnelReportDb, monthOf, monthWindow, stepRows, type FunnelRow } from "./report"
 
 /* Yard's own funnel events: what a page may send, how a month of them becomes the steps, errors
@@ -20,12 +20,12 @@ let pg: PGlite
 let d: ReturnType<typeof drizzle>
 const db = () => d as unknown as Db
 
-type Ev = { at: string; flow: string; kind?: "step" | "error"; name: string; detail?: string; device?: "phone" | "tablet" | "desktop"; visitor: string }
+type Ev = { at: string; flow: string; kind?: "step" | "error"; name: string; detail?: string; device?: FunnelDevice; visitor: string }
 async function ev(e: Ev) {
   await d.insert(funnelEvents).values({ at: new Date(e.at), flow: e.flow, kind: e.kind ?? "step", name: e.name, detail: e.detail ?? null, path: "/checkout", device: e.device ?? "desktop", visitorId: e.visitor })
 }
 /** One visitor walking a flow's steps up to and including `upTo`. */
-async function walk(flow: keyof typeof FUNNEL_FLOWS, visitor: string, upTo: string, device: "phone" | "tablet" | "desktop" = "desktop", at = "2026-11-10T10:00:00Z") {
+async function walk(flow: keyof typeof FUNNEL_FLOWS, visitor: string, upTo: string, device: FunnelDevice = "desktop", at = "2026-11-10T10:00:00Z") {
   const steps: readonly string[] = FUNNEL_FLOWS[flow].steps
   for (const name of steps.slice(0, steps.indexOf(upTo) + 1)) await ev({ at, flow, name, device, visitor })
 }
@@ -101,6 +101,18 @@ describe("device and path (core.ts)", () => {
     assert.equal(deviceOf(null), "desktop")
   })
 
+  it("tells the two apps from browsers", () => {
+    // What the apps' own networking sends; no browser sends either.
+    assert.equal(appOf("Yard/42 CFNetwork/1568.100.1 Darwin/24.0.0"), "iphone_app")
+    assert.equal(appOf("okhttp/4.12.0"), "android_app")
+    assert.equal(appOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 CFNetwork/1 Darwin/24 Mobile/15E148"), null)
+    assert.equal(appOf(null), null)
+    // A build may say it outright; anything else in the header is ignored.
+    assert.equal(deviceFrom(new Headers({ "user-agent": "Yard Android", "x-yard-app": "android" })), "android_app")
+    assert.equal(deviceFrom(new Headers({ "user-agent": "Yard", "x-yard-app": "ios" })), "iphone_app")
+    assert.equal(deviceFrom(new Headers({ "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0", "x-yard-app": "toaster" })), "desktop")
+  })
+
   it("keeps only the page's path", () => {
     assert.equal(cleanPath("/checkout"), "/checkout")
     assert.equal(cleanPath("/checkout/confirmation?group=g_123&paid=1"), "/checkout/confirmation")
@@ -141,7 +153,7 @@ describe("stepRows", () => {
     assert.equal(pick(rows, "steps", "checkout", "bag", "phone")!.visitors, 1)
     assert.equal(pick(rows, "steps", "checkout", "bag", "tablet")!.ofStart, null)
     // Every flow, step and device has a row, even with no events.
-    assert.equal(rows.length, (FUNNEL_FLOWS.checkout.steps.length + FUNNEL_FLOWS.seller_setup.steps.length) * 4)
+    assert.equal(rows.length, (FUNNEL_FLOWS.checkout.steps.length + FUNNEL_FLOWS.seller_setup.steps.length) * (1 + FUNNEL_DEVICES.length))
   })
 })
 
@@ -193,6 +205,19 @@ describe("funnelReportDb (PGlite, all migrations)", () => {
     assert.ok(r.rows.filter((x) => x.section === "steps").every((x) => x.visitors === 0 && x.ofStart === null))
     assert.equal(r.rows.filter((x) => x.section === "errors").length, 0)
     assert.equal(pick(r.rows, "payments", "checkout", "checkouts_started")!.events, 0)
+  })
+
+  it("counts the apps as devices of their own, in the report and the CSV", async () => {
+    await walk("checkout", "anon_ios", "payment", "iphone_app", "2026-09-10T10:00:00Z")
+    await walk("checkout", "anon_droid", "sign_in", "android_app", "2026-09-10T10:00:00Z")
+    const r = await funnelReportDb(db(), "2026-09", { realUsersOnly: true })
+    assert.equal(pick(r.rows, "steps", "checkout", "bag")!.visitors, 2)
+    assert.equal(pick(r.rows, "steps", "checkout", "payment", "iphone_app")!.visitors, 1)
+    assert.equal(pick(r.rows, "steps", "checkout", "sign_in", "android_app")!.stoppedHere, 1)
+    assert.equal(pick(r.rows, "steps", "checkout", "bag", "phone")!.visitors, 0, "an app is not a phone's browser")
+    const csv = funnelCsv(r)
+    assert.match(csv, /^2026-09,steps,checkout,payment,,iphone_app,1,1,1\.0000,1\r?$/m)
+    assert.match(csv, /^2026-09,steps,checkout,payment,,android_app,0,0,0\.0000,0\r?$/m)
   })
 
   it("refuses an event with an unknown kind or device (migration 0052's checks)", async () => {

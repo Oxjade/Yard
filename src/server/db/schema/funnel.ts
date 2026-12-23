@@ -1,4 +1,5 @@
 import { index, integer, pgTable, text } from "drizzle-orm/pg-core"
+import { FUNNEL_DEVICES } from "../../../lib/funnel"
 import { oneOf, tz } from "./columns"
 
 /**
@@ -8,7 +9,7 @@ import { oneOf, tz } from "./columns"
  *
  * Nothing here names a person: `visitor_id` is the yard_anon cookie's actor id (an HMAC), or for a
  * signed-in browser without one an HMAC of the account id; `path` is the page's path without its
- * query; `device` is read from the user agent. Flow, kind and name come from src/lib/funnel.ts.
+ * query; `device` is read from the user agent (the apps count as their own). Flow, kind and name come from src/lib/funnel.ts.
  */
 export const funnelEvents = pgTable(
   "funnel_events",
@@ -26,6 +27,6 @@ export const funnelEvents = pgTable(
   (t) => [
     index("funnel_events_at_ix").on(t.at),
     oneOf("funnel_events_kind_ck", "kind", ["step", "error"]),
-    oneOf("funnel_events_device_ck", "device", ["phone", "tablet", "desktop"]),
+    oneOf("funnel_events_device_ck", "device", FUNNEL_DEVICES),
   ],
 )

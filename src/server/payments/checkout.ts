@@ -4,6 +4,7 @@ import { z } from "zod"
 import { safeId, safeLine } from "@/lib/api/contracts/common"
 import { SHIPPING_SERVICES } from "@/lib/api/contracts/enums"
 import { bothOrNeither, optionalCoords } from "@/lib/api/contracts/geo"
+import { noteCheckout } from "../activity/hooks"
 import type { ShopperActor } from "../auth/dal"
 import { chargesConfigForClient, legacyAppCheckoutRefusal, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
 import { checkDropLimit, releaseDropClaims } from "../drops"
@@ -464,6 +465,10 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
     if (again.requestHash !== hash) throw conflict("This checkout was already started with different details. Reload and try again.")
     return { status: 200, view: await ensureInitialized(actor, again, providerChannelsFor(body)) }
   }
+  noteCheckout(
+    actor.userId,
+    priced.flatMap((g) => g.lines.map((l) => l.variantId)),
+  )
   return { status: 201, view: await ensureInitialized(actor, created, providerChannelsFor(body)) }
 }
 

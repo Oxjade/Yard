@@ -1,5 +1,6 @@
 import "server-only"
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm"
+import { notePurchase } from "../activity/hooks"
 import { writeAudit } from "../audit"
 import { removePurchased } from "../cart"
 import { commitHold, releaseHold } from "../catalog"
@@ -321,11 +322,9 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
 
   // The order confirmation email is sent by ORDERS.markCheckoutPaid.
   const groups = (co.groups ?? []) as { lines: { variantId: string }[] }[]
-  await removePurchased(
-    tx,
-    co.customerId,
-    groups.flatMap((g) => g.lines.map((l) => l.variantId)),
-  )
+  const variantIds = groups.flatMap((g) => g.lines.map((l) => l.variantId))
+  await removePurchased(tx, co.customerId, variantIds)
+  notePurchase(co.customerId, variantIds)
   return { status: "processed" }
 }
 

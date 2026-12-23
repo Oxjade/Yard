@@ -1,6 +1,6 @@
 import { funnelBody } from "@/lib/api/contracts/funnel"
 import { getShopper } from "@/server/auth/dal"
-import { deviceOf, recordFunnelEvent } from "@/server/funnel"
+import { deviceFrom, recordFunnelEvent } from "@/server/funnel"
 import { noContent, route } from "@/server/http/route"
 import { hmacHex } from "@/server/security/crypto"
 import { keys } from "@/server/security/keys"
@@ -10,7 +10,9 @@ import { anonActorId, currentAnon, issueAnonCookie } from "@/server/signals"
 /**
  * POST /api/funnel: a checkout or seller-setup step reached, or an error there (src/lib/funnel.ts).
  * Sent with navigator.sendBeacon (text/plain JSON) or fetch(keepalive); the beacon CSRF mode still
- * needs a same-origin Origin (§2.5), as for /api/signals.
+ * needs a same-origin Origin (§2.5), as for /api/signals. The iPhone and Android apps send the same
+ * body as application/json with their usual headers and keep the yard_anon cookie; their rows count
+ * as `iphone_app` and `android_app`.
  *  - The visitor is the yard_anon cookie's actor id (an HMAC, already set by the signals beacon),
  *    so steps before and after signing in stay one visitor. Without one, one is issued (10 a minute
  *    per known IP, 60 a minute in all); past that budget a signed-in browser is `v_` + an HMAC of
@@ -36,6 +38,6 @@ export const POST = route({ auth: "public", csrf: "beacon", body: funnelBody, ma
   if (!hit(`funnel:v:${visitorId}`, PER_VISITOR, 60).ok) return noContent()
   if (ipHash && !hit(`funnel:ip:${ipHash}`, PER_VISITOR, 60).ok) return noContent()
   if (!hit("funnel:global", GLOBAL, 60).ok) return noContent()
-  await recordFunnelEvent(body, { visitorId, device: deviceOf(req.headers.get("user-agent"), req.headers.get("sec-ch-ua-mobile")) })
+  await recordFunnelEvent(body, { visitorId, device: deviceFrom(req.headers) })
   return noContent()
 })

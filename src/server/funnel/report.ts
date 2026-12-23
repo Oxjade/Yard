@@ -6,7 +6,7 @@
  * One month (UTC) at a time:
  *  - steps: per flow and step, how many visitors reached it, what share of the flow's first step
  *    that is, and how many stopped there (their furthest step that month), for every device and
- *    for each of phone, tablet and desktop;
+ *    for each of phone, tablet, desktop, iPhone app and Android app;
  *  - errors: per flow, error and detail, how many times and for how many visitors;
  *  - payments: checkouts started and their payments by status, from the checkout and payment
  *    tables (what Paystack decided, not what a browser reported).

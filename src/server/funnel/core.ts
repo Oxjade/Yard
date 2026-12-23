@@ -1,8 +1,26 @@
 /**
  * The pure parts of funnel events (no server-only, so the tests run them as they are): the device
- * type from the request headers, the stored page path, and the event row a valid body becomes.
+ * type (or app) from the request headers, the stored page path, and the event row a valid body becomes.
  */
 import type { FunnelDevice } from "../../lib/funnel"
+
+/**
+ * The app a request came from, or null for a browser. The apps' own networking names itself in the
+ * user agent ("Yard/12 CFNetwork/1568.100.1 Darwin/24.0.0" on iPhone, "okhttp/4.12.0" on Android);
+ * no browser sends either. A build may say it outright with X-Yard-App: ios or android.
+ */
+export function appOf(userAgent: string | null, appHeader: string | null = null): "iphone_app" | "android_app" | null {
+  if (appHeader === "ios") return "iphone_app"
+  if (appHeader === "android") return "android_app"
+  const ua = userAgent ?? ""
+  if (/^Mozilla\//i.test(ua)) return null
+  if (/\bCFNetwork\/[\d.]+ Darwin\//.test(ua)) return "iphone_app"
+  if (/^okhttp\//i.test(ua)) return "android_app"
+  return null
+}
+
+/** What a request came from: one of the apps, else the browser's phone, tablet or desktop. */
+export const deviceFrom = (h: Headers): FunnelDevice => appOf(h.get("user-agent"), h.get("x-yard-app")) ?? deviceOf(h.get("user-agent"), h.get("sec-ch-ua-mobile"))
 
 /** phone, tablet or desktop, from the user agent (and Sec-CH-UA-Mobile when the browser sends it). */
 export function deviceOf(userAgent: string | null, chMobile: string | null = null): FunnelDevice {

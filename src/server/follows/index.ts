@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { productById } from "@/lib/data/products"
 import { formatMoney } from "@/lib/money"
+import { noteSaved } from "../activity/hooks"
 import type { ShopperActor } from "../auth/dal"
 import { db, withTx, type Executor } from "../db"
 import { brands, shopperFollows, shopperWishlist, users } from "../db/schema"
@@ -131,14 +132,20 @@ export async function addToWishlist(shopper: ShopperActor, productId: string, me
   if (!p) throw notFound("We couldn't find that piece.")
   let verdict: SignalVerdict | "direct" = "direct"
   if (p.sample) verdict = await ingestSignal({ kind: "wishlist_add", productId }, signalActorFor(shopper, meta))
-  else await withTx(async (tx) => tx.insert(shopperWishlist).values({ userId: shopper.userId, productId, brandId: p.brandId }).onConflictDoNothing())
+  else {
+    const added = await withTx(async (tx) => tx.insert(shopperWishlist).values({ userId: shopper.userId, productId, brandId: p.brandId }).onConflictDoNothing().returning({ id: shopperWishlist.productId }))
+    if (added.length) noteSaved(shopper.userId, productId, true)
+  }
   return { productId, saved: true, verdict }
 }
 
 export async function removeFromWishlist(shopper: ShopperActor, productId: string, meta: RequestMeta) {
   let verdict: SignalVerdict | "direct" = "direct"
   if (!sampleOff() && productById.has(productId)) verdict = await ingestSignal({ kind: "wishlist_remove", productId }, signalActorFor(shopper, meta))
-  else await withTx(async (tx) => tx.delete(shopperWishlist).where(and(eq(shopperWishlist.userId, shopper.userId), eq(shopperWishlist.productId, productId))))
+  else {
+    const gone = await withTx(async (tx) => tx.delete(shopperWishlist).where(and(eq(shopperWishlist.userId, shopper.userId), eq(shopperWishlist.productId, productId))).returning({ id: shopperWishlist.productId }))
+    if (gone.length) noteSaved(shopper.userId, productId, false)
+  }
   return { productId, saved: false, verdict }
 }
 

@@ -117,7 +117,7 @@ export function FunnelSteps({ className }: { className?: string }) {
       )}
       <p className="mt-4 text-[12px] text-ink-3">
         {r ? `${int(errors)} ${errors === 1 ? "error" : "errors"} · ${int(paid)} paid and ${int(failed)} failed ${paid + failed === 1 ? "payment" : "payments"} this month. ` : ""}
-        Visitors are anonymous browser ids; no names, emails, phones or addresses are stored. Months are UTC. The CSV adds phone, tablet and desktop, every error and the payments.
+        Visitors are anonymous browser ids; no names, emails, phones or addresses are stored. Months are UTC. The CSV adds phone, tablet, desktop and both apps, every error and the payments.
       </p>
     </Panel>
   )

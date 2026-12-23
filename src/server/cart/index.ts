@@ -1,6 +1,7 @@
 import "server-only"
 import { and, asc, eq, inArray, isNotNull, lt } from "drizzle-orm"
 import type { CountryCode } from "@/config/markets"
+import { noteBagAdd } from "../activity/hooks"
 import { getShopper } from "../auth/dal"
 import { db, withTx, type Executor } from "../db"
 import { cartLines, carts } from "../db/schema/payments"
@@ -198,6 +199,8 @@ export async function addLine(owner: CartOwner, variantId: string, qty: number) 
       .values({ id: newId("cl"), cartId: c.id, variantId, qty: next })
       .onConflictDoUpdate({ target: [cartLines.cartId, cartLines.variantId], set: { qty: next, updatedAt: new Date() } })
     await tx.update(carts).set({ updatedAt: new Date() }).where(eq(carts.id, c.id))
+    // A new piece in the bag, not one more of the same.
+    if (!cur) noteBagAdd(owner.kind === "customer" ? owner.customerId : null, variantId)
   })
 }
 

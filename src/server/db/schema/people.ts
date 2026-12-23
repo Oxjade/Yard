@@ -16,6 +16,8 @@ export const users = pgTable(
     status: text("status").notNull().default("active"),
     demo: boolean("demo").notNull().default(true),
     readReceipts: boolean("read_receipts").notNull().default(true),
+    /** "Personal picks" in account settings: off keeps nothing new about what they look at and shows the plain order (src/server/activity). */
+    personalPicks: boolean("personal_picks").notNull().default(true),
     /**
      * The account's profile photo: a media_assets row of purpose account_photo owned by this user.
      * Private; served to the person, brands they talk to or buy from, and admins

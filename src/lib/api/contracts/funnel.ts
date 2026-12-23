@@ -1,10 +1,11 @@
 import { z } from "zod"
-import { FUNNEL_DETAIL, FUNNEL_FLOW_IDS, isFunnelName, type FunnelFlow } from "@/lib/funnel"
+import { FUNNEL_DETAIL, FUNNEL_DEVICES, FUNNEL_FLOW_IDS, isFunnelName, type FunnelFlow } from "@/lib/funnel"
 
 /**
  * POST /api/funnel: one checkout or seller-setup step reached, or one error there. Sent with
- * navigator.sendBeacon (text/plain JSON) like /api/signals. The name must belong to the flow and
- * kind (src/lib/funnel.ts); `detail` is a short code, never free text; `path` is the page's path.
+ * navigator.sendBeacon (text/plain JSON) like /api/signals; the apps send the same body as
+ * application/json. The name must belong to the flow and kind (src/lib/funnel.ts); `detail` is a
+ * short code, never free text; `path` is the page's path, or an app screen written like one.
  * Answers 204 whether it was stored or not (over a rate limit, nothing is stored).
  */
 export const funnelBody = z
@@ -24,7 +25,7 @@ const funnelRow = z.object({
   flow: z.string(),
   name: z.string(),
   detail: z.string(),
-  device: z.enum(["all", "phone", "tablet", "desktop"]),
+  device: z.enum(["all", ...FUNNEL_DEVICES]),
   visitors: z.number(),
   events: z.number(),
   ofStart: z.number().nullable(),
