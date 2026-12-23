@@ -40,8 +40,10 @@ shop's value, so tiles, tabs, tags, empty states and skeletons follow without kn
 - `YardOwnColours { }` goes back to Yard's own light or dark set (by the page's tone): glass buttons,
   hearts and the brand chip over photos, and menus. `GlassIconButton` does it itself.
 - With a palette the photo is shorter (356dp, 240dp wide), melts into the page and the logo sits across
-  its edge; the name, stats and story stand on the page. No photo at all: a plain block of the main
-  colour. Follow, the announcement, the picked tab and Sale are main-coloured.
+  its edge; the name, stats and story stand on the page. A white or black shade (by the page's tone) at
+  its very top keeps the status bar readable, never the page's own colour. No photo at all: a plain
+  block of the main colour, no shade; the status bar's icons suit that block, then the page once it is
+  scrolled away. Follow, the announcement, the picked tab and Sale are main-coloured.
 - Status and navigation bar icons follow the page's tone (`designsystem/SystemBars.kt`): each page
   claims them while it is on screen (`LocalScreenShown`: not on a hidden tab or under Studio), the
   newest open page wins, and the app's own come back with the last one.

@@ -79,6 +79,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -98,6 +99,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -185,6 +187,9 @@ private fun brandHeroHeight(): Dp = if (LocalYardWindow.current.isWide) WideHero
 private val ShopHeroHeight: Dp = 356.dp
 private val WideShopHeroHeight: Dp = 240.dp
 
+/** How far the shade behind the status bar reaches down that photo. */
+private val ShopHeroShade: Dp = 110.dp
+
 @Composable
 private fun shopHeroHeight(): Dp = if (LocalYardWindow.current.isWide) WideShopHeroHeight else ShopHeroHeight
 
@@ -240,12 +245,17 @@ fun BrandProfileView(handle: String) {
 
 /** The page, in the brand's own shop colours when it has them (status bar included). */
 @Composable
-private fun BrandProfileContent(model: BrandProfileModel) =
-    // With no photo at all the page starts with a block of the main colour (ShopHeroBackdrop).
-    ShopTheme(model.palette, top = model.palette?.main?.takeIf { model.heroUrl == null && !model.heroPending }) { BrandProfilePage(model) }
+private fun BrandProfileContent(model: BrandProfileModel) {
+    // With no photo at all the page starts with a block of the main colour (ShopHeroBackdrop), and the
+    // status bar is over that until it is scrolled away.
+    var overHero by remember { mutableStateOf(true) }
+    val block = model.palette?.main?.takeIf { overHero && model.heroUrl == null && !model.heroPending }
+    ShopTheme(model.palette, top = block) { BrandProfilePage(model, onOverHero = { overHero = it }) }
+}
 
+/** [onOverHero]: whether the status bar still has the top of the page (the photo or block) behind it. */
 @Composable
-private fun BrandProfilePage(model: BrandProfileModel) {
+private fun BrandProfilePage(model: BrandProfileModel, onOverHero: (Boolean) -> Unit) {
     val follows = LocalFollowStore.current
     val router = LocalRouter.current
     LaunchedEffect(model) { model.start(follows) }
@@ -268,7 +278,7 @@ private fun BrandProfilePage(model: BrandProfileModel) {
             ) { model.load(follows) }
             BrandProfileModel.Phase.Loaded -> {
                 val brand = model.brand
-                if (brand != null) BrandProfileLoaded(model, brand) else BrandProfileLoading()
+                if (brand != null) BrandProfileLoaded(model, brand, onOverHero) else BrandProfileLoading()
             }
         }
       }
@@ -359,7 +369,7 @@ private fun brandsShare(context: Context, name: String, link: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand) {
+private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand, onOverHero: (Boolean) -> Unit) {
     val follows = LocalFollowStore.current
     val router = LocalRouter.current
     val scope = rememberCoroutineScope()
@@ -368,6 +378,13 @@ private fun BrandProfileLoaded(model: BrandProfileModel, brand: StorefrontBrand)
     var refreshing by remember { mutableStateOf(false) }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + Spacing.xxxl
     val isWide = LocalYardWindow.current.isWide
+    if (LocalShopPalette.current != null) {
+        // Half the status bar's height: where its icons are.
+        val heroEnd = with(LocalDensity.current) { shopHeroHeight().toPx() - WindowInsets.statusBars.getTop(this) / 2 }
+        LaunchedEffect(gridState, heroEnd) {
+            snapshotFlow { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset < heroEnd }.collect { onOverHero(it) }
+        }
+    }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -846,10 +863,11 @@ private fun ShopHeroBackdrop(url: String?, pending: Boolean, heroHeight: Dp, scr
                 maxPixelSize = 1600,
                 placeholder = {},
             )
-            // The page's colour behind the status bar only, so its icons (in the page's tone) read
-            // over any photo, and at the bottom, where the photo ends.
-            val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Box(Modifier.fillMaxWidth().height(status + 20.dp).background(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.7f), 0.5f to c.bg.copy(alpha = 0.55f), 1f to c.bg.copy(alpha = 0f))))
+            // Lightens or darkens the very top the way the page does, so the status bar's icons (in the
+            // page's tone) read over any photo. White or black, never the page's own colour: that would
+            // stain the photo.
+            val shade = if (c.isDark) c.scrim else c.onPhoto
+            Box(Modifier.fillMaxWidth().height(ShopHeroShade).background(Brush.verticalGradient(listOf(shade.copy(alpha = 0.45f), shade.copy(alpha = 0f)))))
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(72.dp).background(Brush.verticalGradient(listOf(c.bg.copy(alpha = 0f), c.bg))))
         }
     }

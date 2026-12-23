@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -48,7 +50,9 @@ import space.yardstore.app.core.models.StorefrontCollection
 import space.yardstore.app.core.models.StorefrontConfig
 import space.yardstore.app.core.models.StorefrontVersion
 import space.yardstore.app.designsystem.PreviewFixtures
+import space.yardstore.app.designsystem.SystemBarClaims
 import space.yardstore.app.designsystem.YardPreview
+import space.yardstore.app.designsystem.hostActivity
 import space.yardstore.app.features.brands.BrandProfileModel
 import space.yardstore.app.features.shop.CollectionModel
 import space.yardstore.app.features.shop.CollectionScreen
@@ -62,6 +66,7 @@ import space.yardstore.app.features.studio.StudioRoute
 import space.yardstore.app.features.studio.StudioShopColoursModel
 import space.yardstore.app.features.studio.StudioShopColoursScreen
 import space.yardstore.app.features.studio.StudioTab
+import java.util.concurrent.CountDownLatch
 
 /**
  * A shop in its own colours, and Studio › Me › Shop colours:
@@ -152,6 +157,19 @@ class ShopColoursScreenshotTest {
 
     /** No photo at all: a block of the main colour, as in the film. */
     @Test fun brandWithoutPhotos() = brandPage("brand-acid-no-photo", ShopColoursFixtures.palette("loud"), cover = false, photos = false, act = { statusBar() })
+
+    /** The clock reads on that block, then on the page once it is scrolled away. */
+    @Config(qualifiers = "w412dp-h500dp-port-xhdpi")
+    @Test fun theClockFollowsTheBlock() =
+        brandPage("brand-acid-no-photo-scrolled", ShopColoursFixtures.palette("loud"), cover = false, photos = false, act = {
+            statusBar()
+            val shown = SystemBarClaims.of(checkNotNull(checkNotNull(view).context.hostActivity()).window)
+            settle(2)
+            assertEquals("light icons on the violet block", false, shown.current?.darkStatus)
+            compose.onRoot().performTouchInput { swipeUp() }
+            settle(4)
+            assertEquals("dark icons on the yellow page", true, shown.current?.darkStatus)
+        })
 
     @Test fun brandFirstScreen() = brandPage("brand-acid-phone", ShopColoursFixtures.palette("loud"), act = { statusBar() })
 
@@ -262,6 +280,34 @@ class ShopColoursScreenshotTest {
         compose.onNodeWithText("Save").assertIsNotEnabled()
     }
 
+    /** Back before the save is answered: it still goes through, and says so. */
+    @Test fun aSaveOutlivesTheScreen() = withStudio {
+        compose.onNodeWithText("Shop colours").performScrollTo().performClick()
+        settle(10)
+        compose.onNodeWithContentDescription("Acid").performClick()
+        settle(2)
+        val answer = CountDownLatch(1)
+        FakeYardBackend.saveGate = answer
+        compose.onNodeWithText("Save").performClick()
+        settle(2)
+        compose.runOnIdle { nav.pop() }
+        settle(6)
+        assertTrue("back on Me", compose.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodesWithText("Your shop has its new colours.").fetchSemanticsNodes().isEmpty())
+        answer.countDown()
+        settle(6)
+        assertEquals("""{"accent":"acid","colours":null}""", FakeYardBackend.savedColours)
+        compose.onNodeWithText("Your shop has its new colours.").assertExists()
+    }
+
+    /** The row on Me, clear of the bar. */
+    @Test fun theRowOnMe() = withStudio {
+        compose.onNodeWithText("Send a test notification").performScrollTo()
+        settle(4)
+        compose.onNodeWithText("Shop colours").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/shop-colours-studio-me-dark.png")
+    }
+
     @Test fun theRowIsOnlyForMembersWhoPublish() {
         FakeYardBackend.studioProfile = StudioFixtures.profile.copy(role = "fulfilment", permissions = listOf("orders.fulfil"))
         withStudio {
@@ -279,6 +325,7 @@ class ShopColoursScreenshotTest {
         FakeYardBackend.sessionBrands = listOf(StudioFixtures.liveBrand)
         FakeYardBackend.dashboardMode = FakeYardBackend.StudioDashboardMode.Normal
         FakeYardBackend.savedColours = null
+        FakeYardBackend.saveGate = null
         val server = FakeYardBackend.start(context)
         FakeImages.install(context)
         try {
@@ -286,6 +333,8 @@ class ShopColoursScreenshotTest {
             settle(16)
             block()
         } finally {
+            FakeYardBackend.saveGate?.countDown()
+            FakeYardBackend.saveGate = null
             server.shutdown()
             FakeYardBackend.studioProfile = StudioFixtures.profile
         }
