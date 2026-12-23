@@ -56,7 +56,11 @@ struct StudioShopColours: Decodable, Sendable {
     enum CodingKeys: String, CodingKey { case current, live, looks }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        current = try c.decode(StudioShopColoursNow.self, forKey: .current)
+        let now = try c.decode(StudioShopColoursNow.self, forKey: .current)
+        guard now.palette != nil else {
+            throw DecodingError.dataCorruptedError(forKey: .current, in: c, debugDescription: "No palette to draw the shop with")
+        }
+        current = now
         live = c.lenient(.live, false)
         looks = c.lenient(.looks, LenientArray<StudioShopLook>()).items
     }
@@ -206,7 +210,6 @@ final class StudioShopColoursModel {
     private(set) var choice: ShopColoursChoice?
     /// A pair that is nobody's look, kept as a dot of its own while the seller tries the others.
     private(set) var own: ShopColours?
-    private(set) var isLive: Bool = false
     private(set) var saving: Bool = false
     private(set) var loadError: String?
     /// For the picture of the shop. Missing ones are drawn as plain blocks.
@@ -321,7 +324,6 @@ final class StudioShopColoursModel {
 
     private func show(_ data: StudioShopColours) {
         looks = data.looks
-        isLive = data.live
         wear(data.current)
     }
 
@@ -386,7 +388,6 @@ final class StudioShopColoursModel {
         let service = self.service
         do {
             let answer = try await studio.call { try await service.save(sent) }
-            isLive = answer.live
             wear(answer.current ?? StudioShopColoursNow(accent: sent.accent, colours: sent.colours, palette: palette))
             guard answer.live else { return .success("Saved. They show when you publish your shop.") }
             if let handle = studio.activeBrand?.handle {

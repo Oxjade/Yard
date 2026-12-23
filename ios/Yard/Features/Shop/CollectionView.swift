@@ -185,8 +185,12 @@ struct CollectionView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if model.isLoaded {
                         ShareLink(item: model.shareURL) {
-                            Image(systemName: "square.and.arrow.up")
-                                .foregroundStyle(shop == nil ? AnyShapeStyle(.tint) : AnyShapeStyle(yard.ink))
+                            if shop == nil {
+                                Image(systemName: "square.and.arrow.up")
+                            } else {
+                                Image(systemName: "square.and.arrow.up")
+                                    .foregroundStyle(yard.ink)
+                            }
                         }
                         .accessibilityLabel(Text("Share collection"))
                     }

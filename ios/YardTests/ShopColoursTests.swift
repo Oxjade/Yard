@@ -153,6 +153,7 @@ final class ShopColoursDecodingTests: XCTestCase {
         XCTAssertTrue(data.live)
         XCTAssertEqual(data.current.colours, ShopColoursFixtures.pair(0xF5FF00, 0x6D19D9))
         XCTAssertNil(data.looks.first?.colours)
+        XCTAssertThrowsError(try ShopColoursFixtures.studio(current: #"{ "accent": "violet", "colours": null }"#), "nothing to draw: the screen offers to try again")
     }
 
     func testTheCoverIsTheLiveShopsElseTheDrafts() throws {
@@ -183,10 +184,10 @@ final class ShopThemeTests: XCTestCase {
     func testAPaletteTakesOverTheTokens() throws {
         let palette = try ShopColoursFixtures.palette(ShopColoursFixtures.acid)
         let theme = ShopTheme(palette)
-        XCTAssertEqual(theme.yard.bg, palette.page.color)
-        XCTAssertEqual(theme.yard.ink, palette.ink.color)
-        XCTAssertEqual(theme.yard.acid, palette.main.color)
-        XCTAssertEqual(theme.yard.onAcid, palette.onMain.color)
+        XCTAssertEqual(ShopHex(theme.yard.bg), palette.page)
+        XCTAssertEqual(ShopHex(theme.yard.ink), palette.ink)
+        XCTAssertEqual(ShopHex(theme.yard.acid), palette.main)
+        XCTAssertEqual(ShopHex(theme.yard.onAcid), palette.onMain)
         XCTAssertEqual(theme.yard.onPhoto, Color.yard.onPhoto, "words on a photo stay white")
         XCTAssertEqual(palette.colorScheme, .light)
         XCTAssertEqual(try ShopColoursFixtures.palette(ShopColoursFixtures.forest).colorScheme, .dark)
