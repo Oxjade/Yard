@@ -12,6 +12,8 @@
     live category list), **Products** (thumb, title, brand, display price), skeleton rows while loading,
     inline error + Retry, "No matches" state with Try chips, and **See all results for "…"** (with total) → pushes `.search(query:)`.
   - Submit (keyboard Search), tapping a recent, or tapping a live result records the term in recents.
+    You › Settings › Clear my activity empties the recents too.
+  - A results page that answered, or a live result opened, also counts as a search (activity.md).
 - **SearchResultsView(query:)** — display-face query header + piece count, brand matches row (→ `.brand`),
   filter chips (In stock with count, All, category facets with counts), sort menu in the toolbar
   (Best match / Trending / Newest / Price low–high / high–low), masonry of `ProductTile`s with infinite

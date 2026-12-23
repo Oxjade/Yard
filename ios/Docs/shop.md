@@ -24,6 +24,7 @@ All three: skeleton loading, `EmptyState` empty and error states (wording from t
 
 ## Not done / notes
 
+- Cards seen and pieces opened count as `shop`, `category` or `collection`, and a piece just marked "Not for me" leaves the list (activity.md).
 - The web shop also has search, brand, price-band, size and country filters (via its search endpoint facets); the app's filter bar covers category, subcategory, in stock and sort only, which is what `/api/catalog/products` supports.
 - The "title" sort the API allows is not offered (not in the website's sort menu).
 - The category banner's "All categories" link pushes `.categories` (it does not pop back if you came from there).

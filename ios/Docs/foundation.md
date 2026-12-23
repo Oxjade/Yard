@@ -26,7 +26,7 @@ type name and init exactly** (Router's `RouteView` calls them). Add more files f
 | tab root Search, `.search(query:)` | `SearchView(query: String)` (tab root passes `""`) | Features/Search/SearchView.swift |
 | `.brandsDirectory` | `BrandsDirectoryView()` | Features/Brands/BrandsDirectoryView.swift |
 | `.brand(handle:)` | `BrandProfileView(handle: String)` | Features/Brands/BrandProfileView.swift |
-| `.product(slug:)` | `ProductDetailView(slug: String)` | Features/Product/ProductDetailView.swift |
+| `.product(slug:from:)` | `ProductDetailView(slug: String, source: ActivitySource?)` | Features/Product/ProductDetailView.swift |
 | tab root Bag, `.bag` | `BagView()` | Features/Bag/BagView.swift |
 | `.checkout` | `CheckoutView()` | Features/Bag/CheckoutView.swift |
 | `.orderConfirmation(checkoutId:)` | `OrderConfirmationView(checkoutId: String)` | Features/Orders/OrderConfirmationView.swift |
@@ -64,7 +64,7 @@ Live Activity has no route; its folders (`Yard/Features/LiveActivity/`, `YardLiv
 @Environment(Router.self) private var router
 
 router.push(.brand(handle: "acme"))          // onto the current tab's stack
-NavigationLink(value: Route.product(slug: p.slug)) { ProductTile(product: p) }
+NavigationLink(value: Route.product(slug: p.slug, from: .shop)) { ProductTile(product: p) }   // `from:` where a source fits, see activity.md
 router.pop()                                  // or @Environment(\.dismiss)
 router.popToRoot()                            // current tab
 router.select(.bag)                           // switch tab (re-selecting pops to root)
@@ -87,6 +87,10 @@ Route(path: "/drops/abc")                     // site path (e.g. storefront anno
 - Sign-in gate pattern: `guard session.isSignedIn else { router.present(.signIn); return }`.
   `SignInView` should `await session.didSignIn()` then `router.dismissSheet()` (if presented) on success;
   the root reloads cart, follows and saved automatically when the shopper id changes.
+
+- A shopper screen that shows product tiles says where it is with `.activityScreen(.shop)`: its cards then
+  count as seen. Its list leaves out pieces marked "Not for me" with `PersonalPicks.shared.visible(_:loadedAt:)`
+  (activity.md). Never in Studio or Admin.
 
 ## Environment objects (all `@Observable @MainActor`, injected at the root)
 
@@ -123,7 +127,8 @@ function (not just `body`), mark the view struct `@MainActor`. Spawn work with
   request that carried the server's cookie renewal used to sign the shopper out 15 s later). It
   still reloads on every sign-in and sign-out.
 - `func didSignIn() async` — call after a successful sign-in/up
-- `func signOut() async` — POST /api/auth/sign-out?actor=shopper; never throws
+- `func signOut() async` — POST /api/auth/sign-out?actor=shopper; never throws. Drops the activity still waiting and
+  the pieces hidden in this run (`PersonalPicks.signedOut()`)
 - `static func preview(signedIn: Bool = true) -> SessionStore`
 
 ### CartStore (`Core/Stores/CartStore.swift`)

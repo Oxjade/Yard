@@ -1,5 +1,7 @@
 # Bag + Checkout (`ios/Yard/Features/Bag/`)
 
+Steps and errors for Yard's funnel report (`bag` to `review`, codes only): activity.md.
+
 ## Screens
 
 - **BagView()** (tab root Bag, `.bag`): lines grouped by brand (each brand ships its own parcel),

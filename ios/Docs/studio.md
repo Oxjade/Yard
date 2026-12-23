@@ -21,6 +21,7 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   action) runs `submit()`, which sends nothing and opens the first unfinished step. Once complete:
   "Slide to apply" with the "»" idle hint (as checkout's Slide to pay) and no success before the
   server answers (`celebratesOnComplete: false`): the knob waits, springs back on a refusal.
+  Its steps are reported to the funnel as the website's setup steps (activity.md).
 - **Studio mode** (`StudioStore`, `StudioRootView`): default into Studio when a brand has
   `canOpenStudio`, remembering the last mode and brand per account. Every Studio call goes through
   `StudioStore.call`, which switches (`POST /api/studio/session/switch`) first and once more on a 401;
@@ -99,6 +100,8 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   - `palette.mainEdge` (buttons too close to the page): a quiet line says they get an outline. Never blocks.
   - The model takes its calls as `StudioShopColoursService`. Tests: `YardTests/ShopColoursTests.swift`;
     pictures: `ShopColoursSnapshotTests.swift`.
+- **Send feedback** (Me, under Yard Support): the shared `SendFeedbackSheet`, sent as the brand that is open
+  (`POST /api/feedback?as=brand`; activity.md). Studio and Admin record no shopper activity.
 - **Shipping** (`Shipping/`, website `/studio/shipping`): Me › Settings › Shipping (`StudioRoute.shipping`),
   also `/studio/shipping` links (`#courier-pickup` opens the pickup screen on top).
   - `StudioShippingView`: `GET/PUT /api/studio/shipping`. Editable (shipping.manage): ships-from country

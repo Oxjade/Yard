@@ -95,6 +95,7 @@ final class AppAttestBindingTests: XCTestCase {
         XCTAssertTrue(AppAttest.isProtected(method: "POST", path: "/api/auth/password/forgot"))
         XCTAssertTrue(AppAttest.isProtected(method: "POST", path: "/api/auth/magic-link"))
         XCTAssertTrue(AppAttest.isProtected(method: "POST", path: "/api/studio/apply"))
+        XCTAssertTrue(AppAttest.isProtected(method: "POST", path: "/api/feedback"))
         XCTAssertFalse(AppAttest.isProtected(method: "GET", path: "/api/studio/apply"))
         XCTAssertFalse(AppAttest.isProtected(method: "POST", path: "/api/auth/sign-in"))
         XCTAssertFalse(AppAttest.isProtected(method: "POST", path: "/api/app/attest/challenge"))

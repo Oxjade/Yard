@@ -42,6 +42,13 @@ Owner: orders agent. References: `06-order-confirmed-ticket.jpg`, `07-order-stat
     help (Get help from Yard → `.support(orderId:orderReference:)`, the Yard Support thread with this
     order attached; Message brand → `.messageBrand(brandId:)`, Refunds policy → `.legal(.refunds)`), Cancel
     order (only when `actions.canCancel`, confirmation dialog).
+  - **How is it?** (`OrderFeedback.swift`, `OrderFeedbackCard`): a card of its own under Status / Details once
+    the order is delivered, for each piece the server lists. "Only Yard sees this." Three chips (Love it /
+    It's okay / Not for me), saved as they are tapped, with what was saved before; then optional "What stood
+    out?" chips, a note (300 characters) and Save; then the answer with Edit or Say more. `canAnswer: false`
+    with an answer reads "You said: Love it". With more than one piece, each has its photo and name.
+    Nothing shows while it loads, when there is nothing to ask, or when the call fails (an older server).
+    The note is never kept on disk or logged.
   - After each load it calls `LiveActivityManager.shared.sync(orderId:)` when the order is
     shipped/delivered/cancelled or already tracked (live-activity doc's hook).
 - **TrackingCard(snapshot:onDetails:onTrack:)** + `OrderTrackingSnapshot.from(order:brandCity:)`:
@@ -53,6 +60,7 @@ Owner: orders agent. References: `06-order-confirmed-ticket.jpg`, `07-order-stat
 
 - `GET /api/orders?limit=50&before=` → `{ items: OrderSummaryDto[], nextCursor }`
 - `GET /api/orders/{id}` → `{ order: OrderDetailDto }` (includes `delivery` = DeliveryDto)
+- `GET /api/orders/{id}/feedback` → `{ items }`, `PUT` the same path `{ lineId, answer, about, note }` → `{ item }` (always whole: what is left out is emptied)
 - `GET /api/orders/checkouts/{checkoutId}` → `{ items, nextCursor }`
 - `GET /api/checkout/{id}`, `POST /api/checkout/{id}/verify` (no body)
 - `POST /api/orders/{id}/cancel` `{ reason, idempotencyKey }` → `{ order }`

@@ -35,6 +35,8 @@ Folder: `ios/Yard/Features/Saved/`
 - Followed-brand avatars are monograms: `/api/follows` sends no logo and there is no brand-by-id
   lookup endpoint for logos.
 - Price sorting compares major units across currencies (no FX conversion), unlike the web's USD sort.
+- Saved pieces count as seen and opened from `saved`; Following has no source of its own, so it counts nothing
+  as seen. A piece marked "Not for me" leaves Following's new pieces at once and stays in Saved (activity.md).
 - No "Undo" on the Move-to-bag toast (ToastCenter has no actions).
 - Collections and stories from followed brands are not in the feed (the website's live feed shows
   pieces only; drops were added here per the brief).

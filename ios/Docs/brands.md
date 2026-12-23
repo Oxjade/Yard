@@ -14,7 +14,7 @@
   pull-down and parallaxes on scroll, fading into a blurred copy of itself and then into `bg`.
   Huge condensed name + verified seal, @handle, Founding badge, place and category. Wide white
   Follow pill (FollowStore, sign-in gate, haptic, shows Following) + round Message button
-  (→ `Route.messageBrand(brandId:)`, sign-in gate) + glass × and "…" menu (Share link, Copy link,
+  (→ `Route.messageBrand(brandId:)`, sign-in gate) + glass × and "…" menu (Share through `YardShareSheet`, counted as a share of the brand, activity.md; Copy link,
   Report brand). Stats: only real ones — followers (`FollowStore.followerCounts`, updated from the
   follow result), products (`ProductsPage.total`), drops (only when the drops list is complete and
   non-empty). Story card (brands.story, else storefront intro; Read more). Storefront announcement
