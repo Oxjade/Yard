@@ -71,6 +71,10 @@ data class StorefrontConfig(
     val coverPath: String? = null,
     val mark: BrandMark? = null,
     val social: BrandSocial? = null,
+    /** The two colours the seller picked, or null for the classic look. */
+    @Serializable(with = ShopColoursLenient::class) val colours: ShopColours? = null,
+    /** Everything worked out from [colours] by the server, sent only when they are set. Null → the app's own look. */
+    @Serializable(with = ShopPaletteLenient::class) val palette: ShopPalette? = null,
 ) {
     @Serializable
     data class Announcement(

@@ -51,6 +51,7 @@ import space.yardstore.app.core.stores.LocalSessionStore
 import space.yardstore.app.designsystem.PreviewFixtures
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
+import space.yardstore.app.designsystem.YardOwnColours
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.YardTabletPreviews
@@ -100,7 +101,8 @@ fun ProductTile(
             Box(Modifier.align(Alignment.TopStart).padding(Spacing.s)) { ProductTileBadge(product) }
             if (showsSaveButton) {
                 // 44dp touch target around the 30dp disc; the disc keeps its 6dp inset.
-                Box(Modifier.align(Alignment.TopEnd)) { SaveHeart(product) }
+                // Glass over a photo: Yard's own colours, also on a page in a shop's.
+                Box(Modifier.align(Alignment.TopEnd)) { YardOwnColours { SaveHeart(product) } }
             }
         }
         Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {

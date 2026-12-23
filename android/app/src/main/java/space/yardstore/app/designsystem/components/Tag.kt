@@ -21,6 +21,7 @@ import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
+import space.yardstore.app.designsystem.shopMainEdge
 import space.yardstore.app.designsystem.yard
 
 /** iOS `Tag.Style`. */
@@ -49,6 +50,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, style: TagStyle = TagStyle.
     Row(
         modifier = modifier
             .background(bg, YardShapes.pill)
+            .then(if (style == TagStyle.Acid) Modifier.shopMainEdge(YardShapes.pill) else Modifier)
             .padding(horizontal = Spacing.s, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,

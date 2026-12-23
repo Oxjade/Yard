@@ -30,10 +30,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.designsystem.LocalShopPalette
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
+import space.yardstore.app.designsystem.shopMainEdge
 import space.yardstore.app.designsystem.yard
 
 /**
@@ -52,6 +54,10 @@ fun <T> SegmentedPill(
 ) {
     val haptics = LocalHapticFeedback.current
     val index = options.indexOf(selection).coerceAtLeast(0)
+    // On a shop's own page the picked segment wears the shop's main colour, like its buttons.
+    val shop = LocalShopPalette.current != null
+    val pickedFill = if (shop) Color.yard.acid else Color.yard.surface
+    val pickedInk = if (shop) Color.yard.onAcid else Color.yard.ink
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -66,7 +72,8 @@ fun <T> SegmentedPill(
                 .width(segment)
                 .height(36.dp)
                 .shadow(2.dp, YardShapes.pill, ambientColor = Color.yard.scrim.copy(alpha = 0.08f), spotColor = Color.yard.scrim.copy(alpha = 0.08f))
-                .background(Color.yard.surface, YardShapes.pill),
+                .background(pickedFill, YardShapes.pill)
+                .shopMainEdge(YardShapes.pill),
         )
         Row(Modifier.fillMaxWidth()) {
             options.forEach { option ->
@@ -87,7 +94,7 @@ fun <T> SegmentedPill(
                     Text(
                         title(option),
                         style = YardFonts.callout.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isSelected) Color.yard.ink else Color.yard.ink2,
+                        color = if (isSelected) pickedInk else Color.yard.ink2,
                         maxLines = 1,
                     )
                 }

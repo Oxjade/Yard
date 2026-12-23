@@ -1,6 +1,7 @@
 package space.yardstore.app.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -136,14 +137,9 @@ val Color.Companion.yard: YardColors
     @ReadOnlyComposable
     get() = LocalYardColors.current
 
-/**
- * The app theme: Yard colours, type and a Material 3 scheme mapped onto the Yard tokens (so any
- * Material component that slips through still looks like Yard, never stock Material).
- */
-@Composable
-fun YardTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val colors = if (darkTheme) YardColors.Dark else YardColors.Light
-    val scheme = if (darkTheme) {
+/** The Material 3 scheme for [colors], so any Material part that slips through still looks like them. */
+internal fun yardColorScheme(colors: YardColors): ColorScheme {
+    return if (colors.isDark) {
         darkColorScheme(
             primary = colors.acid, onPrimary = colors.onAcid,
             primaryContainer = colors.surface2, onPrimaryContainer = colors.ink,
@@ -178,6 +174,16 @@ fun YardTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable (
             scrim = colors.scrim,
         )
     }
+}
+
+/**
+ * The app theme: Yard colours, type and a Material 3 scheme mapped onto the Yard tokens (so any
+ * Material component that slips through still looks like Yard, never stock Material).
+ */
+@Composable
+fun YardTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val colors = if (darkTheme) YardColors.Dark else YardColors.Light
+    val scheme = yardColorScheme(colors)
     CompositionLocalProvider(LocalYardColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = YardFonts.materialTypography, shapes = YardShapes.material) {
             content()
