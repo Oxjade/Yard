@@ -95,6 +95,7 @@ struct RootView: View {
             ForEach(AppTab.allCases) { tab in
                 if visitedTabs.contains(tab) {
                     tabStack(tab)
+                        .environment(\.isFrontTab, router.selectedTab == tab)
                         .opacity(router.selectedTab == tab ? 1 : 0)
                         .allowsHitTesting(router.selectedTab == tab)
                         .accessibilityHidden(router.selectedTab != tab)

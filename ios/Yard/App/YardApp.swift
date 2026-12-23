@@ -83,7 +83,7 @@ struct YardApp: App {
                         }
                         return
                     }
-                    if !router.open(url) {
+                    if !router.open(url, fromLink: true) {
                         // Not an app destination: hand it to the system (Safari).
                         UIApplication.shared.open(url)
                     }
@@ -108,7 +108,7 @@ struct YardApp: App {
                         }
                         return
                     }
-                    if !router.open(url) {
+                    if !router.open(url, fromLink: true) {
                         UIApplication.shared.open(url)
                     }
                 }
@@ -121,6 +121,9 @@ struct YardApp: App {
                     // Re-attach running order Live Activities and refresh their state.
                     await LiveActivityManager.shared.resume()
                 }
+            } else if phase == .background {
+                // A turn later: the screens have then handed in what they were timing.
+                Task { @MainActor in ActivityRecorder.shared.flushInBackground() }
             }
         }
     }

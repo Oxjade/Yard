@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 struct HomeProductTile: View {
     let product: Product
+    /// The tab it is on: where the piece is opened from and shared from.
+    var source: ActivitySource = .home
 
     @Environment(SavedStore.self) private var saved
     @Environment(SessionStore.self) private var session
@@ -13,7 +15,7 @@ struct HomeProductTile: View {
     @Environment(ToastCenter.self) private var toast
 
     var body: some View {
-        NavigationLink(value: Route.product(slug: product.slug)) {
+        NavigationLink(value: Route.product(slug: product.slug, from: source)) {
             ProductTile(product: product)
         }
         .buttonStyle(PressableButtonStyle())
@@ -27,7 +29,9 @@ struct HomeProductTile: View {
                     Label("Save", systemImage: "heart")
                 }
             }
-            ShareLink(item: Config.webURL("/products/\(product.slug)"), subject: Text(product.title)) {
+            Button {
+                share()
+            } label: {
                 Label("Share", systemImage: "square.and.arrow.up")
             }
             if let brand = product.brand {
@@ -38,6 +42,13 @@ struct HomeProductTile: View {
                 }
             }
         }
+    }
+
+    private func share() {
+        let event = ActivityEvent.shareProduct(product.id, source: source)
+        YardShareSheet.present(url: Config.webURL("/products/\(product.slug)"), subject: product.title, onShared: {
+            ActivityRecorder.shared.record(event)
+        })
     }
 
     private func toggleSave() {

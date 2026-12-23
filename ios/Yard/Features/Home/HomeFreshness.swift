@@ -7,6 +7,17 @@ import Foundation
 
 /// Ordering rules for the Home feed.
 enum HomeFeedOrder {
+    /// How many pages in a row may bring nothing new before the feed says it couldn't load more.
+    static let maxEmptyPages: Int = 5
+
+    /// The offset of the page after the one asked for at `offset`: always the server's own
+    /// `nextOffset`, never worked out from the pieces received (a page can be short). An answer
+    /// that doesn't move on ends the feed instead of asking for the same page for ever.
+    static func nextOffset(_ answered: Int?, after offset: Int) -> Int? {
+        guard let answered, answered > offset else { return nil }
+        return answered
+    }
+
     /// The largest seed the server accepts (`seed` is an integer 0…2147483647).
     static let maxSeed: Int = 2_147_483_647
     /// A feed that last loaded this long ago is refreshed when the app comes back (15 minutes).
@@ -165,7 +176,7 @@ final class HomeSeenStore {
         save(now: Date())
     }
 
-    /// Forgets everything (tests, previews).
+    /// Forgets everything ("Clear my activity"; tests, previews).
     func clear() {
         entries = [:]
         hasUnsaved = false

@@ -1,32 +1,36 @@
 import Foundation
 
 // GET /api/session (src/lib/api/contracts/session.ts SessionDto). Who this device is signed in as.
-// The app only acts as a shopper; `brand`/`admin` are decoded leniently for completeness.
+// The app only acts as a shopper; `brand` is decoded leniently, and of `admin` only that there is one.
 // Sign out: POST /api/auth/sign-out?actor=shopper (SessionStore.signOut()).
 
 struct Session: Decodable, Sendable {
     let shopper: Shopper?
     let brand: BrandMember?
     let sampleData: Bool
+    /// An admin is signed in with these cookies too.
+    let isAdmin: Bool
     /// The answer carried the `shopper` key (null or an account). An empty or foreign 2xx body
     /// (a proxy page, a captive portal) doesn't: `SessionStore` never reads that as "signed out".
     let hasShopperKey: Bool
 
     static let signedOut = Session(shopper: nil, brand: nil, sampleData: false)
 
-    init(shopper: Shopper?, brand: BrandMember?, sampleData: Bool, hasShopperKey: Bool = true) {
+    init(shopper: Shopper?, brand: BrandMember?, sampleData: Bool, isAdmin: Bool = false, hasShopperKey: Bool = true) {
         self.shopper = shopper
         self.brand = brand
         self.sampleData = sampleData
+        self.isAdmin = isAdmin
         self.hasShopperKey = hasShopperKey
     }
 
-    enum CodingKeys: String, CodingKey { case shopper, brand, sampleData }
+    enum CodingKeys: String, CodingKey { case shopper, brand, admin, sampleData }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shopper = c.lenientOptional(.shopper)
         brand = c.lenientOptional(.brand)
         sampleData = c.lenient(.sampleData, false)
+        isAdmin = (try? c.decodeNil(forKey: .admin)) == false
         hasShopperKey = c.contains(.shopper)
     }
 }

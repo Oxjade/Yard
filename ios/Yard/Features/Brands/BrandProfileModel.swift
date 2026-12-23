@@ -50,6 +50,8 @@ final class BrandProfileModel {
     /// The last next-page fetch failed: the view shows a "Load more" button to retry.
     private(set) var productsLoadMoreFailed: Bool = false
     private(set) var productsError: String?
+    /// When the first page arrived: a piece marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
 
     private(set) var drops: [Drop] = []
     private(set) var dropsHasMore: Bool = false
@@ -81,6 +83,9 @@ final class BrandProfileModel {
     }
 
     var brand: StorefrontBrand? { storefront?.brand }
+
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visibleProducts: [Product] { PersonalPicks.shared.visible(products, loadedAt: loadedAt) }
     var collections: [StorefrontCollection] { storefront?.collections ?? [] }
 
     /// The hero: the storefront cover, else the first product photo.
@@ -158,6 +163,7 @@ final class BrandProfileModel {
         productsLoadMoreFailed = false
         do {
             let page = try await APIClient.shared.get("/api/catalog/products", query: productQuery(brandId: brandId, offset: 0), as: ProductsPage.self)
+            loadedAt = Date()
             products = page.products
             productsTotal = page.total
             productsNextOffset = page.nextOffset

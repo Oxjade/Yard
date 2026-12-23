@@ -31,6 +31,10 @@ final class FollowingViewModel {
     private(set) var rows: [FollowedBrand] = []
     /// Newest pieces from followed brands; nil while loading.
     private(set) var pieces: [Product]? = nil
+    /// When they arrived: one marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visiblePieces: [Product]? { pieces.map { PersonalPicks.shared.visible($0, loadedAt: loadedAt) } }
     private(set) var drops: [Drop] = []
     private(set) var suggested: [BrandCard]? = nil
     var limit: Int = FollowingViewModel.page
@@ -64,6 +68,7 @@ final class FollowingViewModel {
         let newPieces = await piecesTask
         let newDrops = await dropsTask
         let newSuggestions = await suggestionsTask
+        loadedAt = Date()
         pieces = newPieces
         drops = newDrops
         suggested = newSuggestions
@@ -331,7 +336,7 @@ struct FollowingView: View {
     private var piecesSection: some View {
         VStack(alignment: .leading, spacing: Spacing.s) {
             SectionHeader("New pieces")
-            if let pieces = model.pieces {
+            if let pieces = model.visiblePieces {
                 if pieces.isEmpty {
                     EmptyState(
                         title: "Brands you follow will post here",

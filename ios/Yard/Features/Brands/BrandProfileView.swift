@@ -72,6 +72,7 @@ struct BrandProfileView: View {
         .shopColours(model.theme)
         .shopStatusBar(shop, top: clockColour)
         .toolbar(.hidden, for: .navigationBar)
+        .activityScreen(.brand)
         .task {
             if model.storefront == nil { await model.load(follows: follows) }
         }
@@ -116,11 +117,9 @@ struct BrandProfileView: View {
             Spacer()
             if let brand = model.brand {
                 Menu {
-                    ShareLink(
-                        item: Config.webURL("/brands/\(brand.handle)"),
-                        subject: Text(brand.name),
-                        message: Text("\(brand.name) on Yard")
-                    ) {
+                    Button {
+                        share(brand)
+                    } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                     Button {
@@ -145,6 +144,16 @@ struct BrandProfileView: View {
         }
         .padding(.horizontal, Spacing.gutter)
         .padding(.top, Spacing.xs)
+    }
+
+    private func share(_ brand: StorefrontBrand) {
+        let event = ActivityEvent.shareBrand(brand.id)
+        YardShareSheet.present(
+            url: Config.webURL("/brands/\(brand.handle)"),
+            subject: brand.name,
+            message: "\(brand.name) on Yard",
+            onShared: { ActivityRecorder.shared.record(event) }
+        )
     }
 
     // MARK: - Loaded
@@ -537,13 +546,14 @@ struct BrandProfileView: View {
             )
             .frame(minHeight: 240)
         } else {
-            MasonryGrid(model.products) { product in
-                NavigationLink(value: Route.product(slug: product.slug)) {
+            let products: [Product] = model.visibleProducts
+            MasonryGrid(products) { product in
+                NavigationLink(value: Route.product(slug: product.slug, from: .brand)) {
                     ProductTile(product: product, showsBrand: false)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .onAppear {
-                    if product.id == model.products.last?.id {
+                    if product.id == products.last?.id {
                         Task { @MainActor in await model.loadMoreProducts() }
                     }
                 }

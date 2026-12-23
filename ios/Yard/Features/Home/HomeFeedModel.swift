@@ -17,6 +17,10 @@ import Observation
 ///   (first 24 follows), newest first.
 /// - Category: GET /api/catalog/products?category=<slug>&sort=new (paged).
 ///
+/// A page can be short, or bring nothing new at all (its pieces were marked "Not for me"): paging
+/// follows the server's `nextOffset` until something arrives, and `total` is never read.
+/// `visibleItems` leaves out the pieces marked "Not for me" in this run (`PersonalPicks`).
+///
 /// For you and category pages put pieces the shopper hasn't seen first (`HomeSeenStore`: tiles
 /// that appeared in the last 3 days), each page on its own, so pages on screen never move.
 /// `lastLoadedAt` (any network load: first page or next) lets the view refresh a feed that is
@@ -99,6 +103,17 @@ final class HomeFeedModel {
         }
     }
 
+    /// The feed as it shows: a piece marked "Not for me" leaves its place at once. The brand and
+    /// drop tiles stay where they are.
+    var visibleItems: [HomeFeedItem] {
+        let picks = PersonalPicks.shared
+        guard !picks.hidden.isEmpty else { return items }
+        return items.filter { item in
+            guard case .product(let product) = item else { return true }
+            return !picks.isHidden(product.id)
+        }
+    }
+
     /// Whether the feed is 15 minutes old or more (refresh it when the app comes back).
     func isStale(now: Date) -> Bool {
         HomeFeedOrder.isStale(loadedAt: lastLoadedAt, now: now)
@@ -146,7 +161,7 @@ final class HomeFeedModel {
                 let page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: 0)
                 try ensureCurrent(gen)
                 products = HomeFeedOrder.seenFirst(page.products, seen: seenIds, id: { $0.id }).map(HomeShape.shaped)
-                nextOffset = page.nextOffset
+                nextOffset = HomeFeedOrder.nextOffset(page.nextOffset, after: 0)
             }
             rebuild()
             feedVersion += 1
@@ -177,38 +192,55 @@ final class HomeFeedModel {
             rebuild()
             return
         }
-        guard let offset = nextOffset else { return }
+        guard var offset = nextOffset else { return }
         let gen = generation
         isLoadingMore = true
         loadMoreFailed = false
         defer { if gen == generation { isLoadingMore = false } }
         do {
-            let page: ProductsPage
-            var sentPicks: HomePicks = pagePicks
-            switch tab {
-            case .forYou:
-                let result: HomeForYouPage = try await fetchForYouProducts(offset: offset, seed: seed, picks: pagePicks)
-                page = result.page
-                sentPicks = result.picks
-            case .category(let category):
-                page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: offset)
-            case .following:
-                return
+            // Only a new last tile asks for the next page, so a page that brings nothing new is
+            // followed by the one after it here.
+            for _ in 0..<HomeFeedOrder.maxEmptyPages {
+                guard let result = try await fetchPage(offset: offset) else { return }
+                // A refresh started meanwhile rebuilt the feed: this page is stale.
+                guard gen == generation else { return }
+                pagePicks = result.picks
+                nextOffset = HomeFeedOrder.nextOffset(result.page.nextOffset, after: offset)
+                lastLoadedAt = Date()
+                if append(result.page.products) { return }
+                guard let next = nextOffset else { return }
+                offset = next
             }
-            // A refresh started meanwhile rebuilt the feed: this page is stale.
-            guard gen == generation else { return }
-            pagePicks = sentPicks
-            let known = Set(products.map(\.id))
-            let added: [Product] = page.products.filter { !known.contains($0.id) }
-            products.append(contentsOf: HomeFeedOrder.seenFirst(added, seen: seenStore.seenIds(), id: { $0.id }).map(HomeShape.shaped))
-            nextOffset = page.nextOffset
-            lastLoadedAt = Date()
-            rebuild()
+            loadMoreFailed = true
         } catch {
             if HomeFeedModel.isCancellation(error) { return }
             guard gen == generation else { return }
             loadMoreFailed = true
         }
+    }
+
+    /// The next page of For you or a category; nil on Following, which has no pages of its own.
+    private func fetchPage(offset: Int) async throws -> HomeForYouPage? {
+        switch tab {
+        case .forYou:
+            return try await fetchForYouProducts(offset: offset, seed: seed, picks: pagePicks)
+        case .category(let category):
+            let page = try await fetchProducts(extra: [URLQueryItem(name: "category", value: category.slug)], offset: offset)
+            return HomeForYouPage(page: page, picks: pagePicks)
+        case .following:
+            return nil
+        }
+    }
+
+    /// Adds a page's pieces to the feed. False when none of them shows (all here already, or marked
+    /// "Not for me").
+    private func append(_ page: [Product]) -> Bool {
+        let known = Set(products.map(\.id))
+        let added: [Product] = page.filter { !known.contains($0.id) }
+        guard !added.isEmpty else { return false }
+        products.append(contentsOf: HomeFeedOrder.seenFirst(added, seen: seenStore.seenIds(), id: { $0.id }).map(HomeShape.shaped))
+        rebuild()
+        return !PersonalPicks.shared.visible(added).isEmpty
     }
 
     // MARK: - Loading
@@ -290,7 +322,15 @@ final class HomeFeedModel {
             as: DropsPage.self
         )
 
-        let result: HomeForYouPage = try await fetchForYouProducts(offset: 0, seed: seed, picks: picks)
+        var result: HomeForYouPage = try await fetchForYouProducts(offset: 0, seed: seed, picks: picks)
+        var next: Int? = HomeFeedOrder.nextOffset(result.page.nextOffset, after: 0)
+        // An empty first page isn't an empty shop while there is a next one.
+        var emptyPages: Int = 1
+        while result.page.products.isEmpty, let offset = next, emptyPages < HomeFeedOrder.maxEmptyPages {
+            result = try await fetchForYouProducts(offset: offset, seed: seed, picks: result.picks)
+            next = HomeFeedOrder.nextOffset(result.page.nextOffset, after: offset)
+            emptyPages += 1
+        }
         let page: ProductsPage = result.page
         let brandsPage = await brandsTask
         let foundingPage = await foundingTask
@@ -301,7 +341,7 @@ final class HomeFeedModel {
         // Paging keeps the picks this page went out with (none once the server refused them).
         pagePicks = result.picks
         products = HomeFeedOrder.seenFirst(page.products, seen: seenIds, id: { $0.id }).map(HomeShape.shaped)
-        nextOffset = page.nextOffset
+        nextOffset = next
         founding = foundingPage?.brands ?? []
         // Founding brands already have their own row; don't repeat them as tiles.
         let foundingIds = Set(founding.map(\.id))

@@ -9,6 +9,7 @@ import SwiftUI
 ///
 /// Needs `SavedStore`, `SessionStore`, `Router` and `ToastCenter` in the environment (the root
 /// injects them; previews use `.yardPreviewEnvironment()`). Takes a shop's own colours on its pages.
+/// On a screen with `.activityScreen(_:)`, half of it on screen for a second counts as seen.
 @MainActor
 struct ProductTile: View {
     let product: Product
@@ -68,6 +69,7 @@ struct ProductTile: View {
             .padding(.horizontal, 4)
         }
         .contentShape(Rectangle())
+        .countsAsSeen(product.id)
         .accessibilityElement(children: .combine)
     }
 

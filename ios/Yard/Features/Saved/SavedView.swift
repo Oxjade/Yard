@@ -151,6 +151,7 @@ struct SavedView: View {
         .navigationTitle("Wishlist")
         .navigationBarTitleDisplayMode(.inline)
         .yardTopChrome()
+        .activityScreen(.saved)
         .task(id: session.shopper?.id) {
             guard session.isSignedIn else { return }
             await model.load(saved: saved)
@@ -267,7 +268,7 @@ struct SavedView: View {
 
     private func tile(_ product: Product) -> some View {
         VStack(spacing: Spacing.s) {
-            NavigationLink(value: Route.product(slug: product.slug)) {
+            NavigationLink(value: Route.product(slug: product.slug, from: .saved)) {
                 ProductTile(product: product)
             }
             .buttonStyle(PressableButtonStyle())

@@ -301,7 +301,7 @@ struct SearchHomeView: View {
                         SearchBrandRow(brand: brand)
                     }
                     .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded { remember(term) })
+                    .simultaneousGesture(TapGesture().onEnded { openedResult() })
                 }
             }
         }
@@ -312,7 +312,7 @@ struct SearchHomeView: View {
                 SearchFlowLayout {
                     ForEach(categories) { category in
                         Chip(category.name, systemImage: "square.grid.2x2") {
-                            remember(term)
+                            openedResult()
                             isFieldFocused = false
                             router.push(.category(slug: category.slug))
                         }
@@ -330,7 +330,7 @@ struct SearchHomeView: View {
                         SearchProductRow(item: item)
                     }
                     .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded { remember(term) })
+                    .simultaneousGesture(TapGesture().onEnded { openedResult() })
                 }
             }
         }
@@ -391,13 +391,21 @@ struct SearchHomeView: View {
 
     private func productRoute(for item: SearchItem) -> Route {
         if let slug = item.slug, !slug.isEmpty {
-            return .product(slug: slug)
+            return .product(slug: slug, from: .search)
         }
         return .search(query: term)
     }
 
     private func remember(_ value: String) {
         recents = SearchRecents.record(value)
+    }
+
+    /// A result under the words was opened: that is a search too, with what it found.
+    private func openedResult() {
+        remember(term)
+        let isAnswered: Bool = model.term == term && model.phase == .loaded
+        let found: Int = model.total > 0 ? model.total : model.brands.count
+        ActivityRecorder.shared.recordSearch(term, results: isAnswered ? found : nil)
     }
 
     private func submit(_ value: String) {

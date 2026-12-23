@@ -45,6 +45,7 @@ struct DropDetailView: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .yardTopChrome()
+        .activityScreen(.drop)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if let drop = model.drop {
@@ -373,8 +374,8 @@ struct DropDetailView: View {
                     .foregroundStyle(Color.yard.ink2)
                     .padding(.horizontal, Spacing.gutter)
             } else {
-                MasonryGrid(model.products) { product in
-                    NavigationLink(value: Route.product(slug: product.slug)) {
+                MasonryGrid(model.visibleProducts) { product in
+                    NavigationLink(value: Route.product(slug: product.slug, from: .drop)) {
                         ProductTile(product: product, showsBrand: false)
                     }
                     .buttonStyle(PressableButtonStyle())

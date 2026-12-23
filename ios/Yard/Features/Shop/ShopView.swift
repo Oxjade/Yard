@@ -46,6 +46,7 @@ struct ShopView: View {
         .navigationTitle(model.categoryName ?? "Shop")
         .navigationBarTitleDisplayMode(.inline)
         .yardTopChrome()
+        .activityScreen(source)
         .task { await model.start() }
         .refreshable { await model.refresh() }
         .sheet(isPresented: $showsPrice) {
@@ -54,6 +55,9 @@ struct ShopView: View {
             }
         }
     }
+
+    /// Where the pieces here are opened from and seen (Docs/activity.md).
+    private var source: ActivitySource { model.fixedCategory == nil ? .shop : .category }
 
     // MARK: Header
 
@@ -143,11 +147,11 @@ struct ShopView: View {
     }
 
     private var grid: some View {
-        let products = model.products
+        let products = model.visibleProducts
         let tailIds = Set(products.suffix(6).map { $0.id })
         return VStack(spacing: Spacing.xl) {
             MasonryGrid(products) { product in
-                NavigationLink(value: Route.product(slug: product.slug)) {
+                NavigationLink(value: Route.product(slug: product.slug, from: source)) {
                     ProductTile(product: product)
                 }
                 .buttonStyle(PressableButtonStyle())

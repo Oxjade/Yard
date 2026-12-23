@@ -69,6 +69,17 @@ enum HomeTab: Hashable, Sendable, Identifiable {
     }
 }
 
+extension HomeTab {
+    /// Where a piece opened or seen on this tab is counted from (Docs/activity.md).
+    var activitySource: ActivitySource {
+        switch self {
+        case .forYou: return .forYou
+        case .following: return .home
+        case .category: return .category
+        }
+    }
+}
+
 /// One tile of the masonry feed.
 enum HomeFeedItem: Identifiable, Sendable {
     case product(Product)

@@ -104,8 +104,11 @@ final class SessionStore {
             hasLoaded = true
             stopRetrying()
             // The session ended elsewhere (expired / signed out on the web): drop the local
-            // drop alerts that belong to that account.
-            if wasSignedIn && s.shopper == nil { await DropLocalReminder.cancelAll() }
+            // drop alerts and the activity that belong to that account.
+            if wasSignedIn && s.shopper == nil {
+                PersonalPicks.shared.signedOut()
+                await DropLocalReminder.cancelAll()
+            }
         } catch let error as APIError {
             guard started == generation else { return }
             if !error.isCancelled { lastError = error }
@@ -172,6 +175,8 @@ final class SessionStore {
 
     /// Signs the shopper out on the server and locally. Never throws: the user always ends signed out.
     func signOut() async {
+        // What they looked at and hid goes with them, sent or not.
+        PersonalPicks.shared.signedOut()
         // docs/APP.md: DELETE /api/devices first (needs the session), then the brand session
         // (Studio), then the shopper session.
         await YardPushCenter.shared.unregisterDevice()
@@ -194,6 +199,8 @@ final class SessionStore {
         }
         generation += 1
         stopRetrying()
+        // Again, for what was looked at while the calls above ran.
+        PersonalPicks.shared.signedOut()
         shopper = nil
         pendingPhoto = nil
         session = Session.signedOut

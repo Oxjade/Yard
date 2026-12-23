@@ -72,14 +72,15 @@ enum LegalPage: String, Hashable, CaseIterable, Identifiable, Sendable {
 
 /// Every destination in the app. Push with `router.push(.product(slug: p.slug))` or
 /// `NavigationLink(value: Route.product(slug: p.slug)) { … }`. `RouteView` maps each case to
-/// its feature view.
+/// its feature view. A piece opened from a list says which one (`from:`), so the look at it is
+/// counted from there (Docs/activity.md); leave it out anywhere else.
 enum Route: Hashable, Sendable {
     // Brands
     case brandsDirectory
     case brand(handle: String)
     case collection(brand: String, handle: String)
     // Product & shop
-    case product(slug: String)
+    case product(slug: String, from: ActivitySource? = nil)
     case categories
     case category(slug: String)
     case shop
@@ -333,10 +334,12 @@ final class Router {
 
     /// Opens a deep link. Tab roots switch tabs; other routes push on the current tab.
     /// Returns false when the URL isn't an app destination (open it in Safari instead).
+    /// `fromLink`: the link came from outside the app (a message, a web page).
     @discardableResult
-    func open(_ url: URL) -> Bool {
+    func open(_ url: URL, fromLink: Bool = false) -> Bool {
         guard let route = Route(url: url) else { return false }
         switch route {
+        case .product(let slug, _) where fromLink: push(.product(slug: slug, from: .link))
         case .bag: select(.bag); popToRoot(.bag)
         case .you: select(.you); popToRoot(.you)
         case .signIn: present(.signIn)
@@ -365,7 +368,7 @@ struct RouteView: View {
         case .brandsDirectory: BrandsDirectoryView()
         case .brand(let handle): BrandProfileView(handle: handle)
         case .collection(let brand, let handle): CollectionView(brand: brand, handle: handle)
-        case .product(let slug): ProductDetailView(slug: slug)
+        case .product(let slug, let source): ProductDetailView(slug: slug, source: source)
         case .categories: CategoriesView()
         case .category(let slug): ShopView(category: slug)
         case .shop: ShopView(category: nil)

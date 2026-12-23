@@ -18,6 +18,10 @@ final class DropDetailViewModel {
     var me: DropViewerState?
     var products: [Product] = []
     var productsFailed = false
+    /// When the pieces arrived: one marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visibleProducts: [Product] { PersonalPicks.shared.visible(products, loadedAt: loadedAt) }
     var isWorking = false
 
     /// The phase the last load saw, and the phase a reload was last requested for.
@@ -76,6 +80,7 @@ final class DropDetailViewModel {
         do {
             let page: ProductsPage = try await APIClient.shared.get("/api/catalog/products", query: query, as: ProductsPage.self)
             let byId: [String: Product] = Dictionary(page.products.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            loadedAt = Date()
             products = ids.compactMap { byId[$0] }
             productsFailed = false
         } catch {

@@ -34,6 +34,9 @@ final class SearchResultsModel {
     private(set) var isLoadingMore: Bool = false
     private(set) var loadMoreError: String? = nil
 
+    /// When the first page arrived: a piece marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
+
     /// Previews only: never touch the network.
     var skipsNetwork = false
 
@@ -45,6 +48,9 @@ final class SearchResultsModel {
     init(query: String) {
         self.query = query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visibleProducts: [Product] { PersonalPicks.shared.visible(products, loadedAt: loadedAt) }
 
     var hasFilters: Bool { category != nil || inStockOnly || price != nil }
 
@@ -74,6 +80,7 @@ final class SearchResultsModel {
             let response = try await fetchPage(cursor: nil, currency: currency)
             let pageProducts = try await fetchProducts(ids: response.items.map { $0.productId })
             guard current == generation, !Task.isCancelled else { return }
+            loadedAt = Date()
             products = pageProducts
             brands = response.brands
             categoryFacets = response.facets?.categories ?? []
@@ -82,6 +89,8 @@ final class SearchResultsModel {
             nextCursor = response.nextCursor
             capped = response.capped
             phase = .loaded
+            // The number of pieces for the words alone: left out when filters narrowed it.
+            ActivityRecorder.shared.recordSearch(query, results: hasFilters ? nil : total, categorySlug: category)
         } catch {
             guard current == generation, !Task.isCancelled else { return }
             if let apiError = error as? APIError, apiError.isCancelled { return }

@@ -30,6 +30,8 @@ final class CollectionModel {
     /// The shop's own colours, or Yard's when it has none. A shop seen before opens in them.
     private(set) var theme: ShopTheme = ShopTheme()
     var sort: ShopCollectionSort = .featured
+    /// When the pieces arrived: one marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
 
     private let fetches: Bool
 
@@ -60,7 +62,10 @@ final class CollectionModel {
         return false
     }
 
-    var sortedProducts: [Product] { sort.apply(to: products) }
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visibleProducts: [Product] { PersonalPicks.shared.visible(products, loadedAt: loadedAt) }
+
+    var sortedProducts: [Product] { sort.apply(to: visibleProducts) }
 
     /// The brand's name; falls back to the handle when it is missing or empty (decoded leniently as "").
     var brandName: String {
@@ -89,6 +94,7 @@ final class CollectionModel {
 
             collection = response.collection
             brand = response.brand
+            loadedAt = Date()
             products = pieces
             brandLogoURL = storefront?.brand.logoURL
             others = (storefront?.collections ?? []).filter { $0.id != response.collection.id }
@@ -198,6 +204,7 @@ struct CollectionView: View {
             }
             .shopColours(model.theme)
             .shopStatusBar(shop)
+            .activityScreen(.collection)
             .task { await model.load() }
     }
 
@@ -313,7 +320,7 @@ struct CollectionView: View {
 
     private var piecesBar: some View {
         HStack(spacing: Spacing.s) {
-            Text(ShopText.pieces(model.products.count))
+            Text(ShopText.pieces(model.visibleProducts.count))
                 .font(.yardHeadline)
                 .monospacedDigit()
                 .foregroundStyle(yard.ink)
@@ -370,7 +377,7 @@ struct CollectionView: View {
             .frame(minHeight: 320)
         } else {
             MasonryGrid(model.sortedProducts) { product in
-                NavigationLink(value: Route.product(slug: product.slug)) {
+                NavigationLink(value: Route.product(slug: product.slug, from: .collection)) {
                     ProductTile(product: product, showsBrand: false)
                 }
                 .buttonStyle(PressableButtonStyle())

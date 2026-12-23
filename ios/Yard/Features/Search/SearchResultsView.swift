@@ -37,6 +37,7 @@ struct SearchResultsView: View {
         .navigationTitle(model.query)
         .navigationBarTitleDisplayMode(.inline)
         .yardTopChrome()
+        .activityScreen(.search)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 sortMenu
@@ -208,14 +209,15 @@ struct SearchResultsView: View {
     }
 
     private var grid: some View {
-        VStack(spacing: Spacing.l) {
-            MasonryGrid(model.products) { product in
-                NavigationLink(value: Route.product(slug: product.slug)) {
+        let products: [Product] = model.visibleProducts
+        return VStack(spacing: Spacing.l) {
+            MasonryGrid(products) { product in
+                NavigationLink(value: Route.product(slug: product.slug, from: .search)) {
                     ProductTile(product: product)
                 }
                 .buttonStyle(PressableButtonStyle())
                 .onAppear {
-                    if product.id == model.products.last?.id {
+                    if product.id == products.last?.id {
                         Task { @MainActor in await model.loadMore(currency: cart.currency) }
                     }
                 }

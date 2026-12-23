@@ -34,6 +34,8 @@ struct HomeView: View {
     /// The offer strip above the feed (GET /api/announcement), and where its link opened.
     @State private var offer = HomeOfferStore()
     @State private var offerDestination: HomeOfferDestination?
+    /// The last "start For you again" that was followed (Personal picks, Clear my activity).
+    @State private var followedReset: Int = PersonalPicks.shared.feedResets
     /// The device's picks (Welcome, Your interests): For you is asked for with them.
     @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
     @AppStorage(AuthOnboarding.aestheticsKey) private var storedLooks: String = ""
@@ -90,8 +92,12 @@ struct HomeView: View {
             .onChange(of: storedInterests + "|" + storedLooks) { _, _ in
                 refreshForYouIfPicksChanged()
             }
+            .onChange(of: PersonalPicks.shared.feedResets) { _, _ in
+                refreshForYouIfReset()
+            }
             .onAppear {
                 refreshForYouIfPicksChanged()
+                refreshForYouIfReset()
             }
             .fullScreenCover(item: $offerDestination) { destination in
                 offerCover(destination)
@@ -141,9 +147,22 @@ struct HomeView: View {
         let picks: HomePicks = HomePicks(storedInterests: storedInterests, storedLooks: storedLooks)
         let forYou: HomeFeedModel = cache.model(for: .forYou)
         guard forYou.picksChanged(now: picks) else { return }
+        startForYouOver()
+    }
+
+    /// Personal picks was switched, or the activity cleared: the same feed in another order.
+    private func refreshForYouIfReset() {
+        let reset: Int = PersonalPicks.shared.feedResets
+        guard reset != followedReset else { return }
+        followedReset = reset
+        startForYouOver()
+    }
+
+    private func startForYouOver() {
         if selectedTab.id == HomeTab.forYou.id {
             freshRequest += 1
         } else {
+            let forYou: HomeFeedModel = cache.model(for: .forYou)
             Task { @MainActor in await forYou.refresh(followIds: []) }
         }
     }
@@ -351,6 +370,7 @@ struct HomeFeedView: View {
                     proxy.scrollTo(HomeFeedView.topAnchor, anchor: .top)
                 }
         }
+        .activityScreen(model.tab.activitySource)
     }
 
     /// For you only, signed in or out: no picks on this device and no "Not now" in 14 days.
@@ -455,7 +475,7 @@ struct HomeFeedView: View {
     }
 
     private var grid: some View {
-        let items = model.items
+        let items = model.visibleItems
         let lastId = items.last?.id
         return MasonryGrid(items, spacing: Spacing.gridGap, extraHeight: 0, heightRatio: { $0.heightRatio }) { item in
             tile(item)
@@ -473,7 +493,7 @@ struct HomeFeedView: View {
     private func tile(_ item: HomeFeedItem) -> some View {
         switch item {
         case .product(let product):
-            HomeProductTile(product: product)
+            HomeProductTile(product: product, source: model.tab.activitySource)
         case .brand(let brand):
             HomeBrandTile(brand: brand)
         case .drop(let drop):

@@ -35,6 +35,8 @@ final class ShopListingModel {
     private(set) var isRefreshing: Bool = false
     private(set) var isLoadingMore: Bool = false
     private(set) var loadMoreError: String?
+    /// When the first page arrived: a piece marked "Not for me" after that leaves this list at once.
+    @ObservationIgnored private(set) var loadedAt: Date = .distantPast
 
     private var generation: Int = 0
     private var hasStarted: Bool = false
@@ -70,6 +72,9 @@ final class ShopListingModel {
     }
 
     var hasMore: Bool { nextOffset != nil }
+
+    /// The pieces as they show: without the ones just marked "Not for me".
+    var visibleProducts: [Product] { PersonalPicks.shared.visible(products, loadedAt: loadedAt) }
 
     var selectedCategory: ShopCategory? {
         guard let category else { return nil }
@@ -130,6 +135,7 @@ final class ShopListingModel {
         do {
             let page = try await fetch(offset: 0)
             guard gen == generation else { return }
+            loadedAt = Date()
             products = ShopListingModel.unique(page.products)
             total = page.total
             nextOffset = page.nextOffset

@@ -4,11 +4,13 @@ import SwiftUI
 /// (src/app/(market)/products/[slug]/page.tsx + src/components/market/product/product-view.tsx):
 /// photo pager + thumbnails, brand row with Follow, title and price, option chips, quantity,
 /// stock line, a sticky bar with Save + Choose size + Add to bag (Notify me while the brand is
-/// opening or a size is sold out), description, details, delivery estimate, returns, and the
-/// "More from <brand>" / "You might also like" rails.
+/// opening or a size is sold out), description, details, "More like this" / "Not for me", delivery
+/// estimate, returns, and the "More from <brand>" / "You might also like" rails.
 @MainActor
 struct ProductDetailView: View {
     let slug: String
+    /// Where the piece was opened from (`Route.product`), for the look at it (Docs/activity.md).
+    let source: ActivitySource?
 
     @State private var model: ProductDetailModel
     @State private var galleryIndex: Int = 0
@@ -29,14 +31,16 @@ struct ProductDetailView: View {
     @Environment(ToastCenter.self) private var toast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(slug: String) {
+    init(slug: String, source: ActivitySource? = nil) {
         self.slug = slug
+        self.source = source
         self._model = State(initialValue: ProductDetailModel(slug: slug))
     }
 
     /// Previews only: starts with a product already loaded.
     init(previewProduct: Product) {
         self.slug = previewProduct.slug
+        self.source = nil
         self._model = State(initialValue: ProductDetailModel(preview: previewProduct))
     }
 
@@ -48,6 +52,8 @@ struct ProductDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .yardTopChrome()
             .toolbar { toolbarContent }
+            .activityScreen(.product)
+            .countsProductView(model.product?.id, source: source)
             .task(id: slug) {
                 if model.product == nil {
                     _ = await model.load(destinationCountry: cart.destinationCountry, currency: cart.currency)
@@ -126,6 +132,11 @@ struct ProductDetailView: View {
 
                 if !product.details.isEmpty || model.variant != nil {
                     detailsCard(product)
+                        .padding(.horizontal, Spacing.gutter)
+                }
+
+                if asksOpinion(of: product) {
+                    PieceOpinion(productId: product.id)
                         .padding(.horizontal, Spacing.gutter)
                 }
 
@@ -548,24 +559,37 @@ struct ProductDetailView: View {
         return placeText(brand)
     }
 
+    // MARK: Opinion
+
+    /// Nothing is kept for the piece's own brand or an admin, so they aren't asked.
+    private func asksOpinion(of product: Product) -> Bool {
+        guard session.hasLoaded, PersonalPicks.shared.isSupported else { return false }
+        if session.session?.isAdmin == true || AdminStore.shared.isSignedIn { return false }
+        if session.session?.brand?.brand.id == product.brandId { return false }
+        let brands = session.shopper?.brands ?? []
+        return !brands.contains { $0.id == product.brandId }
+    }
+
     // MARK: Rails
 
     @ViewBuilder
     private func rails(_ product: Product) -> some View {
-        if let brand = product.brand, !model.moreFromBrand.isEmpty {
+        let moreFromBrand: [Product] = PersonalPicks.shared.visible(model.moreFromBrand)
+        let similar: [Product] = PersonalPicks.shared.visible(model.similar)
+        if let brand = product.brand, !moreFromBrand.isEmpty {
             productRail(title: "More from \(brand.name)",
                         subtitle: "Independent pieces from \(brand.name).",
                         actionTitle: "Visit storefront",
-                        products: model.moreFromBrand,
+                        products: moreFromBrand,
                         showsBrand: false) {
                 router.push(.brand(handle: brand.handle))
             }
         }
-        if !model.similar.isEmpty {
+        if !similar.isEmpty {
             productRail(title: "You might also like",
                         subtitle: "Pieces from other independent brands, close to this one.",
                         actionTitle: product.category.isEmpty ? nil : "See all",
-                        products: model.similar,
+                        products: similar,
                         showsBrand: true) {
                 router.push(.category(slug: product.category))
             }
@@ -593,7 +617,7 @@ struct ProductDetailView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Spacing.m) {
                     ForEach(products) { p in
-                        NavigationLink(value: Route.product(slug: p.slug)) {
+                        NavigationLink(value: Route.product(slug: p.slug, from: .product)) {
                             ProductTile(product: p, showsBrand: showsBrand)
                                 .frame(width: 150)
                         }
@@ -695,9 +719,9 @@ struct ProductDetailView: View {
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let product = model.product {
-                ShareLink(item: Config.webURL("/products/\(product.slug)"),
-                          subject: Text(product.title),
-                          message: Text(product.brand.map { "\(product.title) by \($0.name) on Yard" } ?? product.title)) {
+                Button {
+                    share(product)
+                } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
                 .accessibilityLabel(Text("Share"))
@@ -727,6 +751,16 @@ struct ProductDetailView: View {
     }
 
     // MARK: Actions
+
+    private func share(_ product: Product) {
+        let event = ActivityEvent.shareProduct(product.id, source: .product)
+        YardShareSheet.present(
+            url: Config.webURL("/products/\(product.slug)"),
+            subject: product.title,
+            message: product.brand.map { "\(product.title) by \($0.name) on Yard" } ?? product.title,
+            onShared: { ActivityRecorder.shared.record(event) }
+        )
+    }
 
     private func addToBag() {
         let action = model.action(cart: cart)
