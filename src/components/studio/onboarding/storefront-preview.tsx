@@ -5,7 +5,7 @@ import { ImageIcon, PlusIcon as Plus } from "@phosphor-icons/react"
 import { BrandLogo as SharedBrandLogo } from "@/components/market/brand-logo"
 import { BrandMark } from "@/components/market/brand-mark"
 import { shopColoursProps } from "@/components/storefront/shop-colours"
-import { accentStyle, storefrontSections, storefrontType } from "@/components/storefront/theme"
+import { accentStyle, shopCoverMelt, storefrontSections, storefrontType } from "@/components/storefront/theme"
 import { countries } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { resolveShopPalette } from "@/lib/storefront/colours"
@@ -57,12 +57,12 @@ function Cover({ cover, className, sizes, eager, imageClassName, label = true }:
   )
 }
 
-/** The storefront's two hero actions, drawn (not live): Shop is the acid action, Follow is quiet. */
-function Actions({ name, hasProduct, large, glass, shopLabel }: { name: string; hasProduct: boolean; large: boolean; glass?: boolean; shopLabel?: string }) {
+/** The storefront's two hero actions, drawn (not live): Shop is the acid action, Follow is quiet. Both from the start, so a button colour shows as soon as it is picked. */
+function Actions({ name, large, glass, shopLabel }: { name: string; large: boolean; glass?: boolean; shopLabel?: string }) {
   const size = large ? "h-9 px-4 text-xs" : "h-7 px-2.5 text-[10px]"
   return (
     <div className="flex flex-wrap items-center gap-1.5" aria-hidden>
-      {hasProduct ? <span className={cn("inline-flex max-w-full items-center truncate rounded-md bg-acid font-medium text-obsidian", size)}>{shopLabel ?? `Shop ${name}`}</span> : null}
+      <span className={cn("inline-flex max-w-full items-center truncate rounded-md bg-acid font-medium text-obsidian", size)}>{shopLabel ?? `Shop ${name}`}</span>
       <span className={cn("inline-flex items-center gap-1 rounded-md font-medium text-ink", size, glass ? "glass" : "border border-line")}>
         <Plus className={large ? "size-3.5" : "size-3"} /> Follow
       </span>
@@ -153,10 +153,13 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
   const place = business.city.trim() && business.country ? `${business.city.trim()}, ${countries[business.country].name}` : business.country ? countries[business.country].name : "Your city"
   const family = storefrontType[storefront.typePreset]?.family ?? storefrontType.condensed.family
   const mini = miniType[storefront.typePreset] ?? miniType.condensed
-  const hasProduct = data.product.images.length > 0 || !!data.product.name.trim()
   const coverSizes = large ? "(min-width: 1024px) 720px, 100vw" : "380px"
   const pad = large ? "p-6" : "p-4"
   const palette = storefront.colours ? resolveShopPalette(storefront.colours) : null
+  // In a shop's own colours the photograph stays itself, as on the live shop: words over it are
+  // light on a dark shade, and it melts into the page colour before the words that sit on the page.
+  const overPhoto = palette && storefront.cover ? "on-photo" : undefined
+  const melt = (cls: string) => (palette ? <span aria-hidden className={cn("flex-1 bg-bottom bg-no-repeat", cls)} style={{ backgroundImage: shopCoverMelt }} /> : null)
 
   const title = (cls: string) => <p className={cn(family, "text-balance break-words text-ink", cls)}>{name}</p>
   const desc = (cls?: string) => <p className={cn("text-pretty", large ? "text-sm" : "text-[11px] leading-snug", !brand.description.trim() && "text-ink-3", cls)}>{intro}</p>
@@ -178,20 +181,23 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
           // A masthead set across the top of a full-bleed photograph.
           <div className="relative isolate">
             <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} className="absolute inset-0 -z-10" />
-            {/* A light page puts dark words on the photograph, so more of the page colour goes under them. */}
-            <span aria-hidden className={cn("absolute inset-0 -z-10 bg-gradient-to-b to-obsidian", palette ? "from-obsidian via-obsidian/55" : "from-obsidian/80 via-obsidian/10")} />
-            <div className={cn("flex flex-col", large ? "min-h-[440px]" : "min-h-[300px]", pad)}>
-              <div className={cn("flex items-center justify-between gap-3 border-b border-white/15 pb-2.5 text-ink/80", large ? "text-xs" : "text-[10px]")}>
-                <span className="inline-flex min-w-0 items-center gap-2">
-                  <BrandLogo brand={brand} size="xs" />
-                  <span className="truncate">{place}</span>
-                </span>
-                <span className="shrink-0">New brand</span>
+            {palette ? null : <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />}
+            <div className={cn("flex flex-col", large ? "min-h-[440px]" : "min-h-[300px]", !palette && pad)}>
+              <div className={palette ? cn("relative pb-0", pad) : "contents"}>
+                {overPhoto ? <span aria-hidden className={cn(overPhoto, "absolute inset-x-0 top-0 -bottom-16 -z-10 bg-gradient-to-b from-obsidian/85 via-obsidian/60 via-60% to-transparent")} /> : null}
+                <div className={cn(overPhoto, "flex items-center justify-between gap-3 border-b border-white/15 pb-2.5 text-ink/80", large ? "text-xs" : "text-[10px]")}>
+                  <span className="inline-flex min-w-0 items-center gap-2">
+                    <BrandLogo brand={brand} size="xs" />
+                    <span className="truncate">{place}</span>
+                  </span>
+                  <span className="shrink-0">New brand</span>
+                </div>
+                {title(cn(overPhoto, "mt-3", mini.hero))}
               </div>
-              {title(cn("mt-3", mini.hero))}
-              <div className={cn("mt-auto grid gap-3", large ? "pt-10" : "pt-6")}>
+              {melt(large ? "min-h-44" : "min-h-28")}
+              <div className={cn("grid gap-3", palette ? cn("bg-obsidian", pad, "pt-1") : cn("mt-auto", large ? "pt-10" : "pt-6"))}>
                 {desc("max-w-md text-ink/85")}
-                <Actions name={name} hasProduct={hasProduct} large={large} glass />
+                <Actions name={name} large={large} glass={!palette} />
               </div>
             </div>
           </div>
@@ -205,7 +211,7 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
             {title(cn("mt-4", mini.split))}
             {desc("mt-3 max-w-md text-ink-2")}
             <div className="mt-4">
-              <Actions name={name} hasProduct={hasProduct} large={large} />
+              <Actions name={name} large={large} />
             </div>
           </div>
         ) : null}
@@ -215,18 +221,26 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
           <>
             <div className="relative isolate">
               <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} imageClassName="grayscale-[0.35]" className="absolute inset-0 -z-10" />
-              <span aria-hidden className="absolute inset-0 -z-10 bg-obsidian/45" />
-              <span aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-obsidian via-obsidian/60 to-transparent" />
-              <div className={cn("flex flex-col justify-end", large ? "min-h-[360px]" : "min-h-[240px]", pad)}>
-                {desc(cn("line-clamp-2 max-w-md font-medium", !palette && (storefront.accent === "acid" || storefront.accent === "violet") ? "text-ink" : "text-(color:--sf-accent)"))}
-                {title(cn("mt-2 -ml-[0.04em]", mini.hero))}
+              {palette ? null : (
+                <>
+                  <span aria-hidden className="absolute inset-0 -z-10 bg-obsidian/45" />
+                  <span aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-obsidian via-obsidian/60 to-transparent" />
+                </>
+              )}
+              {overPhoto ? <span aria-hidden className={cn(overPhoto, "absolute inset-0 -z-10 bg-obsidian/25")} /> : null}
+              <div className={cn("flex flex-col justify-end", large ? "min-h-[360px]" : "min-h-[240px]", !palette && pad)}>
+                {melt(cn("bg-size-[100%_60%]", large ? "min-h-52" : "min-h-32"))}
+                <div className={palette ? cn("bg-obsidian", pad, "pt-1") : "contents"}>
+                  {desc(cn("line-clamp-2 max-w-md font-medium", !palette && (storefront.accent === "acid" || storefront.accent === "violet") ? "text-ink" : "text-(color:--sf-accent)"))}
+                  {title(cn("mt-2 -ml-[0.04em]", mini.hero))}
+                </div>
               </div>
             </div>
             <div className="border-y-2 border-(color:--sf-rule) bg-obsidian">
               <div className={cn("flex items-center gap-2.5", large ? "px-6 py-3" : "px-4 py-2.5")}>
                 <BrandLogo brand={brand} size="sm" />
                 <span className={cn("min-w-0 flex-1 truncate text-ink-2", large ? "text-xs" : "text-[10px]")}>{place}</span>
-                <Actions name={name} hasProduct={hasProduct} large={large} shopLabel="Shop all" />
+                <Actions name={name} large={large} shopLabel="Shop all" />
               </div>
             </div>
           </>
@@ -242,7 +256,7 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
             {title(cn("mt-4", mini.split))}
             {desc("mt-3 max-w-md text-ink-2")}
             <div className="mt-4">
-              <Actions name={name} hasProduct={hasProduct} large={large} />
+              <Actions name={name} large={large} />
             </div>
             <div className={cn("mt-5 grid grid-cols-[2fr_1fr]", large ? "gap-3" : "gap-2")}>
               <Plate caption={name} number={1} large={large}>

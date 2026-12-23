@@ -113,7 +113,7 @@ export const PreviewFrame = forwardRef<HTMLDivElement, Props>(function PreviewFr
         "relative mx-auto w-full bg-obsidian focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet",
         // Clip sideways overflow so the pane never scrolls horizontally.
         contained ? "h-full overflow-x-hidden overflow-y-auto overscroll-contain" : "overflow-x-clip",
-        device === "mobile" ? "max-w-[390px] border-x border-line" : "max-w-full border-x border-transparent",
+        device === "mobile" ? "max-w-[390px] border-x border-line" : "max-w-full",
         className,
       )}
       // The page colour fills the frame below a short storefront too, and the focus outline is drawn on it.

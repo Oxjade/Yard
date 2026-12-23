@@ -27,6 +27,7 @@ import { categoryBySlug } from "@/lib/data/catalog"
 import { cn } from "@/lib/utils"
 import type { Product, StorefrontAccent, StorefrontSection, StorefrontTemplate } from "@/lib/data/types"
 import { Container, FollowAction, ShareAction, SocialLinks, brandFacts, placeOf, type BrandFact, type StorefrontContext } from "../parts"
+import { coverMelt, shopCoverMelt } from "../theme"
 import { WhileShown } from "../while-shown"
 
 type HeroProps = {
@@ -65,18 +66,6 @@ const bannerHeight = {
   live: "h-[max(38svh,15rem)] @3xl:h-[clamp(24rem,50svh,38rem)]",
   preview: "h-[clamp(14rem,64cqw,20rem)] @3xl:h-[clamp(20rem,36cqw,30rem)]",
 }
-
-/**
- * The melt: obsidian rising through the lower three fifths of the banner on an eased curve, so
- * the photograph dissolves into the page instead of ending on an edge. Around the avatar's top
- * the photograph still shows (so its obsidian ring reads as a cut-out); by the banner's foot,
- * where the name and actions begin, it is solid page colour, so text never sits on the photo.
- * `page` is the shop's own page colour where it has one.
- */
-const meltInto = (page: (alpha: number) => string) =>
-  `linear-gradient(180deg, ${[[0, 0], [0.05, 14], [0.16, 28], [0.34, 44], [0.58, 60], [0.8, 75], [0.94, 88], [1, 100]].map(([alpha, at]) => `${page(alpha)} ${at}%`).join(", ")})`
-const melt = meltInto((alpha) => `rgb(8 8 8 / ${alpha})`)
-const shopMelt = meltInto((alpha) => `color-mix(in srgb, var(--shop-page) ${alpha * 100}%, transparent)`)
 
 /**
  * At the top of the page the floating marketplace header (wordmark, links, search, icons) sits
@@ -160,7 +149,10 @@ function ProfileBanner({ ctx, placement, treatment, tint }: { ctx: StorefrontCon
       ) : ctx.coloured && placement !== "top" ? null : (
         <span aria-hidden className={cn("absolute inset-x-0 top-0 h-1/4 bg-linear-to-b to-transparent", placement === "top" ? "on-photo from-obsidian/45" : "from-obsidian/85")} />
       )}
-      <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5" style={{ backgroundImage: ctx.coloured ? shopMelt : melt }} />
+      {/* The melt (see theme.ts) through the lower three fifths. Around the avatar's top the photograph
+          still shows, so its ring reads as a cut-out; by the banner's foot, where the name and actions
+          begin, it is solid page colour, so text never sits on the photo. */}
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5" style={{ backgroundImage: ctx.coloured ? shopCoverMelt : coverMelt }} />
     </div>
   )
 }

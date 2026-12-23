@@ -331,3 +331,16 @@ export function resolveSocialPosts(section: StorefrontSection, posts: SocialPost
 export function isStorefrontEmpty(config: StorefrontConfig) {
   return !config.sections.some((s) => s.enabled)
 }
+
+/* ---------- The cover's fade ---------- */
+
+/**
+ * The melt: the page colour rising through the lower part of a cover photograph on an eased curve,
+ * so the photograph dissolves into the page instead of ending on an edge.
+ */
+const meltInto = (page: (alpha: number) => string) =>
+  `linear-gradient(180deg, ${[[0, 0], [0.05, 14], [0.16, 28], [0.34, 44], [0.58, 60], [0.8, 75], [0.94, 88], [1, 100]].map(([alpha, at]) => `${page(alpha)} ${at}%`).join(", ")})`
+/** Into Yard's black page. */
+export const coverMelt = meltInto((alpha) => `rgb(8 8 8 / ${alpha})`)
+/** Into the page of a shop in its own colours (inside shopColoursProps). */
+export const shopCoverMelt = meltInto((alpha) => `color-mix(in srgb, var(--shop-page) ${alpha * 100}%, transparent)`)
