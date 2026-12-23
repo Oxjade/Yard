@@ -103,6 +103,8 @@ sealed interface StudioRoute {
     data object Shipping : StudioRoute
     /** Me › Shipping › Courier pickup (also from the readiness banner). */
     data object CourierPickup : StudioRoute
+    /** Me › Shop colours (members with content.publish). */
+    data object ShopColours : StudioRoute
 }
 
 /**
@@ -355,6 +357,7 @@ private fun StudioRouteView(route: StudioRoute) {
         StudioRoute.Support -> StudioThreadView(conversationId = null)
         StudioRoute.Shipping -> StudioShippingView()
         StudioRoute.CourierPickup -> StudioCourierPickupView()
+        StudioRoute.ShopColours -> StudioShopColoursView()
     }
 }
 

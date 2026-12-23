@@ -234,10 +234,34 @@ open the list with Accept all in focus; the dashboard has no count, so both call
 Balance card (available with the eye button, pending, on its way, hold reason), then the **Payout account** group (also on
 Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
-(`/api/studio/support/…`). View shop (Custom Tab) and Share shop. Notification switches
+(`/api/studio/support/…`). View shop (Custom Tab), **Shop colours** (only with `content.publish`) and Share shop. Notification switches
 (`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.
+
+### Shop colours (`StudioShopColoursView`, `StudioShopColoursModel`, `StudioColourPicker`)
+
+The website editor's Colours, on the phone. What shoppers see with them: [brands.md](brands.md).
+
+- `GET /api/studio/storefront/colours` → what the shop wears (`current`), `live`, and Yard's `looks`,
+  each with a complete palette (a classic look describes the black page and its accent). A look
+  without a palette is left out. The picture of the shop on top also uses the cover from
+  `GET /api/studio/storefront` (live version, else the draft) and two pieces with a photo, live ones
+  first; either may fail without a word.
+- **Looks** are dots like the seller film's: the ring is the buttons, the middle the page; the picked
+  one grows inside a thin ring with its name under it and stays in the middle. A tick on each change.
+- **Your own colours**: two wells, Page and Buttons, start from whatever is picked. Each opens a sheet
+  with a square of shades, a bar of colours and a box for the code (paste with or without `#`; TalkBack
+  gets a slider and Lighter / Darker / Stronger / Paler actions). Changes show at once. A pair that is
+  nobody's look gets a dot of its own, "Yours", first in the row, kept while they try the looks.
+- A pair of their own is drawn from `ShopPalette.guess` (black or white text) until
+  `GET …/colours/preview?page=%23…&main=%23…` answers, asked 300 ms after the last change and once per
+  pair. If the buttons need an outline to be seen, one quiet line says so; nothing is refused.
+- **Save** (off when nothing changed): `PUT …/colours { accent, colours }`, `colours: null` spelled out
+  for a classic look. Toast "Your shop has its new colours.", or "Saved. They show when you publish your
+  shop." when `live` is false. An error shows the server's sentence and keeps the choice. The model
+  lives in the screen, so leaving drops an unsaved choice.
+- Tests: `StudioShopColoursTest`; screens and the whole way from Me to Save in `ShopColoursScreenshotTest`.
 
 ### Payout account (`StudioPayoutAccountView`, `StudioPayoutAccountModel`)
 

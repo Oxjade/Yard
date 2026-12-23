@@ -1,6 +1,8 @@
 package space.yardstore.app.features.studio
 
 import space.yardstore.app.core.Config
+import space.yardstore.app.core.models.ShopColours
+import space.yardstore.app.core.models.ShopPalette
 import space.yardstore.app.core.networking.HTTPMethod
 import space.yardstore.app.core.networking.MultipartPart
 import java.util.UUID
@@ -188,6 +190,32 @@ suspend fun StudioStore.supportReply(text: String, clientId: String = UUID.rando
 
 suspend fun StudioStore.markSupportRead(upToSeq: Int) {
     call { it.send(HTTPMethod.POST, p("/api/studio/support/conversation/read"), StudioReadBody(upToSeq)) }
+}
+
+// endregion
+
+// region Shop colours
+
+private const val COLOURS = "/api/studio/storefront/colours"
+
+/** GET …/colours: the shop's colours now, whether it is live, and every look Yard offers. */
+suspend fun StudioStore.shopColours(): StudioShopColours = call { it.get(p(COLOURS)) }
+
+/** GET …/colours/preview: everything worked out from a pair of the seller's own (400 on a bad colour). */
+suspend fun StudioStore.previewShopColours(colours: ShopColours): ShopPalette? =
+    call { it.get<StudioShopColoursPreview>(p("$COLOURS/preview"), listOf("page" to colours.page, "main" to colours.main)) }.palette
+
+/**
+ * PUT …/colours (content.publish): only the colours change, on the live shop at once, never the
+ * seller's other unfinished edits. `colours: null` is sent as it is: it means a classic look.
+ */
+suspend fun StudioStore.saveShopColours(choice: ShopColoursChoice): StudioShopColoursSaved =
+    call { it.put(p(COLOURS), choice.body()) }
+
+/** The shop's cover from its live version, or its draft before the first publish; null without one. */
+suspend fun StudioStore.shopCover(): String? {
+    val shop = call { it.get<StudioStorefrontCover>(p("/api/studio/storefront")) }
+    return (shop.live ?: shop.draft)?.config?.coverUrl
 }
 
 // endregion

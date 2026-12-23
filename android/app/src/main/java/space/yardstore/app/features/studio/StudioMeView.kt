@@ -271,6 +271,10 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         StudioGroup("Your shop") {
             val handle = brand?.handle.orEmpty()
             StudioRow("View shop", "yardstore.space/brands/$handle", YardIcons.ArrowSquareOut) { WebPages.open(context, Config.webUrl("/brands/$handle"), darkTheme = dark) }
+            // Only for members who may publish the shop (unknown until the profile has loaded).
+            if (studio.profile?.can("content.publish") == true) {
+                StudioRow("Shop colours", "The page and buttons shoppers see", YardIcons.Palette) { nav.push(StudioRoute.ShopColours) }
+            }
             StudioRow("Share shop", null, YardIcons.Export) { shareShop(context, handle, brand?.name.orEmpty()) }
             if (studio.studioBrands.size > 1) StudioRow("Switch brand", "${studio.studioBrands.size} brands", YardIcons.ArrowsLeftRight) { studio.showsBrandPicker = true }
         }
