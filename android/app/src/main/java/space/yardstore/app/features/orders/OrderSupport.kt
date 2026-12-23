@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -109,7 +110,8 @@ internal fun OrderReadableList(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val side = orderReadableInset(this.maxWidth, maxWidth) + horizontal
         LazyColumn(
-            Modifier.fillMaxSize(),
+            // A note is typed on the order's page: the field stays above the keyboard.
+            Modifier.fillMaxSize().imePadding(),
             state = state,
             contentPadding = PaddingValues(start = side, end = side, top = top, bottom = bottom),
             verticalArrangement = Arrangement.spacedBy(spacing),

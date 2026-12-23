@@ -2,6 +2,7 @@ package space.yardstore.app.features.you
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.em
 import androidx.lifecycle.Lifecycle
@@ -75,6 +76,8 @@ import space.yardstore.app.core.models.Shopper
 import space.yardstore.app.core.stores.LocalFollowStore
 import space.yardstore.app.core.stores.LocalSavedStore
 import space.yardstore.app.core.stores.LocalSessionStore
+import space.yardstore.app.features.feedback.FeedbackAvailability
+import space.yardstore.app.features.feedback.SendFeedbackSheet
 import space.yardstore.app.features.sell.YouSellerCard
 import space.yardstore.app.features.studio.LocalStudioStore
 import space.yardstore.app.designsystem.Spacing
@@ -119,6 +122,8 @@ fun YouView() {
     // selected (hidden tabs stay composed and RESUMED, so a tab switch fires no ON_RESUME), back
     // from Inbox / Orders within You's stack, or back from the app switcher while You is showing.
     val youSelected = router.selectedTab == AppTab.You
+    var showsFeedback by remember { mutableStateOf(false) }
+    if (showsFeedback) SendFeedbackSheet(asBrand = false, onDismiss = { showsFeedback = false })
     LaunchedEffect(shopper?.id) { if (shopper == null) badges.reset() }
     LaunchedEffect(youSelected) { if (youSelected) badges.refresh(signedIn) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (youSelected) badges.refresh(signedIn) }
@@ -182,6 +187,9 @@ fun YouView() {
             ) {
                 SettingsRow("Message Yard Support", Icons.Outlined.SupportAgent, Modifier.youRowClick { router.push(Route.YardSupport()) })
                 SettingsRow("Help centre", Icons.AutoMirrored.Outlined.HelpOutline, Modifier.youRowClick { YouWebPage.Help.open(context, dark) })
+                if (FeedbackAvailability.isAvailable) {
+                    SettingsRow("Send feedback", Icons.AutoMirrored.Outlined.Chat, Modifier.youRowClick { showsFeedback = true })
+                }
             }
 
             YouSettingsGroup("Legal") {

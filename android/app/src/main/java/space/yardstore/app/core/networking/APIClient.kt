@@ -170,11 +170,22 @@ class APIClient(
     suspend fun data(method: HTTPMethod, path: String, query: Query = emptyList(), body: Any? = null): String =
         execute(attested(makeRequest(method, path, query, body)))
 
-    /** Adds `X-Yard-Attest` to a protected request when the attestor can make one; otherwise unchanged. */
-    suspend fun attested(request: Request): Request {
+    /**
+     * As [send], with `X-Yard-Attest` although the path isn't one that always carries it (feedback
+     * needs it only from someone signed out).
+     */
+    suspend fun sendAttested(method: HTTPMethod, path: String, body: Any? = null) {
+        execute(attested(makeRequest(method, path, body = body), always = true))
+    }
+
+    /**
+     * Adds `X-Yard-Attest` to a protected request (or, with [always], to any) when the attestor can
+     * make one; otherwise unchanged.
+     */
+    suspend fun attested(request: Request, always: Boolean = false): Request {
         val att = attestor ?: return request
         val path = request.url.encodedPath
-        if (!AppAttest.isProtected(request.method, path)) return request
+        if (!always && !AppAttest.isProtected(request.method, path)) return request
         val bytes = request.body?.let { b -> okio.Buffer().also { b.writeTo(it) }.readByteArray() } ?: ByteArray(0)
         val header = att.headerFor(request.method, path, bytes) ?: return request
         return request.newBuilder().header(AppAttest.HEADER, header).build()
