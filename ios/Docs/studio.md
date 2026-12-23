@@ -79,6 +79,25 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   name in a confirmation card. `lookup: false` or a 409 shows a "Name on the account" field instead.
   Save: `PUT /api/studio/payouts/account`; a 403 `fields.reauth` shows the same inline re-confirm as
   the money actions, then the same body is retried. Success bumps `dataVersion` (Me reloads).
+- **Shop colours** (`ShopColours/`, website: the storefront editor): Me › Settings › Shop colours
+  (`StudioRoute.shopColours`), a row only for members with `content.publish` (once the brand session says
+  so). Top to bottom: the shop drawn small in the picked colours (`StudioShopPreview`: its own cover, else
+  its first piece's photo, name, Shop button, two pieces with a photo, live ones first; missing ones are
+  plain blocks), the looks as dots (outer ring = buttons, centre = page; the picked one bigger, ringed,
+  named, kept in the middle, haptic), "Your own colours" with the system colour picker for Page and
+  Buttons, and Save pinned at the bottom (off until something changed).
+  - `GET /api/studio/storefront/colours` gives the current colours and the looks, each with its palette
+    (one that can't be drawn is dropped). `GET …/colours/preview?page=&main=` works out a mixed pair,
+    300 ms after the last change; until it answers the page and buttons are as picked with black or white
+    text (`ShopPalette.guess`). A mix that is nobody's look is kept as a first dot, "Yours", while the
+    seller tries others; one that is a look becomes that look.
+  - `PUT /api/studio/storefront/colours` `{ accent, colours | null }` changes only the colours: live at
+    once ("Your shop has its new colours.", and the brand page opens in them) or, for a shop not published
+    yet, "Saved. They show when you publish your shop.". A refusal shows the server's words and keeps the
+    choice. Leaving with an unsaved choice drops it.
+  - `palette.mainEdge` (buttons too close to the page): a quiet line says they get an outline. Never blocks.
+  - The model takes its calls as `StudioShopColoursService`. Tests: `YardTests/ShopColoursTests.swift`;
+    pictures: `ShopColoursSnapshotTests.swift`.
 - **Shipping** (`Shipping/`, website `/studio/shipping`): Me › Settings › Shipping (`StudioRoute.shipping`),
   also `/studio/shipping` links (`#courier-pickup` opens the pickup screen on top).
   - `StudioShippingView`: `GET/PUT /api/studio/shipping`. Editable (shipping.manage): ships-from country

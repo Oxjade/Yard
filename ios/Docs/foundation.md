@@ -222,6 +222,7 @@ Never write a raw colour. Text on acid = `onAcid`. Fonts: `Font.yardDisplay(_ si
 `Radius.card (20), image (16), small (12), sheet (28)`; `.clipShape(.yardCard)`, `.clipShape(.yardImage)`;
 `Motion.spring, snappy, fade`. `AppearancePreference` (`.system/.light/.dark`, `storageKey = "appearance"`, `title`, `systemImage`)
 — AppearanceView writes `@AppStorage(AppearancePreference.storageKey) var appearance = "system"`; YardApp applies it.
+Shared pieces that appear on a brand's page (ProductTile, PriceText, Tag, YardButton, SegmentedPill, Card, EmptyState, Skeleton, SectionHeader, RemoteImage, glass, top chrome) read `@Environment(\.yard)` instead: the same tokens, `Color.yard` by default, a shop's own colours inside `.shopColours(ShopTheme(palette))` (see brands.md). Do the same in a new piece that a brand page will use.
 Root tint is `Color.yard.ink`; give toggles `.tint(Color.yard.acid)` if you want acid.
 
 Components (init signatures):

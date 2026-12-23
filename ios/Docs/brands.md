@@ -23,6 +23,33 @@
   (→ `CollectionView`) / Drops (→ `DropDetailView`), each with loading/empty/error states.
   Not-found state for unlisted handles.
 
+## A shop's own colours
+
+A brand can give its shop its own page and button colours (Studio › Me › Shop colours, or the website).
+The storefront's `config` then carries `colours` (the two it picked) and `palette` (every colour, worked
+out by the server so text always reads: src/lib/storefront/colours.ts). `StorefrontConfig.shopPalette` is
+nil unless both arrive whole; nil is today's page, exactly.
+
+- With a palette the brand page and its collection pages take it: page, text, lines, cards, Follow (the
+  filled button), Message, the tabs, the announcement (a solid bar in the button colour) and the product
+  tiles inside. The photo fades straight into the page colour (no blurred copy) and the name sits on the
+  page in the shop's own text colour. × and … are the page colour at 82 %, so they read over any photo.
+  A filled button too close to the page gets an outline (`palette.mainEdge`, `.shopButtonEdge(shape)`).
+- `DesignSystem/ShopTheme.swift`: `ShopTheme(palette)` works out a `YardPalette`, and
+  `.shopColours(theme)` hands it down as `@Environment(\.yard)` (plus `\.shopPalette`) and sets light or
+  dark from `tone`. The shared pieces read `\.yard`, which is `Color.yard` everywhere else. The page that
+  sets it reads its model's `theme.yard` (its own environment is still its parent's). Pushed screens and
+  sheets don't inherit it, so leaving the page is all it takes to be back in Yard's colours.
+- `ShopStatusBar.swift`: `.shopStatusBar(palette)` keeps the clock readable. While a page whose tone isn't
+  the app's mode is on screen, an empty, untouchable window above the app asks for dark or light status
+  bar text; it goes when the page is left, covered by a sheet or behind another tab.
+- `ShopPaletteMemory` keeps the colours of shops seen since launch, so a page opens in them while it
+  loads. A shop never seen opens in Yard's colours and changes with its first answer.
+- `GET …/collections/{handle}` carries `storefront` only when the shop has colours.
+
+Tests: `YardTests/ShopColoursTests.swift` (decoding, tokens, the guess, the memory) and
+`ShopColoursSnapshotTests.swift` (pictures of both pages, coloured and not; checks the page colour).
+
 ## Endpoints
 
 - `GET /api/catalog/brands?q=&category=&founding=1&sort=name|new&limit=24&offset=`
@@ -36,7 +63,8 @@
 
 `BrandsDirectoryView.swift` (model + view + card), `BrandProfileView.swift` (view, hero backdrop,
 story/collection/drop cards), `BrandProfileModel.swift`, `BrandsSupport.swift` (category names,
-country names, follow helper, storefront extras, glass circle label, founding badge).
+country names, follow helper, storefront extras, glass circle label, founding badge),
+`ShopStatusBar.swift` (status bar over a shop's own colours).
 
 ## Unfinished / notes
 
