@@ -113,6 +113,9 @@ struct CheckoutView: View {
                     message: "One account keeps the orders from every brand in this bag, and their tracking, in one place. Your bag stays as it is."
                 ) { router.present(.signIn) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                    if cartStore.cart?.lines.isEmpty == false { Funnel.shared.checkout(.signIn) }
+                }
             }
         } else if let cart = model.cart {
             if cart.lines.isEmpty && model.phase != .done {
@@ -122,6 +125,9 @@ struct CheckoutView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 form(cart)
+                    .onChange(of: model.funnelStep, initial: true) { _, step in
+                        if let step { Funnel.shared.checkoutReached(step) }
+                    }
             }
         } else if let error = model.quotes.error {
             EmptyState.error(error) { await model.loadQuotes() }

@@ -63,6 +63,9 @@ struct BagView: View {
                 emptyState
             } else {
                 bagList(c)
+                    .onFrontScreen { isFront in
+                        if isFront { Funnel.shared.checkout(.bag) }
+                    }
             }
         } else if let error = cart.lastError {
             EmptyState.error(error) { await cart.load() }

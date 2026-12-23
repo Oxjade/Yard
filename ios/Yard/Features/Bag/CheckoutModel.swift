@@ -313,6 +313,18 @@ final class CheckoutModel {
         )
     }
 
+    /// How far this page is filled in, as the website's steps (Docs/activity.md): each part counts
+    /// once everything before it is right, `review` when the slider can pay. Nil once it is paid.
+    var funnelStep: CheckoutFunnelStep? {
+        guard phase != .done else { return nil }
+        let missing = localErrors
+        if missing["name"] != nil || missing["phone"] != nil { return .contact }
+        if !missing.isEmpty { return .address }
+        if shippingBlockReason != nil { return .shipping }
+        if !optionsReady || paymentsClosed || totalMinor == nil { return .payment }
+        return .review
+    }
+
     /// "Lagos Uniform doesn't ship to Nigeria. Remove its pieces to continue." (a brand's own gap inside the area).
     func brandGapMessage(_ brand: String) -> String {
         DeliveryArea.brandGapMessage(brand: brand, countryName: countryInfo.name, area: deliveryCountries)
@@ -453,6 +465,9 @@ final class CheckoutModel {
 
     func loadQuotes() async {
         await quotes.load(currency: chargeCurrency, to: country, city: quoteCity)
+        if !Task.isCancelled, let error = quotes.error {
+            Funnel.shared.checkout(.shippingQuoteFailed, detail: Funnel.detail(for: error))
+        }
     }
 
     // MARK: Live courier quotes
@@ -522,8 +537,10 @@ final class CheckoutModel {
         courierLoading = true
         courierError = nil
         defer { courierLoading = false }
+        let asked: TimeInterval = ProcessInfo.processInfo.systemUptime
         do {
             let answer: BagShippingQuoteResponse = try await APIClient.shared.post("/api/shipping/quote", body: body, as: BagShippingQuoteResponse.self)
+            reportSlowQuote(since: asked)
             var map: [String: BagGroupQuote] = [:]
             for g in answer.groups { map[g.brandId] = g }
             // The address or bag changed while this was in flight: a newer request follows.
@@ -538,10 +555,20 @@ final class CheckoutModel {
         } catch let e as APIError {
             if e.isCancelled { return }
             courierError = e
+            reportSlowQuote(since: asked)
+            Funnel.shared.checkout(.shippingQuoteFailed, detail: Funnel.detail(for: e))
         } catch {
             if error is CancellationError { return }
             courierError = APIError.network(error)
+            reportSlowQuote(since: asked)
+            Funnel.shared.checkout(.shippingQuoteFailed, detail: Funnel.detail(for: error))
         }
+    }
+
+    /// Five seconds or more of waiting for the courier's price counts as slow.
+    private func reportSlowQuote(since asked: TimeInterval) {
+        guard let detail = Funnel.slowQuote(ProcessInfo.processInfo.systemUptime - asked) else { return }
+        Funnel.shared.checkout(.shippingQuoteSlow, detail: detail)
     }
 
     // MARK: Pay
@@ -622,12 +649,14 @@ final class CheckoutModel {
             handleStartError(e)
         } catch {
             phase = .idle
+            Funnel.shared.checkout(.placeOrderFailed, detail: Funnel.detail(for: error))
             placeError = "Your order wasn't placed. Nothing was charged. Try again."
         }
     }
 
     private func handleStartError(_ e: APIError) {
         if e.isCancelled { return }
+        Funnel.shared.checkout(.placeOrderFailed, detail: Funnel.detail(for: e))
         if e.isUnauthorized {
             placeError = "Sign in again to continue with your order."
             needsSignIn = true
@@ -678,11 +707,13 @@ final class CheckoutModel {
         case "failed":
             phase = .idle
             idempotencyKey = nil
+            Funnel.shared.checkout(.placeOrderFailed, detail: "payment_failed")
             placeError = checkout.failureReason ?? "The payment didn't go through. Nothing was charged. Try again."
             return
         case "expired":
             phase = .idle
             idempotencyKey = nil
+            Funnel.shared.checkout(.placeOrderFailed, detail: "checkout_expired")
             placeError = "This checkout expired before payment. Nothing was charged. Place your order again."
             return
         default:
@@ -701,6 +732,7 @@ final class CheckoutModel {
             return
         }
         phase = .idle
+        Funnel.shared.checkout(.placeOrderFailed, detail: "no_payment_page")
         placeError = checkout.payment?.message ?? "We couldn't reach the payment provider. Nothing was charged. Try again."
     }
 
@@ -778,6 +810,7 @@ final class CheckoutModel {
         pollTask = nil
         idempotencyKey = nil
         phase = .done
+        Funnel.shared.checkoutFinished()
         completedCheckoutId = checkoutId
     }
 

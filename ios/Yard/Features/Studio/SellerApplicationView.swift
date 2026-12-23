@@ -20,6 +20,15 @@ final class SellerApplicationModel {
     private(set) var refusal: Refusal?
     /// An application already waiting (GET /api/studio/apply).
     private(set) var waiting: StudioApplication?
+    /// `checkExisting()` answered, or couldn't: the questions are really being asked.
+    private(set) var isChecked: Bool = false
+
+    /// The website's setup step this screen stands for (Docs/activity.md); nil while there is
+    /// nothing to fill in.
+    var funnelStep: SellerFunnelStep? {
+        guard isChecked, waiting == nil, result == nil else { return nil }
+        return step.funnelStep
+    }
 
     struct Refusal: Equatable {
         enum Action: Equatable { case openWebsite, openStudio, none }
@@ -44,6 +53,7 @@ final class SellerApplicationModel {
     }
 
     func checkExisting() async {
+        defer { isChecked = true }
         guard let existing = try? await StudioAPI.application() else { return }
         if existing.isWaiting { waiting = existing }
     }
@@ -93,11 +103,16 @@ final class SellerApplicationModel {
         defer { submitting = false }
         do {
             result = try await StudioAPI.apply(body)
+            Funnel.shared.sellerSetup(.submitted)
             return true
         } catch let error as APIError {
+            if !error.isCancelled {
+                Funnel.shared.sellerSetup(.submitFailed, detail: Funnel.detail(for: error))
+            }
             handle(error)
             return false
         } catch {
+            Funnel.shared.sellerSetup(.submitFailed, detail: Funnel.detail(for: error))
             problem = APIError.message(for: error)
             return false
         }
@@ -160,7 +175,11 @@ struct SellerApplicationView: View {
         .yardScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .youWebPage($webPage)
+        .onChange(of: model.funnelStep) { _, step in
+            if let step { Funnel.shared.sellerSetupReached(step) }
+        }
         .task {
+            if !model.isChecked { Funnel.shared.sellerSetupOpened() }
             await model.checkExisting()
             await model.loadCategories()
         }

@@ -13,6 +13,17 @@ struct SellerApplicationForm: Equatable, Sendable {
 
         var index: Int { rawValue }
         static var count: Int { allCases.count }
+
+        /// The website's setup step this question belongs to. Its cover, first product and payments
+        /// steps aren't asked here, and the website has no step for the link.
+        var funnelStep: SellerFunnelStep? {
+            switch self {
+            case .name, .category: return .brand
+            case .link: return nil
+            case .location: return .business
+            case .submit: return .publish
+            }
+        }
     }
 
     /// How a question stands on the last step ("Skip now, finish later"): answered, skipped
