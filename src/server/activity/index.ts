@@ -1,5 +1,5 @@
 import "server-only"
-import { and, desc, eq, gte, inArray, isNotNull, like, lt, lte, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, isNotNull, like, lt, lte, or, sql } from "drizzle-orm"
 import type { ActivityKind, ActivityServerKind } from "@/lib/activity"
 import type { FunnelDevice } from "@/lib/funnel"
 import { memo } from "../cache"
@@ -7,11 +7,14 @@ import { brandListedSql, productPublicWhere } from "../catalog/sellable"
 import { db, withTx, type Tx } from "../db"
 import { activityEvents, brands, hiddenPieces, personLikes, users } from "../db/schema"
 import { catalogCategories, catalogProducts, catalogVariants } from "../db/schema/catalog"
+import { accountDeletions } from "../db/schema/identity"
 import { log } from "../log"
+import { dailyHit, dailyUsed } from "../security/rate-limit"
 import { yard } from "../state"
 import { priceBand, searchIndex, searchNames, type CleanEvent } from "./core"
 import { forgetFeeds } from "./feed"
 import { likesFrom, LIKES_MAX_ROWS, type ActivityRow } from "./likes"
+import { turns } from "./turns"
 
 /**
  * What people do on Yard, kept to choose what they see first (docs/APP.md › Activity and picks).
@@ -117,11 +120,15 @@ const near = (moments: Date[], ms: number) => {
 }
 const within = (a: Date, b: Date | undefined, ms: number) => !!b && Math.abs(a.getTime() - b.getTime()) <= ms
 
+/** Rows everyone signed out may add in a day, together (some 130 MB): their ids cost nothing to make. Counted under SIGNED_OUT. */
+export const SIGNED_OUT_DAY = 400_000
+export const SIGNED_OUT = "activity:signed-out"
+
 /**
- * Stores a batch from a page or an app and returns how many events it kept. Pieces and brands that
- * aren't public, and a member's own brand, are skipped one by one. What was already stored is
- * merged by when it happened, not by when it arrived, so sending the same thing late, or twice,
- * never adds a row.
+ * Stores a batch from a page or an app and returns how many rows it added, opinions ("More like
+ * this", "Not for me") aside. Pieces and brands that aren't public, and a member's own brand, are
+ * skipped one by one. What was already stored is merged by when it happened, not by when it
+ * arrived, so sending the same thing late, or twice, never adds a row.
  */
 export async function recordBatch(events: readonly CleanEvent[], who: Who, device: FunnelDevice, now = new Date()): Promise<number> {
   if (!events.length) return 0
@@ -170,7 +177,8 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
   }
   if (!views.size && !seen.size && !searches.size && !rows.length && !hide.size) return 0
 
-  await withTx(async (tx) => {
+  const added = await withTx(async (tx) => {
+    let n = 0
     const mine = eq(activityEvents.personId, personId)
     if (views.size) {
       const recent = await tx
@@ -187,7 +195,7 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
     }
     if (seen.size) {
       // One row per person, piece and UTC day (activity_events_seen_ux); in one order, so two batches never wait on each other.
-      await tx
+      const stored = await tx
         .insert(activityEvents)
         .values([...seen].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, r]) => r))
         .onConflictDoUpdate({
@@ -195,6 +203,9 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
           targetWhere: sql`kind = 'seen'`,
           set: { count: sql`least(${activityEvents.count} + 1, 1000)` },
         })
+        // Postgres's own mark of a new row; an updated one has it set.
+        .returning({ added: sql<boolean>`xmax = 0` })
+      n += stored.filter((r) => r.added).length
     }
     if (searches.size) {
       const recent = await tx
@@ -216,9 +227,10 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
     const keep = [...views.values(), ...searches.values(), ...last.values()].filter((r) => (r.kind !== "not_for_me" && r.kind !== "more_like_this") || hide.get(r.productId!) === (r.kind === "not_for_me"))
     if (keep.length) await tx.insert(activityEvents).values(keep)
     await markDirty(personId)
+    return n + keep.filter((r) => r.kind !== "not_for_me" && r.kind !== "more_like_this").length
   })
   likesSoon(personId)
-  return events.length
+  return added
 }
 
 async function hidePieces(tx: Tx, personId: string, productIds: string[], at: Date) {
@@ -231,10 +243,13 @@ async function hidePieces(tx: Tx, personId: string, productIds: string[], at: Da
   )
 }
 
+/** What a person can do over and over, or do and take back all day: one row per piece or brand and UTC day, with the time of the last. */
+const ONCE_A_DAY: readonly ActivityServerKind[] = ["save", "unsave", "follow", "unfollow", "bag_add", "checkout"]
+
 /**
  * Records something Yard's own server just did for a person (their id, or who the request is from
  * when that takes more to say): one row per piece, or one for a brand. `device` "checkout" is the
- * device of their last checkout.
+ * device of their last checkout. What signed-out browsers do shares the day's room with their batches.
  */
 export async function recordOwn(who: string | Who, kind: ActivityServerKind, what: { productIds?: string[]; variantIds?: string[]; brandId?: string }, device: FunnelDevice | "checkout" | null, now = new Date()) {
   const person = await resolveWho(typeof who !== "string" ? who : isAnon(who) ? { anonId: who } : { userId: who })
@@ -249,8 +264,27 @@ export async function recordOwn(who: string | Who, kind: ActivityServerKind, wha
     for (const [productId, piece] of await piecesById(ids, false)) if (!person.ownBrands.has(piece.brandId)) rows.push({ personId, kind, at: now, productId, ...piece })
   }
   if (!rows.length) return 0
+  const signedOut = isAnon(personId)
+  if (signedOut && (await dailyUsed([SIGNED_OUT]))[0] >= SIGNED_OUT_DAY) return 0
   const on = device === "checkout" ? await checkoutDevice(personId) : device
-  await d.insert(activityEvents).values(rows.map((r) => ({ ...r, device: on })))
+  let fresh = rows
+  if (ONCE_A_DAY.includes(kind)) {
+    const again = await d
+      .update(activityEvents)
+      .set({ at: now, device: on })
+      .where(
+        and(
+          eq(activityEvents.personId, personId),
+          eq(activityEvents.kind, kind),
+          gte(activityEvents.at, dayStart(now)),
+          what.brandId ? eq(activityEvents.brandId, what.brandId) : inArray(activityEvents.productId, rows.map((r) => r.productId!)),
+        ),
+      )
+      .returning({ productId: activityEvents.productId })
+    fresh = rows.filter((r) => !again.some((a) => a.productId === (r.productId ?? null)))
+  }
+  if (fresh.length) await d.insert(activityEvents).values(fresh.map((r) => ({ ...r, device: on })))
+  if (signedOut && fresh.length) await dailyHit(SIGNED_OUT, SIGNED_OUT_DAY, fresh.length)
   await markDirty(personId)
   likesSoon(personId)
   return rows.length
@@ -291,16 +325,18 @@ export async function joinActivity(anonId: string, userId: string) {
       return 0
     }
     if (a.ownBrands.size) await tx.delete(activityEvents).where(and(theirs, inArray(activityEvents.brandId, [...a.ownBrands])))
-    // A piece seen on the same day on both stays one row, with both counts.
-    await tx.execute(sql`
+    // A piece seen on the same day on both stays one row, with both counts. In one step, so another
+    // device of theirs storing the same piece just then is added up too, and can't stop the join.
+    const seen = await tx.execute(sql`
       with gone as (
-        delete from activity_events a using activity_events m
-        where a.person_id = ${anonId} and a.kind = 'seen' and m.person_id = ${userId} and m.kind = 'seen' and m.product_id = a.product_id and m.at = a.at
-        returning a.product_id, a.at, a.count
+        delete from activity_events where person_id = ${anonId} and kind = 'seen'
+        returning at, product_id, brand_id, category_slug, price_band, count, source, device
       )
-      update activity_events m set count = least(m.count + gone.count, 1000) from gone
-      where m.person_id = ${userId} and m.kind = 'seen' and m.product_id = gone.product_id and m.at = gone.at`)
-    const n = (await tx.update(activityEvents).set({ personId: userId }).where(theirs).returning({ seq: activityEvents.seq })).length
+      insert into activity_events (person_id, kind, at, product_id, brand_id, category_slug, price_band, count, source, device)
+      select ${userId}, 'seen', at, product_id, brand_id, category_slug, price_band, count, source, device from gone order by product_id, at
+      on conflict (person_id, product_id, at) where kind = 'seen' do update set count = least(activity_events.count + excluded.count, 1000)
+      returning seq`)
+    const n = seen.rows.length + (await tx.update(activityEvents).set({ personId: userId }).where(theirs).returning({ seq: activityEvents.seq })).length
     const hidden = await tx.delete(hiddenPieces).where(eq(hiddenPieces.personId, anonId)).returning({ productId: hiddenPieces.productId })
     if (hidden.length) await hidePieces(tx, userId, hidden.map((h) => h.productId), new Date())
     await tx.delete(personLikes).where(eq(personLikes.personId, anonId))
@@ -351,11 +387,19 @@ export async function eraseCustomerData(tx: Tx, userId: string) {
   return { erased }
 }
 
-/** Hourly: rows older than 180 days, and what is left of people with none. */
+/**
+ * Hourly: rows older than 180 days, and what is left of people with none. Also anything of an
+ * account whose deletion is done: a release from before these tables, back in service for a while,
+ * finishes a deletion without them, and a finished one never runs again.
+ */
 export async function purgeActivity(now = new Date()) {
   const cut = new Date(now.getTime() - KEEP_DAYS * DAY_MS)
   const d = await db()
-  const n = (await d.delete(activityEvents).where(lt(activityEvents.at, cut)).returning({ seq: activityEvents.seq })).length
+  let n = (await d.delete(activityEvents).where(lt(activityEvents.at, cut)).returning({ seq: activityEvents.seq })).length
+  // From the deletions, one index probe each, not from every row kept.
+  const holds = (table: typeof activityEvents | typeof personLikes | typeof hiddenPieces) => sql`exists (select 1 from ${table} where ${table.personId} = ${accountDeletions.userId})`
+  const left = await d.selectDistinct({ id: accountDeletions.userId }).from(accountDeletions).where(and(eq(accountDeletions.status, "completed"), or(holds(activityEvents), holds(personLikes), holds(hiddenPieces))))
+  for (const { id } of left) n += await withTx((tx) => forgetPerson(tx, id))
   // Likes with nothing newer than that behind them, and pieces hidden by a browser that never signed in.
   await d.delete(personLikes).where(and(lt(personLikes.computedAt, cut), sql`${personLikes.dirtyAt} is null`))
   await d.delete(hiddenPieces).where(and(like(hiddenPieces.personId, `${ANON}%`), lt(hiddenPieces.at, cut)))
@@ -368,6 +412,8 @@ type Slots = { timers: Map<string, NodeJS.Timeout>; running: Set<Promise<unknown
 const slots = () => ((yard.slots ??= {}).activity ??= { timers: new Map(), running: new Set() }) as Slots
 const SOON_MS = 1200
 const MAX_TIMERS = 500
+/** One person at a time: when hundreds act in the same second (a drop, a push), their likes mustn't hold every database connection. */
+const inTurn = turns("activity:likes", { atOnce: 1, waiting: MAX_TIMERS })
 
 /** Works a person's likes out shortly, once for everything they do meanwhile. Past MAX_TIMERS the minute job does it. */
 function likesSoon(personId: string) {
@@ -375,7 +421,7 @@ function likesSoon(personId: string) {
   if (s.timers.has(personId) || s.timers.size >= MAX_TIMERS) return
   const timer = setTimeout(() => {
     s.timers.delete(personId)
-    const p = refreshLikes(personId)
+    const p = inTurn(() => refreshLikes(personId))
       .catch((e: unknown) => log.error("[yard] activity: likes failed", e))
       .finally(() => s.running.delete(p))
     s.running.add(p)

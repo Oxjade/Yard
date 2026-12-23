@@ -969,7 +969,8 @@ is refused: drop that batch, don't resend it.
 - `not_for_me` takes the piece out of the person's feed for good, from the next request on (the same
   seed and page included), and shows its brand and category a little less. `undo_not_for_me` (or `more_like_this`) brings it back.
 - **Never send** saves, follows, bag adds, checkouts or purchases: the server records them where they
-  happen, so the existing calls already count.
+  happen, so the existing calls already count. All but purchases are one row per person, piece (or brand)
+  and UTC day, with the time of the last.
 - **Who.** The signed-in shopper, else the `yard_anon` cookie, which the server sets on the first
   answer (as for `/api/signals`); keep it in the cookie jar like any other. At sign-in, what the
   device did signed out joins the account, once.
@@ -978,11 +979,14 @@ is refused: drop that batch, don't resend it.
   itself follow the same rules.
 - **Limits.** Over any of them it is still 204 and nothing is stored. A person: 30 batches a minute and
   1,500 events a day, with 300 more a day for `more_like_this`, `not_for_me` and `undo_not_for_me`. An
-  address: 300 batches a minute and 10,000 events a day (signed in and signed out counted apart).
-  Everyone: 6,000 batches a minute, and 400,000 events a day from signed-out browsers together. The
-  server logs it when a limit people share is reached. Of one batch, the last 5 `search` and the last 5
-  `share` events are kept. `seen` is one row per person, piece and UTC day, however often and however
-  late it is sent. Send in batches (every 10 s or so, and when the app goes to the background).
+  address (an IPv4 address or an IPv6 /64): 300 batches a minute and 10,000 new rows a day (signed in and
+  signed out counted apart). Everyone: 3,000 batches a minute, and 400,000 new rows a day from signed-out
+  browsers together, their bag adds included. What repeats something already stored adds no row. Signed out,
+  the three opinion kinds are counted apart from the rest: 10,000 a day for an address, 40,000 for everyone.
+  Two batches are stored at a time and 100 wait (20 from one address), so bags and checkouts never queue
+  behind them. The server logs it when a limit people share is reached. Of one batch, the last 5 `search`
+  and the last 5 `share` events are kept. `seen` is one row per person, piece and UTC day, however often
+  and however late it is sent. Send in batches (every 10 s or so, and when the app goes to the background).
 - **Device.** The app is told from its own networking's user agent (`CFNetwork … Darwin`,
   `okhttp/…`). A build that sets another `User-Agent` should send `X-Yard-App: ios` or `android`.
 

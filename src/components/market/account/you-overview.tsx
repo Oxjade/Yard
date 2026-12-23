@@ -70,14 +70,15 @@ type LiveFollow = { id: string; handle: string; name: string; city: string; logo
 /**
  * Production: the shopper's follows (GET /api/follows), their saved and recently viewed pieces
  * loaded from the server catalogue into the shared maps, and a few listed brands to suggest, from
- * the categories they picked first.
+ * the categories they picked first and without the ones they followed when the page opened.
  * Nothing runs in demo (`on` false).
  */
 function useLiveYou(on: boolean, following: string[], wishlist: string[], viewed: string[]) {
   const [follows, setFollows] = useState<LiveFollow[] | null>(null)
   // As they were when the page opened, so the row doesn't change while interests are being picked below it.
   const [interests] = useState(() => useSession.getState().interests)
-  const suggested = useSuggestedBrands(on, interests, 8)
+  const [already, setAlready] = useState<string[] | null>(null)
+  const suggested = useSuggestedBrands(on && already !== null, interests, 4, already ?? [])
   const [loaded, setLoaded] = useState(0)
   const followKey = following.join(",")
   const productKey = [...wishlist, ...viewed.slice(0, 8)].join(",")
@@ -85,11 +86,12 @@ function useLiveYou(on: boolean, following: string[], wishlist: string[], viewed
     if (!on) return
     let live = true
     api<{ items: { brandId: string; handle: string; name: string; city: string; logoSrc?: string | null }[] }>("/api/follows")
-      .then((r) => {
-        if (live) setFollows(r.items.map((i) => ({ id: i.brandId, handle: i.handle, name: i.name, city: i.city, logoSrc: i.logoSrc ?? null })))
-      })
-      .catch(() => {
-        if (live) setFollows([])
+      .then((r) => r.items.map((i) => ({ id: i.brandId, handle: i.handle, name: i.name, city: i.city, logoSrc: i.logoSrc ?? null })))
+      .catch(() => [])
+      .then((items) => {
+        if (!live) return
+        setFollows(items)
+        setAlready((a) => a ?? [...items.map((f) => f.id), ...useSaved.getState().following])
       })
     return () => {
       live = false
@@ -151,7 +153,7 @@ export function YouOverview() {
   const viewed = recentlyViewed.map((id) => productById.get(id)).filter(okProduct).slice(0, 4)
   // Worked out once per visit so a suggestion doesn't disappear the moment it's followed.
   const [recommended] = useState(() => (sampleData ? recommendBrands({ interests, following }, 4) : []))
-  const liveRecommended = (live.suggested ?? []).filter((b) => !following.includes(b.id)).slice(0, 4)
+  const liveRecommended = live.suggested ?? []
 
   const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders])
   const recentGroups = [...groups].sort((a, b) => b.placedAt.localeCompare(a.placedAt)).slice(0, 2)

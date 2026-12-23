@@ -39,7 +39,7 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   activity: () => import("./activity"),
 }
 
-/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days, feedback > 2 years. */
+/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days, feedback > 2 years (and either at once when the account it came from is deleted). */
 export async function purgeExpired() {
   const d = await db()
   const now = new Date()

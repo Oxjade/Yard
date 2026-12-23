@@ -38,6 +38,11 @@ If the GitHub build failed or didn't finish in 20 minutes, yard-update prints th
 and stops: **the live site is not touched.** Fix and push again, re-run the workflow from that
 page, or build on the server as before with `sudo yard-update --local` (slow; it needs the memory).
 
+Don't deploy around **03:15 server time**: the nightly backup (`/etc/cron.d/yard-backup`) is reading every
+table then. A migration that changes a table in use, such as `users`, waits for it, and the live site's own
+queries on that table wait behind the migration and fail after 10 seconds. The backup in step 4 is finished
+before the migrations start. For the same reason, close any `psql` window with an open transaction first.
+
 A deploy now takes about a minute on the server once GitHub's build (5 to 10 minutes after the
 push) is ready. Running `sudo yard-update` right after pushing is fine: it waits.
 

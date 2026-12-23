@@ -30,6 +30,18 @@ export function ipHash(ip: string | null, at = new Date()) {
   return hmacHex(keys().ip, `${ip}|${at.toISOString().slice(0, 7)}`).slice(0, 16)
 }
 
+/**
+ * The address as a limit should count it: an IPv4 address whole, an IPv6 one by its first half
+ * (/64), since one home line or phone has all of the second half to itself.
+ */
+export function ipBlock(ip: string) {
+  if (!ip.includes(":")) return ip
+  // "::" stands for as many zeros as are missing; an IPv4 tail takes two places.
+  const [head, tail] = ip.split("::").map((part) => part.split(":").filter(Boolean).flatMap((g) => (g.includes(".") ? ["0", "0"] : [g])))
+  const all = tail ? [...head, ...Array<string>(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head
+  return `${all.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`
+}
+
 /** Hosts a development server answers as itself: loopback, plus YARD_PUBLIC_URL's host. */
 function trustedDevHost(host: string, publicOrigin: string) {
   const name = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0]

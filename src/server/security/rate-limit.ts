@@ -1,5 +1,5 @@
 import "server-only"
-import { sql } from "drizzle-orm"
+import { inArray, sql } from "drizzle-orm"
 import { db } from "../db"
 import { abuseEvents, rateLimitBuckets } from "../db/schema"
 import { yard } from "../state"
@@ -49,12 +49,14 @@ export function hit(key: string, limit: number, windowSec: number): RateResult {
   return result
 }
 
+const dayKey = (key: string, now: Date) => `${key}:${now.toISOString().slice(0, 10)}`
+
 /** Durable daily cap: `count = count + by … returning count` (survives restarts). `by` counts several things in one go. */
 export async function dailyHit(key: string, limit: number, by = 1): Promise<RateResult> {
   const d = await db()
   const now = new Date()
   const tomorrow = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
-  const bucket = `${key}:${now.toISOString().slice(0, 10)}`
+  const bucket = dayKey(key, now)
   const [row] = await d
     .insert(rateLimitBuckets)
     .values({ key: bucket, count: by, expiresAt: new Date(tomorrow.getTime() + 86_400_000) })
@@ -62,6 +64,14 @@ export async function dailyHit(key: string, limit: number, by = 1): Promise<Rate
     .returning({ count: rateLimitBuckets.count })
   if (row.count > limit) return { ok: false, retryAfter: Math.max(1, Math.ceil((tomorrow.getTime() - now.getTime()) / 1000)) }
   return { ok: true }
+}
+
+/** What dailyHit has counted under each of these keys today, counting nothing: for a cap on what was done, known only afterwards. */
+export async function dailyUsed(keys: string[]): Promise<number[]> {
+  if (!keys.length) return []
+  const now = new Date()
+  const rows = await (await db()).select({ key: rateLimitBuckets.key, count: rateLimitBuckets.count }).from(rateLimitBuckets).where(inArray(rateLimitBuckets.key, keys.map((k) => dayKey(k, now))))
+  return keys.map((k) => rows.find((r) => r.key === dayKey(k, now))?.count ?? 0)
 }
 
 export type AbuseActor = { kind: "shopper" | "brand" | "anon" | "admin" | "system"; id: string | null; ipHash?: string | null }

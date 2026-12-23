@@ -35,5 +35,30 @@ export async function fetchPublicBrands(params: PublicBrandsParams = {}, init?: 
   return (await res.json()) as PublicBrandsPage
 }
 
+/** The sizes a suggestion asks for: few enough that people who follow different numbers of brands share an answer. The last is the most the server gives. */
+const SUGGEST_SIZES = [6, 12, 24, 60]
+
+/**
+ * Listed brands to suggest to a shopper, `count` at most: the newest in their first three
+ * categories, then the newest on Yard, never one of `skip` (the brands they follow). It asks for as
+ * many more as they follow, so their own brands can't use an answer up.
+ */
+export async function suggestBrands(categories: string[], skip: string[], count: number, page: (q: PublicBrandsParams) => Promise<PublicBrandsPage> = fetchPublicBrands): Promise<PublicBrandCard[]> {
+  const out: PublicBrandCard[] = []
+  const seen = new Set(skip)
+  const add = async (category: string | undefined, most: number) => {
+    if (out.length >= count) return
+    const limit = SUGGEST_SIZES.find((n) => n >= most + skip.length) ?? SUGGEST_SIZES.at(-1)
+    const { brands } = await page({ category, sort: "new", limit })
+    for (const b of brands.filter((x) => !seen.has(x.id)).slice(0, Math.min(most, count - out.length))) {
+      seen.add(b.id)
+      out.push(b)
+    }
+  }
+  for (const category of categories.slice(0, 3)) await add(category, 6)
+  await add(undefined, 12)
+  return out
+}
+
 /** Two letters for a brand without a logo. */
 export const brandMonogram = (name: string) => name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2).toUpperCase() || "Y"

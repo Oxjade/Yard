@@ -8,6 +8,7 @@ import { noteAnswer } from "../activity/hooks"
 import { csvOf } from "../csv"
 import { db, withTx, type Tx } from "../db"
 import { brands, feedback, orderRefs, users } from "../db/schema"
+import { accountDeletions } from "../db/schema/identity"
 import { notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { orderDetail } from "../orders"
@@ -200,7 +201,9 @@ export async function eraseCustomerData(tx: Tx, userId: string) {
   return { erased: (await tx.delete(feedback).where(eq(feedback.userId, userId)).returning({ id: feedback.id })).length }
 }
 
-/** Hourly: rows older than two years. */
+/** Hourly: rows older than two years, and any an account's deletion left (activity/index.ts purgeActivity says how). */
 export async function purgeFeedback(now = new Date()) {
-  return (await (await db()).delete(feedback).where(lt(feedback.updatedAt, new Date(now.getTime() - KEEP_DAYS * DAY_MS))).returning({ id: feedback.id })).length
+  const d = await db()
+  const deleted = d.select({ id: accountDeletions.userId }).from(accountDeletions).where(eq(accountDeletions.status, "completed"))
+  return (await d.delete(feedback).where(or(lt(feedback.updatedAt, new Date(now.getTime() - KEEP_DAYS * DAY_MS)), inArray(feedback.userId, deleted))).returning({ id: feedback.id })).length
 }

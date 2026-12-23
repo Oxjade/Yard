@@ -49,6 +49,15 @@ const CHECKS = [
   "old rows go after 180 days, and a deleted account's at once",
   "a payment that comes in after an account is deleted stores nothing",
   "charts are untouched",
+  "a day's room is counted in rows, so sending the same thing again uses up nobody's",
+  "Not for me works signed out, however much others on the address browsed",
+  "an IPv6 line is one address, whichever of its own it uses",
+  "two batches at a time: the rest wait, and a flood is turned away",
+  "saving, unsaving and bagging one piece all day is one row each",
+  "signed-out bag adds share the day's room",
+  "likes are worked out one person at a time",
+  "what a deletion by an older release left is gone within the hour",
+  "signing in still joins while another device of theirs stores the same piece",
 ] as const
 type Check = (typeof CHECKS)[number]
 
@@ -736,6 +745,192 @@ if (!CHILD) {
       await send(j, [{ kind: "product_view", productId: "a50", seconds: 60 }, { kind: "share", productId: "a50" }])
       await idle()
       assert.equal((await chartRows()).n, before.n)
+    })
+
+    const { rateLimitBuckets: R } = await import("../db/schema")
+    const { yard } = await import("../state")
+    const counted = async (prefix: string) => (await d.select({ key: R.key, count: R.count }).from(R).where(sql`${R.key} like ${`${prefix}%`}`)).map((r) => r.count)
+    const forgetDay = () => d.delete(R).where(sql`${R.key} like 'activity:%'`)
+    const total = async () => (await d.select({ n: sql<number>`count(*)::int` }).from(A))[0].n
+    const seenAll = (from: number) => all.slice(from, from + 40).map((productId) => ({ kind: "seen", productId }))
+
+    await check(CHECKS[31], async () => {
+      await forgetDay()
+      const j = jar()
+      const ip = "192.0.2.31"
+      const before = await total()
+      for (let i = 0; i < 10; i++) await send(j, seenAll(0), { ip })
+      assert.equal((await total()) - before, 40)
+      assert.deepEqual([await counted("activity:ip:out:"), await counted("activity:signed-out:2")], [[40], [40]], "400 events, 40 rows")
+      // A view is one more; the same view sent longer isn't.
+      for (const seconds of [3, 9]) await send(j, [{ kind: "product_view", productId: "a60", seconds }], { ip })
+      assert.deepEqual(await counted("activity:ip:out:"), [41])
+    })
+
+    await check(CHECKS[32], async () => {
+      const ip = "192.0.2.31"
+      await d.update(R).set({ count: 10_000 }).where(sql`${R.key} like 'activity:ip:out:%'`)
+      await d.update(R).set({ count: 400_000 }).where(sql`${R.key} like 'activity:signed-out:2%'`)
+      const j = jar()
+      await send(j, [{ kind: "product_view", productId: "a61" }, { kind: "not_for_me", productId: "a62" }], { ip })
+      assert.deepEqual((await d.select({ kind: A.kind }).from(A).where(sql`${A.productId} in ('a61', 'a62') and ${A.personId} like 'anon_%'`)).map((r) => r.kind), ["not_for_me"])
+      assert.ok(!(await wholeFeed(j, 61)).includes("a62"), "and out of her feed")
+    })
+
+    await check(CHECKS[33], async () => {
+      const { ipBlock } = await import("../http/request")
+      for (const [ip, block] of [
+        ["102.89.2.77", "102.89.2.77"],
+        ["2c0f:f5c0:12:3400::1", "2c0f:f5c0:12:3400::/64"],
+        ["2C0F:F5C0:0012:3400:a:b:c:d", "2c0f:f5c0:12:3400::/64"],
+        ["2c0f::1", "2c0f:0:0:0::/64"],
+        ["2001:db8:1::a:b:c:d", "2001:db8:1:0::/64"],
+        ["::1", "0:0:0:0::/64"],
+      ])
+        assert.equal(ipBlock(ip), block, ip)
+      await forgetDay()
+      for (const end of ["1", "2", "a:b:c:d"]) await send(jar(), [{ kind: "seen", productId: "a63" }], { ip: end === "a:b:c:d" ? `2c0f:f5c0:12:3400:${end}` : `2c0f:f5c0:12:3400::${end}` })
+      assert.deepEqual(await counted("activity:ip:out:"), [3], "three browsers, one line")
+      await send(jar(), [{ kind: "seen", productId: "a63" }], { ip: "2c0f:f5c0:12:3401::1" })
+      assert.deepEqual((await counted("activity:ip:out:")).sort(), [1, 3], "next door has its own")
+    })
+
+    await check(CHECKS[34], async () => {
+      const { turns } = await import("./turns")
+      const inTurn = turns("test", { atOnce: 2, waiting: 5, each: 2 })
+      let running = 0
+      let most = 0
+      const ran: number[] = []
+      const work = (n: number) => async () => {
+        most = Math.max(most, ++running)
+        await new Promise((r) => setTimeout(r, 5))
+        running--
+        ran.push(n)
+        if (n === 0) throw new Error("this one fails")
+      }
+      const got = await Promise.allSettled([...Array.from({ length: 6 }, (_, n) => inTurn(work(n), "one address")), inTurn(work(6), "another"), ...[7, 8, 9].map((n) => inTurn(work(n)))])
+      assert.equal(most, 2)
+      assert.deepEqual(got.map((g) => (g.status === "fulfilled" ? g.value : "failed")), ["failed", true, true, true, false, false, true, true, true, false], "two at once, two of an address waiting, five in all")
+      assert.deepEqual(ran.sort(), [0, 1, 2, 3, 6, 7, 8], "a failure hands its turn on")
+      assert.equal(await inTurn(work(10)), true, "and the place is free again")
+
+      // The route: while two batches are being stored the next waits, and past a hundred it is dropped.
+      const line = (yard.slots as Record<string, { running: number; waiting: { who: string | null; go: () => void }[] }>)["turns:activity:batches"]
+      assert.deepEqual([line.running, line.waiting.length], [0, 0])
+      await person("ria")
+      const j = jar()
+      await signIn(j, "shopper", "ria")
+      line.running = 2
+      const waits = send(j, [{ kind: "product_view", productId: "a64" }])
+      while (!line.waiting.length) await new Promise((r) => setTimeout(r, 1))
+      const [first] = line.waiting
+      try {
+        assert.deepEqual(await brief("ria"), [])
+        line.waiting.push(...Array.from({ length: 99 }, () => ({ who: null, go: () => {} })))
+        assert.equal((await send(j, [{ kind: "product_view", productId: "a65" }])).status, 204)
+      } finally {
+        line.waiting.length = 0
+        first.go()
+      }
+      assert.equal((await waits).status, 204)
+      line.running = 0
+      assert.deepEqual(await brief("ria"), ["product_view:a64"])
+    })
+
+    await check(CHECKS[35], async () => {
+      await person("sam")
+      const at = (hour: number) => new Date(Date.UTC(2026, 10, 3, hour))
+      for (let hour = 1; hour < 20; hour++) for (const kind of ["save", "unsave", "bag_add"] as const) await activity.recordOwn("sam", kind, { productIds: ["a66"] }, hour < 10 ? "phone" : "desktop", at(hour))
+      for (const kind of ["follow", "unfollow", "follow"] as const) await activity.recordOwn("sam", kind, { brandId: "ab2" }, "phone", at(20))
+      const rows = await rowsOf("sam")
+      assert.deepEqual(rows.map((r) => [r.kind, r.at.getUTCHours(), r.device]), [["save", 19, "desktop"], ["unsave", 19, "desktop"], ["bag_add", 19, "desktop"], ["follow", 20, "phone"], ["unfollow", 20, "phone"]], "with the time of the last")
+      // Another piece, another brand, and the next day are rows of their own; so is every purchase.
+      await activity.recordOwn("sam", "save", { productIds: ["a66", "a67"] }, "phone", at(23))
+      await activity.recordOwn("sam", "follow", { brandId: "ab3" }, "phone", at(23))
+      await activity.recordOwn("sam", "save", { productIds: ["a66"] }, "phone", at(25))
+      for (const hour of [21, 22]) await activity.recordOwn("sam", "purchase", { productIds: ["a66"] }, null, at(hour))
+      assert.equal((await rowsOf("sam")).length, rows.length + 5)
+    })
+
+    await check(CHECKS[36], async () => {
+      await forgetDay()
+      const before = await total()
+      await activity.recordOwn("anon_bagger", "bag_add", { productIds: ["a68"] }, "phone")
+      await activity.recordOwn("anon_bagger", "bag_add", { productIds: ["a68"] }, "phone")
+      assert.deepEqual(await counted("activity:signed-out:2"), [1])
+      await d.update(R).set({ count: 400_000 }).where(sql`${R.key} like 'activity:signed-out:2%'`)
+      await activity.recordOwn("anon_bagger", "bag_add", { productIds: ["a69"] }, "phone")
+      await activity.recordOwn("sam", "bag_add", { productIds: ["a69"] }, "phone")
+      assert.equal((await total()) - before, 2, "a shopper's own counts as ever")
+      await forgetDay()
+    })
+
+    await check(CHECKS[37], async () => {
+      await idle()
+      const crowd = Array.from({ length: 12 }, (_, i) => `anon_crowd${i}`)
+      for (const id of crowd) await activity.recordOwn(id, "bag_add", { productIds: ["a70"] }, "phone")
+      const done = async () => (await d.select().from(personLikes).where(sql`${personLikes.personId} like 'anon_crowd%'`)).filter((l) => l.likes && !l.dirtyAt).length
+      const line = (yard.slots as Record<string, { running: number; waiting: { go: () => void }[] }>)["turns:activity:likes"]
+      // Someone else's are being worked out when all twelve come due.
+      line.running = 1
+      try {
+        for (const end = Date.now() + 5000; line.waiting.length < 12 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20))
+        assert.deepEqual([line.running, line.waiting.length, await done()], [1, 12, 0])
+      } finally {
+        line.waiting.shift()?.go()
+      }
+      await activity.activityIdle()
+      assert.deepEqual([line.running, line.waiting.length, await done()], [0, 0, 12])
+    })
+
+    await check(CHECKS[38], async () => {
+      const { accountDeletions } = await import("../db/schema/identity")
+      const { feedback } = await import("../db/schema/feedback")
+      const { sendFeedback } = await import("../feedback")
+      const { purgeExpired } = await import("../schedulers")
+      // As a release from before these tables does it: the deletion is done, and they were never asked.
+      for (const id of ["tola", "uche"]) {
+        await person(id)
+        await activity.recordOwn(id, "save", { productIds: ["a71"] }, "phone")
+        await d.insert(hiddenPieces).values({ personId: id, productId: "a72" })
+        await sendFeedback({ kind: "shopper", userId: id }, { kind: "idea", message: "call me on 0801" }, "phone")
+      }
+      await idle()
+      await d.insert(accountDeletions).values([
+        { id: "del_tola", userId: "tola", status: "completed", scheduledFor: new Date(), completedAt: new Date() },
+        { id: "del_uche", userId: "uche", status: "failed", scheduledFor: new Date() },
+      ] as never)
+      const left = async (id: string) => [
+        (await rowsOf(id)).length,
+        (await d.select().from(personLikes).where(eq(personLikes.personId, id))).length,
+        (await d.select().from(hiddenPieces).where(eq(hiddenPieces.personId, id))).length,
+        (await d.select().from(feedback).where(eq(feedback.userId, id))).length,
+      ]
+      assert.deepEqual(await left("tola"), [1, 1, 1, 1])
+      await purgeExpired()
+      assert.deepEqual([await left("tola"), await left("uche")], [[0, 0, 0, 0], [1, 1, 1, 1]])
+    })
+
+    await check(CHECKS[39], async () => {
+      await person("vic")
+      const j = jar()
+      await send(j, [{ kind: "seen", productId: "a73" }, { kind: "product_view", productId: "a74" }, { kind: "not_for_me", productId: "a75" }])
+      const [anon] = await d.select({ id: A.personId }).from(A).where(eq(A.productId, "a73"))
+      // The test database runs one transaction at a time, so a trigger stands in for the other
+      // device's batch, landing right after the join has dealt with what was seen on both.
+      const today = new Date(Math.floor(Date.now() / DAY) * DAY).toISOString()
+      await d.execute(sql.raw(`create function other_device() returns trigger language plpgsql as $$ begin
+        insert into activity_events (person_id, kind, at, product_id, device) values ('vic', 'seen', '${today}', 'a73', 'phone')
+        on conflict (person_id, product_id, at) where kind = 'seen' do update set count = activity_events.count + 1;
+        return null; end $$`))
+      await d.execute(sql.raw("create trigger other_device after delete on activity_events for each statement execute function other_device()"))
+      try {
+        await activity.joinActivity(anon.id, "vic")
+      } finally {
+        await d.execute(sql.raw("drop function other_device() cascade"))
+      }
+      assert.deepEqual((await rowsOf("vic")).map((r) => `${r.kind}:${r.productId}:${r.count}`).sort(), ["not_for_me:a75:1", "product_view:a74:1", "seen:a73:2"])
+      assert.deepEqual([await brief(anon.id), (await d.select().from(hiddenPieces).where(eq(hiddenPieces.personId, "vic"))).length], [[], 1])
     })
     return out
   }

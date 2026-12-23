@@ -30,16 +30,18 @@ const MAX_BRANDS = 24
 /**
  * Production /following: the shopper's follows from the server (GET /api/follows) and the newest
  * pieces those brands published (GET /api/catalog/products per brand), newest first, paged with
- * "Show more". Suggestions are listed brands from the server (the categories they picked first),
- * never the sample brands. With no follows, or follows that haven't posted yet, a deliberate empty
- * state.
+ * "Show more". Suggestions are listed brands from the server that they didn't follow when the page
+ * opened (the categories they picked first), never the sample brands. With no follows, or follows
+ * that haven't posted yet, a deliberate empty state.
  */
 export function LiveFollowingFeed() {
   const following = useSaved((s) => s.following)
   const [follows, setFollows] = useState<Follow[] | null>(null)
   const [pieces, setPieces] = useState<Product[] | null>(null)
   const [interests] = useState(() => useSession.getState().interests)
-  const suggested = useSuggestedBrands(true, interests, 8)
+  // The brands followed when the page opened: a suggestion followed here keeps its place.
+  const [already, setAlready] = useState<string[] | null>(null)
+  const suggested = useSuggestedBrands(already !== null, interests, 4, already ?? [])
   const [error, setError] = useState(false)
   const [limit, setLimit] = useState(PAGE)
   const [attempt, setAttempt] = useState(0)
@@ -51,6 +53,7 @@ export function LiveFollowingFeed() {
       const { items } = await api<{ items: Follow[] }>("/api/follows")
       if (!live) return
       setFollows(items)
+      setAlready((a) => a ?? [...items.map((f) => f.brandId), ...useSaved.getState().following])
       const pages = await Promise.all(
         items.slice(0, MAX_BRANDS).map((f) => api<PublicCatalogPage>("/api/catalog/products", { query: { brand: f.brandId, sort: "new", limit: String(PER_BRAND) } }).catch(() => null)),
       )
@@ -67,9 +70,6 @@ export function LiveFollowingFeed() {
     }
   }, [key, attempt])
 
-  const followedIds = new Set([...(follows ?? []).map((f) => f.brandId), ...following])
-  const suggestions = (suggested ?? []).filter((b) => !followedIds.has(b.id)).slice(0, 4)
-
   const header = (
     <header>
       <p className="text-sm text-violet">Your World</p>
@@ -83,13 +83,13 @@ export function LiveFollowingFeed() {
   )
 
   const suggestionsBlock =
-    suggested === null ? null : suggestions.length ? (
+    suggested === null ? null : suggested.length ? (
       <section aria-labelledby="start-title" className="mt-24 md:mt-32">
         <div id="start-title">
           <SectionHeader title={follows?.length ? "More brands on Yard" : "Brands to start with"} description="Independent brands and trusted stores, each with its own storefront on Yard." href="/brands" action="All brands" />
         </div>
         <ul className="rail -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 *:w-[78vw] *:shrink-0 *:snap-start sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 sm:*:w-auto lg:grid-cols-4">
-          {suggestions.map((b) => (
+          {suggested.map((b) => (
             <li key={b.id} className="flex min-w-0 flex-col gap-2">
               <LiveBrandCard brand={b} />
               <FollowButton brandId={b.id} brandName={b.name} className="w-full" />
@@ -97,7 +97,7 @@ export function LiveFollowingFeed() {
           ))}
         </ul>
       </section>
-    ) : !follows?.length && suggested.length === 0 ? (
+    ) : !follows?.length ? (
       <BrandsJoining compact className="mt-12" />
     ) : null
 
