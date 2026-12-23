@@ -29,6 +29,8 @@ final class PersonalPicksModel {
     @ObservationIgnored private let picks: PersonalPicks
     @ObservationIgnored private let recorder: ActivityRecorder
     @ObservationIgnored private let calls: Calls
+    /// Times the switch was moved: an answer to a question asked before that is out of date.
+    @ObservationIgnored private var changes: Int = 0
 
     init(picks: PersonalPicks, recorder: ActivityRecorder = .shared, calls: Calls = Calls()) {
         self.picks = picks
@@ -45,9 +47,13 @@ final class PersonalPicksModel {
 
     func load() async {
         if phase != .loaded { phase = .loading }
+        let asked: Int = changes
         do {
-            isOn = try await calls.load()
+            let answer: Bool = try await calls.load()
+            guard !Task.isCancelled, asked == changes else { return }
+            isOn = answer
             phase = .loaded
+            picks.settingAnswered(isOn: answer)
         } catch {
             if (error as? APIError)?.isCancelled == true { return }
             picks.note(error)
@@ -65,6 +71,7 @@ final class PersonalPicksModel {
     func set(_ newValue: Bool) async throws {
         guard !isBusy, newValue != isOn else { return }
         let before = isOn
+        changes += 1
         isOn = newValue
         isBusy = true
         defer { isBusy = false }

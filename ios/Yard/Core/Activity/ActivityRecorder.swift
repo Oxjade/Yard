@@ -7,18 +7,29 @@ import UIKit
 /// - They go together ten seconds after the first one, and when the app goes to the background
 ///   (`flushInBackground()`), in requests of at most 50 events and 16 KB.
 /// - What fails is dropped: nothing is tried again, kept on disk or written to a log.
-/// - `drop()` empties it: sign-out, Clear my activity, Personal picks switched off.
+/// - `setGate(_:)`: with Personal picks off nothing is collected; until it is known who this is and
+///   whether they switched it off, events wait and nothing is sent (`PersonalPicks` decides).
+/// - `drop()` empties it: sign-out, Clear my activity.
 /// - A server without the call answers 404: nothing more is collected until the app starts again.
 ///
 /// Studio and the Control Center record nothing: their screens never call this (Docs/activity.md).
 final class ActivityRecorder: @unchecked Sendable {
-    static let shared = ActivityRecorder(send: ActivityRecorder.request, isEnabled: !ActivityRecorder.isTestRun)
+    static let shared = ActivityRecorder(send: ActivityRecorder.request, isEnabled: !ActivityRecorder.isTestRun, gate: .held)
 
     enum Answer: Sendable {
         /// Kept, refused or lost on the way: either way it is over.
         case done
         /// The server doesn't have this call.
         case notThere
+    }
+
+    /// Whether what happens is collected and sent.
+    enum Gate: Equatable, Sendable {
+        case open
+        /// Collected, and sent once it opens.
+        case held
+        /// Personal picks is off: not even collected.
+        case shut
     }
 
     typealias Send = @Sendable ([ActivityEvent]) async -> Answer
@@ -32,16 +43,31 @@ final class ActivityRecorder: @unchecked Sendable {
     private let queue = DispatchQueue(label: "yard.activity", qos: .utility)
     private var waiting = ActivityQueue()
     private var searches = SearchMemory()
+    /// False once the server answered 404: it has nothing to send to.
     private var isEnabled: Bool
+    private var gate: Gate
     /// The flush that is due; a flush in between (background) makes it do nothing.
     private var timer: Int = 0
     private var isTimerSet: Bool = false
     private var sending: Task<Void, Never>?
 
-    init(send: @escaping Send, interval: TimeInterval = ActivityRecorder.interval, isEnabled: Bool = true) {
+    init(send: @escaping Send, interval: TimeInterval = ActivityRecorder.interval, isEnabled: Bool = true, gate: Gate = .open) {
         self.send = send
         self.interval = interval
         self.isEnabled = isEnabled
+        self.gate = gate
+    }
+
+    /// Shut also empties it, and stops what is on its way.
+    func setGate(_ gate: Gate) {
+        queue.async {
+            self.gate = gate
+            switch gate {
+            case .open: self.startTimer()
+            case .held: self.clearTimer()
+            case .shut: self.empty()
+            }
+        }
     }
 
     // MARK: Recording
@@ -54,15 +80,21 @@ final class ActivityRecorder: @unchecked Sendable {
     func recordSearch(_ words: String, results: Int?, categorySlug: String? = nil) {
         let now = Date()
         queue.async {
-            guard self.isEnabled, let made = self.searches.words(words, at: now) else { return }
+            guard self.collects, let made = self.searches.words(words, at: now) else { return }
             self.add(ActivityEvent.search(made, results: results, categorySlug: categorySlug, at: now))
         }
     }
 
+    private var collects: Bool { isEnabled && gate != .shut }
+
     private func add(_ event: ActivityEvent) {
-        guard isEnabled else { return }
+        guard collects else { return }
         waiting.add(event)
-        guard !waiting.isEmpty, !isTimerSet else { return }
+        startTimer()
+    }
+
+    private func startTimer() {
+        guard gate == .open, !waiting.isEmpty, !isTimerSet else { return }
         isTimerSet = true
         let mine = timer
         queue.asyncAfter(deadline: .now() + interval) {
@@ -73,14 +105,15 @@ final class ActivityRecorder: @unchecked Sendable {
 
     // MARK: Sending
 
-    /// Sends what is waiting now. `done` runs once it is over (also when nothing was waiting).
+    /// Sends what is waiting now, unless the gate holds it. `done` runs once it is over (also when
+    /// there was nothing to send).
     func flush(then done: (@Sendable () -> Void)? = nil) {
         queue.async { self.sendWaiting(then: done) }
     }
 
     private func sendWaiting(then done: (@Sendable () -> Void)?) {
         clearTimer()
-        let batches = waiting.takeBatches()
+        let batches: [[ActivityEvent]] = gate == .open ? waiting.takeBatches() : []
         guard !batches.isEmpty || sending != nil else {
             done?()
             return
@@ -125,7 +158,8 @@ final class ActivityRecorder: @unchecked Sendable {
         sending = nil
     }
 
-    private func stop() {
+    /// The server doesn't have the call: nothing more is collected until the app starts again.
+    func stop() {
         queue.async {
             self.isEnabled = false
             self.empty()

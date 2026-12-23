@@ -48,7 +48,9 @@ final class PieceOpinionModel {
         defer { isPending = false }
         do {
             if isSignedIn && kind != .undoNotForMe {
-                guard try await isPicksOn() else {
+                let isOn: Bool = try await isPicksOn()
+                picks.settingAnswered(isOn: isOn)
+                guard isOn else {
                     said = .off
                     return
                 }

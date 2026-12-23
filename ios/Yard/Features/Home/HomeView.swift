@@ -7,7 +7,8 @@ import SwiftUI
 /// The visible tab comes back fresh (to the top, new For you order, seen pieces lower) when Home
 /// is tapped again while its feed is showing, and when the app returns to the foreground with a
 /// feed that loaded 15 minutes ago or more. For you also starts over (to the top, new seed) when
-/// the device's picks change (Your interests saved, Welcome finished).
+/// the device's picks change (Your interests saved, Welcome finished), when Personal picks is
+/// switched or the activity cleared, and when someone signs in or out (the order is the person's).
 ///
 /// Above the feed, on every tab: the offer strip Yard's admins set (`HomeOfferStrip`), when there
 /// is one for this person.
@@ -34,7 +35,8 @@ struct HomeView: View {
     /// The offer strip above the feed (GET /api/announcement), and where its link opened.
     @State private var offer = HomeOfferStore()
     @State private var offerDestination: HomeOfferDestination?
-    /// The last "start For you again" that was followed (Personal picks, Clear my activity).
+    /// The last "start For you again" that was followed (Personal picks, Clear my activity, someone
+    /// signed in or out).
     @State private var followedReset: Int = PersonalPicks.shared.feedResets
     /// The device's picks (Welcome, Your interests): For you is asked for with them.
     @AppStorage(AuthOnboarding.interestsKey) private var storedInterests: String = ""
@@ -150,7 +152,7 @@ struct HomeView: View {
         startForYouOver()
     }
 
-    /// Personal picks was switched, or the activity cleared: the same feed in another order.
+    /// Personal picks was switched, the activity cleared, or someone else is signed in: another order.
     private func refreshForYouIfReset() {
         let reset: Int = PersonalPicks.shared.feedResets
         guard reset != followedReset else { return }

@@ -62,6 +62,8 @@ final class SessionStore {
     private(set) var pendingPhoto: UIImage?
 
     private let api: APIClient
+    /// Told who is signed in: what they look at is theirs, and For you is in their order.
+    private let picks: PersonalPicks
     private let retryDelays: [Double]
     /// The next try while the first answer is missing (see `SessionRetry`).
     private var retryTask: Task<Void, Never>?
@@ -70,8 +72,9 @@ final class SessionStore {
     /// its late answer (or failure) is dropped instead of overwriting the newer state.
     private var generation: Int = 0
 
-    init(api: APIClient = .shared, retryDelays: [Double] = SessionRetry.delays) {
+    init(api: APIClient = .shared, retryDelays: [Double] = SessionRetry.delays, picks: PersonalPicks? = nil) {
         self.api = api
+        self.picks = picks ?? PersonalPicks.shared
         self.retryDelays = retryDelays
     }
 
@@ -103,10 +106,10 @@ final class SessionStore {
             lastError = nil
             hasLoaded = true
             stopRetrying()
+            picks.sessionAnswered(shopperId: s.shopper?.id)
             // The session ended elsewhere (expired / signed out on the web): drop the local
-            // drop alerts and the activity that belong to that account.
+            // drop alerts that belong to that account.
             if wasSignedIn && s.shopper == nil {
-                PersonalPicks.shared.signedOut()
                 await DropLocalReminder.cancelAll()
             }
         } catch let error as APIError {
@@ -168,6 +171,7 @@ final class SessionStore {
     /// session. Ends any "connecting" retries: if this read fails too, the app shows what it has.
     func didSignIn() async {
         generation += 1
+        picks.signedIn()
         stopRetrying()
         retriesSoFar = retryDelays.count
         await refresh()
@@ -175,8 +179,7 @@ final class SessionStore {
 
     /// Signs the shopper out on the server and locally. Never throws: the user always ends signed out.
     func signOut() async {
-        // What they looked at and hid goes with them, sent or not.
-        PersonalPicks.shared.signedOut()
+        picks.signingOut()
         // docs/APP.md: DELETE /api/devices first (needs the session), then the brand session
         // (Studio), then the shopper session.
         await YardPushCenter.shared.unregisterDevice()
@@ -199,12 +202,12 @@ final class SessionStore {
         }
         generation += 1
         stopRetrying()
-        // Again, for what was looked at while the calls above ran.
-        PersonalPicks.shared.signedOut()
         shopper = nil
         pendingPhoto = nil
         session = Session.signedOut
         hasLoaded = true
+        // Also drops what was looked at while the calls above ran.
+        picks.signedOut()
         // Local "opens in 10 minutes" drop alerts belong to the account that set them.
         await DropLocalReminder.cancelAll()
         await refresh()
