@@ -17,6 +17,7 @@ import space.yardstore.app.core.models.FollowResult
 import space.yardstore.app.core.models.Product
 import space.yardstore.app.core.models.ProductsPage
 import space.yardstore.app.core.models.PublicStorefront
+import space.yardstore.app.core.models.ShopPalette
 import space.yardstore.app.core.models.StorefrontBrand
 import space.yardstore.app.core.models.StorefrontCollection
 import space.yardstore.app.core.models.YardJson
@@ -74,9 +75,15 @@ class BrandProfileModel(
     val brand: StorefrontBrand? get() = storefront?.brand
     val collections: List<StorefrontCollection> get() = storefront?.collections ?: emptyList()
 
+    /** The brand's own shop colours; null → the app's look. */
+    val palette: ShopPalette? get() = storefront?.storefront?.config?.palette
+
     /** The hero: the storefront cover, else the first product photo. */
     val heroUrl: String?
         get() = storefront?.storefront?.config?.coverUrl ?: products.firstNotNullOfOrNull { it.coverUrl }
+
+    /** No photo yet, but the products (which may bring one) haven't answered. */
+    val heroPending: Boolean get() = heroUrl == null && productsTotal == null && productsError == null
 
     /** Drops worth showing (drafts and cancelled ones are left out). */
     val visibleDrops: List<Drop> get() = drops.filter { it.phase != "draft" && it.phase != "cancelled" }
