@@ -96,6 +96,7 @@ extension View {
             case .notificationSettings: StudioNotificationSettingsView()
             case .shipping: StudioShippingView()
             case .courierPickup: StudioCourierPickupView()
+            case .shopColours: StudioShopColoursView()
             }
         }
     }

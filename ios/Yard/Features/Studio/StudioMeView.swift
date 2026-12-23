@@ -2,8 +2,8 @@ import SwiftUI
 import UserNotifications
 import Observation
 
-/// Studio › Me: the brand (and brand picker), balance, payouts, inbox, Yard Support, share,
-/// notifications, Switch to shopping, Sign out.
+/// Studio › Me: the brand (and brand picker), balance, payouts, inbox, Yard Support, share, shop
+/// colours, shipping, notifications, Switch to shopping, Sign out.
 @MainActor
 struct StudioMeView: View {
     @Environment(StudioStore.self) private var studio
@@ -57,6 +57,13 @@ struct StudioMeView: View {
                     .buttonStyle(.plain)
                 }
                 StudioGroup("Settings") {
+                    if canPublishShop {
+                        Button { open(.shopColours) } label: {
+                            SettingsRow("Shop colours", icon: .palette)
+                        }
+                        .buttonStyle(.plain)
+                        divider
+                    }
                     Button { open(.shipping) } label: {
                         SettingsRow("Shipping", icon: .truck)
                     }
@@ -136,6 +143,12 @@ struct StudioMeView: View {
                 payoutsError = APIError.message(for: error)
             }
         }
+    }
+
+    /// Only once the brand session says so (the row never flashes for someone who can't change them).
+    private var canPublishShop: Bool {
+        guard let profile = studio.profile, profile.brand.id == studio.activeBrandId else { return false }
+        return profile.can(StudioPermission.contentPublish)
     }
 
     private func brandHeader(_ brand: ShopperBrand) -> some View {

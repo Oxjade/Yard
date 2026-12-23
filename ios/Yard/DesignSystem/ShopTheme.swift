@@ -9,7 +9,7 @@ import UIKit
 // Tag, YardButton, SegmentedPill, EmptyState, Skeleton, glass, the top chrome …) read
 // `@Environment(\.yard)`, which is `Color.yard` everywhere else.
 //
-//   content.shopColours(palette)                    // nil: nothing changes
+//   content.shopColours(ShopTheme(palette))         // nil: nothing changes
 //   @Environment(\.yard) private var yard           // in a shared piece: yard.ink, yard.acid …
 //   @Environment(\.shopPalette) private var shop    // only where a coloured shop is drawn differently
 //
