@@ -7,7 +7,8 @@ import { countries } from "@/config/markets"
 import { formatMoney, formatNumber } from "@/lib/money"
 import { cn } from "@/lib/utils"
 import { Panel } from "@/components/studio/growth/form"
-import { storefrontAccents, storefrontTemplates, storefrontType } from "@/components/storefront/theme"
+import { storefrontTemplates, storefrontType } from "@/components/storefront/theme"
+import { currentLook } from "@/lib/storefront/colours"
 import { STEP_FORM_ID, type StepProps } from "../step-form"
 import { StorefrontPreview } from "../storefront-preview"
 import { useOnboarding } from "../store"
@@ -30,8 +31,8 @@ export function PublishStep({ onNext }: StepProps) {
       label: "Storefront",
       done: done.storefront,
       detail: storefront.template
-        ? `${storefrontTemplates[storefront.template].label} template in ${storefrontAccents[storefront.accent].label.toLowerCase()}, ${storefrontType[storefront.typePreset].label.toLowerCase()} type`
-        : "Cover, colour and template",
+        ? `${storefrontTemplates[storefront.template].label} template in ${currentLook(storefront)?.name.toLowerCase() ?? "your own colours"}, ${storefrontType[storefront.typePreset].label.toLowerCase()} type`
+        : "Cover, colours and template",
     },
     { step: 3, label: "Business info", done: done.business, detail: business.country ? `${business.city || "City"}, ${countries[business.country].name}, prices in ${currency}` : "Country, contact and currency" },
     { step: 4, label: "First product", done: done.product, detail: product.name ? `${product.name}${price !== null ? `, ${formatMoney(price, currency)}` : ""}, ${formatNumber(stock)} in stock` : "Photos, price and stock" },

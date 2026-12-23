@@ -51,6 +51,17 @@ export function parseShopColour(value: unknown): string | null {
   return typeof value === "string" && HEX.test(value) ? value.toLowerCase() : null
 }
 
+/**
+ * A colour being typed or pasted: with or without "#", any case, with stray spaces or words around
+ * it. `text` is what the box should show; `colour` is set once the code is whole. With `short`
+ * (the seller has left the box), "#abc" counts as "#aabbcc".
+ */
+export function typedShopColour(raw: string, short = false): { text: string; colour: string | null } {
+  const digits = /#([0-9a-f]{6})(?![0-9a-f])/i.exec(raw)?.[1] ?? raw.replace(/[^0-9a-f]/gi, "").slice(0, 6)
+  const whole = short && digits.length === 3 ? digits.replace(/./g, "$&$&") : digits
+  return { text: digits || raw.includes("#") ? `#${digits.toUpperCase()}` : "", colour: parseShopColour(`#${whole}`) }
+}
+
 /** A saved or sent pair, normalised; null when there is none or either colour isn't valid. */
 export function parseShopColours(value: unknown): ShopColourPair | null {
   if (!value || typeof value !== "object") return null
@@ -254,4 +265,11 @@ export const shopLooks: readonly ShopLook[] = [
 /** The look a shop has now, or null for the brand's own mix. A coloured look matches on its pair, a classic one on its accent. */
 export function currentLook({ accent, colours }: { accent: StorefrontAccent; colours: ShopColourPair | null }): ShopLook | null {
   return shopLooks.find((l) => (colours ? sameShopColours(l.colours, colours) : !l.colours && l.accent === accent)) ?? null
+}
+
+/** What to save for a pair the brand mixed itself: the look it happens to be, if it is one, else the pair with the accent the shop has. */
+export function ownShopColours(accent: StorefrontAccent, pair: ShopColourPair): { accent: StorefrontAccent; colours: ShopColourPair | null } {
+  const same = shopLooks.filter((l) => sameShopColours(l.colours ?? { page: CLASSIC_PAGE, main: accentHex[l.accent] }, pair))
+  const look = same.find((l) => l.accent === accent) ?? same[0]
+  return look ? { accent: look.accent, colours: look.colours } : { accent, colours: pair }
 }

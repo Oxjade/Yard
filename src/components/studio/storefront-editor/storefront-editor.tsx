@@ -743,7 +743,8 @@ function Editor({ mode, serverContext, canEdit = true, brandId, brand, storefron
               })}
             </TabsPrimitive.List>
 
-            <fieldset disabled={!canEdit || publish.pending} className="min-h-0 min-w-0 flex-1 border-0 p-0">
+            {/* A flex column, so the controls scroll inside the card instead of running out of it. */}
+            <fieldset disabled={!canEdit || publish.pending} className="flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
             <motion.div layoutScroll className="min-h-0 lg:overflow-y-auto lg:overscroll-contain">
               {/* Not tab stops themselves: every panel opens with its own controls. */}
               <TabsPrimitive.Content value="design" forceMount tabIndex={-1} className="outline-none data-[state=inactive]:hidden">
@@ -825,7 +826,7 @@ function Editor({ mode, serverContext, canEdit = true, brandId, brand, storefron
         <SheetContent side="bottom" className="gap-0 overflow-hidden rounded-t-2xl p-0 data-[side=bottom]:h-[calc(100dvh-0.5rem)] lg:hidden" onCloseAutoFocus={onSheetCloseFocus}>
           <SheetHeader className="shrink-0 border-b border-line-soft py-3 pr-12">
             <SheetTitle>Preview</SheetTitle>
-            <SheetDescription className="text-xs text-ink-2">Your draft. Publishing makes its template, colour, type, words and sections live.</SheetDescription>
+            <SheetDescription className="text-xs text-ink-2">Your draft. Publishing makes its template, colours, type, words and sections live.</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1">
             {sheetOpen ? <PreviewFrame device="desktop" {...renderer} /> : null}

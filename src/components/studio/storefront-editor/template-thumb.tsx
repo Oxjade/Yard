@@ -1,5 +1,8 @@
 import Image from "next/image"
-import type { ImageAsset, StorefrontTemplate } from "@/lib/data/types"
+import { shopColoursProps } from "@/components/storefront/shop-colours"
+import { storefrontAccents } from "@/components/storefront/theme"
+import type { ImageAsset, StorefrontAccent, StorefrontTemplate } from "@/lib/data/types"
+import type { ShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
 
 /** A line of "text" in a thumbnail. */
@@ -17,23 +20,27 @@ function Photo({ image, sizes, className }: { image: ImageAsset; sizes: string; 
 
 /**
  * A miniature of each template's opening screen, drawn with the brand's own cover and
- * accent, so the choice reads as a layout rather than a name. `sizes` is the thumbnail's own
+ * colours, so the choice reads as a layout rather than a name. `sizes` is the thumbnail's own
  * width: the default fits a two-column grid in the editor's side panel (full width below lg).
  */
 export function TemplateThumb({
   template,
   cover,
-  accent,
+  accent: accentKey,
+  palette,
   sizes = "(min-width: 1024px) 160px, 50vw",
 }: {
   template: StorefrontTemplate
   cover: ImageAsset
-  accent: string
+  accent: StorefrontAccent
+  /** The shop's own colours, when it has them. */
+  palette?: ShopPalette | null
   sizes?: string
 }) {
+  const accent = palette ? palette.mainEdge ?? palette.main : (storefrontAccents[accentKey] ?? storefrontAccents.violet).rule
   const acc = { backgroundColor: accent }
   return (
-    <span aria-hidden className="relative block aspect-[4/3] w-full overflow-hidden rounded-[5px] bg-obsidian">
+    <span aria-hidden {...shopColoursProps(palette)} className="relative block aspect-[4/3] w-full overflow-hidden rounded-[5px] bg-obsidian">
       {template === "editorial" ? (
         <>
           <Photo image={cover} sizes={sizes} className="inset-0" />

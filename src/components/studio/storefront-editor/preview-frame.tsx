@@ -1,11 +1,13 @@
 "use client"
 
-import { forwardRef, memo, useEffect, useRef } from "react"
+import { forwardRef, memo, useEffect, useMemo, useRef } from "react"
 import { useAnimate } from "motion/react"
 import { toast } from "sonner"
+import { shopColoursProps } from "@/components/storefront/shop-colours"
 import { StorefrontRenderer, type StorefrontRendererProps } from "@/components/storefront/storefront-renderer"
 import type { StorefrontSection } from "@/lib/data/types"
 import { duration, ease } from "@/lib/motion"
+import { resolveShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
 
 export type Device = "desktop" | "mobile"
@@ -68,6 +70,9 @@ type Props = Omit<StorefrontRendererProps, "preview" | "className"> & {
  */
 export const PreviewFrame = forwardRef<HTMLDivElement, Props>(function PreviewFrame({ device, highlight, contained = true, className, ...renderer }, ref) {
   const [scope, animate] = useAnimate<HTMLDivElement>()
+  const colours = renderer.config.colours
+  // On the element that is always here, so switching between a coloured and a classic look never remounts the storefront.
+  const palette = useMemo(() => (colours ? resolveShopPalette(colours) : null), [colours])
   const shown = useRef(device)
   useEffect(() => {
     if (shown.current === device || !scope.current) return
@@ -111,11 +116,13 @@ export const PreviewFrame = forwardRef<HTMLDivElement, Props>(function PreviewFr
         device === "mobile" ? "max-w-[390px] border-x border-line" : "max-w-full border-x border-transparent",
         className,
       )}
+      // The page colour fills the frame below a short storefront too, and the focus outline is drawn on it.
+      style={palette ? { backgroundColor: palette.page, outlineColor: palette.mainText } : undefined}
     >
       {highlight ? (
         <style>{`[data-sf-preview] #${CSS.escape(highlight)}{outline:2px solid var(--color-violet);outline-offset:-2px}`}</style>
       ) : null}
-      <div ref={scope}>
+      <div ref={scope} {...shopColoursProps(palette)} className={palette ? "text-ink" : undefined}>
         <Renderer {...renderer} preview />
       </div>
     </div>

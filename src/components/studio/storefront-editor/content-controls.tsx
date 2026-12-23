@@ -338,7 +338,7 @@ export function ContentControls({
       <ControlGroup
         id="sf-announcement"
         title="Announcement bar"
-        description="A line across the top of your storefront, in your brand colour."
+        description="A line across the top of your storefront, in your button colour."
         action={
           <Switch
             id="sf-announcement"

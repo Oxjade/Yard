@@ -21,7 +21,7 @@ export type StepId = "account" | "brand" | "storefront" | "business" | "product"
 export const STEPS: { id: StepId; label: string; title: string; description: string; minutes: number }[] = [
   { id: "account", label: "Account", title: "Create your account", description: "One account runs your brand and your shopping. It takes a few seconds.", minutes: 0.5 },
   { id: "brand", label: "Brand", title: "Your brand", description: "The name, address and mark shoppers will know you by.", minutes: 1 },
-  { id: "storefront", label: "Storefront", title: "Your storefront", description: "Pick a cover, a colour and a template. You can change all of it later.", minutes: 1 },
+  { id: "storefront", label: "Storefront", title: "Your storefront", description: "Pick a cover, your colours and a template. You can change all of it later.", minutes: 1 },
   { id: "business", label: "Business info", title: "Business info", description: "Where you sell from and how we can reach you. Shoppers never see your contact details.", minutes: 0.5 },
   { id: "product", label: "First product", title: "Add your first product", description: "One product is enough to open. Add the rest from Brand Studio.", minutes: 1 },
   { id: "payments", label: "Payments and shipping", title: "Payments and shipping", description: "How you get paid and how orders reach shoppers.", minutes: 0.5 },

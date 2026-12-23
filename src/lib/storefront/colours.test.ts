@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, it } from "node:test"
 import type { StorefrontAccent } from "../data/types"
-import { accentHex, CLASSIC_PAGE, contrastRatio, currentLook, parseShopColour, parseShopColours, resolveShopPalette, sameShopColours, shopColoursOf, shopLooks, shopPaletteOf } from "./colours"
+import { accentHex, CLASSIC_PAGE, contrastRatio, currentLook, ownShopColours, parseShopColour, parseShopColours, resolveShopPalette, sameShopColours, shopColoursOf, shopLooks, shopPaletteOf, typedShopColour } from "./colours"
 
 /* Shop colours (colours.ts): whatever two colours a brand picks, every text the palette names is
  * readable and every button can be seen; the black page gives back today's shop; the looks. */
@@ -104,6 +104,15 @@ describe("shop colours: what counts as a colour", () => {
     assert.deepEqual(shopColoursOf(null), { accent: "violet", colours: null })
   })
 
+  it("a typed or pasted code counts with or without #, in any case, with words or spaces round it", () => {
+    for (const raw of ["#F5FF00", "f5ff00", " #f5ff00 ", "F5FF00;", "background: #F5ff00;"]) assert.deepEqual(typedShopColour(raw), { text: "#F5FF00", colour: "#f5ff00" }, raw)
+    assert.deepEqual(typedShopColour("#f5f"), { text: "#F5F", colour: null })
+    assert.deepEqual(typedShopColour("#f5f", true), { text: "#F5F", colour: "#ff55ff" })
+    assert.deepEqual(typedShopColour("#f5f0", true), { text: "#F5F0", colour: null })
+    assert.deepEqual(typedShopColour("#"), { text: "#", colour: null })
+    assert.deepEqual(typedShopColour(""), { text: "", colour: null })
+  })
+
   it("no pair equals null equals absent", () => {
     assert.ok(sameShopColours(null, undefined))
     assert.ok(!sameShopColours(null, { page: "#ffffff", main: "#080808" }))
@@ -138,5 +147,11 @@ describe("shop looks", () => {
   it("a brand's own mix is no look; a coloured look matches whatever accent was saved with it", () => {
     assert.equal(currentLook({ accent: "violet", colours: { page: "#123456", main: "#ffffff" } }), null)
     assert.equal(currentLook({ accent: "rose", colours: { page: "#ffffff", main: "#080808" } })?.name, "Paper")
+  })
+
+  it("mixing a ready look by hand picks that look; anything else keeps the accent the shop has", () => {
+    assert.deepEqual(ownShopColours("violet", { page: "#ffffff", main: "#080808" }), { accent: "ink", colours: { page: "#ffffff", main: "#080808" } })
+    assert.deepEqual(ownShopColours("rose", { page: "#080808", main: "#f5ff00" }), { accent: "acid", colours: null })
+    assert.deepEqual(ownShopColours("rose", { page: "#123456", main: "#f5ff00" }), { accent: "rose", colours: { page: "#123456", main: "#f5ff00" } })
   })
 })

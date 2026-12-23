@@ -4,9 +4,11 @@ import Image from "next/image"
 import { ImageIcon, PlusIcon as Plus } from "@phosphor-icons/react"
 import { BrandLogo as SharedBrandLogo } from "@/components/market/brand-logo"
 import { BrandMark } from "@/components/market/brand-mark"
+import { shopColoursProps } from "@/components/storefront/shop-colours"
 import { accentStyle, storefrontSections, storefrontType } from "@/components/storefront/theme"
 import { countries } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
+import { resolveShopPalette } from "@/lib/storefront/colours"
 import { cn } from "@/lib/utils"
 import type { StorefrontTemplate, StorefrontTypePreset } from "@/lib/data/types"
 import { initials } from "./options"
@@ -139,7 +141,7 @@ function Featured({ data, template, large }: { data: OnboardingData; template: S
 
 /**
  * A live, scaled-down picture of the storefront as it takes shape. Each template's opening
- * follows the storefront renderer's hero for that template, and the accent and headline
+ * follows the storefront renderer's hero for that template, and the colours and headline
  * type come from the same theme module, so what is chosen here is what the storefront shows.
  */
 export function StorefrontPreview({ data, size = "panel", eager, className }: { data: OnboardingData; size?: "panel" | "large"; eager?: boolean; className?: string }) {
@@ -154,6 +156,7 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
   const hasProduct = data.product.images.length > 0 || !!data.product.name.trim()
   const coverSizes = large ? "(min-width: 1024px) 720px, 100vw" : "380px"
   const pad = large ? "p-6" : "p-4"
+  const palette = storefront.colours ? resolveShopPalette(storefront.colours) : null
 
   const title = (cls: string) => <p className={cn(family, "text-balance break-words text-ink", cls)}>{name}</p>
   const desc = (cls?: string) => <p className={cn("text-pretty", large ? "text-sm" : "text-[11px] leading-snug", !brand.description.trim() && "text-ink-3", cls)}>{intro}</p>
@@ -169,91 +172,94 @@ export function StorefrontPreview({ data, size = "panel", eager, className }: { 
         <span className="min-w-0 flex-1 truncate rounded-md bg-surface px-2 py-1 text-[11px] text-ink-3">/brands/{brand.handle || "your-brand"}</span>
       </div>
 
-      {template === "editorial" ? (
-        // A masthead set across the top of a full-bleed photograph.
-        <div className="relative isolate">
-          <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} className="absolute inset-0 -z-10" />
-          <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />
-          <div className={cn("flex flex-col", large ? "min-h-[440px]" : "min-h-[300px]", pad)}>
-            <div className={cn("flex items-center justify-between gap-3 border-b border-white/15 pb-2.5 text-ink/80", large ? "text-xs" : "text-[10px]")}>
-              <span className="inline-flex min-w-0 items-center gap-2">
-                <BrandLogo brand={brand} size="xs" />
-                <span className="truncate">{place}</span>
-              </span>
-              <span className="shrink-0">New brand</span>
-            </div>
-            {title(cn("mt-3", mini.hero))}
-            <div className={cn("mt-auto grid gap-3", large ? "pt-10" : "pt-6")}>
-              {desc("max-w-md text-ink/85")}
-              <Actions name={name} hasProduct={hasProduct} large={large} glass />
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {template === "minimal" ? (
-        // A quiet column: the cover held in a frame, then the mark, name and intro.
-        <div className={cn(large ? "px-6 pt-8" : "px-4 pt-5")}>
-          <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} className="relative aspect-[4/3] rounded-lg bg-card" />
-          <BrandLogo brand={brand} size={large ? "lg" : "md"} className="mt-5" />
-          {title(cn("mt-4", mini.split))}
-          {desc("mt-3 max-w-md text-ink-2")}
-          <div className="mt-4">
-            <Actions name={name} hasProduct={hasProduct} large={large} />
-          </div>
-        </div>
-      ) : null}
-
-      {template === "street" ? (
-        // The name as big as the frame allows, then an accent-ruled info bar.
-        <>
+      {/* The shop itself, in its own colours when it has them. Always here, so changing colours never remounts it. */}
+      <div {...shopColoursProps(palette)} className="bg-obsidian">
+        {template === "editorial" ? (
+          // A masthead set across the top of a full-bleed photograph.
           <div className="relative isolate">
-            <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} imageClassName="grayscale-[0.35]" className="absolute inset-0 -z-10" />
-            <span aria-hidden className="absolute inset-0 -z-10 bg-obsidian/45" />
-            <span aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-obsidian via-obsidian/60 to-transparent" />
-            <div className={cn("flex flex-col justify-end", large ? "min-h-[360px]" : "min-h-[240px]", pad)}>
-              {desc(cn("line-clamp-2 max-w-md font-medium", storefront.accent === "acid" || storefront.accent === "violet" ? "text-ink" : "text-(color:--sf-accent)"))}
-              {title(cn("mt-2 -ml-[0.04em]", mini.hero))}
+            <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} className="absolute inset-0 -z-10" />
+            <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-b from-obsidian/80 via-obsidian/10 to-obsidian" />
+            <div className={cn("flex flex-col", large ? "min-h-[440px]" : "min-h-[300px]", pad)}>
+              <div className={cn("flex items-center justify-between gap-3 border-b border-white/15 pb-2.5 text-ink/80", large ? "text-xs" : "text-[10px]")}>
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <BrandLogo brand={brand} size="xs" />
+                  <span className="truncate">{place}</span>
+                </span>
+                <span className="shrink-0">New brand</span>
+              </div>
+              {title(cn("mt-3", mini.hero))}
+              <div className={cn("mt-auto grid gap-3", large ? "pt-10" : "pt-6")}>
+                {desc("max-w-md text-ink/85")}
+                <Actions name={name} hasProduct={hasProduct} large={large} glass />
+              </div>
             </div>
           </div>
-          <div className="border-y-2 border-(color:--sf-rule) bg-obsidian">
-            <div className={cn("flex items-center gap-2.5", large ? "px-6 py-3" : "px-4 py-2.5")}>
-              <BrandLogo brand={brand} size="sm" />
-              <span className={cn("min-w-0 flex-1 truncate text-ink-2", large ? "text-xs" : "text-[10px]")}>{place}</span>
-              <Actions name={name} hasProduct={hasProduct} large={large} shopLabel="Shop all" />
+        ) : null}
+
+        {template === "minimal" ? (
+          // A quiet column: the cover held in a frame, then the mark, name and intro.
+          <div className={cn(large ? "px-6 pt-8" : "px-4 pt-5")}>
+            <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} className="relative aspect-[4/3] rounded-lg bg-card" />
+            <BrandLogo brand={brand} size={large ? "lg" : "md"} className="mt-5" />
+            {title(cn("mt-4", mini.split))}
+            {desc("mt-3 max-w-md text-ink-2")}
+            <div className="mt-4">
+              <Actions name={name} hasProduct={hasProduct} large={large} />
             </div>
           </div>
-        </>
-      ) : null}
+        ) : null}
 
-      {template === "studio" ? (
-        // A gallery wall: text first, then plated images with catalogue numbers.
-        <div className={cn(large ? "px-6 pt-8" : "px-4 pt-5")}>
-          <div className="flex items-center gap-2.5">
-            <BrandLogo brand={brand} size={large ? "md" : "sm"} />
-            <span className={cn("min-w-0 truncate text-ink-2", large ? "text-sm" : "text-[11px]")}>{place}</span>
-          </div>
-          {title(cn("mt-4", mini.split))}
-          {desc("mt-3 max-w-md text-ink-2")}
-          <div className="mt-4">
-            <Actions name={name} hasProduct={hasProduct} large={large} />
-          </div>
-          <div className={cn("mt-5 grid grid-cols-[2fr_1fr]", large ? "gap-3" : "gap-2")}>
-            <Plate caption={name} number={1} large={large}>
-              <Cover cover={storefront.cover} sizes={large ? "480px" : "240px"} eager={eager} className="absolute inset-0" />
-            </Plate>
-            <Plate caption={data.product.name.trim() || "First product"} number={2} large={large}>
-              {data.product.images[0] ? (
-                <Image src={data.product.images[0].src} alt={data.product.images[0].alt} fill sizes={large ? "240px" : "120px"} unoptimized={data.product.images[0].src.startsWith("/api/")} className="object-cover" />
-              ) : (
-                <span className="absolute inset-0 rounded-[inherit] border border-dashed border-line" aria-hidden />
-              )}
-            </Plate>
-          </div>
-        </div>
-      ) : null}
+        {template === "street" ? (
+          // The name as big as the frame allows, then an accent-ruled info bar.
+          <>
+            <div className="relative isolate">
+              <Cover cover={storefront.cover} sizes={coverSizes} eager={eager} label={false} imageClassName="grayscale-[0.35]" className="absolute inset-0 -z-10" />
+              <span aria-hidden className="absolute inset-0 -z-10 bg-obsidian/45" />
+              <span aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-2/3 bg-gradient-to-t from-obsidian via-obsidian/60 to-transparent" />
+              <div className={cn("flex flex-col justify-end", large ? "min-h-[360px]" : "min-h-[240px]", pad)}>
+                {desc(cn("line-clamp-2 max-w-md font-medium", !palette && (storefront.accent === "acid" || storefront.accent === "violet") ? "text-ink" : "text-(color:--sf-accent)"))}
+                {title(cn("mt-2 -ml-[0.04em]", mini.hero))}
+              </div>
+            </div>
+            <div className="border-y-2 border-(color:--sf-rule) bg-obsidian">
+              <div className={cn("flex items-center gap-2.5", large ? "px-6 py-3" : "px-4 py-2.5")}>
+                <BrandLogo brand={brand} size="sm" />
+                <span className={cn("min-w-0 flex-1 truncate text-ink-2", large ? "text-xs" : "text-[10px]")}>{place}</span>
+                <Actions name={name} hasProduct={hasProduct} large={large} shopLabel="Shop all" />
+              </div>
+            </div>
+          </>
+        ) : null}
 
-      <Featured data={data} template={template} large={large} />
+        {template === "studio" ? (
+          // A gallery wall: text first, then plated images with catalogue numbers.
+          <div className={cn(large ? "px-6 pt-8" : "px-4 pt-5")}>
+            <div className="flex items-center gap-2.5">
+              <BrandLogo brand={brand} size={large ? "md" : "sm"} />
+              <span className={cn("min-w-0 truncate text-ink-2", large ? "text-sm" : "text-[11px]")}>{place}</span>
+            </div>
+            {title(cn("mt-4", mini.split))}
+            {desc("mt-3 max-w-md text-ink-2")}
+            <div className="mt-4">
+              <Actions name={name} hasProduct={hasProduct} large={large} />
+            </div>
+            <div className={cn("mt-5 grid grid-cols-[2fr_1fr]", large ? "gap-3" : "gap-2")}>
+              <Plate caption={name} number={1} large={large}>
+                <Cover cover={storefront.cover} sizes={large ? "480px" : "240px"} eager={eager} className="absolute inset-0" />
+              </Plate>
+              <Plate caption={data.product.name.trim() || "First product"} number={2} large={large}>
+                {data.product.images[0] ? (
+                  <Image src={data.product.images[0].src} alt={data.product.images[0].alt} fill sizes={large ? "240px" : "120px"} unoptimized={data.product.images[0].src.startsWith("/api/")} className="object-cover" />
+                ) : (
+                  <span className="absolute inset-0 rounded-[inherit] border border-dashed border-line" aria-hidden />
+                )}
+              </Plate>
+            </div>
+          </div>
+        ) : null}
+
+        <Featured data={data} template={template} large={large} />
+      </div>
     </div>
   )
 }
