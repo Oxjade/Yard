@@ -25,6 +25,8 @@ const likedRow = z.object({
   notForMe: z.number(),
 })
 export type LikedRow = z.infer<typeof likedRow>
+/** Search words are listed only when this many different people used the same ones; the rest are counted together. */
+export const SEARCH_MIN_PEOPLE = 3
 const searchRow = z.object({
   query: z.string(),
   people: z.number(),
@@ -48,5 +50,8 @@ export const likesReportResult = z.object({
   notForMe: z.array(likedRow),
   searches: z.array(searchRow),
   searchesEmpty: z.array(searchRow),
+  /** How many other searches there were, each made by fewer than SEARCH_MIN_PEOPLE people: never what they said. */
+  fewSearches: z.number(),
+  fewSearchesEmpty: z.number(),
 })
 export type LikesReport = z.infer<typeof likesReportResult>

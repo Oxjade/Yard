@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { activityBatches, activitySourceOf, ACTIVITY_MAX_BODY, type ActivityEvent, type ActivityKind } from "../../lib/activity"
-import { cleanQuery, priceBand, readBatch, searchNames } from "./core"
+import { cleanQuery, priceBand, readBatch, searchIndex, searchNames } from "./core"
 import { affinity, BRAND_MAX, BRAND_WINDOW, likedBrands, likedCategories, likesAt, likesFrom, rankForYou, type ActivityRow, type Likes, type RankPiece } from "./likes"
 
 const NOW = new Date("2026-12-20T12:00:00Z")
@@ -220,9 +220,12 @@ test("search words: 80 characters, one line, lower case; and what they name", ()
   assert.equal(cleanQuery(12), null)
   const cats = [{ slug: "jewelry", name: "Jewelry" }, { slug: "bags", name: "Bags" }]
   const brands = [{ id: "b1", name: "Lagos Loom", handle: "lagosloom" }, { id: "b2", name: "Loom", handle: "loom" }, { id: "b3", name: "Ẹ̀wà", handle: "ewa" }]
-  assert.deepEqual(searchNames("lagos loom bags", cats, brands), { categorySlug: "bags", brandId: "b1" })
-  assert.deepEqual(searchNames("ewa", cats, brands), { categorySlug: null, brandId: "b3" })
-  assert.deepEqual(searchNames("handbags heirloom", cats, brands), { categorySlug: null, brandId: null }, "whole words only")
+  const names = searchIndex(cats, brands)
+  assert.deepEqual(searchNames("lagos loom bags", names), { categorySlug: "bags", brandId: "b1" })
+  assert.deepEqual(searchNames("ewa", names), { categorySlug: null, brandId: "b3" })
+  assert.deepEqual(searchNames("handbags heirloom", names), { categorySlug: null, brandId: null }, "whole words only")
+  assert.deepEqual(searchNames("xo", searchIndex([], [{ id: "b4", name: "XO", handle: "xo" }, { id: "b5", name: "!!", handle: "" }])), { categorySlug: null, brandId: "b4" }, "a two-letter name only as the whole search")
+  assert.deepEqual(searchNames("xo bags", searchIndex(cats, [{ id: "b4", name: "XO", handle: "xo" }])), { categorySlug: "bags", brandId: null })
 })
 
 test("price bands are the same in every currency", () => {

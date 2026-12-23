@@ -611,7 +611,7 @@ if (!CHILD) {
         assert.ok(h.signedIn.cookieName.endsWith("yard_s"))
         assert.deepEqual(h.signedIn.ids, h.signedIn.expected)
         assert.equal(h.signedIn.ids.filter(followed).length, 18)
-        assert.match(h.signedIn.cacheControl ?? "", /^private, max-age=30/)
+        assert.match(h.signedIn.cacheControl ?? "", /^private, no-store$/)
         assert.equal(h.signedIn.vary, "Cookie")
         // Other sorts never read the session.
         assert.equal(h.signedInNew.status, 200)

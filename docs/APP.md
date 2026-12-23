@@ -607,7 +607,8 @@ are built in `copy.ts` from names, counts and times; none is free text.
 **Weekly picks** count new pieces from a brand the shopper follows, in the category of a piece they
 saved or viewed in the last 30 days, in a category or from a brand their likes point to (see
 **Activity and personal picks**), or from a brand in their city; never a piece they marked "Not for
-me". The city comes from their last order's or checkout's ship-to city, else the city on their
+me". What they viewed is read from their activity, not from the charts' rows, so "Clear my activity"
+clears it here too. The city comes from their last order's or checkout's ship-to city, else the city on their
 account. With Personal picks off, only followed brands and the city count. `picks.ts:picksFor` is the
 seam: how a pick is chosen can change there and nothing else does.
 
@@ -905,7 +906,7 @@ invalid cookie is simply signed out (never a 401).
   the picks' side goes by what they like most instead of by date alone: the categories, brands and
   prices of pieces they bought, put in the bag, saved, shared or looked at. Pieces they bought come
   after the rest, a brand takes at most 3 of any 12 places while another has a piece left, and a
-  piece marked "Not for me" is left out (and out of `total`). The first 1,000 pieces of a feed are
+  piece marked "Not for me" is left out. The first 1,000 pieces of a feed are
   put in this order; past them the order above goes on. Nothing known, or Personal picks off:
   exactly the orders above. No new parameter, and nothing new in the answer.
 - **Paging.** One seed (with the same picks) is one fixed order for the whole UTC day: page with
@@ -914,12 +915,13 @@ invalid cookie is simply signed out (never a 401).
   hour after its last use), so a feed doesn't move under them while they look at pieces; a refresh
   with a new seed picks up what is new. A piece marked "Not for me" mid-feed is simply missing from
   its page (so a page can hold fewer than `limit`; go on with `nextOffset`, never stop at a short
-  page). As with every sort, a piece listed, sold out or removed between two pages can shift it (so
+  page), and `total` counts it until a new seed. As with every sort, a piece listed, sold out or removed between two pages can shift it (so
   can following or unfollowing a brand mid-feed); at 00:00 UTC ages move on a day, so a feed kept
   open overnight should start again (new seed, `offset=0`) on refresh.
 - **Caching.** Every `sort=fresh` answer says `Vary: Cookie`, and one to a request with a session
-  or `yard_anon` cookie is `Cache-Control: private, max-age=30, stale-while-revalidate=60`, so no shared cache ever
-  serves one shopper's feed to another. Personalised pages are never kept in the server's memo.
+  or `yard_anon` cookie is `Cache-Control: private, no-store`: no cache ever serves one shopper's feed
+  to another, and a page asked for again after "Not for me", the Personal picks switch or "Clear my
+  activity" is always worked out again. Personalised pages are never kept in the server's memo.
 - Any random seed will do (for example `Random.nextInt(Int.MAX_VALUE)`); it needn't be unique per
   shopper. Combine it with any filter (`category`, `brand`, `collection`, `inStock=1`,
   `minPrice`/`maxPrice`, …); within a filter the order is the same seed's order. `total`,
@@ -964,17 +966,23 @@ is refused: drop that batch, don't resend it.
 
 - `seen`: at least half of the piece was on screen for a second or more, and it wasn't opened. Once
   per piece and visit to a screen is enough.
-- `not_for_me` takes the piece out of the person's feed for good, from the next page on, and shows
-  its brand and category a little less. `undo_not_for_me` (or `more_like_this`) brings it back.
+- `not_for_me` takes the piece out of the person's feed for good, from the next request on (the same
+  seed and page included), and shows its brand and category a little less. `undo_not_for_me` (or `more_like_this`) brings it back.
 - **Never send** saves, follows, bag adds, checkouts or purchases: the server records them where they
   happen, so the existing calls already count.
 - **Who.** The signed-in shopper, else the `yard_anon` cookie, which the server sets on the first
   answer (as for `/api/signals`); keep it in the cookie jar like any other. At sign-in, what the
   device did signed out joins the account, once.
 - **Not stored:** anything from an admin, a demo account or a bot; a member's own brand; anyone with
-  Personal picks off.
-- **Limits:** 30 batches a minute and 600 a day per person. Over them it is still 204 and nothing is
-  stored. Send in batches (every 10 s or so, and when the app goes to the background).
+  Personal picks off; an account that is suspended or deleted. Bag adds and saves the server records
+  itself follow the same rules.
+- **Limits.** Over any of them it is still 204 and nothing is stored. A person: 30 batches a minute and
+  1,500 events a day, with 300 more a day for `more_like_this`, `not_for_me` and `undo_not_for_me`. An
+  address: 300 batches a minute and 10,000 events a day (signed in and signed out counted apart).
+  Everyone: 6,000 batches a minute, and 400,000 events a day from signed-out browsers together. The
+  server logs it when a limit people share is reached. Of one batch, the last 5 `search` and the last 5
+  `share` events are kept. `seen` is one row per person, piece and UTC day, however often and however
+  late it is sent. Send in batches (every 10 s or so, and when the app goes to the background).
 - **Device.** The app is told from its own networking's user agent (`CFNetwork … Darwin`,
   `okhttp/…`). A build that sets another `User-Agent` should send `X-Yard-App: ios` or `android`.
 
@@ -990,7 +998,9 @@ look at and save to choose what I see."
 
 "Clear my activity": deletes everything kept about the signed-in shopper and this device's
 `yard_anon` id → `{ "ok": true }`. No body. Works signed out too (the device's own). Saved pieces, follows,
-the bag and orders are not touched. Ask once before sending it; there is no undo. Refresh the feed after.
+the bag, orders and the charts' own counts are not touched. Ask once before sending it ("Clear what
+you've looked at and searched for from your picks? This can't be undone."). After it, empty the app's own
+"recently viewed" list if it keeps one, and refresh the feed with a new seed.
 
 ### Checkout and seller-setup steps from the apps: `POST /api/funnel`
 
@@ -1011,8 +1021,15 @@ website's, as `application/json` with the usual headers; the monthly report and 
 every 21 days, for the piece's category, brand and price band. They are worked out a second or so after
 something happens (a one-minute job catches what a restart missed) into one `person_likes` row, so a
 page only ever reads that row. Tables: `activity_events`, `person_likes`, `hidden_pieces` and
-`users.personal_picks` (migration 0054). "You might also like" shows a piece liked together with this
-one only when at least three accounts like both, so nobody's own choices can be told from it.
+`users.personal_picks` (migrations 0054 and 0056).
+
+"You might also like" shows pieces of other brands liked together with this one: saved, put in the bag or
+bought, which only the server records. At least five accounts must like both, or three when two of them
+bought it; each account active, a week old or more and with Personal picks on. So nobody's own choices can be
+told from it, and a seller's spare accounts can't put a piece on a rival's page. The page shows the last
+known answer and never waits: a missing one, or one over ten minutes old, is worked out in the background
+(`index.ts:alsoLiked`), and the category's newest pieces fill the row until then. The line under the title says
+"people who like this one" only when most of the pieces shown are.
 
 An answer on a delivered order counts too (next section): "Love it" adds to the purchase, "Not for me"
 takes the purchase's points away and counts against, "It's okay" changes nothing.
@@ -1021,8 +1038,10 @@ takes the purchase's points away and counts against, "It's okay" changes nothing
 `&format=csv`; `audit.view`, like the steps report) reads the same rows: the top pieces, brands and
 categories by people who looked, saved, put in the cart and bought; pieces looked at by 10 people or
 more and bought by fewer than 1 in 50; "Not for me"; searches, and those whose newest search found
-nothing. Every number is a count of people, nobody is named, and a search that looks like an email or a
-phone number is left out. Counted at most once every five minutes per period (`src/server/activity/report.ts`).
+nothing. Every number is a count of people and nobody is named; anyone with Personal picks off is left out.
+Search words are shown (page, CSV and the MCP tool) only when at least 3 people used the same ones, and never
+when they look like an email or a phone number; the rest are one number, `fewSearches` and
+`fewSearchesEmpty`. Counted at most once every five minutes per period (`src/server/activity/report.ts`).
 
 ## Feedback
 

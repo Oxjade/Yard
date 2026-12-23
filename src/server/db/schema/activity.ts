@@ -1,4 +1,4 @@
-import { bigint, index, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core"
+import { bigint, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core"
 import { ACTIVITY_DEVICES, ACTIVITY_KINDS, ACTIVITY_SOURCES } from "../../../lib/activity"
 import { oneOf, raw, tz } from "./columns"
 
@@ -30,7 +30,7 @@ export const activityEvents = pgTable(
     results: integer("results"),
     /** Views: seconds on screen, at most 600. */
     seconds: integer("seconds"),
-    /** How many times (`seen` is one row per person, piece and UTC day). */
+    /** How many times (`seen` is one row per person, piece and UTC day, with `at` the start of that day). */
     count: integer("count").notNull().default(1),
     source: text("source"),
     /** Null when Yard can't tell (a payment confirmed by the bank). */
@@ -40,8 +40,10 @@ export const activityEvents = pgTable(
     index("activity_events_person_at_ix").on(t.personId, t.at),
     index("activity_events_kind_at_ix").on(t.kind, t.at),
     index("activity_events_at_ix").on(t.at),
-    // "You might also like": who liked a piece.
-    index("activity_events_liked_ix").on(t.productId, t.personId).where(raw("kind in ('save', 'bag_add', 'purchase', 'share', 'more_like_this')")),
+    uniqueIndex("activity_events_seen_ux").on(t.personId, t.productId, t.at).where(raw("kind = 'seen'")),
+    // "You might also like": who liked a piece, then what else each of them liked (and took back).
+    index("activity_events_liked_ix").on(t.productId, t.personId).where(raw("kind in ('save', 'bag_add', 'purchase')")),
+    index("activity_events_person_liked_ix").on(t.personId, t.productId).where(raw("kind in ('save', 'unsave', 'bag_add', 'purchase', 'disliked')")),
     oneOf("activity_events_kind_ck", "kind", ACTIVITY_KINDS),
     oneOf("activity_events_source_ck", "source", ACTIVITY_SOURCES),
     oneOf("activity_events_device_ck", "device", ACTIVITY_DEVICES),

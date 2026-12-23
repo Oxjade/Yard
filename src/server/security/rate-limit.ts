@@ -49,16 +49,16 @@ export function hit(key: string, limit: number, windowSec: number): RateResult {
   return result
 }
 
-/** Durable daily cap: `count = count + 1 … returning count` (survives restarts). */
-export async function dailyHit(key: string, limit: number): Promise<RateResult> {
+/** Durable daily cap: `count = count + by … returning count` (survives restarts). `by` counts several things in one go. */
+export async function dailyHit(key: string, limit: number, by = 1): Promise<RateResult> {
   const d = await db()
   const now = new Date()
   const tomorrow = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1))
   const bucket = `${key}:${now.toISOString().slice(0, 10)}`
   const [row] = await d
     .insert(rateLimitBuckets)
-    .values({ key: bucket, count: 1, expiresAt: new Date(tomorrow.getTime() + 86_400_000) })
-    .onConflictDoUpdate({ target: rateLimitBuckets.key, set: { count: sql`${rateLimitBuckets.count} + 1` } })
+    .values({ key: bucket, count: by, expiresAt: new Date(tomorrow.getTime() + 86_400_000) })
+    .onConflictDoUpdate({ target: rateLimitBuckets.key, set: { count: sql`${rateLimitBuckets.count} + ${by}` } })
     .returning({ count: rateLimitBuckets.count })
   if (row.count > limit) return { ok: false, retryAfter: Math.max(1, Math.ceil((tomorrow.getTime() - now.getTime()) / 1000)) }
   return { ok: true }

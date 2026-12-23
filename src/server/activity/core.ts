@@ -4,7 +4,7 @@
  * and price bands.
  */
 import { currencies, type CurrencyCode } from "../../config/markets"
-import { ACTIVITY_MAX_EVENTS, ACTIVITY_MAX_QUERY, ACTIVITY_MAX_SECONDS, ACTIVITY_SENT_KINDS, ACTIVITY_SOURCES, type ActivitySentKind, type ActivitySource } from "../../lib/activity"
+import { ACTIVITY_MAX_EVENTS, ACTIVITY_MAX_FEW, ACTIVITY_MAX_QUERY, ACTIVITY_MAX_SECONDS, ACTIVITY_SENT_KINDS, ACTIVITY_SOURCES, type ActivitySentKind, type ActivitySource } from "../../lib/activity"
 import { convert } from "../../lib/money"
 
 /** One usable event of a batch. */
@@ -43,9 +43,9 @@ function whenOf(v: unknown, now: Date): Date {
 }
 
 /**
- * The usable events of a batch, at most 50. Anything else in it (an unknown kind, a missing or
- * malformed id, a field this version doesn't know) is skipped or read as empty, never an error, so
- * one bad event can't lose the rest.
+ * The usable events of a batch, at most 50, with at most the last five searches and the last five
+ * shares. Anything else in it (an unknown kind, a missing or malformed id, a field this version
+ * doesn't know) is skipped or read as empty, never an error, so one bad event can't lose the rest.
  */
 export function readBatch(events: readonly unknown[], now = new Date()): CleanEvent[] {
   const out: CleanEvent[] = []
@@ -70,27 +70,33 @@ export function readBatch(events: readonly unknown[], now = new Date()): CleanEv
       source: ACTIVITY_SOURCES.find((s) => s === e.source) ?? null,
     })
   }
-  return out
+  const after = (i: number) => out.slice(i + 1).filter((x) => x.kind === out[i].kind).length
+  return out.filter((e, i) => (e.kind !== "search" && e.kind !== "share") || after(i) < ACTIVITY_MAX_FEW)
 }
 
 const words = (s: string) => ` ${s.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `
+
+/** Categories and brands ready to look a search up in: normalised once, not for every search. */
+export type SearchIndex = { categories: { id: string; names: string[]; size: number }[]; brands: { id: string; names: string[]; size: number }[] }
+
+/** Prepares the names a search can hit (each entry's own, and its slug or handle), the longest name first. */
+export function searchIndex(categories: readonly { slug: string; name: string }[], brands: readonly { id: string; name: string; handle: string }[]): SearchIndex {
+  const entry = (id: string, name: string, other: string) => ({ id, names: [...new Set([words(name), words(other)])].filter((w) => w.trim() !== ""), size: name.length })
+  const bySize = (a: { size: number }, b: { size: number }) => b.size - a.size
+  return { categories: categories.map((c) => entry(c.slug, c.name, c.slug)).sort(bySize), brands: brands.map((b) => entry(b.id, b.name, b.handle)).sort(bySize) }
+}
 
 /**
  * The category and brand a search names ("lagos loom shirt" names Lagos Loom; "jewelry" the
  * category). Whole words only, the longest name first, and never a name shorter than three letters
  * unless it is the whole search.
  */
-export function searchNames(query: string, categories: readonly { slug: string; name: string }[], brands: readonly { id: string; name: string; handle: string }[]): { categorySlug: string | null; brandId: string | null } {
+export function searchNames(query: string, index: SearchIndex): { categorySlug: string | null; brandId: string | null } {
   const q = words(query)
-  const named = (name: string) => {
-    const w = words(name)
-    return w.trim() !== "" && (q === w || (w.trim().length >= 3 && q.includes(w)))
-  }
-  const longest = <T extends { name: string }>(xs: T[]) => xs.sort((a, b) => b.name.length - a.name.length)[0]
-  return {
-    categorySlug: longest(categories.filter((c) => named(c.name) || named(c.slug)))?.slug ?? null,
-    brandId: longest(brands.filter((b) => named(b.name) || named(b.handle)))?.id ?? null,
-  }
+  // Every name has a space on each side.
+  const named = (w: string) => q === w || (w.length >= 5 && q.includes(w))
+  const first = (list: SearchIndex["brands"]) => list.find((x) => x.names.some(named))?.id ?? null
+  return { categorySlug: first(index.categories), brandId: first(index.brands) }
 }
 
 /** The upper ends of the price bands, in naira: under 15,000, 40,000, 100,000, 250,000, and above. */

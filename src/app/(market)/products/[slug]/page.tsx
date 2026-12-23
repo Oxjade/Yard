@@ -68,12 +68,20 @@ async function findProduct(slug: string) {
   return { product, brandSummary: product.brandSummary!, preview: true, raw: null }
 }
 
-/** Public pieces at least three people like together with this one, the most people first (activity alsoLiked). */
-async function likedTogether(productId: string) {
-  const ids = await alsoLiked(productId).catch(() => [] as string[])
+/** Public pieces of other brands that enough people like together with this one, the most people first (activity alsoLiked, which answers at once). */
+async function likedTogether(productId: string, brandId: string) {
+  const ids = alsoLiked(productId)
   if (!ids.length) return []
   const { products } = await listPublicProducts({ ids, sort: "new", limit: ids.length, offset: 0 })
-  return products.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+  return products.filter((p) => p.brandId !== brandId).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
+}
+
+const SIMILAR = 8
+/** What the line under "You might also like" may say: only what is true of the pieces shown. */
+function similarLine(liked: number, shown: number, category: string) {
+  const others = "Pieces from other independent brands"
+  if (liked * 2 > shown) return `${others} that people who like this one like too.`
+  return liked ? `${others}, close to this one or liked by the same people.` : `${others}, close to this one in ${category.toLowerCase()} and style.`
 }
 
 /** The facts structured data and the meta description are written from (public products only). */
@@ -133,12 +141,13 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
   const [brandResults, categoryResults, likedToo] = await Promise.all([
     listPublicProducts({ brand: product.brandId, sort: "new", limit: 9, offset: 0 }),
     listPublicProducts({ category: product.category, sort: "new", limit: 24, offset: 0 }),
-    likedTogether(product.id),
+    likedTogether(product.id, product.brandId).catch(() => []),
   ])
   const seo = preview ? null : await seoFor(result)
   const moreFromBrand = brandResults.products.filter((p) => p.id !== product.id).slice(0, 8).map(toCatalogProduct)
   // Pieces the people who liked this one like too, when enough of them do; the category's newest fill the rest.
-  const similar = [...new Map([...likedToo, ...categoryResults.products].map((p) => [p.id, p])).values()].filter((p) => p.id !== product.id && p.brandId !== product.brandId).slice(0, 8).map(toCatalogProduct)
+  const similar = [...new Map([...likedToo, ...categoryResults.products].map((p) => [p.id, p])).values()].filter((p) => p.id !== product.id && p.brandId !== product.brandId).slice(0, SIMILAR).map(toCatalogProduct)
+  const similarText = similarLine(Math.min(likedToo.length, SIMILAR), similar.length, category.name)
 
   return (
     <div className="mx-auto max-w-page px-4 pt-28 md:px-8 md:pt-32">
@@ -158,7 +167,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
       {preview ? <MemberPreviewBanner what={product.name} /> : <ViewBeacon kind="product_view" productId={product.id} />}
       <ProductBreadcrumb product={product} category={category} brand={brand} />
 
-      <ProductView product={product} brand={brand} drop={drop} dropPanel={liveDrop ? <LiveProductDrop slug={liveDrop.slug} /> : undefined} opinion={preview ? null : <PieceOpinion key={product.id} productId={product.id} />}>
+      <ProductView product={product} brand={brand} drop={drop} dropPanel={liveDrop ? <LiveProductDrop slug={liveDrop.slug} /> : undefined} opinion={preview ? null : <PieceOpinion key={product.id} productId={product.id} brandId={product.brandId} />}>
         {seo ? <ProductFacts facts={productFacts(seo, { shipsFrom: seo.shipsFrom, brandHref: brandHref(brand.handle, brand.hasStorefront) })} /> : null}
         {moreFromBrand.length ? (
           <section aria-labelledby="more-from-title" className="mt-24 md:mt-32">
@@ -176,7 +185,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[slug
         {similar.length ? (
           <section aria-labelledby="similar-title" className="mt-24 md:mt-32">
             <div id="similar-title">
-              <SectionHeader title="You might also like" description={likedToo.length ? "Pieces from other independent brands that people who like this one like too." : `Pieces from other independent brands, close to this one in ${category.name.toLowerCase()} and style.`} href={`/categories/${category.slug}`} />
+              <SectionHeader title="You might also like" description={similarText} href={`/categories/${category.slug}`} />
             </div>
             <Rail label="You might also like">
               {similar.map((p) => (

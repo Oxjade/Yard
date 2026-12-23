@@ -21,7 +21,7 @@ export const feedback = pgTable(
     /** The account it came from; null when signed out. */
     userId: text("user_id").references(() => users.id),
     /** Sent from Studio: the sender's brand. An order answer: the order's brand. */
-    brandId: text("brand_id").references(() => brands.id),
+    brandId: text("brand_id").references(() => brands.id, { onDelete: "cascade" }),
     /** Order answers: the order, the variant and the piece, all copied from the order. */
     orderRefId: text("order_ref_id").references(() => orderRefs.id, { onDelete: "cascade" }),
     variantId: text("variant_id"),

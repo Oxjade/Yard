@@ -31,8 +31,8 @@ const CHECKS = [
   "the brand can't read any of it",
   "the CSV is safe to open and holds the same rows",
   "what shoppers like: counts of people, by period and place",
-  "rarely bought, not for me and searches",
-  "production leaves the sample brands out",
+  "rarely bought, not for me, and searches at least three people made",
+  "production leaves the sample brands out, and people with Personal picks off always are",
   "a deleted account's feedback goes, and old rows after two years",
 ] as const
 type Check = (typeof CHECKS)[number]
@@ -387,16 +387,22 @@ if (!CHILD) {
         ...many(60, "product_view", "p2"), ...many(2, "purchase", "p2"),
         ...many(9, "product_view", "p3", "fb2"),
         ...many(3, "not_for_me", "p3", "fb2"), ...many(4, "disliked", "p3", "fb2"), ...many(1, "not_for_me", "p1"),
-        search("v1", "silver ring", 0, 3), search("v2", "silver ring", 4), search("v1", "kaftan", 0), search("v2", "kaftan", 0), search("v3", "=kaftan", 0),
-        search("v1", "me@example.test", 0), search("v1", "call 0803 555 0101", 0), search("v1", "501 jeans", null),
+        search("v1", "silver ring", 0, 3), search("v2", "silver ring", 0, 2), search("v3", "silver ring", 4),
+        ...["v1", "v2", "v3", "v4"].map((v) => search(v, "kaftan", 0)), ...["v1", "v2", "v3"].map((v) => search(v, "=kaftan", 0)),
+        ...["v1", "v2", "v3"].flatMap((v) => [search(v, "me@example.test", 0), search(v, "call 0803 555 0101", 0), search(v, "501 jeans", null)]),
+        search("v1", "chidinma okafor 14 admiralty way", 0), search("v1", "chidinma okafor 14 admiralty way", 0, 2), search("v2", "chidinma okafor 14 admiralty way", 0), search("v5", "blue socks", 2),
       ] as never)
       const r = await likesReportDb(d as never, { days: 7, from: "all" }, {}, 20, new Date(now))
       assert.deepEqual(r.rarelyBought.map((x) => x.id), ["p1"], "one in sixty; two in sixty and nine looks are not on it")
       assert.deepEqual(r.notForMe.map((x) => [x.id, x.notForMe]), [["p3", 4], ["p1", 1]], "a person counts once, on the page or after delivery")
-      assert.deepEqual(r.searches.map((x) => [x.query, x.people, x.results]), [["kaftan", 2, 0], ["silver ring", 2, 4], ["501 jeans", 1, null], ["=kaftan", 1, 0]], "no emails, no phone numbers")
+      assert.deepEqual(r.searches.map((x) => [x.query, x.people, x.results]), [["kaftan", 4, 0], ["501 jeans", 3, null], ["=kaftan", 3, 0], ["silver ring", 3, 4]], "three people at least, no emails, no phone numbers")
       assert.deepEqual(r.searchesEmpty.map((x) => x.query), ["kaftan", "=kaftan"], "found by now is off the list")
+      assert.deepEqual([r.fewSearches, r.fewSearchesEmpty], [2, 1], "what one or two people searched for is a number")
       const csv = likesCsv(r)
-      assert.ok(csv.includes("7,all,searches,'=kaftan,,,,,,,1,0"), csv)
+      assert.ok(csv.includes("7,all,searches,'=kaftan,,,,,,,3,0"), csv)
+      assert.ok(csv.includes("\r\n7,all,searches (made by one or two people),2 in all,,,,,,,,"), csv)
+      assert.ok(csv.includes("\r\n7,all,searches that found nothing (made by one or two people),1 in all,,,,,,,,"), csv)
+      assert.ok(!`${JSON.stringify(r)}${csv}`.includes("chidinma"), "never what they said")
       assert.ok(csv.startsWith("days,from,list,name,brand,looked,saved,in_bag,bought,not_for_me,searched_by,pieces_found\r\n7,all,pieces,"))
       assert.ok(csv.includes(`,Piece p3,"'=Sable, Lagos",`))
       const http = await call(owner, "GET", "/api/admin/likes?days=90&from=web&format=csv", likesRoute.GET as never)
@@ -407,6 +413,15 @@ if (!CHILD) {
       const r = await likesReportDb(d as never, { days: 7, from: "all" }, { sampleBrandIds: ["fb2"] }, 20, new Date(now))
       assert.ok([...r.pieces, ...r.notForMe].every((x) => x.id !== "p3") && r.brands.every((b) => b.id !== "fb2"))
       assert.equal(r.searches.length, 4, "searches that name no brand stay")
+
+      await d.delete(A)
+      await d.update(users).set({ personalPicks: false }).where(eq(users.id, "chi"))
+      const did = (personId: string, kind: string, extra: object) => ({ personId, kind, at: new Date(now - DAY), device: "phone", ...extra })
+      const piece = { productId: "p1", brandId: "fb1", categorySlug: "bags" }
+      await d.insert(A).values(["ada", "chi", "anon_x"].flatMap((v) => [did(v, "product_view", piece), did(v, "search", { query: "tote", results: 1 })]) as never)
+      const off = await likesReportDb(d as never, { days: 7, from: "all" }, {}, 20, new Date(now))
+      assert.deepEqual([off.people, off.pieces[0].looked, off.brands[0].looked, off.categories[0].looked, off.searches.length, off.fewSearches], [2, 2, 2, 2, 0, 1], "someone who switched Personal picks off isn't counted")
+      await d.update(users).set({ personalPicks: true }).where(eq(users.id, "chi"))
     })
 
     await check(CHECKS[17], async () => {
@@ -422,6 +437,11 @@ if (!CHILD) {
       await feedback.sendFeedback({ kind: "brand", userId: "rival", brandId: "fb3" }, { kind: "idea", message: "x" }, "desktop")
       await withTx((tx) => eraseBrandRows(tx as never, "fb3"))
       assert.equal((await d.select().from(F).where(eq(F.brandId, "fb3"))).length, 0)
+      // The release before this one doesn't know the table: the database takes the rows with the brand.
+      await d.insert(B).values({ id: "fb4", handle: "fb4", name: "Gone too", city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["fashion"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+      await feedback.sendFeedback({ kind: "brand", userId: "rival", brandId: "fb4" }, { kind: "idea", message: "x" }, "desktop")
+      await d.delete(B).where(eq(B.id, "fb4"))
+      assert.equal((await d.select().from(F).where(eq(F.brandId, "fb4"))).length, 0)
     })
     return out
   }

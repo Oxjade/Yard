@@ -12,13 +12,16 @@ import { api } from "@/lib/api/client"
 import { errorMessage } from "@/lib/api/errors"
 import { useApi } from "@/lib/api/use-api"
 import { useServerSession } from "@/lib/session/use-server-session"
+import { useSaved } from "@/lib/stores/saved"
 
 const URL = "/api/activity/settings"
 
 /**
  * "Personal picks" (users.personal_picks), saved on Yard's server as it is switched. Off: nothing
  * new is kept and the plain order shows. "Clear my activity" deletes what was kept, after a second
- * press; it works with the switch on or off, and leaves saved pieces and follows alone.
+ * press, and this browser's own "Recently viewed" with it; it works with the switch on or off, and
+ * leaves saved pieces and follows alone. The question says "from your picks" because Charts keep
+ * their own counts of views.
  */
 export function PersonalPicksSetting() {
   const signedIn = useServerSession((s) => (s.status === "ready" ? !!s.shopper : null))
@@ -59,6 +62,7 @@ export function PersonalPicksSetting() {
     try {
       dropActivity()
       await api("/api/activity", { method: "DELETE" })
+      useSaved.setState({ recentlyViewed: [] })
       setNote({ ok: true, text: "Your activity is cleared." })
       setConfirming(false)
     } catch (e) {
@@ -89,7 +93,7 @@ export function PersonalPicksSetting() {
         {confirming ? (
           <>
             <p id="personal-picks-clear" className="mr-2 text-sm text-ink">
-              Clear what you&apos;ve looked at and searched for? This can&apos;t be undone.
+              Clear what you&apos;ve looked at and searched for from your picks? This can&apos;t be undone.
             </p>
             <Button ref={yesRef} size="sm" variant="destructive" loading={busy} aria-describedby="personal-picks-clear" onClick={() => void clear()}>
               Clear

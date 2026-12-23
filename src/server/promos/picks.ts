@@ -17,9 +17,11 @@ import { productPublicWhere } from "../catalog/sellable"
  *
  * A piece counts once when any of these holds: its brand is one the shopper follows; its category
  * is one of a piece they saved; its category is one of a piece they looked at in the last 30 days;
- * its category or brand is one their likes point to (src/server/activity, the same likes that lead
- * their For You feed); its brand is in their city. A piece they marked "Not for me" never counts.
- * With Personal picks off, what they looked at, saved and liked is left out: follows and city only.
+ * its category or brand is one their likes point to; its brand is in their city. A piece they marked
+ * "Not for me" never counts. What they looked at and liked is read from their activity
+ * (src/server/activity, what leads their For You feed) and never from the charts' rows, so "Clear my
+ * activity" clears it here too. With Personal picks off, what they looked at, saved and liked is
+ * left out: follows and city only.
  */
 export type Picks = { count: number; city: { slug: string; name: string } | null }
 
@@ -64,7 +66,7 @@ export async function picksFor(userIds: string[], since: Date, now: Date): Promi
   const d = await db()
   const cityOf = await userCities(userIds)
   const likes = await likesOf(userIds, now)
-  const viewedFrom = new Date(now.getTime() - VIEWED_DAYS * 86_400_000).toISOString().slice(0, 10)
+  const viewedFrom = new Date(now.getTime() - VIEWED_DAYS * 86_400_000).toISOString()
   for (const userId of userIds) {
     const city = cityOf.get(userId) ?? null
     const mine = likes.get(userId)
@@ -84,7 +86,7 @@ export async function picksFor(userIds: string[], since: Date, now: Date): Promi
           or(
             sql`${catalogProducts.brandId} in (select f.brand_id from shopper_follows f where f.user_id = ${userId})`,
             personal ? sql`${catalogProducts.categorySlug} in (select sp.category_slug from shopper_wishlist w join catalog_products sp on sp.id = w.product_id where w.user_id = ${userId})` : undefined,
-            personal ? sql`${catalogProducts.categorySlug} in (select vp.category_slug from chart_events e join catalog_products vp on vp.id = e.product_id where e.actor_id = ${userId} and e.kind = 'product_view' and e.day >= ${viewedFrom})` : undefined,
+            personal ? sql`${catalogProducts.categorySlug} in (select e.category_slug from activity_events e where e.person_id = ${userId} and e.kind = 'product_view' and e.at >= ${viewedFrom}::timestamptz)` : undefined,
             categories.length ? inArray(catalogProducts.categorySlug, categories) : undefined,
             brandIds.length ? inArray(catalogProducts.brandId, brandIds) : undefined,
             city ? eq(brands.citySlug, city.slug) : undefined,

@@ -80,8 +80,8 @@ function LikesBody() {
           <div className="grid gap-3 @4xl:grid-cols-2">
             <PieceList title="Looked at a lot, rarely bought" description="At least 10 people looked and fewer than 1 in 50 bought it." rows={r?.rarelyBought} words={(x) => `${formatNumber(x.looked)} looked, ${x.bought ? formatNumber(x.bought) : "none"} bought`} empty="No piece like this in this period." />
             <PieceList title="Not for me" description="The pieces most people said this about." rows={r?.notForMe} words={(x) => people(x.notForMe)} empty="Nobody has said this in this period." />
-            <SearchList title="Searches" description="What people type most." rows={r?.searches} words={(x) => people(x.people)} empty="No searches in this period." />
-            <SearchList title="Searches that found nothing" description="Words people typed that match no piece." rows={r?.searchesEmpty} words={(x) => people(x.people)} empty="Every search found something." />
+            <SearchList title="Searches" description="What at least 3 people typed, the most people first." rows={r?.searches} few={r?.fewSearches} empty="No searches in this period." />
+            <SearchList title="Searches that found nothing" description="The same, for words that match no piece." rows={r?.searchesEmpty} few={r?.fewSearchesEmpty} empty={r && !r.searches.length && !r.fewSearches ? "No searches in this period." : "Every search found something."} />
           </div>
         </>
       )}
@@ -149,13 +149,14 @@ function PieceList({ title, description, rows, words, empty }: { title: string; 
   )
 }
 
-function SearchList({ title, description, rows, words, empty }: { title: string; description: string; rows?: SearchRow[]; words: (r: SearchRow) => string; empty: string }) {
+function SearchList({ title, description, rows, few = 0, empty }: { title: string; description: string; rows?: SearchRow[]; /** Searches too few people made to show. */ few?: number; empty: string }) {
+  const others = few === 1 ? "1 search made by one or two people" : `${formatNumber(few)} searches made by one or two people`
   return (
-    <List title={title} description={description} count={rows?.length} empty={empty}>
+    <List title={title} description={description} count={rows?.length} empty={few ? `Only ${others}.` : empty} rest={few ? `And ${others}.` : undefined}>
       {rows?.map((x) => (
         <li key={x.query} className={row}>
           <span className="min-w-0 truncate text-ink">{x.query}</span>
-          <span className="shrink-0 text-ink-2 tabular">{words(x)}</span>
+          <span className="shrink-0 text-ink-2 tabular">{people(x.people)}</span>
         </li>
       ))}
     </List>
@@ -164,7 +165,7 @@ function SearchList({ title, description, rows, words, empty }: { title: string;
 
 const FEW = 8
 
-function List({ title, description, count, empty, children }: { title: string; description: string; count?: number; empty: string; children: React.ReactNode }) {
+function List({ title, description, count, empty, rest, children }: { title: string; description: string; count?: number; empty: string; /** What isn't in the list, in a line under it. */ rest?: string; children: React.ReactNode }) {
   const [all, setAll] = useState(false)
   const rows = Array.isArray(children) ? (children as React.ReactNode[]) : []
   return (
@@ -185,6 +186,7 @@ function List({ title, description, count, empty, children }: { title: string; d
               {all ? "Show fewer" : `Show all ${count}`}
             </Button>
           ) : null}
+          {rest ? <p className="mt-2 text-[13px] text-ink-3">{rest}</p> : null}
         </>
       )}
     </Panel>

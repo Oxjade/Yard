@@ -6,6 +6,8 @@ import { afterCommit } from "../db"
 import { deviceFrom } from "../funnel/core"
 import { log } from "../log"
 import { currentAnon } from "../signals/anon"
+import { isBot } from "../signals/bots"
+import type { Who } from "./index"
 
 /**
  * What Yard's own server records as it happens: saves, follows, bag adds, checkouts, purchases and
@@ -41,24 +43,51 @@ const requestAnon = async () => {
   }
 }
 
+/**
+ * Who a signed-out bag add is from, read as POST /api/activity reads it: nobody for a bot or a
+ * browser signed in to the Control Center, else its anonymous id with the brand it is signed in to
+ * (Studio), whose own pieces don't count.
+ */
+const requestVisitor = async (): Promise<Who | null> => {
+  if (!(await requestAgent())) return null
+  const { getAdmin, getBrandActor, NO_RENEW } = await import("../auth/dal")
+  if (await getAdmin(NO_RENEW)) return null
+  const anonId = (await currentAnon())?.actorId
+  return anonId ? { anonId, brandId: (await getBrandActor(NO_RENEW))?.brandId } : null
+}
+/** The request's user agent when a person could be behind it; null for a bot, or outside a request. */
+const requestAgent = async () => {
+  try {
+    const agent = (await headers()).get("user-agent")
+    return isBot(agent) ? null : agent
+  } catch {
+    return null
+  }
+}
+/** Whether a signed-in shopper's browser is also signed in to the Control Center: then it is an admin's. */
+const byAdmin = async () => {
+  if (!(await requestAgent())) return false
+  const { getAdmin, NO_RENEW } = await import("../auth/dal")
+  return !!(await getAdmin(NO_RENEW))
+}
+
 /** A shopper saved a piece, or took it off their saved list. Call it only when the list changed. */
 export function noteSaved(userId: string, productId: string, on: boolean) {
   const device = requestDevice()
-  detached("save", async () => (await import("./index")).recordOwn(userId, on ? "save" : "unsave", { productIds: [productId] }, await device))
+  detached("save", async () => (on && (await byAdmin()) ? 0 : (await import("./index")).recordOwn(userId, on ? "save" : "unsave", { productIds: [productId] }, await device)))
 }
 
 /** A shopper followed or unfollowed a brand. Call it only when the list changed. */
 export function noteFollowed(userId: string, brandId: string, on: boolean) {
   const device = requestDevice()
-  detached("follow", async () => (await import("./index")).recordOwn(userId, on ? "follow" : "unfollow", { brandId }, await device))
+  detached("follow", async () => (on && (await byAdmin()) ? 0 : (await import("./index")).recordOwn(userId, on ? "follow" : "unfollow", { brandId }, await device)))
 }
 
 /** A new line in a bag: the shopper's (`userId`), or this browser's when signed out. */
 export function noteBagAdd(userId: string | null, variantId: string) {
   const device = requestDevice()
-  const anon = userId ? Promise.resolve(null) : requestAnon()
   detached("bag add", async () => {
-    const who = userId ?? (await anon)
+    const who = userId ? ((await byAdmin()) ? null : userId) : await requestVisitor()
     if (who) await (await import("./index")).recordOwn(who, "bag_add", { variantIds: [variantId] }, await device)
   })
 }

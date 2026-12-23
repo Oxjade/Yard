@@ -29,8 +29,9 @@ export const GET = route(
     const anon = shopper ? null : await currentAnon()
     const page = await listPublicProducts(query, { priceRange: true, shopperId: shopper?.userId, anon })
     // A shared cache must never hand one shopper's feed to another, or a signed-out copy to a
-    // signed-in shopper: an answer to a request with a session (which may also renew its cookie) or
-    // an anonymous id is private, and every For You answer varies by cookie.
-    return Response.json(page, { headers: { Vary: "Cookie", ...(sessionCookie || anon ? { "Cache-Control": "private, max-age=30, stale-while-revalidate=60" } : {}) } })
+    // signed-in shopper: every For You answer varies by cookie, and one to a request with a session
+    // (which may also renew its cookie) or an anonymous id is never stored at all, so asking again
+    // for a page after "Not for me", the switch or "Clear my activity" never shows the old one.
+    return Response.json(page, { headers: { Vary: "Cookie", ...(sessionCookie || anon ? { "Cache-Control": "private, no-store" } : {}) } })
   },
 )

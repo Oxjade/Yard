@@ -27,6 +27,8 @@ export const ACTIVITY_DEVICES = FUNNEL_DEVICES
 
 export const ACTIVITY_MAX_EVENTS = 50
 export const ACTIVITY_MAX_BODY = 16 * 1024
+/** Searches, and shares, kept of one batch: its last few. Nobody does more in the ten seconds a batch covers. */
+export const ACTIVITY_MAX_FEW = 5
 /** A longer look counts as this many seconds. */
 export const ACTIVITY_MAX_SECONDS = 600
 export const ACTIVITY_MAX_QUERY = 80

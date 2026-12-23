@@ -1,5 +1,5 @@
 import "server-only"
-import { and, desc, eq, gte, inArray, isNotNull, like, lt, notLike, or, sql } from "drizzle-orm"
+import { and, desc, eq, gte, inArray, isNotNull, like, lt, lte, sql } from "drizzle-orm"
 import type { ActivityKind, ActivityServerKind } from "@/lib/activity"
 import type { FunnelDevice } from "@/lib/funnel"
 import { memo } from "../cache"
@@ -9,7 +9,7 @@ import { activityEvents, brands, hiddenPieces, personLikes, users } from "../db/
 import { catalogCategories, catalogProducts, catalogVariants } from "../db/schema/catalog"
 import { log } from "../log"
 import { yard } from "../state"
-import { priceBand, searchNames, type CleanEvent } from "./core"
+import { priceBand, searchIndex, searchNames, type CleanEvent } from "./core"
 import { forgetFeeds } from "./feed"
 import { likesFrom, LIKES_MAX_ROWS, type ActivityRow } from "./likes"
 
@@ -21,8 +21,9 @@ import { likesFrom, LIKES_MAX_ROWS, type ActivityRow } from "./likes"
  *    that does them (hooks.ts → recordOwn).
  *  - Each person's likes are worked out from their newest rows in the background (likes.ts), a
  *    second or so after they do something, into one person_likes row; a page only reads that row.
- *  - Never stored: anything from an admin or a demo account, a brand member's own brand, or a
- *    person who switched Personal picks off. Bots are turned away by the route.
+ *  - Never stored: anything from an admin or a demo account, a brand member's own brand, a person
+ *    who switched Personal picks off, or an account that is suspended or being deleted. Bots are
+ *    turned away by the route.
  *  - Rows go after 180 days, with the account, or when the person clears them.
  *
  * Everything stays in Yard's database, and none of it touches chart_events: charts count as before.
@@ -45,7 +46,7 @@ type Row = typeof activityEvents.$inferInsert
 
 type Account = { keep: boolean; personalPicks: boolean; ownBrands: Set<string> }
 
-/** Whether Yard keeps anything about this account, and the brands it is a member of. */
+/** Whether Yard keeps anything about this account, and the brands it is a member of. A deleted account keeps its row, so a payment confirmed late must not start it again. */
 async function accountOf(userId: string): Promise<Account> {
   const d = await db()
   const uid = sql.raw('"users"."id"')
@@ -53,6 +54,8 @@ async function accountOf(userId: string): Promise<Account> {
     .select({
       demo: users.demo,
       personalPicks: users.personalPicks,
+      status: users.status,
+      leaving: sql<boolean>`exists (select 1 from account_deletions x where x.user_id = ${uid})`,
       admin: sql<boolean>`exists (select 1 from admin_members a where a.user_id = ${uid})`,
       ownBrands: sql<string[] | null>`(select json_agg(m.brand_id) from brand_members m where m.user_id = ${uid})`,
     })
@@ -60,7 +63,7 @@ async function accountOf(userId: string): Promise<Account> {
     .where(eq(users.id, userId))
     .limit(1)
   if (!u) return { keep: false, personalPicks: false, ownBrands: new Set() }
-  return { keep: !u.demo && !u.admin && u.personalPicks, personalPicks: u.personalPicks, ownBrands: new Set(u.ownBrands ?? []) }
+  return { keep: !u.demo && !u.admin && u.status !== "suspended" && !u.leaving && u.personalPicks, personalPicks: u.personalPicks, ownBrands: new Set(u.ownBrands ?? []) }
 }
 
 /** The person behind a batch: their account, or the browser's anonymous id with the brand it is signed in to (Studio), if any. */
@@ -87,7 +90,7 @@ async function piecesById(ids: string[], publicOnly: boolean): Promise<Map<strin
   return new Map(rows.map((r) => [r.id, { brandId: r.brandId, categorySlug: r.categorySlug, priceBand: priceBand(r.priceMinor, r.currency) }]))
 }
 
-/** The names a search can hit: every category and listed brand (ten minutes old at most). */
+/** The names a search can hit: every category and listed brand, ready to compare (ten minutes old at most). */
 const searchable = () =>
   memo("activity:names", 10 * 60_000, async () => {
     const d = await db()
@@ -95,7 +98,7 @@ const searchable = () =>
       d.select({ slug: catalogCategories.slug, name: catalogCategories.name }).from(catalogCategories),
       d.select({ id: brands.id, name: brands.name, handle: brands.handle }).from(brands).where(brandListedSql()).limit(5000),
     ])
-    return { categories, brands: listed }
+    return { slugs: new Set(categories.map((c) => c.slug)), index: searchIndex(categories, listed) }
   })
 
 /* ---------- Storing ---------- */
@@ -106,9 +109,19 @@ async function markDirty(personId: string) {
   await (await db()).insert(personLikes).values({ personId, dirtyAt: now }).onConflictDoUpdate({ target: personLikes.personId, set: { dirtyAt: now } })
 }
 
+const dayStart = (at: Date) => new Date(Math.floor(at.getTime() / DAY_MS) * DAY_MS)
+/** SQL: the row is within `ms` of any of these moments (the caller picks the row nearest its own). */
+const near = (moments: Date[], ms: number) => {
+  const times = moments.map((m) => m.getTime())
+  return and(gte(activityEvents.at, new Date(Math.min(...times) - ms)), lte(activityEvents.at, new Date(Math.max(...times) + ms)))
+}
+const within = (a: Date, b: Date | undefined, ms: number) => !!b && Math.abs(a.getTime() - b.getTime()) <= ms
+
 /**
  * Stores a batch from a page or an app and returns how many events it kept. Pieces and brands that
- * aren't public, and a member's own brand, are skipped one by one.
+ * aren't public, and a member's own brand, are skipped one by one. What was already stored is
+ * merged by when it happened, not by when it arrived, so sending the same thing late, or twice,
+ * never adds a row.
  */
 export async function recordBatch(events: readonly CleanEvent[], who: Who, device: FunnelDevice, now = new Date()): Promise<number> {
   if (!events.length) return 0
@@ -128,9 +141,9 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
   for (const e of events) {
     const base = { personId, at: e.at, source: e.source, device }
     if (e.kind === "search") {
-      const named = searchNames(e.query!, names!.categories, names!.brands)
+      const named = searchNames(e.query!, names!.index)
       // The category the search was made in counts when the words don't name one, if Yard has it.
-      const inside = e.categorySlug && names!.categories.some((c) => c.slug === e.categorySlug) ? e.categorySlug : null
+      const inside = e.categorySlug && names!.slugs.has(e.categorySlug) ? e.categorySlug : null
       searches.set(e.query!, { ...base, kind: "search", query: e.query, results: e.results, categorySlug: named.categorySlug ?? inside, brandId: named.brandId && !ownBrands.has(named.brandId) ? named.brandId : null })
       continue
     }
@@ -144,8 +157,10 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
     if (e.kind === "product_view") {
       const cur = views.get(e.productId)
       views.set(e.productId, { ...row, kind: "product_view", seconds: Math.max(cur?.seconds ?? 0, e.seconds ?? 0) })
-    } else if (e.kind === "seen") seen.set(e.productId, { ...row, kind: "seen" })
-    else if (e.kind === "undo_not_for_me") hide.set(e.productId, false)
+    } else if (e.kind === "seen") {
+      const day = dayStart(e.at)
+      seen.set(`${e.productId}|${day.getTime()}`, { ...row, kind: "seen", at: day })
+    } else if (e.kind === "undo_not_for_me") hide.set(e.productId, false)
     else {
       if (e.kind === "not_for_me") hide.set(e.productId, true)
       // Asking for more like a piece takes back an earlier "Not for me" on it.
@@ -159,35 +174,38 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
     const mine = eq(activityEvents.personId, personId)
     if (views.size) {
       const recent = await tx
-        .select({ seq: activityEvents.seq, productId: activityEvents.productId, seconds: activityEvents.seconds })
+        .select({ seq: activityEvents.seq, at: activityEvents.at, productId: activityEvents.productId, seconds: activityEvents.seconds })
         .from(activityEvents)
-        .where(and(mine, eq(activityEvents.kind, "product_view"), inArray(activityEvents.productId, [...views.keys()]), gte(activityEvents.at, new Date(now.getTime() - VIEW_WINDOW_MS))))
-        .orderBy(activityEvents.at)
-      for (const r of new Map(recent.map((x) => [x.productId!, x])).values()) {
-        const v = views.get(r.productId!)!
-        if ((v.seconds ?? 0) > (r.seconds ?? 0)) await tx.update(activityEvents).set({ seconds: v.seconds }).where(eq(activityEvents.seq, r.seq))
-        views.delete(r.productId!)
+        .where(and(mine, eq(activityEvents.kind, "product_view"), inArray(activityEvents.productId, [...views.keys()]), near([...views.values()].map((v) => v.at!), VIEW_WINDOW_MS)))
+        .orderBy(desc(activityEvents.at))
+      for (const [productId, v] of [...views]) {
+        const same = recent.find((r) => r.productId === productId && within(v.at!, r.at, VIEW_WINDOW_MS))
+        if (!same) continue
+        if ((v.seconds ?? 0) > (same.seconds ?? 0)) await tx.update(activityEvents).set({ seconds: v.seconds }).where(eq(activityEvents.seq, same.seq))
+        views.delete(productId)
       }
     }
     if (seen.size) {
-      const today = new Date(Math.floor(now.getTime() / DAY_MS) * DAY_MS)
-      const again = await tx
-        .update(activityEvents)
-        .set({ count: sql`least(${activityEvents.count} + 1, 1000)` })
-        .where(and(mine, eq(activityEvents.kind, "seen"), inArray(activityEvents.productId, [...seen.keys()]), gte(activityEvents.at, today)))
-        .returning({ productId: activityEvents.productId })
-      for (const r of again) seen.delete(r.productId!)
+      // One row per person, piece and UTC day (activity_events_seen_ux); in one order, so two batches never wait on each other.
+      await tx
+        .insert(activityEvents)
+        .values([...seen].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, r]) => r))
+        .onConflictDoUpdate({
+          target: [activityEvents.personId, activityEvents.productId, activityEvents.at],
+          targetWhere: sql`kind = 'seen'`,
+          set: { count: sql`least(${activityEvents.count} + 1, 1000)` },
+        })
     }
     if (searches.size) {
       const recent = await tx
-        .select({ query: activityEvents.query })
+        .select({ query: activityEvents.query, at: activityEvents.at })
         .from(activityEvents)
-        .where(and(mine, eq(activityEvents.kind, "search"), inArray(activityEvents.query, [...searches.keys()]), gte(activityEvents.at, new Date(now.getTime() - SEARCH_WINDOW_MS))))
-      for (const r of recent) searches.delete(r.query!)
+        .where(and(mine, eq(activityEvents.kind, "search"), inArray(activityEvents.query, [...searches.keys()]), near([...searches.values()].map((r) => r.at!), SEARCH_WINDOW_MS)))
+      for (const [query, s] of [...searches]) if (recent.some((r) => r.query === query && within(s.at!, r.at, SEARCH_WINDOW_MS))) searches.delete(query)
     }
     if (hide.size) {
-      // One "not for me" per piece at a time, and none once it is undone.
-      await tx.delete(activityEvents).where(and(mine, eq(activityEvents.kind, "not_for_me"), inArray(activityEvents.productId, [...hide.keys()])))
+      // One opinion per piece at a time, the newest, and none once "Not for me" is undone.
+      await tx.delete(activityEvents).where(and(mine, inArray(activityEvents.kind, ["not_for_me", "more_like_this"]), inArray(activityEvents.productId, [...hide.keys()])))
       const on = [...hide].filter(([, v]) => v).map(([id]) => id)
       const off = [...hide].filter(([, v]) => !v).map(([id]) => id)
       if (off.length) await tx.delete(hiddenPieces).where(and(eq(hiddenPieces.personId, personId), inArray(hiddenPieces.productId, off)))
@@ -195,7 +213,7 @@ export async function recordBatch(events: readonly CleanEvent[], who: Who, devic
     }
     // A piece turned down and undone (or twice) in one batch keeps only its last word.
     const last = new Map(rows.map((r) => [`${r.kind}:${r.productId ?? r.brandId}`, r]))
-    const keep = [...views.values(), ...seen.values(), ...searches.values(), ...last.values()].filter((r) => r.kind !== "not_for_me" || hide.get(r.productId!) === true)
+    const keep = [...views.values(), ...searches.values(), ...last.values()].filter((r) => (r.kind !== "not_for_me" && r.kind !== "more_like_this") || hide.get(r.productId!) === (r.kind === "not_for_me"))
     if (keep.length) await tx.insert(activityEvents).values(keep)
     await markDirty(personId)
   })
@@ -214,12 +232,14 @@ async function hidePieces(tx: Tx, personId: string, productIds: string[], at: Da
 }
 
 /**
- * Records something Yard's own server just did for a person: one row per piece (or one for a
- * brand). `device` "checkout" is the device of their last checkout.
+ * Records something Yard's own server just did for a person (their id, or who the request is from
+ * when that takes more to say): one row per piece, or one for a brand. `device` "checkout" is the
+ * device of their last checkout.
  */
-export async function recordOwn(personId: string, kind: ActivityServerKind, what: { productIds?: string[]; variantIds?: string[]; brandId?: string }, device: FunnelDevice | "checkout" | null, now = new Date()) {
-  const person = await resolveWho(isAnon(personId) ? { anonId: personId } : { userId: personId })
+export async function recordOwn(who: string | Who, kind: ActivityServerKind, what: { productIds?: string[]; variantIds?: string[]; brandId?: string }, device: FunnelDevice | "checkout" | null, now = new Date()) {
+  const person = await resolveWho(typeof who !== "string" ? who : isAnon(who) ? { anonId: who } : { userId: who })
   if (!person) return 0
+  const { personId } = person
   const d = await db()
   let rows: Row[] = []
   if (what.brandId) rows = person.ownBrands.has(what.brandId) ? [] : [{ personId, kind, at: now, brandId: what.brandId }]
@@ -271,6 +291,15 @@ export async function joinActivity(anonId: string, userId: string) {
       return 0
     }
     if (a.ownBrands.size) await tx.delete(activityEvents).where(and(theirs, inArray(activityEvents.brandId, [...a.ownBrands])))
+    // A piece seen on the same day on both stays one row, with both counts.
+    await tx.execute(sql`
+      with gone as (
+        delete from activity_events a using activity_events m
+        where a.person_id = ${anonId} and a.kind = 'seen' and m.person_id = ${userId} and m.kind = 'seen' and m.product_id = a.product_id and m.at = a.at
+        returning a.product_id, a.at, a.count
+      )
+      update activity_events m set count = least(m.count + gone.count, 1000) from gone
+      where m.person_id = ${userId} and m.kind = 'seen' and m.product_id = gone.product_id and m.at = gone.at`)
     const n = (await tx.update(activityEvents).set({ personId: userId }).where(theirs).returning({ seq: activityEvents.seq })).length
     const hidden = await tx.delete(hiddenPieces).where(eq(hiddenPieces.personId, anonId)).returning({ productId: hiddenPieces.productId })
     if (hidden.length) await hidePieces(tx, userId, hidden.map((h) => h.productId), new Date())
@@ -401,40 +430,95 @@ export const jobs = { refreshDueLikes }
 /* ---------- You might also like ---------- */
 
 /** The fewest people who must like both pieces before one is shown next to the other. */
-export const ALSO_LIKED_PEOPLE = 3
-const ALSO_LIKED_KINDS = ["save", "bag_add", "purchase", "share", "more_like_this"] as const
+export const ALSO_LIKED_PEOPLE = 5
+/** Fewer will do when at least ALSO_LIKED_BUYERS of them bought it: made-up accounts are free, a purchase isn't. */
+export const ALSO_LIKED_PEOPLE_BOUGHT = 3
+export const ALSO_LIKED_BUYERS = 2
+/** An account younger than this says nothing about other people's pages yet. */
+const ALSO_LIKED_MIN_AGE_DAYS = 7
+/** How many of the piece's newest likers are read. */
+const ALSO_LIKED_READ = 500
+const ALSO_LIKED_SHOWN = 24
 
 /**
- * Pieces liked (saved, put in the bag, bought, shared, "more like this") by the people who liked
- * this one, the most people first: only pieces at least three accounts have in common, so nobody's
- * own choices show and one person can't put a piece there. Signed-out browsers don't count (a script
- * could make any number of them). Ten minutes old at most; at most the 500 newest people are read.
+ * Pieces liked by the people who liked this one, the most people first. Liked means what only the
+ * server records: saved (and still on the list), put in the bag or bought, and not turned down
+ * since; a share or "More like this" is one tap anyone can send. Only accounts in good standing, a
+ * week old or more and with Personal picks on, count. A piece needs five of them, or three when two
+ * of those bought it, so nobody's own choices show and a seller's spare accounts can't put a piece
+ * on a rival's page.
  */
-export function alsoLiked(productId: string, limit = 24): Promise<string[]> {
-  return memo(`activity:also:${productId}`, 10 * 60_000, async () => {
-    const d = await db()
-    const since = new Date(Date.now() - KEEP_DAYS * DAY_MS)
-    const e = activityEvents
-    // A saved piece that was taken off the list again, or one that was hidden or turned down after delivery, isn't liked.
-    const stillLiked = and(
-      inArray(e.kind, [...ALSO_LIKED_KINDS]),
-      gte(e.at, since),
-      notLike(e.personId, `${ANON}%`),
-      or(sql`${e.kind} <> 'save'`, sql`not exists (select 1 from activity_events u where u.person_id = ${e.personId} and u.product_id = ${e.productId} and u.kind = 'unsave' and u.at > ${e.at})`),
-      sql`not exists (select 1 from hidden_pieces h where h.person_id = ${e.personId} and h.product_id = ${e.productId})`,
-      sql`not exists (select 1 from activity_events u where u.person_id = ${e.personId} and u.product_id = ${e.productId} and u.kind = 'disliked')`,
+export async function findAlsoLiked(productId: string, now = new Date()): Promise<string[]> {
+  const since = new Date(now.getTime() - KEEP_DAYS * DAY_MS).toISOString()
+  const madeBy = new Date(now.getTime() - ALSO_LIKED_MIN_AGE_DAYS * DAY_MS).toISOString()
+  // `kinds` are what the person did to the piece, taken together.
+  const liked = sql`bool_or(e.kind in ('bag_add', 'purchase')) or coalesce(max(e.at) filter (where e.kind = 'save') > coalesce(max(e.at) filter (where e.kind = 'unsave'), '-infinity'), false)`
+  const kinds = sql`e.kind in ('save', 'unsave', 'bag_add', 'purchase', 'disliked') and e.at >= ${since}::timestamptz`
+  const { rows } = (await (await db()).execute(sql`
+    with near as (
+      select l.person_id, max(l.at) as at
+      from activity_events l join users u on u.id = l.person_id
+      where l.product_id = ${productId} and l.kind in ('save', 'bag_add', 'purchase') and l.at >= ${since}::timestamptz
+        and u.status = 'active' and u.personal_picks and not u.demo and u.created_at <= ${madeBy}::timestamptz
+      group by l.person_id order by at desc limit ${ALSO_LIKED_READ}
+    ), both_ways as (
+      select e.person_id, e.product_id, bool_or(e.kind = 'purchase') as bought
+      from near join activity_events e on e.person_id = near.person_id
+      where ${kinds} and e.product_id is not null
+      group by e.person_id, e.product_id
+      having not bool_or(e.kind = 'disliked') and (${liked})
     )
-    const people = await d.select({ id: e.personId }).from(e).where(and(eq(e.productId, productId), stillLiked)).groupBy(e.personId).orderBy(desc(sql`max(${e.at})`)).limit(500)
-    if (people.length < ALSO_LIKED_PEOPLE) return []
-    const n = sql`count(distinct ${e.personId})`
-    const rows = await d
-      .select({ id: e.productId })
-      .from(e)
-      .where(and(inArray(e.personId, people.map((p) => p.id)), isNotNull(e.productId), sql`${e.productId} <> ${productId}`, stillLiked))
-      .groupBy(e.productId)
-      .having(sql`${n} >= ${ALSO_LIKED_PEOPLE}`)
-      .orderBy(desc(n), e.productId)
-      .limit(limit)
-    return rows.map((r) => r.id!)
-  })
+    select o.product_id as id, count(*) as people
+    from both_ways me join both_ways o on o.person_id = me.person_id and o.product_id <> me.product_id
+    where me.product_id = ${productId}
+      and not exists (select 1 from hidden_pieces h where h.person_id = o.person_id and h.product_id in (o.product_id, me.product_id))
+    group by o.product_id
+    having count(*) >= ${ALSO_LIKED_PEOPLE} or (count(*) >= ${ALSO_LIKED_PEOPLE_BOUGHT} and count(*) filter (where o.bought) >= ${ALSO_LIKED_BUYERS})
+    order by people desc, o.product_id limit ${ALSO_LIKED_SHOWN}`)) as unknown as { rows: { id: string }[] }
+  return rows.map((r) => r.id)
+}
+
+/** How old an answer may be before it is worked out again, how many pieces' answers are held, and how many may wait. */
+const ALSO_FRESH_MS = 10 * 60_000
+const MAX_ALSO = 5000
+const MAX_ALSO_WAITING = 200
+type Also = { known: Map<string, { at: number; ids: string[] }>; waiting: Set<string>; running: Promise<void> | null }
+const also = () => ((yard.slots ??= {}).alsoLiked ??= { known: new Map(), waiting: new Set(), running: null }) as Also
+
+/**
+ * What findAlsoLiked last said about a piece, at once: a product page never waits for it. Nothing
+ * known yet is an empty list (the page shows its category's newest); an answer that is missing or
+ * over ten minutes old is worked out in the background, one piece at a time, for the next visit.
+ */
+export function alsoLiked(productId: string): string[] {
+  const a = also()
+  const cur = a.known.get(productId)
+  if ((!cur || Date.now() - cur.at >= ALSO_FRESH_MS) && a.waiting.size < MAX_ALSO_WAITING) {
+    a.waiting.add(productId)
+    a.running ??= workOutAlsoLiked(a).finally(() => (a.running = null))
+  }
+  return cur?.ids ?? []
+}
+
+async function workOutAlsoLiked(a: Also) {
+  // After the page that asked.
+  await new Promise((r) => setImmediate(r))
+  for (const id of a.waiting) {
+    let ids: string[] = a.known.get(id)?.ids ?? []
+    try {
+      ids = await findAlsoLiked(id)
+    } catch (e) {
+      log.error("[yard] activity: also liked failed", e)
+    }
+    // Re-inserted: the Map's order is oldest answer first.
+    a.known.delete(id)
+    a.known.set(id, { at: Date.now(), ids })
+    while (a.known.size > MAX_ALSO) a.known.delete(a.known.keys().next().value as string)
+    a.waiting.delete(id)
+  }
+}
+
+/** Resolves when every answer asked for so far is in (tests). */
+export async function alsoLikedIdle() {
+  while (also().running) await also().running
 }
