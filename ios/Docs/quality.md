@@ -13,8 +13,8 @@ which learns what people like.
 Screens say so in the few places that build them all, not each in its own view:
 
 - `.watchedScreen(path)` is on `RouteView` (every shopper route), on the shopper's, Studio's and the Control
-  Center's tabs, and inside `studioDestinations()` and `adminDestinations()`. Quick add, the seller application,
-  "What brings you to Yard?" and Welcome after sign-in have their own.
+  Center's tabs, and inside `studioDestinations()` and `adminDestinations()`. Quick add, the payout account, the
+  seller application, "What brings you to Yard?" and Welcome after sign-in have their own.
 - `.watchesScreens()` is once at the root: which part of the app shows (`ScreenStage`), how many screens are
   pushed there, and whether the app itself is in front.
 
@@ -27,7 +27,7 @@ One visit goes on until the screen is left:
 
 | What happens | The visit |
 |---|---|
-| The root's sheet, a full-screen flow or the Control Center opens over it | Waits; goes on afterwards |
+| The root's sheet, a full-screen flow (Quick add, the payout account…) or the Control Center opens over it | Waits; goes on afterwards |
 | The notifications prompt, Control Centre, a call | Waits; goes on afterwards |
 | Another tab, a screen pushed or popped, Studio opened or closed | Over |
 | Another screen is only passed, and they are back within 0.3 s | Goes on, as if nothing had happened |
@@ -116,9 +116,9 @@ build's dSYM (Xcode's archive) and add 100000000 to the number:
 
 ## Tests
 
-`QualityTests`: time and content of a visit, sheets, tabs, screens only passed, swipe back,
- limits, batches, cleaning, paths, what is and isn't a problem, crash notes, MetricKit's call stacks.
-MetricKit itself only runs on a phone:
+`QualityTests`: time and content of a visit, sheets, tabs, screens only passed, the payout account over Studio, swipe
+back, limits, batches, cleaning, paths, what is and isn't a problem, crash notes, MetricKit's call stacks.
+`StudioPayoutAccountTests` opens the payout account and looks whether it is watched. MetricKit itself only runs on a phone:
 Xcode › Debug › Simulate MetricKit Payloads.
 
 ## Store forms

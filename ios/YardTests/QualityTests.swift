@@ -840,6 +840,30 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(visits.map(\.seconds), [3, 4, 7])
     }
 
+    func testThePayoutAccountCoversStudio() async {
+        let sink = QualitySink()
+        let (watch, recorder) = makeWatch(sink)
+        let me = ScreenSlot(path: StudioTab.me.sitePath, isRoot: true)
+        watch.stageChanged(to: stage(.studio(.me)))
+        watch.appeared(me, in: .studio(.me))
+        clock.now = 110
+        let account = ScreenSlot(path: QualityPath.payoutAccount, isRoot: false)
+        let block = UUID()
+        watch.placeholder(block, on: account, top: 10)
+        watch.appeared(account, in: .cover)
+        clock.now = 140
+        watch.disappeared(account)
+        clock.now = 145
+        watch.stageChanged(to: stage(.studio(.me), phase: .away))
+        await recorder.flushed()
+        let visits = await sink.visits
+        // The banks never came: they waited all that time, and Me didn't.
+        XCTAssertEqual(visits, [
+            QualityVisit(path: "/studio/payouts", ms: 30_000, seconds: 30, bad: [.slow]),
+            QualityVisit(path: "/studio/settings", ms: 0, seconds: 15, bad: []),
+        ])
+    }
+
     func testPassingTabsCountsNothing() async {
         let sink = QualitySink()
         let (watch, recorder) = makeWatch(sink)

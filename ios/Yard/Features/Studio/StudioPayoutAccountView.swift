@@ -549,6 +549,8 @@ struct StudioPayoutAccountView: View {
         }
         .sensoryFeedback(.success, trigger: model.confirmedName) { _, new in new != nil }
         .sensoryFeedback(.error, trigger: model.numberError) { _, new in new != nil }
+        // Here, not where it is shown: Me and Payouts both open it.
+        .watchedScreen(QualityPath.payoutAccount, in: .cover)
     }
 
     // MARK: Header

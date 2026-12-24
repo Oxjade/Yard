@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import UIKit
 @testable import Yard
 
 // Studio › Me › payout account: the pure rules (digits, grouping, when to ask the bank, errors,
@@ -226,6 +228,27 @@ final class StudioPayoutAccountModelTests: XCTestCase {
                 return StudioPayoutAccount(bankCode: body.bankCode, bankName: body.bankName, accountName: body.accountName, accountLast4: String(body.accountNumber.suffix(4)), verified: true)
             }
         )
+    }
+
+    /// Docs/quality.md: a visit of its own, over the Studio screen that opened it.
+    func testTheScreenIsWatched() throws {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw XCTSkip("No window scene in the test host")
+        }
+        let screen = StudioPayoutAccountView(service: service(Calls()))
+            .environment(makeStudio())
+            .yardPreviewEnvironment()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: screen)
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        let slot = try XCTUnwrap(ScreenWatch.shared.shown.first { $0.screen.path == "/studio/payouts" }, "it doesn't say that it is open")
+        XCTAssertEqual(slot.place, .cover)
     }
 
     func testLooksUpOnceAtTenDigitsAndReusesTheAnswer() async {

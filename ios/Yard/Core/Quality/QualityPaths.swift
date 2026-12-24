@@ -10,6 +10,7 @@ enum QualityPath {
     static let welcome = "/welcome"
     static let sellerSetup = "/studio/onboarding"
     static let quickAdd = "/studio/products/quick"
+    static let payoutAccount = "/studio/payouts"
     /// The server calls it "Another page".
     static let unknown = "/unknown"
 

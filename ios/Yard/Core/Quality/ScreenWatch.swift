@@ -15,7 +15,8 @@ enum ScreenPlace: Hashable, Sendable {
     case admin(AdminTab)
     /// The root's sheet (sign-in…).
     case sheet
-    /// A full-screen flow over a tab: Quick add, the seller application, "What brings you to Yard?".
+    /// A full-screen flow over a tab: Quick add, the payout account, the seller application, "What brings
+    /// you to Yard?".
     case cover
 
     /// A higher one covers a lower one without ending the visit under it.
@@ -74,7 +75,7 @@ final class ScreenWatch {
     private let recorder: QualityRecorder
     private let uptime: () -> TimeInterval
     private var stage = ScreenStage(place: nil, depth: 0, phase: .away)
-    private var shown: [ScreenSlot] = []
+    private(set) var shown: [ScreenSlot] = []
     /// What the recorder was told last.
     private var told: Told = .away
     private var height: CGFloat = 0
