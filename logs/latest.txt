@@ -1,14 +1,15 @@
-commit: 49d8802e489ac181297943266e273a9cae4acd39
-result: success
-errors: 0
-build: success tests: success
-tests: 	 Executed 646 tests, with 0 failures (0 unexpected) in 156.278 (191.713) seconds
+commit: 9aae7db9918f093c44814a04ed83fdf3d5937080
+result: failure
+errors: 1
+build: success tests: failure
+tests: 	 Executed 695 tests, with 1 failure (0 unexpected) in 177.079 (208.078) seconds
 ----- errors (deduplicated) -----
+ios/YardTests/ActivityTests.swift:171: error: -[YardTests.ActivityRecorderTests testTheyGoByThemselvesAfterTheInterval] : XCTAssertEqual failed: ("0") is not equal to ("1")
 ----- last 60 lines -----
-    cd /Users/runner/work/Yard/Yard/ios
-    /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang -Xlinker -reproducible -target x86_64-apple-ios17.0-simulator -isysroot /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator18.5.sdk -O0 -L/Users/runner/work/Yard/Yard/ios/build/EagerLinkingTBDs/Debug-iphonesimulator -L/Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator -F/Users/runner/work/Yard/Yard/ios/build/EagerLinkingTBDs/Debug-iphonesimulator -F/Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator -filelist /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.LinkFileList -Xlinker -rpath -Xlinker @executable_path/Frameworks -dead_strip -Xlinker -object_path_lto -Xlinker /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard_lto.o -rdynamic -Xlinker -no_deduplicate -Xlinker -objc_abi_version -Xlinker 2 -Xlinker -dependency_info -Xlinker /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard_dependency_info.dat -fobjc-link-runtime -L/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/iphonesimulator -L/usr/lib/swift -Xlinker -add_ast_path -Xlinker /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.swiftmodule -o /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Binary/Yard
 
-SwiftDriverJobDiscovery normal arm64 Compiling HomeTiles.swift, HomeView.swift, InboxAPI.swift, InboxComposer.swift, InboxFormat.swift, InboxMessageViews.swift, InboxModels.swift, InboxThreadModel.swift, InboxThreadScreen.swift, InboxView.swift, InterestsView.swift, LegalView.swift, LiveActivityManager.swift, LiveActivityOrder.swift, LiveActivityTokenSync.swift, LiveActivityTrackButton.swift, MasonryGrid.swift, Metrics.swift, Money.swift, MotionHelpers.swift, MyDropsView.swift, NotificationSettingsView.swift, NotificationsModels.swift, NotificationsPush.swift (in target 'Yard' from project 'Yard')
+SwiftDriverJobDiscovery normal arm64 Compiling AroundFixtures.swift, AroundGazetteer.swift, AroundGlobeBridge.swift, AroundGlobeView.swift, AroundLocationManager.swift, AroundModels.swift, AroundTime.swift, AroundView.swift, AroundViewModel.swift, AuthAppHandoff.swift, AuthComponents.swift, AuthModels.swift, AuthService.swift, BagAPI.swift, BagMarkets.swift, BagPaymentSafariView.swift, BagView.swift, BankLogo.swift, BankLogoIndex.swift, Brand.swift, BrandArtwork.swift, BrandConversationView.swift, BrandLogo.swift, BrandLogoDirectory.swift, BrandProfileModel.swift (in target 'Yard' from project 'Yard')
+
+SwiftDriverJobDiscovery normal arm64 Compiling OrderModels.swift, OrderStatus.swift, OrderTicket.swift, OrderTimeline.swift, OrdersAPI.swift, OrdersListView.swift, PayBarState.swift, PersonAvatar.swift, PersonalPicks.swift, PersonalPicksSetting.swift, PieceOpinion.swift, PlaceDetailView.swift, PreviewSupport.swift, PriceFilter.swift, PriceSheet.swift, PriceText.swift, Product.swift, ProductDetailModel.swift, ProductDetailModels.swift, ProductDetailView.swift, ProductGallery.swift, ProductOptionPickers.swift, ProductTile.swift, QualityCrashes.swift (in target 'Yard' from project 'Yard')
 
 SwiftDriver\ Compilation Yard normal arm64 com.apple.xcode.tools.swift.compiler (in target 'Yard' from project 'Yard')
     cd /Users/runner/work/Yard/Yard/ios
@@ -30,16 +31,16 @@ ProcessInfoPlistFile /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulato
     cd /Users/runner/work/Yard/Yard/ios
     builtin-infoPlistUtility /Users/runner/work/Yard/Yard/ios/Yard/Resources/Info.plist -producttype com.apple.product-type.application -genpkginfo /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/PkgInfo -expandbuildsettings -format binary -platform iphonesimulator -additionalcontentfile /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/assetcatalog_generated_info.plist -scanforprivacyfile /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/PlugIns/YardLiveActivity.appex -o /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Info.plist
 
+ExtractAppIntentsMetadata (in target 'Yard' from project 'Yard')
+    cd /Users/runner/work/Yard/Yard/ios
+    /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name Yard --sdk-root /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator18.5.sdk --xcode-version 16F6 --platform-family iOS --deployment-target 17.0 --bundle-identifier space.yardstore.app --output /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app --target-triple arm64-apple-ios17.0-simulator --target-triple x86_64-apple-ios17.0-simulator --binary-file /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Yard --dependency-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard_dependency_info.dat --dependency-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard_dependency_info.dat --stringsdata-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --stringsdata-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard.SwiftFileList --source-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.SwiftFileList --metadata-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Yard.DependencyMetadataFileList --static-metadata-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Yard.DependencyStaticMetadataFileList --swift-const-vals-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard.SwiftConstValuesFileList --swift-const-vals-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization
+2026-12-24 03:33:24.408 appintentsmetadataprocessor[5319:18348] Starting appintentsmetadataprocessor export
+2026-12-24 03:33:24.415 appintentsmetadataprocessor[5319:18348] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+
 CopySwiftLibs /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app (in target 'Yard' from project 'Yard')
     cd /Users/runner/work/Yard/Yard/ios
     builtin-swiftStdLibTool --copy --verbose --scan-executable /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Yard --scan-folder /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Frameworks --scan-folder /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/PlugIns --scan-folder /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/SystemExtensions --scan-folder /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Extensions --platform iphonesimulator --toolchain /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --destination /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Frameworks --strip-bitcode --strip-bitcode-tool /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/bitcode_strip --emit-dependency-info /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/SwiftStdLibToolInputDependencies.dep --filter-for-swift-os
 Ignoring --strip-bitcode because --sign was not passed
-
-ExtractAppIntentsMetadata (in target 'Yard' from project 'Yard')
-    cd /Users/runner/work/Yard/Yard/ios
-    /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsmetadataprocessor --toolchain-dir /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain --module-name Yard --sdk-root /Applications/Xcode_16.4.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator18.5.sdk --xcode-version 16F6 --platform-family iOS --deployment-target 17.0 --bundle-identifier space.yardstore.app --output /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app --target-triple arm64-apple-ios17.0-simulator --target-triple x86_64-apple-ios17.0-simulator --binary-file /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Yard --dependency-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard_dependency_info.dat --dependency-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard_dependency_info.dat --stringsdata-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/ExtractedAppShortcutsMetadata.stringsdata --stringsdata-file /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/ExtractedAppShortcutsMetadata.stringsdata --source-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard.SwiftFileList --source-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.SwiftFileList --metadata-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Yard.DependencyMetadataFileList --static-metadata-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Yard.DependencyStaticMetadataFileList --swift-const-vals-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/arm64/Yard.SwiftConstValuesFileList --swift-const-vals-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Objects-normal/x86_64/Yard.SwiftConstValuesFileList --compile-time-extraction --deployment-aware-processing --validate-assistant-intents --no-app-shortcuts-localization
-2026-12-24 00:39:51.206 appintentsmetadataprocessor[6118:20450] Starting appintentsmetadataprocessor export
-2026-12-24 00:39:51.210 appintentsmetadataprocessor[6118:20450] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
 
 ValidateEmbeddedBinary /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/PlugIns/YardLiveActivity.appex (in target 'Yard' from project 'Yard')
     cd /Users/runner/work/Yard/Yard/ios
@@ -48,8 +49,8 @@ ValidateEmbeddedBinary /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimula
 AppIntentsSSUTraining (in target 'Yard' from project 'Yard')
     cd /Users/runner/work/Yard/Yard/ios
     /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/appintentsnltrainingprocessor --infoplist-path /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Info.plist --temp-dir-path /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/ssu --bundle-id space.yardstore.app --product-path /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app --extracted-metadata-path /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app/Metadata.appintents --metadata-file-list /Users/runner/work/Yard/Yard/ios/build/Yard.build/Debug-iphonesimulator/Yard.build/Yard.DependencyMetadataFileList --archive-ssu-assets
-2026-12-24 00:39:51.255 appintentsnltrainingprocessor[6120:20456] Parsing options for appintentsnltrainingprocessor
-2026-12-24 00:39:51.257 appintentsnltrainingprocessor[6120:20456] No AppShortcuts found - Skipping.
+2026-12-24 03:33:24.446 appintentsnltrainingprocessor[5321:18351] Parsing options for appintentsnltrainingprocessor
+2026-12-24 03:33:24.448 appintentsnltrainingprocessor[5321:18351] No AppShortcuts found - Skipping.
 
 RegisterExecutionPolicyException /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app (in target 'Yard' from project 'Yard')
     cd /Users/runner/work/Yard/Yard/ios
@@ -66,43 +67,43 @@ Touch /Users/runner/work/Yard/Yard/ios/build/Debug-iphonesimulator/Yard.app (in 
 ** BUILD SUCCEEDED **
 
 ----- last 40 test lines -----
-Test Case '-[YardTests.ViewClockTests testTenMinutesAtMost]' started.
-Test Case '-[YardTests.ViewClockTests testTenMinutesAtMost]' passed (0.000 seconds).
-Test Case '-[YardTests.ViewClockTests testUnderASecondIsNotALook]' started.
-Test Case '-[YardTests.ViewClockTests testUnderASecondIsNotALook]' passed (0.016 seconds).
-Test Suite 'ViewClockTests' passed at 2026-12-24 00:47:46.042.
-	 Executed 4 tests, with 0 failures (0 unexpected) in 0.018 (0.018) seconds
-Test Suite 'YardIconTests' started at 2026-12-24 00:47:46.042.
+Test Case '-[YardTests.ViewClockTests testUnderASecondIsNotALook]' passed (0.042 seconds).
+Test Suite 'ViewClockTests' passed at 2026-12-24 03:39:50.858.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.049 (0.051) seconds
+Test Suite 'YardIconTests' started at 2026-12-24 03:39:50.859.
 Test Case '-[YardTests.YardIconTests testEveryIconHasItsImage]' started.
-Test Case '-[YardTests.YardIconTests testEveryIconHasItsImage]' passed (0.026 seconds).
-Test Suite 'YardIconTests' passed at 2026-12-24 00:47:46.069.
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.026 (0.027) seconds
-Test Suite 'YouProfilePhotoModelTests' started at 2026-12-24 00:47:46.069.
+Test Case '-[YardTests.YardIconTests testEveryIconHasItsImage]' passed (0.014 seconds).
+Test Suite 'YardIconTests' passed at 2026-12-24 03:39:50.874.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.014 (0.015) seconds
+Test Suite 'YouProfilePhotoModelTests' started at 2026-12-24 03:39:50.874.
 Test Case '-[YardTests.YouProfilePhotoModelTests testCancelledUploadIsSilent]' started.
-Test Case '-[YardTests.YouProfilePhotoModelTests testCancelledUploadIsSilent]' passed (0.025 seconds).
+Test Case '-[YardTests.YouProfilePhotoModelTests testCancelledUploadIsSilent]' passed (0.027 seconds).
 Test Case '-[YardTests.YouProfilePhotoModelTests testPreCropProblems]' started.
 Test Case '-[YardTests.YouProfilePhotoModelTests testPreCropProblems]' passed (0.001 seconds).
 Test Case '-[YardTests.YouProfilePhotoModelTests testRemove]' started.
-Test Case '-[YardTests.YouProfilePhotoModelTests testRemove]' passed (0.021 seconds).
+Test Case '-[YardTests.YouProfilePhotoModelTests testRemove]' passed (0.020 seconds).
 Test Case '-[YardTests.YouProfilePhotoModelTests testRetryableFailureKeepsTheSquareThenRetrySucceeds]' started.
-Test Case '-[YardTests.YouProfilePhotoModelTests testRetryableFailureKeepsTheSquareThenRetrySucceeds]' passed (0.008 seconds).
+Test Case '-[YardTests.YouProfilePhotoModelTests testRetryableFailureKeepsTheSquareThenRetrySucceeds]' passed (0.002 seconds).
 Test Case '-[YardTests.YouProfilePhotoModelTests testRuleFailureIsNotRetryableAndCanBeDiscarded]' started.
-Test Case '-[YardTests.YouProfilePhotoModelTests testRuleFailureIsNotRetryableAndCanBeDiscarded]' passed (0.002 seconds).
+Test Case '-[YardTests.YouProfilePhotoModelTests testRuleFailureIsNotRetryableAndCanBeDiscarded]' passed (0.001 seconds).
 Test Case '-[YardTests.YouProfilePhotoModelTests testSuccessfulUploadClearsThePreview]' started.
-Test Case '-[YardTests.YouProfilePhotoModelTests testSuccessfulUploadClearsThePreview]' passed (0.001 seconds).
-Test Suite 'YouProfilePhotoModelTests' passed at 2026-12-24 00:47:46.128.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.057 (0.059) seconds
-Test Suite 'YardTests.xctest' passed at 2026-12-24 00:47:46.128.
-	 Executed 646 tests, with 0 failures (0 unexpected) in 156.278 (191.708) seconds
-Test Suite 'All tests' passed at 2026-12-24 00:47:46.130.
-	 Executed 646 tests, with 0 failures (0 unexpected) in 156.278 (191.713) seconds
-2026-12-24 00:47:47.797 xcodebuild[6610:21759] [MT] IDETestOperationsObserverDebug: 310.580 elapsed -- Testing started completed.
-2026-12-24 00:47:47.797 xcodebuild[6610:21759] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
-2026-12-24 00:47:47.797 xcodebuild[6610:21759] [MT] IDETestOperationsObserverDebug: 310.582 sec, +310.582 sec -- end
+Test Case '-[YardTests.YouProfilePhotoModelTests testSuccessfulUploadClearsThePreview]' passed (0.002 seconds).
+Test Suite 'YouProfilePhotoModelTests' passed at 2026-12-24 03:39:50.929.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.054 (0.055) seconds
+Test Suite 'YardTests.xctest' failed at 2026-12-24 03:39:50.931.
+	 Executed 695 tests, with 1 failure (0 unexpected) in 177.079 (208.076) seconds
+Test Suite 'All tests' failed at 2026-12-24 03:39:50.932.
+	 Executed 695 tests, with 1 failure (0 unexpected) in 177.079 (208.078) seconds
+2026-12-24 03:40:36.755 xcodebuild[5357:18556] [MT] IDETestOperationsObserverDebug: 329.348 elapsed -- Testing started completed.
+2026-12-24 03:40:36.755 xcodebuild[5357:18556] [MT] IDETestOperationsObserverDebug: 0.000 sec, +0.000 sec -- start
+2026-12-24 03:40:36.755 xcodebuild[5357:18556] [MT] IDETestOperationsObserverDebug: 329.348 sec, +329.348 sec -- end
 
 Test session results, code coverage, and logs:
-	/Users/runner/Library/Developer/Xcode/DerivedData/Yard-dtrccjrprnjpnsduggnwyzimoppt/Logs/Test/Test-Yard-2026.12.24_00-40-01-+0000.xcresult
+	/Users/runner/Library/Developer/Xcode/DerivedData/Yard-dtrccjrprnjpnsduggnwyzimoppt/Logs/Test/Test-Yard-2026.12.24_03-33-31-+0000.xcresult
 
-** TEST SUCCEEDED **
+Failing tests:
+	ActivityRecorderTests.testTheyGoByThemselvesAfterTheInterval()
+
+** TEST FAILED **
 
 Testing started
