@@ -336,8 +336,12 @@ if (!CHILD) {
       const old = process.env.NEXT_RUNTIME
       process.env.NEXT_RUNTIME = "nodejs"
       try {
-        const context = { routerKind: "App Router", routePath: "/products/[slug]", routeType: "render" } as never
-        await instrumentation.onRequestError(new Error("The page broke"), sent, context)
+        const context = { routerKind: "App Router", routePath: "/products/[slug]", routeType: "render", renderSource: "react-server-components" } as never
+        // What the browser draws again by itself is nobody's fault: a page that was prepared with other switches, or code that needs a browser.
+        const again = { ...(context as object), renderSource: "server-rendering" } as never
+        await instrumentation.onRequestError(new Error("Couldn't find all resumable slots by key/index during replaying. The tree doesn't match so React will fallback to client rendering."), sent, again)
+        await instrumentation.onRequestError(new ReferenceError("window is not defined"), sent, again)
+        await instrumentation.onRequestError(new Error("The page broke (reading 'boxy')"), sent, context)
         await instrumentation.onRequestError(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x" }), sent, context)
         // Next stops preparing a page in advance when something asks for the time.
         const { now } = Date
@@ -368,6 +372,7 @@ if (!CHILD) {
         ["server", "bag", null, null],
         ["server", "product", null, null],
       ])
+      assert.equal(all.find((p) => p.screen === "product")?.message, "The page broke (reading …)", "a word of the address goes")
       const order = all.find((p) => p.api === "GET /api/orders/[id]")!
       assert.equal(order.message, "Cannot price … for …")
       assert.match(order.frames ?? "", /^src\/server\/quality\/quality\.test\.ts:\d+$/)

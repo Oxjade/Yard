@@ -1139,7 +1139,10 @@ broken Control Center page is noticed too.
   and device) and `quality_problem_people` (an HMAC made only for this, at most 1,000 per problem). Deleted 90 days
   after it was last seen. Migration 0057.
 - The server's own faults join in as kind `server`: an unexpected 500 in `route()` and a page that failed to
-  render (`onRequestError` in `src/instrumentation.ts`), but not a value in an address that Postgres refuses. A `failed` problem shows what the server said about the
+  render (`onRequestError` in `src/instrumentation.ts`), but not a value in an address that Postgres refuses. Left out
+  too: a fault while React writes the HTML (`renderSource` `server-rendering`), because the browser draws that part again
+  by itself and tells a `crash` when it can't. A demo does it on Home, Brands and Categories, which `next build` prepared
+  without `YARD_SEED_DEMO`: React says "The tree doesn't match" and nobody sees anything. A `failed` problem shows what the server said about the
   same `api`.
 - Never kept: account ids, names, e-mails, IP addresses, queries, anything typed, or which piece, shop or order.
 

@@ -29,9 +29,15 @@ export async function register() {
 /**
  * A page that failed to render is noticed like any other fault (src/server/quality, Control Center ›
  * Experience). Only counted in memory. route() records its own, so API requests rarely come here.
+ *
+ * A fault while React writes the HTML (`server-rendering`) isn't a page that failed: the browser draws
+ * that part again by itself and nobody sees it. A demo does this on Home, Brands and Categories, which
+ * were prepared without the demo switch ("The tree doesn't match so React will fallback to client
+ * rendering"). When the browser can't draw it either, it tells so itself, as a `crash`. A page whose own
+ * data or server code failed says `react-server-components`: people see "Something broke", so it counts.
  */
-export const onRequestError: Instrumentation.onRequestError = async (error, request) => {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
+  if (process.env.NEXT_RUNTIME === "nodejs" && context.renderSource !== "server-rendering") {
     try {
       const { recordServerFault } = await import("@/server/quality/collect")
       const headers = new Headers()
