@@ -1,6 +1,6 @@
 import "server-only"
 import type { FunnelDevice } from "@/lib/funnel"
-import { cleanApi, cleanFrame, cleanMessage, QUALITY_SENT_KINDS, type BadVisits } from "@/lib/quality"
+import { cleanApi, cleanFrame, cleanMessage, namesIn, QUALITY_SENT_KINDS, withoutWords, type BadVisits } from "@/lib/quality"
 import { screenOf } from "@/lib/screens"
 import { utcDay } from "../analytics/common"
 import { deviceFrom } from "../funnel/core"
@@ -161,7 +161,7 @@ export function recordServerFault(e: unknown, req: { method: string; path: strin
     for (let i = 0; i < stack.length && !where; i++) where = cleanFrame(stack[i])
     const visitor = anonActorId(cookieOf(req.headers, anonCookieName()))?.actorId
     addProblem(
-      { kind: "server", screen: isApi ? null : screenOf(path).key, code: faultCode(e), api, message: cleanMessage(e instanceof Error ? error?.message : typeof e === "string" ? redact(e) : null), where },
+      { kind: "server", screen: isApi ? null : screenOf(path).key, code: faultCode(e), api, message: withoutWords(cleanMessage(e instanceof Error ? error?.message : typeof e === "string" ? redact(e) : null), namesIn(req.path)), where },
       { device: webhook ? "other" : deviceFrom(req.headers), version: null, person: visitor ? personOf(visitor) : null, address: null },
       now,
     )

@@ -2,6 +2,7 @@ import {
   cleanApi,
   failedCode,
   isBackgroundApi,
+  namesIn,
   QUALITY_MAX_MS,
   QUALITY_MAX_PER_HOUR,
   QUALITY_MAX_PER_VISIT,
@@ -254,7 +255,7 @@ const curedByReload = (error: unknown) => isMissingChunk(error) && !((performanc
 
 /** What this page's address names and what is typed in it. Only compared with an error's text, never sent. */
 const wordsHere = () =>
-  [window.location.pathname.replace(/^\/[^/]*/, ""), ...new URLSearchParams(window.location.search).values(), ...[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((field) => field.value)].join(" ")
+  [namesIn(window.location.pathname), ...new URLSearchParams(window.location.search).values(), ...[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((field) => field.value)].join(" ")
 
 const factsOf = (error: unknown, place?: string) => errorFacts(error, window.location.origin, place, wordsHere())
 

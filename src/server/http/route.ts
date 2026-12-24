@@ -312,7 +312,8 @@ function errorResponse(e: unknown, requestId: string, req: NextRequest): Respons
     return Response.json({ error: { code: "busy", message: "Yard is busy right now. Try again shortly." } }, { status: 503, headers: { "Retry-After": "5" } })
   }
   log.error(`[yard] request ${requestId} failed`, e)
-  recordServerFault(e, { method: req.method, path: new URL(req.url).pathname, headers: req.headers })
+  const { pathname, search } = new URL(req.url)
+  recordServerFault(e, { method: req.method, path: pathname + search, headers: req.headers })
   return Response.json({ error: { code: "internal", message: "Something went wrong on our side. Try again." } }, { status: 500 })
 }
 

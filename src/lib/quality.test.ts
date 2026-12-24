@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readdirSync } from "node:fs"
 import path from "node:path"
 import { describe, it } from "node:test"
-import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, firstFrame, isBackgroundApi, isFailedCode, problemDetail, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, type BadVisits } from "./quality"
+import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, firstFrame, isBackgroundApi, isFailedCode, namesIn, problemDetail, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, withoutWords, type BadVisits } from "./quality"
 import { screenOf } from "./screens"
 
 describe("cleaning a program's own error text", () => {
@@ -18,6 +18,14 @@ describe("cleaning a program's own error text", () => {
     ["Cannot read properties of undefined (reading 'ada.okafor')", "Cannot read properties of undefined (reading …)"],
     ["Cannot read properties of undefined (reading 'ord_9x2')", "Cannot read properties of undefined (reading …)"],
     ["undefined is not an object (evaluating 'e.items[0]')", "undefined is not an object (evaluating …)"],
+    ["Cannot read properties of undefined (reading 'eyJhbGciOiJIUzI')", "Cannot read properties of undefined (reading …)"],
+    ['can\'t access property "QmFzZXNpeHR5Rm", e is undefined', "can't access property …, e is undefined"],
+    ["Cannot read properties of null (reading 'innerHTML')", "Cannot read properties of null (reading innerHTML)"],
+    // What an engine repeats of the text it was given, with that text's own quotes in it.
+    ['Unexpected token \'K\', "["Ada Obi",Kemi]" is not valid JSON', "Unexpected token … is not valid JSON"],
+    ['Unexpected token \'K\', ..."},{"name":Kemi Bello"... is not valid JSON', "Unexpected token … is not valid JSON"],
+    ["Invalid regular expression: /(ada obi/: Unterminated group", "Invalid regular expression: …: Unterminated group"],
+    ["Cannot use 'in' operator to search for 'items' in Ada Obi, Lekki", "Cannot use … operator to search for …"],
     ["Can't find variable: Intl", "Can't find variable: Intl"],
     ["Minified React error #418; visit https://react.dev/errors/418?args[]=HTML&args[]= for the full message", "Minified React error #418; visit https://react.dev/errors/418?… for the full message"],
     ["Loading chunk 12 failed after 300 ms", "Loading chunk 12 failed after 300 ms"],
@@ -33,11 +41,18 @@ describe("cleaning a program's own error text", () => {
     ["No user ada.okafor%40gmail.com", "No user …"],
     ["No user ada.okafor%2540gmail.com here", "No user … here"],
     ["search=Ada%20Okafor failed", "search=… failed"],
+    ["No user ada\\u0040example.test here", "No user … here"],
+    ["No user ada @ example.test here", "No user … here"],
+    ["Call 0803 – 123 – 4567, 0803·123·4567 or 234_803_123_4567 now", "Call … or … now"],
+    ["Call 0803,123,4567 now", "Call … now"],
     // Anything in quotes, whatever the quotes.
     ['Unexpected token "Ada Obi" in JSON', "Unexpected token … in JSON"],
     ["Bad value `12 Allen Avenue`", "Bad value …"],
     ["Bad value “Ada” and ‘Obi’ and «Eko»", "Bad value … and … and …"],
     ["No shop called 'Ada's Bags' here", "No shop called … here"],
+    ["Bad ”Ada Obi” and »Kemi« and ’Obi’ here", "Bad … and … and … here"],
+    ["Bad ‹Ada› and ‚Obi‘ and 「Kemi」 here", "Bad … and … and … here"],
+    ["Said ‘she said ‹Ada› twice’ today", "Said … today"],
     ["'one''two' three", "… three"],
     ['{"name":"Ada","phone":null}', "{…:null}"],
     ['{\\"name\\":\\"Ada Obi\\"}', "{…}"],
@@ -56,6 +71,7 @@ describe("cleaning a program's own error text", () => {
     ["No page /adaeze-okafor here", "No page /… here"],
     ["see /api/orders/ord_9x?as=ada, then /api/catalog/products/boxy-tee", "see /api/orders/[id]?… then /api/catalog/products/[id]"],
     ["key brands/ada-okafor missing", "key brands/… missing"],
+    ["GET yard.ng/brands/ada-okafor failed", "GET yard.ng/brands/… failed"],
     ["Failed to load chunk /_next/static/chunks/0-gkyjtqxe_9r.js", "Failed to load chunk /_next/…"],
     ["text/plain and/or 1/2, /bag: gone, / too", "text/plain and/or 1/2, /bag: gone, / too"],
     // Keys and passwords, however short.
@@ -99,6 +115,15 @@ describe("cleaning a program's own error text", () => {
   })
 
   it("HTML stays plain text", () => assert.equal(cleanMessage("<img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>"))
+})
+
+describe("a property's name", () => {
+  const read = (word: string) => `Cannot read properties of undefined (reading ${word})`
+  it("goes when the address names it, on a page or in the API", () => {
+    for (const address of ["/brands/adaeze", "/products/adaeze-bag?x=1", "/shop?q=red+Adaeze", "/api/catalog/storefronts/adaeze", "/api/search?q=adaeze"]) assert.equal(withoutWords(read("adaeze"), namesIn(address)), read("…"), address)
+    for (const address of ["/products", "/products/boxy-tee", "/api/catalog/products/boxy-tee", "/"]) assert.equal(withoutWords(read("products"), namesIn(address)), read("products"), address)
+    assert.equal(withoutWords(null, "ada"), null)
+  })
 })
 
 describe("addresses of Yard's API", () => {

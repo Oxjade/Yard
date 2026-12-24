@@ -1,4 +1,4 @@
-import { cleanMessage, cleanWhere, QUALITY_CODE, QUALITY_MAX_BODY, QUALITY_MAX_FRAMES, QUALITY_MAX_PROBLEMS, QUALITY_MAX_VISITS, type QualityProblem, type QualityVisit } from "./quality"
+import { cleanMessage, cleanWhere, QUALITY_CODE, QUALITY_MAX_BODY, QUALITY_MAX_FRAMES, QUALITY_MAX_PROBLEMS, QUALITY_MAX_VISITS, withoutWords, type QualityProblem, type QualityVisit } from "./quality"
 
 /**
  * What the website's recorder (src/components/quality/report-quality.ts) decides without a page:
@@ -51,12 +51,6 @@ export function isNoise(error: unknown): boolean {
     /ResizeObserver loop|Failed to fetch|Load failed|NetworkError when attempting|network connection was lost|Internet connection appears/i.test(message) ||
     /React error #(418|419|421|422|423|424|425)\b|Hydration failed|while hydrating|hydrated but some attributes|finished hydrating|could not finish this Suspense boundary/i.test(message)
   )
-}
-
-/** A program may have looked something up by a word a person typed or opened, and an error names it: "(reading ada)". One of `words` goes. */
-const withoutWords = (message: string | null, words: string) => {
-  const here = words.toLowerCase().split(/[^a-z]+/)
-  return message?.replace(/\b(reading|setting|property) ([A-Za-z]+)/g, (all, how: string, word: string) => (here.includes(word.toLowerCase()) ? `${how} …` : all)) ?? null
 }
 
 /** What may be told about an error: its class, its own cleaned text and the nearest frames of Yard's code (`place` when it has no stack). `words`: what the page's address names and its fields hold. */

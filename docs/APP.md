@@ -1110,7 +1110,8 @@ a visit and 50 an hour per app run.
   keys and passwords, what an address names (`/products/…`) or has after a `?`, and long tokens become `…`
   (`cleanMessage` in `src/lib/quality.ts` is the reference, and `quality.test.ts` has the examples). Never anything a
   person typed or a response's body. One thing in quotes stays, without them: the property a browser names, "(reading
-  price)", when it is a plain word of letters and no word of the page's address or fields.
+  price)", when it is written as programs write names (`price`, `storeName`, `innerHTML`) and no word of the page's
+  address or fields. The server does the same with its own faults and the request's address and query.
 - `where`: `crash`, `error` and `frozen` only. Up to 3 frames of Yard's own code, nearest first, one per line or
   separated by `, `: `BagViewModel.kt:123` or `BagView.load`. At most 200 characters, no memory addresses, no folders.
   The website's built files keep their whole name and the column (`0-gkyjtqxe_9r.js:1:2345`): nearly all code is on line 1.

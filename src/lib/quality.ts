@@ -97,11 +97,25 @@ function withoutPairs(s: string, q: string) {
 function withoutQuotes(raw: string) {
   let s = raw
   for (const q of ['"', "`"]) s = withoutPairs(withoutPairs(s, q).replace(new RegExp(`\\\\+${q}`, "g"), q), q)
-  s = s.replace(/“[^”]*(?:”|$)|„[^“”]*(?:[“”]|$)|«[^»]*(?:»|$)/g, GAP)
+  // “Ada”, „Ada“, «Ada», 「Ada」, and what other languages open with: ”Ada”, »Ada«.
+  s = s.replace(/“[^”]*(?:”|$)|„[^“”]*(?:[“”]|$)|«[^»]*(?:»|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)|[”»][^”»«]*(?:[”»«]|$)/g, GAP)
   // An apostrophe has a letter on both sides (Can't): it opens and closes nothing. Twice, for quotes side by side.
-  for (let i = 0; i < 2; i++) s = s.replace(/(^|[^\p{L}\p{N}])(?:'.*?(?:'(?![\p{L}\p{N}])|$)|‘.*?(?:’(?![\p{L}\p{N}])|$))/gu, `$1${GAP}`)
+  for (let i = 0; i < 2; i++) s = s.replace(/(^|[^\p{L}\p{N}])(?:'.*?(?:'(?![\p{L}\p{N}])|$)|‘.*?(?:’(?![\p{L}\p{N}])|$)|[’‚‛‹›].*?(?:[‘’‛‹›](?![\p{L}\p{N}])|$))/gu, `$1${GAP}`)
   return s
 }
+
+/**
+ * What an engine repeats of the text it was given, bare or with that text's own quotes inside its quotes: a
+ * piece of an answer that isn't JSON, a regular expression made of a search, and what was looked through.
+ */
+const withoutValues = (s: string) =>
+  s
+    .replace(/\b(Unexpected token) .*(?= is not valid JSON)/, `$1 ${GAP}`)
+    .replace(/\b(Invalid regular expression:) .*(?=: )/, `$1 ${GAP}`)
+    .replace(/\b(operator to search for) .*/, `$1 ${GAP}`)
+
+/** "price", "storeName", "innerHTML": words run together as a program names things, not letters thrown together. */
+const isPropertyName = (s: string) => s.length < 31 && /^[a-z]{2,}(?:[A-Z][a-z]+)*[A-Z]{0,4}$/.test(s)
 
 /**
  * An engine's own words for the property a program asked for, as "(reading price)", because it tells two
@@ -110,9 +124,9 @@ function withoutQuotes(raw: string) {
  */
 const withProperty = (s: string) =>
   s
-    .replace(/\((reading|setting) '([a-z][A-Za-z]{1,29})'\)/g, "($1 $2)")
-    .replace(/\(evaluating '[^']*\.([a-z][A-Za-z]{1,29})'\)/g, "(evaluating $1)")
-    .replace(/\b((?:access|destructure) property) (["'])([a-z][A-Za-z]{1,29})\2/g, "$1 $3")
+    .replace(/\((reading|setting) '([A-Za-z]+)'\)/g, (all, how: string, name: string) => (isPropertyName(name) ? `(${how} ${name})` : all))
+    .replace(/\(evaluating '[^']*\.([A-Za-z]+)'\)/g, (all, name: string) => (isPropertyName(name) ? `(evaluating ${name})` : all))
+    .replace(/\b((?:access|destructure) property) (["'])([A-Za-z]+)\2/g, (all, how: string, _quote: string, name: string) => (isPropertyName(name) ? `${how} ${name}` : all))
 
 /** Keys, passwords and what stands behind the name of one. */
 const withoutSecrets = (s: string) =>
@@ -138,7 +152,7 @@ function withoutName(address: string) {
 /** Every address in a text, with or without its host. The pages that explain an error of React's or Next's stay as they are. */
 const withoutNames = (s: string) =>
   s
-    .replace(/(^|[\s(<=:,;[{|])((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s/?#,;)}|<>]+)?(\/[^\s,;)}|<>]+)/gi, (all, before: string, host: string | undefined, address: string) =>
+    .replace(/(^|[\s(<=:,;[{|])((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s/?#,;)}|<>]+|[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?(?=\/))?(\/[^\s,;)}|<>]+)/gi, (all, before: string, host: string | undefined, address: string) =>
       (!host && before === "<") || /^https:\/\/(?:react\.dev|nextjs\.org)$/.test(host ?? "") ? all : `${before}${host ?? ""}${withoutName(address)}`,
     )
     .replace(/(^|[\s(=:,])((?:products|brands|collections|stories|drops|orders)\/)[^\s,;)]+/g, `$1$2${GAP}`)
@@ -169,20 +183,29 @@ export function cleanMessage(raw: unknown): string | null {
     .join(GAP)
     .replace(/\p{Cf}+/gu, "")
     .replace(/[\p{Cc}\p{Z}]+/gu, " ")
-  // Written for an address, "%40" is an @ and "%20" a space: a word like that is a value, never the program's own.
-  const plainer = withoutQuotes(withProperty(plain)).replace(/[^\s/?#&=()<>]*%[0-9a-f]{2}[^\s/?#&=()<>]*/gi, GAP)
-  const clean = withoutNames(withoutSecrets(plainer).replace(/(^|[\s<>()])[^\s<>()@]*@[^\s<>()]*/g, `$1${GAP}`))
+  // Written for an address, "%40" is an @ and "%20" a space, and in JSON "\\u0040" is one: a word like that is a value, never the program's own.
+  const plainer = withoutQuotes(withProperty(withoutValues(plain))).replace(/[^\s/?#&=()<>]*(?:%[0-9a-f]{2}|\\u[0-9a-f]{4})[^\s/?#&=()<>]*/gi, GAP)
+  const clean = withoutNames(withoutSecrets(plainer).replace(/(^|[\s<>()])[^\s<>()@]*(?: @ |@)[^\s<>()]*/g, `$1${GAP}`))
     .replace(/\S+/g, withoutQuery)
     .replace(/\b(?:[0-9a-f]{1,4}:){2,}:?[0-9a-f:]*/gi, GAP)
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, GAP)
     .replace(/\b0x[0-9a-f]+\b/gi, GAP)
     .replace(/[A-Za-z0-9_-]{16,}/g, (s) => (isToken(s) ? GAP : s))
     .replace(/\b[A-Za-z]{1,8}_(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{4,}/g, GAP)
-    .replace(/\+?\p{Nd}[\p{Nd}\s()./-]{5,}\p{Nd}/gu, (s) => (digits(s) >= 7 ? GAP : s))
+    .replace(/\+?\p{Nd}[\p{Nd}\p{Pd}\s()./,_·•]{5,}\p{Nd}/gu, (s) => (digits(s) >= 7 ? GAP : s))
     .replace(/\p{Nd}+(?:,\p{Nd}{3})*(?:\.\p{Nd}+)?/gu, (s) => (digits(s) >= 4 ? GAP : s))
     .replace(/…(?:[\s,;:/-]*…)+/g, GAP)
     .trim()
   return [...clean].slice(0, QUALITY_MAX_MESSAGE).join("").trim() || null
+}
+
+/**
+ * A program may have looked something up by a word a person typed or opened, and an error names it: "(reading
+ * ada)". One of `words` goes: what the address names and what was typed.
+ */
+export function withoutWords(message: string | null, words: string): string | null {
+  const here = words.toLowerCase().split(/[^a-z]+/)
+  return message?.replace(/\b(reading|setting|property) ([A-Za-z]+)/g, (all, how: string, word: string) => (here.includes(word.toLowerCase()) ? `${how} ${GAP}` : all)) ?? null
 }
 
 /** An id, or a piece's or shop's name in an address: the parts of Yard's own addresses are lower-case words. */
@@ -200,6 +223,14 @@ export function cleanApi(raw: unknown): string | null {
   const m = typeof raw === "string" ? /^(GET|HEAD|POST|PUT|PATCH|DELETE) (\/api(?:\/[^\s?#]*)?)(?:[\s?#]|$)/i.exec(raw.slice(0, 600)) : null
   if (!m) return null
   return `${m[1].toUpperCase()} ${apiPath(m[2])}`.slice(0, QUALITY_MAX_API)
+}
+
+/** What an address names, for withoutWords: the ids and names in one of the API's, and all below the first part of a page's. With its query. */
+export function namesIn(address: string): string {
+  const [path, query = ""] = address.split("?")
+  if (!/^\/api(\/|$)/.test(path)) return `${path.replace(/^\/[^/]*/, "")} ${query}`
+  const plain = apiPath(path).split("/")
+  return `${path.split("/").filter(Boolean).filter((part, i) => part !== plain[i + 1]).join(" ")} ${query}`
 }
 
 /** Yard is written in TypeScript, so a .js file is always a built one. */
