@@ -1,0 +1,196 @@
+import assert from "node:assert/strict"
+import { readdirSync } from "node:fs"
+import path from "node:path"
+import { describe, it } from "node:test"
+import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, isBackgroundApi, isFailedCode, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, type BadVisits } from "./quality"
+import { screenOf } from "./screens"
+
+describe("cleaning a program's own error text", () => {
+  const cleaned: [string, string | null][] = [
+    // What it is for: the text stays readable.
+    ["Cannot read properties of undefined (reading 'price')", "Cannot read properties of undefined (reading …)"],
+    ["undefined is not an object (evaluating 'e.items[0].title')", "undefined is not an object (evaluating …)"],
+    ["Can't find variable: Intl", "Can't find variable: Intl"],
+    ["Minified React error #418; visit https://react.dev/errors/418?args[]=HTML&args[]= for the full message", "Minified React error #418; visit https://react.dev/errors/418?… for the full message"],
+    ["Loading chunk 12 failed after 300 ms", "Loading chunk 12 failed after 300 ms"],
+    ["kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 8000 ms", "kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for … ms"],
+    // E-mails and phone numbers, however they are written.
+    ["No user ada.obi+shop@mail.example.ng", "No user …"],
+    ["to <ada@example.test> failed", "to <…> failed"],
+    ["Call +234 803 123 4567 now", "Call … now"],
+    ["Call 0803-123-4567, or (0803) 123 4567", "Call …, or (…"],
+    ["Call 080\u200b312\u200b34567 now", "Call … now"],
+    ["Call ０８０３１２３４５６７ now", "Call … now"],
+    ["Call ٠٨٠٣١٢٣٤٥٦٧ now", "Call … now"],
+    // Anything in quotes, whatever the quotes.
+    ['Unexpected token "Ada Obi" in JSON', "Unexpected token … in JSON"],
+    ["Bad value `12 Allen Avenue`", "Bad value …"],
+    ["Bad value “Ada” and ‘Obi’ and «Eko»", "Bad value … and … and …"],
+    ["No shop called 'Ada's Bags' here", "No shop called … here"],
+    ["'one''two' three", "… three"],
+    ['{"name":"Ada","phone":null}', "{…:null}"],
+    ['{\\"name\\":\\"Ada Obi\\"}', "{…}"],
+    ['Said "she said \\"Ada\\" twice" today', "Said … today"],
+    // A quote left open was cut there, so what follows it is still a quote.
+    ['Unexpected end of "Ada Obi, 12 All', "Unexpected end of …"],
+    ["Unexpected end of 'Ada Obi, 12 All", "Unexpected end of …"],
+    // Numbers of four digits or more, addresses, ids and tokens.
+    ["Order 48213 costs 12,500 or 1250.50, not 999", "Order … costs … or …, not 999"],
+    ["GET /shop?q=red+shoes failed", "GET /shop?… failed"],
+    ["Open https://yard.ng/auth/magic#token=abc now", "Open https://yard.ng/auth/magic?… now"],
+    ["connect ECONNREFUSED 10.0.0.5:5432", "connect ECONNREFUSED …"],
+    ["from 2001:db8::ff00:42:8329 refused", "from … refused"],
+    ["Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0", "Bearer ….…"],
+    ["session 3f2504e0-4f89-41d3-9a0c-0305e82c3301 gone", "session … gone"],
+    ["Order ord_mjx3k2a9Qw missing", "Order … missing"],
+    ["at 0x7ffee4c2 in thread 1", "at … in thread 1"],
+    // One line, nothing hidden.
+    ["  two\n\nlines\u0000 and\ttabs ", "two lines and tabs"],
+    ["", null],
+    [" \n ", null],
+  ]
+  for (const [raw, want] of cleaned) it(JSON.stringify(raw).slice(0, 90), () => assert.equal(cleanMessage(raw), want))
+
+  it("cleaning again changes nothing", () => {
+    for (const [raw] of cleaned) {
+      const once = cleanMessage(raw)
+      assert.equal(cleanMessage(once), once, raw)
+    }
+  })
+
+  it("keeps 200 characters, and never the half of something cut off", () => {
+    assert.equal(cleanMessage("word ".repeat(200))!.length <= QUALITY_MAX_MESSAGE, true)
+    const long = cleanMessage(`${"a ".repeat(99)}ada.obi@example.test`)!
+    assert.ok(!long.includes("ada"), long)
+    // A text cut at 1,000 characters in the middle of an address loses that half too.
+    assert.ok(!cleanMessage(`${'"x" '.repeat(248)}call ada.obi@example.test`)!.includes("ada"))
+  })
+
+  it("text that isn't text is nothing, and rubbish is quick", () => {
+    for (const v of [null, undefined, 7, {}, ["a"]]) assert.equal(cleanMessage(v), null)
+    const started = performance.now()
+    for (const s of ["/", "?", "'", '"', "a@", "1 ", "a_", "…", "((", "a/b?", "“„«‘", "aB", "0:"]) cleanMessage(s.repeat(4000))
+    assert.ok(performance.now() - started < 500)
+  })
+
+  it("HTML stays plain text", () => assert.equal(cleanMessage("<img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>"))
+})
+
+describe("addresses of Yard's API", () => {
+  it("an id or a name becomes [id], and the query goes", () => {
+    assert.equal(cleanApi("GET /api/bag"), "GET /api/bag")
+    assert.equal(cleanApi("get /api/orders/ord_9x2?as=shopper#x"), "GET /api/orders/[id]")
+    assert.equal(cleanApi("GET /api/catalog/products/boxy-tee"), "GET /api/catalog/products/[id]")
+    assert.equal(cleanApi("GET /api/catalog/storefronts/lagos-loom/collections/summer"), "GET /api/catalog/storefronts/[id]/collections/[id]")
+    assert.equal(cleanApi("GET /api/orders/[id]"), "GET /api/orders/[id]")
+    assert.equal(cleanApi("GET /api/orders/Ada%20Obi/"), "GET /api/orders/[id]")
+    assert.ok(cleanApi(`GET /api/${"aa/".repeat(300)}`)!.length <= QUALITY_MAX_API)
+  })
+
+  it("anything else is refused", () => {
+    for (const v of ["/api/bag", "GET https://evil.example/api/bag", "GET /apis", "FETCH /api/bag", "GET //api/bag", 7, null, ""]) assert.equal(cleanApi(v), null, String(v))
+  })
+
+  it("every address the site has reads the same whichever piece, shop or order it is about", () => {
+    const root = path.join(process.cwd(), "src/app/api")
+    const wrong: string[] = []
+    let n = 0
+    const walk = (dir: string, parts: string[]) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(path.join(dir, e.name), [...parts, e.name])
+        else if (e.name === "route.ts") {
+          n++
+          // Words the program itself puts there (which provider, which step) stay; everything else is an id or a name.
+          const fixed = /^\[(provider|surface|action|step)\]$/
+          const sample = parts.map((p) => (fixed.test(p) ? "google" : p === "[slug]" || p === "[handle]" || p === "[collection]" ? "boxy-tee" : p.startsWith("[") ? "x_9k2" : p))
+          const want = parts.map((p) => (fixed.test(p) ? "google" : p.startsWith("[") ? "[id]" : p))
+          const got = cleanApi(`GET /api/${sample.join("/")}`)
+          if (got !== `GET /api/${want.join("/")}`.replace(/\/$/, "")) wrong.push(`${parts.join("/")} → ${got}`)
+        }
+      }
+    }
+    walk(root, [])
+    assert.ok(n > 300)
+    assert.deepEqual(wrong, [])
+  })
+})
+
+describe("where in the program", () => {
+  it("keeps the file and line, or the type and method", () => {
+    const frames: [string, string | null][] = [
+      ["src/lib/cart.ts:41", "src/lib/cart.ts:41"],
+      ["at addToBag (/home/ada/yard/src/lib/cart.ts:41:7)", "src/lib/cart.ts:41"],
+      ["at /srv/yard/src/app/(market)/products/[slug]/page.tsx:12:3", "src/app/(market)/products/[slug]/page.tsx:12"],
+      ["C:\\Users\\Ada\\yard\\src\\lib\\cart.ts:41", "src/lib/cart.ts:41"],
+      ["load@https://yard.ng/_next/static/chunks/0-gkyjtqxe_9r.js?dpl=abc:1:2345", "chunk.js:1"],
+      ["https://yard.ng/_next/static/chunks/app-page-0a1b2c3d4e5f6a7b.js:1:2345", "app-page.js:1"],
+      ["at n (/srv/.next/server/chunks/ssr/[root-of-the-server]__0--or7vwwjygz._.js:2:991)", "[root-of-the-server].js:2"],
+      ["BagViewModel.kt:123", "BagViewModel.kt:123"],
+      ["BagView.load", "BagView.load"],
+      ["com.yard.bag.BagViewModel$load$1.invokeSuspend", "com.yard.bag.BagViewModel$load$1.invokeSuspend"],
+      ["BagView.load() + 212", "BagView.load"],
+      ["0x00000001045c2f1c BagView.load + 212", "BagView.load"],
+      ["0x00000001045c2f1c", null],
+      ["/Users/ada/secret notes", null],
+      ["at x (/srv/node_modules/react/index.js:1:2)", null],
+      ["at process.processTicksAndRejections (node:internal/process/task_queues:105:5)", null],
+      ["at Array.map (<anonymous>)", null],
+      ["ada@example.test:12", null],
+      ["<script>alert(1)</script>", null],
+      ["", null],
+    ]
+    for (const [raw, want] of frames) assert.equal(cleanFrame(raw), want, raw)
+  })
+
+  it("three frames at most, on lines or with commas", () => {
+    assert.equal(cleanWhere("a.ts:1\nb.ts:2\nc.ts:3\nd.ts:4"), "a.ts:1, b.ts:2, c.ts:3")
+    assert.equal(cleanWhere("a.ts:1, 12 Allen Avenue, b.ts:2"), "a.ts:1, b.ts:2")
+    assert.equal(cleanWhere("Bag.a < Bag.b"), "Bag.a, Bag.b")
+    assert.equal(cleanWhere(cleanWhere("a.ts:1\nb.ts:2")), "a.ts:1, b.ts:2")
+    assert.ok(cleanWhere(`${"a".repeat(130)}.ts:1\n${"b".repeat(130)}.ts:2`)!.length <= QUALITY_MAX_WHERE)
+    for (const v of ["12 Allen Avenue", "", null, 7]) assert.equal(cleanWhere(v), null)
+  })
+})
+
+describe("plain words", () => {
+  const say = (kind: Parameters<typeof problemTitle>[0]["kind"], page: string, over: object = {}) => problemTitle({ kind, screen: screenOf(page), code: null, api: null, devices: ["phone"], ...over })
+  it("says what happened, where", () => {
+    assert.equal(say("crash", "/products/x", { devices: ["iphone_app"] }), "Product page broke on the iPhone app")
+    assert.equal(say("crash", "/products/x", { devices: ["phone", "desktop"] }), "Product page broke on the website")
+    assert.equal(say("crash", "/products/x", { devices: ["phone", "android_app"] }), "Product page broke")
+    assert.equal(say("failed", "/products/x", { code: "http_500", api: "POST /api/cart/lines" }), "Adding to the bag failed on the Product page")
+    assert.equal(say("failed", "/", { code: "timeout", api: "GET /api/something/new" }), "Loading something failed on Home")
+    assert.equal(say("failed", "/nowhere", { code: "network" }), "Loading something failed on another page")
+    assert.equal(say("slow", "/brands/x", { code: "screen" }), "Shop page took too long")
+    assert.equal(say("slow", "/brands/x", { code: "request", api: "GET /api/search" }), "Searching took too long on the Shop page")
+    assert.equal(say("frozen", "/bag", { devices: ["android_app"] }), "Bag page froze on the Android app")
+    assert.equal(say("stuck", "/checkout"), "Taps did nothing on the Checkout page")
+    assert.equal(say("photo", "/brands/x"), "A photo didn't load on the Shop page")
+    assert.equal(say("error", "/you/orders/1"), "Something went wrong on the Order page")
+    assert.equal(say("server", "/products/x"), "Product page failed on Yard's server")
+    assert.equal(problemTitle({ kind: "server", screen: null, code: null, api: "GET /api/cart", devices: [] }), "Opening the bag failed on Yard's server")
+  })
+
+  it("gives a screen's main reason", () => {
+    const bad = (over: Partial<BadVisits>): BadVisits => ({ ...(Object.fromEntries(QUALITY_SENT_KINDS.map((k) => [k, 0])) as BadVisits), ...over })
+    assert.equal(screenReason(100, bad({ slow: 20, failed: 3 })), "Slow for 1 in 5 visits")
+    assert.equal(screenReason(100, bad({ failed: 50 })), "Something failed for 1 in 2 visits")
+    assert.equal(screenReason(100, bad({ crash: 70 })), "Broke for most visits")
+    assert.equal(screenReason(100, bad({ slow: 100 })), "Slow for nearly every visit")
+    assert.equal(screenReason(100, bad({})), null)
+    assert.equal(screenReason(0, bad({})), null)
+  })
+
+  it("the score is the share that went well, and 100 only when all did", () => {
+    assert.deepEqual([scoreOf(94, 100), scoreOf(0, 9), scoreOf(9, 9), scoreOf(999, 1000), scoreOf(0, 0)], [94, 0, 100, 99, null])
+  })
+})
+
+it("only a real fault has a failed code", () => {
+  assert.deepEqual([500, 503, 599, 408, 429].map(failedCode), ["http_500", "http_503", "http_599", "http_408", "http_429"])
+  assert.deepEqual([200, 400, 401, 403, 404, 409, 422, 600].map(failedCode), Array(8).fill(null))
+  for (const c of ["http_500", "http_408", "timeout", "network"]) assert.equal(isFailedCode(c), true)
+  for (const c of ["http_404", "http_5000", "offline", null]) assert.equal(isFailedCode(c), false)
+  assert.equal(isBackgroundApi("/api/realtime/market"), true)
+  assert.equal(isBackgroundApi("/api/cart"), false)
+})
