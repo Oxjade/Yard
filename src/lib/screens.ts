@@ -138,5 +138,8 @@ export function screenNamed(key: string): Screen {
   return name ? { key, name } : OTHER_SCREEN
 }
 
+/** False for the screens where addresses nobody named go: which page it was, or whether there is one, isn't known. */
+export const isNamed = (s: Screen) => !/^Another /.test(s.name)
+
 /** Control Center pages: what goes wrong there is kept, but nobody's visits to them are counted. */
 export const isControlCenter = (path: string) => partsOf(path.split(/[?#]/)[0])[0] === "admin"

@@ -33,16 +33,20 @@ describe("whose error it is", () => {
 })
 
 describe("what is told about an error", () => {
-  it("its class, cleaned text and frames without address, column and build hash", () => {
+  it("its class, cleaned text and the exact place in the built file, without the address", () => {
     const e = thrown("TypeError", 'Cannot read "Ada Obi" of undefined, ada@example.com', `TypeError: x\n    at load (${SITE}/_next/static/chunks/src_lib_cart_ts_0a1b2c3d4e5f6.js:41:7)`)
     const facts = errorFacts(e, SITE)
     assert.equal(facts.code, "type_error")
     assert.equal(facts.message, "Cannot read … of undefined, …")
-    assert.match(facts.where!, /^[\w.]+:41$/)
-    assert.ok(!facts.where!.includes("yard.ng"))
+    assert.equal(facts.where, "src_lib_cart_ts_0a1b2c3d4e5f6.js:41:7")
+  })
+  it("a property's name, unless it is a word the person typed or opened", () => {
+    const message = (word: string, words: string) => errorFacts(thrown("TypeError", `Cannot read properties of undefined (reading '${word}')`), SITE, "", words).message
+    assert.equal(message("price", "/boxy-tee red shoes"), "Cannot read properties of undefined (reading price)")
+    for (const words of ["/adaeze", "/adaeze-store?", "red ADAEZE shoes"]) assert.equal(message("adaeze", words), "Cannot read properties of undefined (reading …)", words)
   })
   it("uses the place the browser gives when nothing was thrown with a stack", () => {
-    assert.equal(errorFacts({ message: "Out of memory" }, SITE, chunk(1, "7:9")).where, "chunk.js:7")
+    assert.equal(errorFacts({ message: "Out of memory" }, SITE, chunk(1, "7:9")).where, "0a1b2c3d4e5f1.js:7:9")
     assert.equal(errorFacts({ message: "Script error." }, SITE, ":0").where, null)
   })
   it("survives anything thrown", () => {

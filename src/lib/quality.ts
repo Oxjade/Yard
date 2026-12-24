@@ -1,5 +1,5 @@
 import { FUNNEL_DEVICES, type FunnelDevice } from "./funnel"
-import type { Screen } from "./screens"
+import { isNamed, type Screen } from "./screens"
 
 /**
  * Faults and experience (POST /api/quality, src/server/quality): the kinds of problem Yard notices
@@ -103,6 +103,46 @@ function withoutQuotes(raw: string) {
   return s
 }
 
+/**
+ * An engine's own words for the property a program asked for, as "(reading price)", because it tells two
+ * faults apart and says where to look. Only a plain word stays: Safari quotes a piece of the program,
+ * the others the property itself.
+ */
+const withProperty = (s: string) =>
+  s
+    .replace(/\((reading|setting) '([a-z][A-Za-z]{1,29})'\)/g, "($1 $2)")
+    .replace(/\(evaluating '[^']*\.([a-z][A-Za-z]{1,29})'\)/g, "(evaluating $1)")
+    .replace(/\b((?:access|destructure) property) (["'])([a-z][A-Za-z]{1,29})\2/g, "$1 $3")
+
+/** Keys, passwords and what stands behind the name of one. */
+const withoutSecrets = (s: string) =>
+  s
+    .replace(/\b(Bearer)\s+\S+/gi, `$1 ${GAP}`)
+    .replace(/\b(?:sk|pk|rk|whsec)[_-][\w-]{4,}/gi, GAP)
+    .replace(/\b([\w-]*(?:token|password|passcode|pwd|secret|api[_-]?key|otp|pin|signature|session|authorization))(\s*[=:]\s*)(?:Basic\s+)?[^\s,;&)]+/gi, `$1$2${GAP}`)
+
+/** The first part of Yard's own addresses. What comes below it can name a piece, a shop, an order or a person. */
+const SECTION = /^\/(?:admin|around|auth|bag|brands|categories|checkout|collections|drops|following|inbox|legal|notifications|orders|pickup|products|sell|shop|sign-in|stories|studio|support|wishlist|you|_next)(?![\w-])/
+
+/** "/brands/ada-okafor" → "/brands/…", and an address nobody knows → "/…". */
+function withoutName(address: string) {
+  const at = address.search(/[?#]/)
+  const page = at === -1 ? address : address.slice(0, at)
+  const query = address.slice(page.length)
+  if (/^\/api(\/|$)/.test(page)) return apiPath(page) + query
+  const section = SECTION.exec(page)?.[0]
+  if (!section) return `/${GAP}`
+  return page.charAt(section.length) === "/" && page.length > section.length + 1 ? `${section}/${GAP}` : page + query
+}
+
+/** Every address in a text, with or without its host. The pages that explain an error of React's or Next's stay as they are. */
+const withoutNames = (s: string) =>
+  s
+    .replace(/(^|[\s(<=:,;[{|])((?:[a-z][a-z0-9+.-]*:)?\/\/[^\s/?#,;)}|<>]+)?(\/[^\s,;)}|<>]+)/gi, (all, before: string, host: string | undefined, address: string) =>
+      (!host && before === "<") || /^https:\/\/(?:react\.dev|nextjs\.org)$/.test(host ?? "") ? all : `${before}${host ?? ""}${withoutName(address)}`,
+    )
+    .replace(/(^|[\s(=:,])((?:products|brands|collections|stories|drops|orders)\/)[^\s,;)]+/g, `$1$2${GAP}`)
+
 /** "https://yard.ng/shop?q=red" → "https://yard.ng/shop?…" */
 function withoutQuery(word: string) {
   const at = word.search(/[?#]/)
@@ -114,10 +154,11 @@ const isToken = (s: string) => s.length >= 40 || (/\d/.test(s) && /[A-Za-z]/.tes
 
 /**
  * A program's own error text as it may be sent and kept: at most 200 characters, with e-mail
- * addresses, phone numbers, anything in quotes, numbers of four digits or more, the query of an
- * address, internet addresses and long tokens as "…". The sender cleans it and the server cleans it
- * again; cleaning twice changes nothing. Null when nothing is left. It can't know a name nobody put
- * in quotes, so only an error's own text belongs here, never what a person typed or an answer's body.
+ * addresses, phone numbers, anything in quotes (but the plain name of a property the browser names),
+ * numbers of four digits or more, keys and passwords, the query of an address and whatever it names,
+ * internet addresses and long tokens as "…". The sender cleans it and the server cleans it again;
+ * cleaning twice changes nothing. Null when nothing is left. It can't know a name nobody put in
+ * quotes, so only an error's own text belongs here, never what a person typed or an answer's body.
  */
 export function cleanMessage(raw: unknown): string | null {
   if (typeof raw !== "string") return null
@@ -128,8 +169,9 @@ export function cleanMessage(raw: unknown): string | null {
     .join(GAP)
     .replace(/\p{Cf}+/gu, "")
     .replace(/[\p{Cc}\p{Z}]+/gu, " ")
-  const clean = withoutQuotes(plain)
-    .replace(/(^|[\s<>()])[^\s<>()@]*@[^\s<>()]*/g, `$1${GAP}`)
+  // Written for an address, "%40" is an @ and "%20" a space: a word like that is a value, never the program's own.
+  const plainer = withoutQuotes(withProperty(plain)).replace(/[^\s/?#&=()<>]*%[0-9a-f]{2}[^\s/?#&=()<>]*/gi, GAP)
+  const clean = withoutNames(withoutSecrets(plainer).replace(/(^|[\s<>()])[^\s<>()@]*@[^\s<>()]*/g, `$1${GAP}`))
     .replace(/\S+/g, withoutQuery)
     .replace(/\b(?:[0-9a-f]{1,4}:){2,}:?[0-9a-f:]*/gi, GAP)
     .replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, GAP)
@@ -146,27 +188,33 @@ export function cleanMessage(raw: unknown): string | null {
 /** An id, or a piece's or shop's name in an address: the parts of Yard's own addresses are lower-case words. */
 const isIdPart = (part: string, before: string) => !/^[a-z]{1,24}(?:-[a-z]{1,24})*$/.test(part) || part.length > 32 || /^\/api\/catalog\/(?:products|storefronts(?:\/\[id\]\/collections)?)$/.test(before)
 
-/** "get /api/orders/ord_1?x=1" → "GET /api/orders/[id]"; null for anything that isn't one of Yard's addresses. */
-export function cleanApi(raw: unknown): string | null {
-  const m = typeof raw === "string" ? /^(GET|HEAD|POST|PUT|PATCH|DELETE) (\/api(?:\/[^\s?#]*)?)(?:[\s?#]|$)/i.exec(raw.slice(0, 600)) : null
-  if (!m) return null
-  const path = m[2]
+const apiPath = (path: string) =>
+  path
     .split("/")
     .filter(Boolean)
     .slice(0, 14)
     .reduce((before, part) => `${before}/${isIdPart(part, before) ? "[id]" : part}`, "")
-  return `${m[1].toUpperCase()} ${path}`.slice(0, QUALITY_MAX_API)
+
+/** "get /api/orders/ord_1?x=1" → "GET /api/orders/[id]"; null for anything that isn't one of Yard's addresses. */
+export function cleanApi(raw: unknown): string | null {
+  const m = typeof raw === "string" ? /^(GET|HEAD|POST|PUT|PATCH|DELETE) (\/api(?:\/[^\s?#]*)?)(?:[\s?#]|$)/i.exec(raw.slice(0, 600)) : null
+  if (!m) return null
+  return `${m[1].toUpperCase()} ${apiPath(m[2])}`.slice(0, QUALITY_MAX_API)
 }
+
+/** Yard is written in TypeScript, so a .js file is always a built one. */
+const isBuilt = (file: string) => /\.m?js$/.test(file)
 
 /** A built file's name without the part that changes with every build; a name that is only that is "chunk". */
 function withoutBuildHash(file: string) {
-  const name = file.replace(/([0-9a-z_-]{13}|[0-9a-f]{8,})(?=(?:\._)?\.m?js$)/, (hash) => (/\d/.test(hash) ? "" : hash))
+  const name = file.replace(/^[0-9a-z_-]{13}(?=\.m?js$)/, "").replace(/([0-9a-z_-]{13}|[0-9a-f]{8,})(?=(?:\._)?\.m?js$)/, (hash) => (/\d/.test(hash) ? "" : hash))
   return name === file ? file : name.replace(/[_.~-]*(?=\.m?js$)/, "").replace(/^(?=\.m?js$)/, "chunk")
 }
 
 /**
- * One line of a stack as it may be kept: "src/lib/cart.ts:41", "chunk.js:1" or "BagView.load". A
- * folder on somebody's machine, a host, a column and a memory address go. Null when it is neither.
+ * One line of a stack as it may be kept: "src/lib/cart.ts:41" or "BagView.load". A built file has nearly
+ * all of its code on one line, so it keeps its whole name and the column too: "0-gkyjtqxe_9r.js:1:2345".
+ * A folder on somebody's machine, a host and a memory address go. Null when it is neither.
  */
 export function cleanFrame(raw: string): string | null {
   if (/node_modules|\bnode:/.test(raw)) return null
@@ -177,11 +225,11 @@ export function cleanFrame(raw: string): string | null {
     .replace(/\?[^:\s()]*/g, "")
   // "load (https://yard.ng/a.js:1:2)" or "load@https://yard.ng/a.js:1:2": the place is what counts.
   const place = /\((.*:\d+)\)$/.exec(s)?.[1] ?? s.replace(/^[^/]*@(?=[a-z-]+:|\/)/, "")
-  const line = /^(.*?):(\d{1,7})(?::\d+)?$/.exec(place)
+  const line = /^(.*?):(\d{1,7})(:\d{1,7})?$/.exec(place)
   if (line) {
     const file = line[1].replace(/\\/g, "/")
     const own = /(?:^|\/)(src\/.*)$/.exec(file)?.[1] ?? file.split("/").at(-1)!
-    return /^[\w$()[\]./~-]{1,140}$/.test(own) && /[A-Za-z]/.test(own) ? `${withoutBuildHash(own)}:${line[2]}` : null
+    return /^[\w$()[\]./~-]{1,140}$/.test(own) && /[A-Za-z]/.test(own) ? `${own}:${line[2]}${isBuilt(own) ? (line[3] ?? "") : ""}` : null
   }
   const method = s
     .replace(/\b0x[0-9a-f]+\b/gi, "")
@@ -189,6 +237,13 @@ export function cleanFrame(raw: string): string | null {
     .replace(/\(\)$/, "")
     .trim()
   return /^(?=.*[A-Za-z])[\w$<>.-]{1,140}$/.test(method) ? method : null
+}
+
+/** What stays the same of the first frame when the site is built again, to tell problems apart by: in a built file even the line changes. */
+export function firstFrame(where: string | null): string | null {
+  const frame = where?.split(", ")[0] ?? null
+  const file = frame && /^(.*?):\d+(?::\d+)?$/.exec(frame)?.[1]
+  return file && isBuilt(file) ? withoutBuildHash(file) : frame
 }
 
 /** Up to three frames, nearest first, as "a.ts:1, b.ts:2". They may be sent on separate lines or with commas. */
@@ -238,10 +293,17 @@ const DOING: readonly (readonly [api: RegExp, words: string])[] = [
   [/^\S+ \/api\/studio\/payouts/, "Payouts"],
   [/^\S+ \/api\/webhooks/, "News from a payment or delivery company"],
 ]
-const doing = (api: string | null) => (api && DOING.find(([re]) => re.test(api))?.[1]) || (!api || /^(GET|HEAD) /.test(api) ? "Loading something" : "Saving something")
+/** "GET /api/shipping/pickup-points/[id]" → "shipping pickup points" */
+const thingIn = (api: string) => api.replace(/^\S+ \/api(\/(studio|admin)(?=\/))?/, "").replace(/\[id\]/g, "").split(/[/-]+/).filter(Boolean).join(" ")
+function doing(api: string | null) {
+  const known = api && DOING.find(([re]) => re.test(api))?.[1]
+  if (known) return known
+  const thing = api && thingIn(api)
+  return `${!api || /^(GET|HEAD) /.test(api) ? "Loading" : "Saving"} ${thing ? `“${thing}”` : "something"}`
+}
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
-const onScreen = (s: Screen) => (s.key === "home" ? "on Home" : /^Another /.test(s.name) ? `on ${lower(s.name)}` : `on the ${s.name}`)
+const onScreen = (s: Screen) => (s.key === "home" ? "on Home" : isNamed(s) ? `on the ${s.name}` : `on ${lower(s.name)}`)
 const isWeb = (d: FunnelDevice) => d !== "iphone_app" && d !== "android_app"
 
 /** "on the iPhone app", when that is the only place it happens. */
@@ -276,6 +338,21 @@ export function problemTitle(p: ProblemFacts): string {
     case "server":
       return `${p.api ? doing(p.api) : page} failed on Yard's server`
   }
+}
+
+const DID: Record<string, string> = { GET: "Loading", HEAD: "Loading", POST: "Sending", PUT: "Changing", PATCH: "Changing", DELETE: "Removing" }
+/** How a request ended, in plain words. */
+function ending(code: string | null) {
+  if (code === "network") return "No answer from Yard"
+  if (code === "timeout" || code === "http_408") return "No answer in time"
+  if (code === "http_429") return "Too many requests at once"
+  return code?.startsWith("http_") ? `Yard's server answered with error ${code.slice(5)}` : null
+}
+
+/** What tells two problems with the same title apart, in one short line: what was asked for and how it ended, or the start of the program's own text. */
+export function problemDetail(p: { code: string | null; api: string | null; message: string | null; where: string | null }): string | null {
+  const thing = p.api && thingIn(p.api)
+  return [thing && `${DID[p.api!.split(" ")[0]]} “${thing}”`, ending(p.code), p.message].filter(Boolean).join(" · ") || firstFrame(p.where) || p.code
 }
 
 /** How many of a screen's visits had each kind of problem. */

@@ -2,14 +2,22 @@ import assert from "node:assert/strict"
 import { readdirSync } from "node:fs"
 import path from "node:path"
 import { describe, it } from "node:test"
-import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, isBackgroundApi, isFailedCode, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, type BadVisits } from "./quality"
+import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, firstFrame, isBackgroundApi, isFailedCode, problemDetail, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, type BadVisits } from "./quality"
 import { screenOf } from "./screens"
 
 describe("cleaning a program's own error text", () => {
   const cleaned: [string, string | null][] = [
     // What it is for: the text stays readable.
-    ["Cannot read properties of undefined (reading 'price')", "Cannot read properties of undefined (reading …)"],
-    ["undefined is not an object (evaluating 'e.items[0].title')", "undefined is not an object (evaluating …)"],
+    ["Cannot read properties of undefined (reading 'price')", "Cannot read properties of undefined (reading price)"],
+    ["Cannot set properties of null (setting 'storeName')", "Cannot set properties of null (setting storeName)"],
+    ["undefined is not an object (evaluating 'e.items[0].title')", "undefined is not an object (evaluating title)"],
+    ['can\'t access property "price", e is undefined', "can't access property price, e is undefined"],
+    ["Cannot destructure property 'price' of 'e.item' as it is undefined.", "Cannot destructure property price of … as it is undefined."],
+    // A property that isn't a plain word may be anything somebody looked up.
+    ["Cannot read properties of undefined (reading 'Ada Obi')", "Cannot read properties of undefined (reading …)"],
+    ["Cannot read properties of undefined (reading 'ada.okafor')", "Cannot read properties of undefined (reading …)"],
+    ["Cannot read properties of undefined (reading 'ord_9x2')", "Cannot read properties of undefined (reading …)"],
+    ["undefined is not an object (evaluating 'e.items[0]')", "undefined is not an object (evaluating …)"],
     ["Can't find variable: Intl", "Can't find variable: Intl"],
     ["Minified React error #418; visit https://react.dev/errors/418?args[]=HTML&args[]= for the full message", "Minified React error #418; visit https://react.dev/errors/418?… for the full message"],
     ["Loading chunk 12 failed after 300 ms", "Loading chunk 12 failed after 300 ms"],
@@ -22,6 +30,9 @@ describe("cleaning a program's own error text", () => {
     ["Call 080\u200b312\u200b34567 now", "Call … now"],
     ["Call ０８０３１２３４５６７ now", "Call … now"],
     ["Call ٠٨٠٣١٢٣٤٥٦٧ now", "Call … now"],
+    ["No user ada.okafor%40gmail.com", "No user …"],
+    ["No user ada.okafor%2540gmail.com here", "No user … here"],
+    ["search=Ada%20Okafor failed", "search=… failed"],
     // Anything in quotes, whatever the quotes.
     ['Unexpected token "Ada Obi" in JSON', "Unexpected token … in JSON"],
     ["Bad value `12 Allen Avenue`", "Bad value …"],
@@ -37,10 +48,24 @@ describe("cleaning a program's own error text", () => {
     // Numbers of four digits or more, addresses, ids and tokens.
     ["Order 48213 costs 12,500 or 1250.50, not 999", "Order … costs … or …, not 999"],
     ["GET /shop?q=red+shoes failed", "GET /shop?… failed"],
-    ["Open https://yard.ng/auth/magic#token=abc now", "Open https://yard.ng/auth/magic?… now"],
+    ["Open https://yard.ng/auth/magic#token=abc now", "Open https://yard.ng/auth/… now"],
+    // Which piece, shop, order or person an address names.
+    ["GET https://yard.ng/brands/ada-okafor failed", "GET https://yard.ng/brands/… failed"],
+    ["Page changed from static to dynamic at runtime /products/adas-wedding-dress, reason: cookies", "Page changed from static to dynamic at runtime /products/…, reason: cookies"],
+    ["at /you/orders/abc: gone", "at /you/… gone"],
+    ["No page /adaeze-okafor here", "No page /… here"],
+    ["see /api/orders/ord_9x?as=ada, then /api/catalog/products/boxy-tee", "see /api/orders/[id]?… then /api/catalog/products/[id]"],
+    ["key brands/ada-okafor missing", "key brands/… missing"],
+    ["Failed to load chunk /_next/static/chunks/0-gkyjtqxe_9r.js", "Failed to load chunk /_next/…"],
+    ["text/plain and/or 1/2, /bag: gone, / too", "text/plain and/or 1/2, /bag: gone, / too"],
+    // Keys and passwords, however short.
+    ["Bearer abcdefghijklmnop", "Bearer …"],
+    ["Bad key sk_live_abcdefghij", "Bad key …"],
+    ["password=hunter and access_token: abc", "password=… and access_token: …"],
+    ["Authorization: Basic YWRhOm5v", "Authorization: …"],
     ["connect ECONNREFUSED 10.0.0.5:5432", "connect ECONNREFUSED …"],
     ["from 2001:db8::ff00:42:8329 refused", "from … refused"],
-    ["Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0", "Bearer ….…"],
+    ["Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0", "Bearer …"],
     ["session 3f2504e0-4f89-41d3-9a0c-0305e82c3301 gone", "session … gone"],
     ["Order ord_mjx3k2a9Qw missing", "Order … missing"],
     ["at 0x7ffee4c2 in thread 1", "at … in thread 1"],
@@ -116,15 +141,16 @@ describe("addresses of Yard's API", () => {
 })
 
 describe("where in the program", () => {
-  it("keeps the file and line, or the type and method", () => {
+  it("keeps the file and line, or the type and method; of a built file the exact place", () => {
     const frames: [string, string | null][] = [
       ["src/lib/cart.ts:41", "src/lib/cart.ts:41"],
       ["at addToBag (/home/ada/yard/src/lib/cart.ts:41:7)", "src/lib/cart.ts:41"],
       ["at /srv/yard/src/app/(market)/products/[slug]/page.tsx:12:3", "src/app/(market)/products/[slug]/page.tsx:12"],
       ["C:\\Users\\Ada\\yard\\src\\lib\\cart.ts:41", "src/lib/cart.ts:41"],
-      ["load@https://yard.ng/_next/static/chunks/0-gkyjtqxe_9r.js?dpl=abc:1:2345", "chunk.js:1"],
-      ["https://yard.ng/_next/static/chunks/app-page-0a1b2c3d4e5f6a7b.js:1:2345", "app-page.js:1"],
-      ["at n (/srv/.next/server/chunks/ssr/[root-of-the-server]__0--or7vwwjygz._.js:2:991)", "[root-of-the-server].js:2"],
+      ["load@https://yard.ng/_next/static/chunks/0-gkyjtqxe_9r.js?dpl=abc:1:2345", "0-gkyjtqxe_9r.js:1:2345"],
+      ["0-gkyjtqxe_9r.js:1:2345", "0-gkyjtqxe_9r.js:1:2345"],
+      ["https://yard.ng/_next/static/chunks/app-page-0a1b2c3d4e5f6a7b.js:1:2345", "app-page-0a1b2c3d4e5f6a7b.js:1:2345"],
+      ["at n (/srv/.next/server/chunks/ssr/[root-of-the-server]__0--or7vwwjygz._.js:2:991)", "[root-of-the-server]__0--or7vwwjygz._.js:2:991"],
       ["BagViewModel.kt:123", "BagViewModel.kt:123"],
       ["BagView.load", "BagView.load"],
       ["com.yard.bag.BagViewModel$load$1.invokeSuspend", "com.yard.bag.BagViewModel$load$1.invokeSuspend"],
@@ -140,6 +166,14 @@ describe("where in the program", () => {
       ["", null],
     ]
     for (const [raw, want] of frames) assert.equal(cleanFrame(raw), want, raw)
+  })
+
+  it("the first frame is the same in every build", () => {
+    assert.equal(firstFrame("0-gkyjtqxe_9r.js:1:2345, 1mnyjtqxe_9r2.js:1:9"), "chunk.js")
+    assert.equal(firstFrame("abcdefghijklm.js:7:9"), "chunk.js", "a hash of letters only")
+    assert.equal(firstFrame("app-page-0a1b2c3d4e5f6a7b.js:1:2345"), "app-page.js")
+    assert.equal(firstFrame("[root-of-the-server]__0--or7vwwjygz._.js:2:991"), "[root-of-the-server].js")
+    assert.deepEqual(["src/lib/cart.ts:41, src/b.ts:2", "BagView.load, Bag.b", null].map(firstFrame), ["src/lib/cart.ts:41", "BagView.load", null])
   })
 
   it("three frames at most, on lines or with commas", () => {
@@ -159,7 +193,9 @@ describe("plain words", () => {
     assert.equal(say("crash", "/products/x", { devices: ["phone", "desktop"] }), "Product page broke on the website")
     assert.equal(say("crash", "/products/x", { devices: ["phone", "android_app"] }), "Product page broke")
     assert.equal(say("failed", "/products/x", { code: "http_500", api: "POST /api/cart/lines" }), "Adding to the bag failed on the Product page")
-    assert.equal(say("failed", "/", { code: "timeout", api: "GET /api/something/new" }), "Loading something failed on Home")
+    assert.equal(say("failed", "/", { code: "timeout", api: "GET /api/something/new" }), "Loading “something new” failed on Home")
+    assert.equal(say("failed", "/bag", { code: "http_500", api: "GET /api/studio/setup/[id]/check-list" }), "Loading “setup check list” failed on the Bag page")
+    assert.equal(say("failed", "/bag", { code: "http_500", api: "POST /api/[id]" }), "Saving something failed on the Bag page")
     assert.equal(say("failed", "/nowhere", { code: "network" }), "Loading something failed on another page")
     assert.equal(say("slow", "/brands/x", { code: "screen" }), "Shop page took too long")
     assert.equal(say("slow", "/brands/x", { code: "request", api: "GET /api/search" }), "Searching took too long on the Shop page")
@@ -169,6 +205,16 @@ describe("plain words", () => {
     assert.equal(say("error", "/you/orders/1"), "Something went wrong on the Order page")
     assert.equal(say("server", "/products/x"), "Product page failed on Yard's server")
     assert.equal(problemTitle({ kind: "server", screen: null, code: null, api: "GET /api/cart", devices: [] }), "Opening the bag failed on Yard's server")
+  })
+
+  it("tells problems with the same title apart", () => {
+    const detail = (over: Partial<Parameters<typeof problemDetail>[0]>) => problemDetail({ code: null, api: null, message: null, where: null, ...over })
+    assert.equal(detail({ code: "http_503", api: "GET /api/cart" }), "Loading “cart” · Yard's server answered with error 503")
+    assert.equal(detail({ code: "timeout", api: "DELETE /api/wishlist/[id]" }), "Removing “wishlist” · No answer in time")
+    assert.equal(detail({ code: "network" }), "No answer from Yard")
+    assert.equal(detail({ code: "type_error", message: "x is not a function", where: "a.js:1:2" }), "x is not a function")
+    assert.equal(detail({ code: "sigabrt", where: "BagView.load, Bag.b" }), "BagView.load")
+    assert.deepEqual([detail({ code: "sigabrt" }), detail({})], ["sigabrt", null])
   })
 
   it("gives a screen's main reason", () => {

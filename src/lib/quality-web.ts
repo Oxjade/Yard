@@ -53,10 +53,16 @@ export function isNoise(error: unknown): boolean {
   )
 }
 
-/** What may be told about an error: its class, its own cleaned text and the nearest frames of Yard's code (`place` when it has no stack). */
-export const errorFacts = (error: unknown, origin: string, place = "") => ({
+/** A program may have looked something up by a word a person typed or opened, and an error names it: "(reading ada)". One of `words` goes. */
+const withoutWords = (message: string | null, words: string) => {
+  const here = words.toLowerCase().split(/[^a-z]+/)
+  return message?.replace(/\b(reading|setting|property) ([A-Za-z]+)/g, (all, how: string, word: string) => (here.includes(word.toLowerCase()) ? `${how} …` : all)) ?? null
+}
+
+/** What may be told about an error: its class, its own cleaned text and the nearest frames of Yard's code (`place` when it has no stack). `words`: what the page's address names and its fields hold. */
+export const errorFacts = (error: unknown, origin: string, place = "", words = "") => ({
   code: errorCode(error),
-  message: cleanMessage((error as Thrown)?.message),
+  message: withoutWords(cleanMessage((error as Thrown)?.message), words),
   where: cleanWhere(ownFrames(textOf((error as Thrown)?.stack) || place, origin)),
 })
 
