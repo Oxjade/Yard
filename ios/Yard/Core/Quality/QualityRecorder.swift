@@ -398,10 +398,12 @@ final class QualityRequest: @unchecked Sendable {
         recorder.ended(self, how: .unanswered(code: code), at: time)
     }
 
-    /// What reports by itself, and live streams: nobody waits for those.
+    /// What reports by itself, live streams, and the app's own security check (`AppAttest`), which the
+    /// app goes on without when it fails: nobody notices those.
     static func isBackground(_ path: String) -> Bool {
         let parts: [Substring] = path.split(separator: "/")
         guard parts.count > 1, parts[0] == "api" else { return false }
+        if parts.count > 2, parts[1] == "app", parts[2] == "attest" { return true }
         return ["quality", "activity", "funnel", "signals", "realtime"].contains(String(parts[1]))
     }
 

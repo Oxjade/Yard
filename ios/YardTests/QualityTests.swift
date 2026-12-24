@@ -373,8 +373,12 @@ final class QualityRequestTests: XCTestCase {
         for path in ["/api/quality", "/api/activity", "/api/activity/settings", "/api/funnel", "/api/signals", "/api/realtime/inbox"] {
             XCTAssertTrue(QualityRequest.isBackground(path), path)
         }
-        XCTAssertFalse(QualityRequest.isBackground("/api/cart"))
-        XCTAssertFalse(QualityRequest.isBackground("/api/qualityish"))
+        for path in ["/api/app/attest/config", "/api/app/attest/challenge", "/api/app/attest/register"] {
+            XCTAssertTrue(QualityRequest.isBackground(path), path)
+        }
+        for path in ["/api/cart", "/api/qualityish", "/api/app", "/api/app/attestation", "/api/studio/apply"] {
+            XCTAssertFalse(QualityRequest.isBackground(path), path)
+        }
     }
 }
 
@@ -448,6 +452,7 @@ final class QualityRecorderTests: XCTestCase {
         recorder.watch(try request("/api/session"), at: 99)?.answered(try answer(500), at: 101)
         recorder.front(bag, at: 100)
         XCTAssertNil(recorder.watch(try request("/api/activity")))
+        XCTAssertNil(recorder.watch(try request("/api/app/attest/config")))
         XCTAssertNil(recorder.watch(try request("/around/index.html")))
         recorder.watch(try request("/api/cart"), at: 100)?.failed(URLError(.cancelled), at: 101)
         recorder.photoFailed(URLError(.cancelled), at: 101)

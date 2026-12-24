@@ -50,7 +50,8 @@ themselves with `.countsAsPlaceholder()`.
 - Left before it was there: null, or the time they waited when that was over 4 s.
 - Coming back to a screen whose content was there already: null, nothing was opened.
 
-A loading state drawn with anything else needs `.countsAsPlaceholder()`, else the screen counts as there at once.
+A loading state drawn with anything else needs `.countsAsPlaceholder()`, else the screen counts as there at once. That is
+for what a screen can open with: a spinner further on (the categories in Quick add's second step) changes nothing.
 
 ## What counts as a problem
 
@@ -66,7 +67,8 @@ A loading state drawn with anything else needs `.countsAsPlaceholder()`, else th
 
 Not a problem: 400, 401, 403, 404, 409, 422 and other normal answers, cancelled requests, no connection, a request cut
 off because the app was put away, a request made before any screen was in front, and the background senders themselves
-(`/api/quality`, `/api/activity`, `/api/funnel`, `/api/signals`, realtime, photos fetched ahead).
+(`/api/quality`, `/api/activity`, `/api/funnel`, `/api/signals`, realtime, photos fetched ahead). Nor is the app's own
+security check (`/api/app/attest`): when it fails, the app goes on without it and nobody notices.
 
 Requests are watched where they are made: `APIClient.data`, `AdminAPI`, and the uploads that build their own request.
 A new one needs three lines: `let watched = QualityRecorder.shared.watch(request)`, then `watched?.failed(error)` or
@@ -96,6 +98,8 @@ the app goes to the background), and what an exception left (`crash.json`, remov
   over at a later start (MetricKit, `QualityDiagnostics`). MetricKit doesn't say which screen it was. A single crash of
   the version that died last time gets the screen noted then; the others, and all freezes, are sent as `/unknown`
   ("Another page").
+- iOS also keeps the freezes the app got over, so those are told too. Android only tells the ones that closed the app, and
+  on which screen: the two can't be compared.
 - An app iOS closed for lack of memory is not told: nothing says so.
 
 The words of an exception are cleaned (`QualityWords.message`): what is in quotes, e-mail addresses, numbers of four
