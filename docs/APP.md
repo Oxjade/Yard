@@ -1073,6 +1073,7 @@ server: stop sending until the app next starts. Same headers and `yard_anon` coo
 A report that comes without the cookie still counts, but as nobody's (times, not people): the browser may be
 getting another id from another answer at that moment. The answer brings the cookie, and so does an empty
 report `{"visits":[],"problems":[]}`; the website sends one when something first goes wrong after a page load.
+At most 10 new cookies a minute go to one address and 60 to everyone; a report after that counts all the same.
 
 - `app`: version and build, at most 24 characters of `0-9 A-Z a-z . ( ) _ -` and spaces. Apps only.
 - `path`: the website's address of the same screen, without host or query (`/products/<slug>`, `/you/orders/<id>`,

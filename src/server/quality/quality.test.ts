@@ -259,10 +259,12 @@ if (!CHILD) {
       const k = await known()
       for (let i = 0; i < 6; i++) await send({ problems: Array(20).fill(problem({ code: "timeout" })) }, { j: k })
       assert.equal([...qualityState().problems.values()][0].days.values().next().value?.times, 100)
-      // Without a cookie, one address makes ten new people a minute and no more.
+      // Without a cookie, one address makes ten new people a minute and no more. A phone company's address is
+      // shared by many, so the first visits after that still count.
       const before = seen()
-      for (let i = 0; i < 14; i++) await send({ visits: [visit()] }, { ip: "203.0.113.9" })
-      assert.equal(seen() - before, 10)
+      const jars: Jar[] = Array.from({ length: 14 }, () => new Map())
+      for (const jar of jars) await send({ visits: [visit()] }, { j: jar, ip: "203.0.113.9" })
+      assert.deepEqual([seen() - before, jars.filter((jar) => jar.size).length], [14, 10])
       // Memory: 5,000 reports a minute in all, 4,500 of them from outside, and 1,000 different problems.
       await clear()
       let n = 0

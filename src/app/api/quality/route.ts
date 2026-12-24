@@ -20,10 +20,9 @@ import { isBot } from "@/server/signals/bots"
  *    database is asked one thing: whether the visits are an admin's or a demo account's, which don't
  *    count. Problems are counted before that, so they arrive while the database is what is broken.
  *  - A person is an HMAC of the yard_anon cookie's id made only for this. The cookie is issued here
- *    when there is none, within the same kind of budget as /api/activity; past that budget nothing
- *    counts. What came without the cookie counts, but as nobody's: the browser may be getting another
- *    id from another answer at the same moment, and would be two people. An empty report brings the
- *    cookie too.
+ *    when there is none, within the same kind of budget as /api/activity. What came without the cookie
+ *    counts, but as nobody's: the browser may be getting another id from another answer at the same
+ *    moment, and would be two people. An empty report brings the cookie too.
  *  - Bots are left out. Nothing says who it was, or which piece, shop or order it was about.
  *  - A minute: 30 reports a person, 300 a known address (phones share them), 3,000 in all. An hour:
  *    100 problems and 300 visits a person, 2,000 and 6,000 an address. Then the limits on new
@@ -58,10 +57,7 @@ export const POST = route({ auth: "public", csrf: "beacon", body: qualityBody, m
 
   const address = ip && ipHash(ipBlock(ip))
   const visitor = await currentAnon()
-  if (!visitor) {
-    if ((address && !hit(`quality:mint:ip:${address}`, MINT_PER_IP, 60).ok) || !hit("quality:mint", MINT_GLOBAL, 60).ok) return noContent()
-    await issueAnonCookie()
-  }
+  if (!visitor && (!address || hit(`quality:mint:ip:${address}`, MINT_PER_IP, 60).ok) && hit("quality:mint", MINT_GLOBAL, 60).ok) await issueAnonCookie()
   if (!visits.length && !problems.length) return noContent()
   const person = visitor && personOf(visitor.actorId)
   if ((person && !hit(`quality:p:${person}`, PER_PERSON, 60).ok) || (address && !hit(`quality:ip:${address}`, PER_IP, 60).ok)) return noContent()
