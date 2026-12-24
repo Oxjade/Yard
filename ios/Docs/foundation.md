@@ -91,6 +91,8 @@ Route(path: "/drops/abc")                     // site path (e.g. storefront anno
 - A shopper screen that shows product tiles says where it is with `.activityScreen(.shop)`: its cards then
   count as seen. Its list leaves out pieces marked "Not for me" with `PersonalPicks.shared.visible(_:loadedAt:)`
   (activity.md). Never in Studio or Admin.
+- Every route has a `sitePath`, the website's page for that screen, and a loading state is drawn with `Skeleton`:
+  that is how the app knows by itself how well each screen works (quality.md).
 
 ## Environment objects (all `@Observable @MainActor`, injected at the root)
 
