@@ -76,8 +76,8 @@ export const failedCode = (status: number): string | null => ((status >= 500 && 
 /** Every `code` a `failed` problem may have. */
 export const isFailedCode = (code: string | null) => !!code && /^(http_(5\d\d|408|429)|timeout|network)$/.test(code)
 
-/** Background senders and live streams: what fails there is nobody's experience, so it is never sent. */
-export const isBackgroundApi = (path: string) => /^\/api\/(quality|activity|funnel|signals|realtime)(\/|$)/.test(path)
+/** Background senders, live streams and the apps' own proof that they are real: what fails there is nobody's experience, so it is never sent. */
+export const isBackgroundApi = (path: string) => /^\/api\/(quality|activity|funnel|signals|realtime|app\/attest)(\/|$)/.test(path)
 
 /* ---------- Cleaning ---------- */
 

@@ -270,6 +270,6 @@ it("only a real fault has a failed code", () => {
   assert.deepEqual([200, 400, 401, 403, 404, 409, 422, 600].map(failedCode), Array(8).fill(null))
   for (const c of ["http_500", "http_408", "timeout", "network"]) assert.equal(isFailedCode(c), true)
   for (const c of ["http_404", "http_5000", "offline", null]) assert.equal(isFailedCode(c), false)
-  assert.equal(isBackgroundApi("/api/realtime/market"), true)
-  assert.equal(isBackgroundApi("/api/cart"), false)
+  for (const path of ["/api/realtime/market", "/api/app/attest", "/api/app/attest/challenge"]) assert.equal(isBackgroundApi(path), true, path)
+  for (const path of ["/api/cart", "/api/app", "/api/app/attestation"]) assert.equal(isBackgroundApi(path), false, path)
 })

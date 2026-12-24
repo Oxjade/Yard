@@ -1105,7 +1105,7 @@ a visit and 50 an hour per app run.
 
 - `api`: for `failed`, and `slow` with `request`: `METHOD /api/path` without its query, at most 160 characters.
   Ids may stay in it: the server turns them into `[id]`. Never `/api/quality`, `/api/activity`, `/api/funnel`,
-  `/api/signals` or `/api/realtime/…`.
+  `/api/signals`, `/api/realtime/…` or `/api/app/attest/…`.
 - `message`: `crash` and `error` only. The program's own error text, at most 200 characters, cleaned by the
   sender and again by the server: e-mail addresses, phone numbers, anything in quotes, numbers of 4 digits or more,
   keys and passwords, what an address names (`/products/…`) or has after a `?`, and long tokens become `…`
