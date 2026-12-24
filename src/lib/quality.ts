@@ -386,6 +386,17 @@ export function problemDetail(p: { code: string | null; api: string | null; mess
   return [thing && `${DID[p.api!.split(" ")[0]]} “${thing}”`, ending(p.code), p.message].filter(Boolean).join(" · ") || firstFrame(p.where) || p.code
 }
 
+const twice = (all: readonly string[]) => new Set(all.filter((x, i) => all.indexOf(x) !== i))
+
+/** For each problem in a list: null when nothing else there has its title, or what tells it apart. When even that is the same, the place in the program and the code too. */
+export function tellApart(problems: readonly (Parameters<typeof problemDetail>[0] & { title: string })[]): (string | null)[] {
+  const titles = twice(problems.map((p) => p.title))
+  const details = problems.map((p) => (titles.has(p.title) ? problemDetail(p) : null))
+  const lines = problems.map((p, i) => `${p.title}\n${details[i]}`)
+  const same = twice(lines)
+  return problems.map((p, i) => (titles.has(p.title) && same.has(lines[i]) ? [...new Set([details[i], p.where?.split(", ")[0], p.code])].filter(Boolean).join(" · ") || null : details[i]))
+}
+
 /** How many of a screen's visits had each kind of problem. */
 export type BadVisits = Record<QualitySentKind, number>
 const REASONS: Record<QualitySentKind, string> = {

@@ -21,7 +21,7 @@ import { qualityReportResult, qualityStatusResult, type QualityFrom, type Qualit
 import { errorMessage } from "@/lib/api/errors"
 import { revalidatePrefix, useApi } from "@/lib/api/use-api"
 import { formatNumber } from "@/lib/money"
-import { problemDetail, QUALITY_GOOD_SCORE, QUALITY_MIN_VISITS, QUALITY_SLOW_MS } from "@/lib/quality"
+import { QUALITY_GOOD_SCORE, QUALITY_MIN_VISITS, QUALITY_SLOW_MS, tellApart } from "@/lib/quality"
 import { cn } from "@/lib/utils"
 import { LoadError, PanelList, panelRow, TrustGate } from "./shared"
 
@@ -75,8 +75,8 @@ function ExperienceBody() {
   const period = days === "1" ? "since yesterday" : `in the last ${days} days`
   const judged = r?.screens.filter((s) => s.visits >= QUALITY_MIN_VISITS)
   const few = r && judged ? r.screens.length - judged.length : 0
-  /** Titles more than one problem has: those rows say what tells them apart. */
-  const shared = new Set(r?.problems.map((p) => p.title).filter((title, i, all) => all.indexOf(title) !== i))
+  /** Rows with the same title say what tells them apart. */
+  const details = tellApart(r?.problems ?? [])
 
   /** The row stays where it is; the next refresh puts it in its new place. */
   function saved(p: QualityProblemRow, s: QualityStatusResult) {
@@ -136,8 +136,8 @@ function ExperienceBody() {
             empty={`Nobody ran into trouble ${period}.`}
             rest={r?.moreProblems ? `And ${formatNumber(r.moreProblems)} more in the CSV.` : undefined}
           >
-            {r?.problems.map((p) => (
-              <Problem key={p.id} p={p} detail={shared.has(p.title) ? problemDetail(p) : null} until={r.until} onSaved={(s) => saved(p, s)} />
+            {r?.problems.map((p, i) => (
+              <Problem key={p.id} p={p} detail={details[i]} until={r.until} onSaved={(s) => saved(p, s)} />
             ))}
           </PanelList>
           <div className="grid gap-3">
@@ -150,7 +150,7 @@ function ExperienceBody() {
         </>
       )}
       <p className="px-1 text-[12px] leading-relaxed text-ink-3">
-        A visit went well when the screen was there within {QUALITY_SLOW_MS / 1000} seconds and nothing went wrong on it. Left out: visits of admins and demo accounts, and to pages that don&apos;t exist. {r ? `Counted from ${formatDateTime(r.since)}. ` : ""}Updates every minute.
+        A visit went well when the screen was there within {QUALITY_SLOW_MS / 1000} seconds and nothing went wrong on it. Left out: visits of admins and demo accounts, and to pages that don&apos;t exist. {from === "iphone_app" ? "The iPhone app can't notice taps that do nothing. " : ""}{r ? `Counted from ${formatDateTime(r.since)}. ` : ""}Updates every minute.
       </p>
     </div>
   )

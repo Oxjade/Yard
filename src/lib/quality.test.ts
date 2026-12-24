@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readdirSync } from "node:fs"
 import path from "node:path"
 import { describe, it } from "node:test"
-import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, firstFrame, isBackgroundApi, isFailedCode, namesIn, problemDetail, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, withoutWords, type BadVisits } from "./quality"
+import { cleanApi, cleanFrame, cleanMessage, cleanWhere, failedCode, firstFrame, isBackgroundApi, isFailedCode, namesIn, problemDetail, problemTitle, QUALITY_MAX_API, QUALITY_MAX_MESSAGE, QUALITY_MAX_WHERE, QUALITY_SENT_KINDS, scoreOf, screenReason, tellApart, withoutWords, type BadVisits } from "./quality"
 import { screenOf } from "./screens"
 
 describe("cleaning a program's own error text", () => {
@@ -240,6 +240,14 @@ describe("plain words", () => {
     assert.equal(detail({ code: "type_error", message: "x is not a function", where: "a.js:1:2" }), "x is not a function")
     assert.equal(detail({ code: "sigabrt", where: "BagView.load, Bag.b" }), "BagView.load")
     assert.deepEqual([detail({ code: "sigabrt" }), detail({})], ["sigabrt", null])
+    const row = (title: string, over: Partial<Parameters<typeof problemDetail>[0]> = {}) => ({ title, code: null, api: null, message: null, where: null, ...over })
+    assert.deepEqual(tellApart([]), [])
+    assert.deepEqual(tellApart([row("A", { message: "x is null" }), row("B", { message: "x is null" }), row("B", { message: "y is null" })]), [null, "x is null", "y is null"])
+    // The same words from two places, or of two classes.
+    const broke = (where: string | null, code: string | null = null) => row("B", { message: "x is null", where, code })
+    assert.deepEqual(tellApart([broke("a.js:1:2, b.js:1:3"), broke("c.js:1:9")]), ["x is null · a.js:1:2", "x is null · c.js:1:9"])
+    assert.deepEqual(tellApart([broke(null), broke(null, "type_error")]), ["x is null", "x is null · type_error"])
+    assert.deepEqual(tellApart([row("B"), row("B", { code: "sigabrt" })]), [null, "sigabrt"])
   })
 
   it("gives a screen's main reason", () => {

@@ -1100,7 +1100,7 @@ a visit and 50 an hour per app run.
 | `failed` | A request from the screen failed | `http_500`…`http_599`, `http_408`, `http_429`, `timeout`, or `network` (no answer while online). Never another 4xx, a cancelled request or being offline |
 | `slow` | Content not there after 4 s, or one request over 8 s | `screen` or `request` |
 | `frozen` | Apps only: the app didn't react (ANR, hang) | null or a type |
-| `stuck` | 4 taps on one spot within 1.5 s and nothing happened | null |
+| `stuck` | 4 taps on one spot within 1.5 s and nothing happened. The iPhone app can't notice it | null |
 | `photo` | A photo that should be there didn't load; once a visit | null |
 
 - `api`: for `failed`, and `slow` with `request`: `METHOD /api/path` without its query, at most 160 characters.
@@ -1161,7 +1161,8 @@ broken Control Center page is noticed too.
 - `experience` in `GET /api/admin/queues/counts`: open problems admins were told about, seen in the last 30 days.
 
 **Control Center › Experience** (`/admin/experience`) shows it: visits that went well, open problems and slow
-visits; "Problems people hit", each with "Copy details" and "Mark as fixed" or "Reopen"; and the screens with at
+visits; "Problems people hit", each with "Copy details" and "Mark as fixed" or "Reopen" (two with one title also say what tells
+them apart); and the screens with at
 least 20 visits, "Needs work" below 90 of 100 and "Works best" from 90 (`QUALITY_GOOD_SCORE`).
 
 ### How the website notices
