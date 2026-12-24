@@ -197,7 +197,8 @@ class StudioQuickAddModel(private val store: StudioStore?, previewCategories: Li
     var draftReason by mutableStateOf<String?>(null)
         private set
 
-    val currency: String get() = store?.brandCurrency ?: "USD"
+    /** The shop's, and naira until it is loaded. It isn't sent: the server knows it. */
+    val currency: String get() = store?.brandCurrency ?: "NGN"
 
     fun loadCategories() {
         val store = store ?: return
