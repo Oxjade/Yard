@@ -1147,6 +1147,25 @@ broken Control Center page is noticed too.
   `slow` and `photo` 20, or a fixed one that is back. At most 5 a UTC day, then one that says how many more there are.
 - `experience` in `GET /api/admin/queues/counts`: open problems admins were told about, seen in the last 30 days.
 
+**Control Center › Experience** (`/admin/experience`) shows it: visits that went well, open problems and slow
+visits; "Problems people hit", each with "Copy details" and "Mark as fixed" or "Reopen"; and the screens with at
+least 20 visits, "Needs work" below 90 of 100 and "Works best" from 90 (`QUALITY_GOOD_SCORE`).
+
+### How the website notices
+
+`src/components/quality/report-quality.ts`, started by `src/instrumentation-client.ts` before the page is
+interactive. It waits in memory, goes with `sendBeacon` after 10 seconds or when the page is hidden, and keeps nothing on the device.
+
+- **There** means: the page is shown and nothing in the top three quarters of the screen is a placeholder
+  (`.skeleton`, `.animate-pulse`, `aria-busy`). A new kind of placeholder has to use one of these to be seen.
+- **Requests**: `api()`, uploads and the few other calls people wait for go through `watchedFetch` or
+  `watchRequest`. A plain `fetch` isn't noticed: use one of these for a new one.
+- **Script errors** count only when their nearest frame is a built file of Yard's. Left out: extensions, other companies'
+  scripts, code an in-app browser puts in the page, and what React puts right by itself (hydration).
+  A missing part of an older version counts only when a reload didn't cure it.
+- **Taps**: number steppers, carousels, maps and fields are left out by the `FAST_TAPS` list.
+- "Something broke" (`src/app/error.tsx`, `src/app/global-error.tsx`) reports a `crash`.
+
 ## Feedback
 
 One table, `feedback` (migration 0055), holds what shoppers say about delivered pieces and what anyone

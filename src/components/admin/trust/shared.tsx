@@ -13,6 +13,7 @@ import { ActivityList, DetailSection, LinkRow } from "@/components/admin/marketp
 import { useLast } from "@/components/admin/marketplace/use-last"
 import { useDecision, type Decision } from "@/components/admin/marketplace/decision"
 import { entryLabel } from "@/components/admin/platform/security/audit-words"
+import { Panel } from "@/components/admin/ui/panel"
 import { decide, listAudit, adminKeys } from "@/lib/api/admin"
 import { ApiError } from "@/lib/api/client"
 import type { DecisionBody, DecisionKey, DecisionResult } from "@/lib/api/contracts/admin"
@@ -332,5 +333,38 @@ export function LoadError({ error, onRetry, what }: { error: unknown; onRetry: (
         <ArrowClockwiseIcon aria-hidden /> Retry
       </Button>
     </div>
+  )
+}
+
+/** A row of a PanelList: what it is on the left, its number on the right. */
+export const panelRow = "flex min-h-11 items-center justify-between gap-3 py-2 text-[13px]"
+const FEW = 8
+
+/** A panel with a short list: the first few rows, and a button for the rest. `count` is undefined while it loads. */
+export function PanelList({ id, title, description, count, empty, rest, children }: { /** So a link can jump to it. */ id?: string; title: string; description: string; count?: number; empty: string; /** What isn't in the list, in a line under it. */ rest?: string; children: React.ReactNode }) {
+  const [all, setAll] = useState(false)
+  const rows = Array.isArray(children) ? (children as React.ReactNode[]) : []
+  return (
+    <Panel id={id} title={title} description={description} className={cn("rounded-[20px]", id && "scroll-mt-24")}>
+      {count === undefined ? (
+        <div className="grid gap-2">
+          {Array.from({ length: 4 }, (_, i) => (
+            <Bone key={i} className="h-9 w-full" />
+          ))}
+        </div>
+      ) : !count ? (
+        <p className="py-2 text-[13px] text-ink-2">{empty}</p>
+      ) : (
+        <>
+          <ol className="divide-y divide-[var(--admin-hairline)]">{all ? rows : rows.slice(0, FEW)}</ol>
+          {count > FEW ? (
+            <Button type="button" variant="ghost" size="sm" className="mt-2 -ml-3 h-10 sm:h-8" onClick={() => setAll((v) => !v)}>
+              {all ? "Show fewer" : `Show all ${count}`}
+            </Button>
+          ) : null}
+          {rest ? <p className="mt-2 text-[13px] text-ink-3">{rest}</p> : null}
+        </>
+      )}
+    </Panel>
   )
 }

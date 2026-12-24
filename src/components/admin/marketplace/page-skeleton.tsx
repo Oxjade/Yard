@@ -88,7 +88,7 @@ export function AdminIndexSkeleton({
         </div>
       )}
       {stats > 0 ? (
-        <StatRow label="Loading figures">
+        <StatRow label="Loading figures" columns={stats === 3 ? 3 : 4}>
           {Array.from({ length: stats }, (_, i) => (
             // StatCard's rows at its sizes: the label and arrow, the numeral, the hint line
             // (compact on phones, as StatRow draws the real cards there).

@@ -26,6 +26,7 @@ export const ADMIN_SECTION_RULES: readonly Rule[] = [
   { prefix: "/admin/content", allowed: anyOf("content.moderate", "places.moderate", "social.manage") },
   { prefix: "/admin/charts", allowed: anyOf("charts.review", "sponsored.view") },
   { prefix: "/admin/likes", allowed: anyOf("audit.view") },
+  { prefix: "/admin/experience", allowed: anyOf("audit.view") },
   { prefix: "/admin/health", allowed: anyOf("audit.view") },
 ]
 

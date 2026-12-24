@@ -54,14 +54,16 @@ export function PanelRail({ children, className, value }: { children: React.Reac
  * cards turn compact (tighter padding and label, no icon, a smaller numeral, no hint line), so
  * all four figures fit in one glance above the table instead of a row you swipe through. The styles
  * reach into StatCard's parts (its article, numeral row and hint), so every index page gets
- * the same compact card without a prop on each one.
+ * the same compact card without a prop on each one. With `columns={3}` the first figure has a
+ * line of its own until there is room for all three.
  */
-export function StatRow({ label, children }: { label: string; children: React.ReactNode }) {
+export function StatRow({ label, columns = 4, children }: { label: string; columns?: 3 | 4; children: React.ReactNode }) {
   return (
     <section
       aria-label={label}
       className={cn(
-        "grid grid-cols-2 gap-2 @lg:gap-3 @5xl:grid-cols-4",
+        "grid grid-cols-2 gap-2 @lg:gap-3",
+        columns === 3 ? "@max-2xl:[&>:first-child]:col-span-2 @2xl:grid-cols-3" : "@5xl:grid-cols-4",
         "@max-lg:[&_article]:p-3 @max-lg:[&_article>div:first-child]:gap-2 @max-lg:[&_article_h3]:text-[10.5px] @max-lg:[&_article_h3]:tracking-[0.06em] @max-lg:[&_article_h3>svg]:hidden",
         "@max-lg:[&_article>div:nth-child(2)]:mt-3 @max-lg:[&_article>div:nth-child(2)]:min-h-8 @max-lg:[&_article>p]:hidden",
         "@max-lg:[&_article_.font-metric]:text-[1.625rem] @max-lg:[&_article>div:nth-child(2)>span[aria-hidden]]:h-7 @max-lg:[&_article>div:nth-child(2)>span[aria-hidden]]:w-20",

@@ -16,11 +16,13 @@ describe("Control Center sections by role", () => {
     assert.equal(adminSectionAllowed("/admin/campaigns/compose", "ads_ops"), true)
     assert.equal(adminSectionAllowed("/admin/campaigns", "support"), false)
     assert.equal(adminSectionAllowed("/admin/health", "support"), false)
-    // Feedback shows names and emails, like Support; What shoppers like opens like the steps report.
+    // Feedback shows names and emails, like Support; What shoppers like and Experience open like the steps report.
     for (const role of ["owner", "trust_safety", "support"] as const) assert.equal(adminSectionAllowed("/admin/feedback", role), true)
     for (const role of ["engineering", "finance", "ads_ops"] as const) assert.equal(adminSectionAllowed("/admin/feedback", role), false)
-    for (const role of ["owner", "trust_safety", "engineering", "finance"] as const) assert.equal(adminSectionAllowed("/admin/likes", role), true)
-    for (const role of ["support", "ads_ops"] as const) assert.equal(adminSectionAllowed("/admin/likes", role), false)
+    for (const page of ["/admin/likes", "/admin/experience"]) {
+      for (const role of ["owner", "trust_safety", "engineering", "finance"] as const) assert.equal(adminSectionAllowed(page, role), true)
+      for (const role of ["support", "ads_ops"] as const) assert.equal(adminSectionAllowed(page, role), false)
+    }
   })
   it("unlisted sections are open to every admin role (their APIs check each permission)", () => {
     assert.equal(adminSectionAllowed("/admin", "support"), true)

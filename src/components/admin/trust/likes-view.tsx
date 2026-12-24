@@ -10,13 +10,12 @@ import { Panel } from "@/components/admin/ui/panel"
 import { Segmented } from "@/components/admin/ui/segmented"
 import { DataTable, type Column } from "@/components/dashboard/data-table"
 import { EmptyState } from "@/components/dashboard/empty-state"
-import { Bone } from "@/components/feedback/skeletons"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api/client"
 import { likesReportResult, type LikedRow, type LikesFrom, type LikesReport, type SearchRow } from "@/lib/api/contracts/likes-report"
 import { useApi } from "@/lib/api/use-api"
 import { formatNumber } from "@/lib/money"
-import { AdminImg, LoadError, TrustGate } from "./shared"
+import { AdminImg, LoadError, PanelList, panelRow, TrustGate } from "./shared"
 
 /*
  * Control Center › What shoppers like: what people look at, save, put in the cart, buy, turn down
@@ -134,61 +133,29 @@ function Liked({ r }: { r?: LikesReport }) {
   )
 }
 
-const row = "flex min-h-11 items-center justify-between gap-3 py-2 text-[13px]"
-
 function PieceList({ title, description, rows, words, empty }: { title: string; description: string; rows?: LikedRow[]; words: (r: LikedRow) => string; empty: string }) {
   return (
-    <List title={title} description={description} count={rows?.length} empty={empty}>
+    <PanelList title={title} description={description} count={rows?.length} empty={empty}>
       {rows?.map((x) => (
-        <li key={x.id} className={row}>
+        <li key={x.id} className={panelRow}>
           <Name row={x} />
           <span className="shrink-0 text-right text-ink-2 tabular">{words(x)}</span>
         </li>
       ))}
-    </List>
+    </PanelList>
   )
 }
 
 function SearchList({ title, description, rows, few = 0, empty }: { title: string; description: string; rows?: SearchRow[]; /** Searches too few people made to show. */ few?: number; empty: string }) {
   const others = few === 1 ? "1 search made by one or two people" : `${formatNumber(few)} searches made by one or two people`
   return (
-    <List title={title} description={description} count={rows?.length} empty={few ? `Only ${others}.` : empty} rest={few ? `And ${others}.` : undefined}>
+    <PanelList title={title} description={description} count={rows?.length} empty={few ? `Only ${others}.` : empty} rest={few ? `And ${others}.` : undefined}>
       {rows?.map((x) => (
-        <li key={x.query} className={row}>
+        <li key={x.query} className={panelRow}>
           <span className="min-w-0 truncate text-ink">{x.query}</span>
           <span className="shrink-0 text-ink-2 tabular">{people(x.people)}</span>
         </li>
       ))}
-    </List>
-  )
-}
-
-const FEW = 8
-
-function List({ title, description, count, empty, rest, children }: { title: string; description: string; count?: number; empty: string; /** What isn't in the list, in a line under it. */ rest?: string; children: React.ReactNode }) {
-  const [all, setAll] = useState(false)
-  const rows = Array.isArray(children) ? (children as React.ReactNode[]) : []
-  return (
-    <Panel title={title} description={description} className="rounded-[20px]">
-      {count === undefined ? (
-        <div className="grid gap-2">
-          {Array.from({ length: 4 }, (_, i) => (
-            <Bone key={i} className="h-9 w-full" />
-          ))}
-        </div>
-      ) : !count ? (
-        <p className="py-2 text-[13px] text-ink-2">{empty}</p>
-      ) : (
-        <>
-          <ol className="divide-y divide-[var(--admin-hairline)]">{all ? rows : rows.slice(0, FEW)}</ol>
-          {count > FEW ? (
-            <Button type="button" variant="ghost" size="sm" className="mt-2 -ml-3 h-10 sm:h-8" onClick={() => setAll((v) => !v)}>
-              {all ? "Show fewer" : `Show all ${count}`}
-            </Button>
-          ) : null}
-          {rest ? <p className="mt-2 text-[13px] text-ink-3">{rest}</p> : null}
-        </>
-      )}
-    </Panel>
+    </PanelList>
   )
 }

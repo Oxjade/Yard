@@ -22,6 +22,7 @@ import {
   WalletIcon,
   HeartbeatIcon,
   HeartIcon,
+  GaugeIcon,
   UserSwitchIcon,
   ChatsCircleIcon,
   ChatTextIcon,
@@ -428,6 +429,7 @@ function AdminWorkspace({ children }: { children: React.ReactNode }) {
         ...when(sees("content.moderate", "places.moderate", "social.manage"), { href: "/admin/content", label: "Content", icon: ImagesSquareIcon, badge: q((c?.content ?? 0) + (c?.places ?? 0)), badgeLabel: "to review", tone: "attention" }),
         ...when(sees("charts.review", "sponsored.view"), { href: "/admin/charts", label: "Charts", icon: RankingIcon, badge: q(c?.charts), badgeLabel: "flags and freezes", tone: "attention" }),
         ...when(sees("audit.view"), { href: "/admin/likes", label: "What shoppers like", icon: HeartIcon }),
+        ...when(sees("audit.view"), { href: "/admin/experience", label: "Experience", icon: GaugeIcon, badge: q(c?.experience), badgeLabel: "open problems", tone: "attention" }),
       ],
     },
     {

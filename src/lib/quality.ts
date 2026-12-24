@@ -41,6 +41,8 @@ export const QUALITY_CODE = /^[a-z0-9_]{1,40}$/
 export const QUALITY_LEFT_EARLY_SECONDS = 5
 /** Fewer visits than this are too few to judge a screen by. */
 export const QUALITY_MIN_VISITS = 20
+/** A screen works well from this score on, and needs work below it. */
+export const QUALITY_GOOD_SCORE = 90
 
 /** One screen visit, sent when it ends. */
 export type QualityVisit = {
