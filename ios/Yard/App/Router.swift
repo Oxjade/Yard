@@ -360,6 +360,7 @@ struct RouteView: View {
 
     var body: some View {
         content
+            .watchedScreen(route.sitePath)
     }
 
     @ViewBuilder

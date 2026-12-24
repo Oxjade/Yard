@@ -75,6 +75,7 @@ struct SignInView: View {
         }
         .navigationDestination(isPresented: $showWelcome) {
             WelcomeView()
+                .watchedScreen(QualityPath.welcome)
         }
         .onChange(of: showWelcome) { _, isShowing in
             // Welcome closed itself (pushed case): leave sign-in too.

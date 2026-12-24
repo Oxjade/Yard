@@ -222,12 +222,15 @@ enum ProfilePhotoAPI {
             throw ProfilePhotoFailure(api: api, retryAfter: nil)
         }
         let delegate = ProfilePhotoUploadDelegate(progress: progress)
+        let watched = QualityRecorder.shared.watch(built.request)
         let result: (Data, URLResponse)
         do {
             result = try await APIClient.shared.session.upload(for: built.request, from: built.body, delegate: delegate)
         } catch {
+            watched?.failed(error)
             throw ProfilePhotoFailure(api: APIError.network(error), retryAfter: nil)
         }
+        watched?.answered(result.1)
         return try decode(result)
     }
 
@@ -238,12 +241,15 @@ enum ProfilePhotoAPI {
         } catch let api as APIError {
             throw ProfilePhotoFailure(api: api, retryAfter: nil)
         }
+        let watched = QualityRecorder.shared.watch(request)
         let result: (Data, URLResponse)
         do {
             result = try await APIClient.shared.session.data(for: request)
         } catch {
+            watched?.failed(error)
             throw ProfilePhotoFailure(api: APIError.network(error), retryAfter: nil)
         }
+        watched?.answered(result.1)
         return try decode(result)
     }
 

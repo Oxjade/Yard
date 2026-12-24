@@ -33,6 +33,7 @@ struct RootView: View {
                 RouteView(route: route)
                     .yardRouteDestinations()
             }
+            .environment(\.screenPlace, .sheet)
             // Sign in / create account holds typed input: it closes with its X only.
             .interactiveDismissDisabled(route == .signIn)
             .yardToastHost(toast)
@@ -96,6 +97,7 @@ struct RootView: View {
                 if visitedTabs.contains(tab) {
                     tabStack(tab)
                         .environment(\.isFrontTab, router.selectedTab == tab)
+                        .environment(\.screenPlace, .shop(tab))
                         .opacity(router.selectedTab == tab ? 1 : 0)
                         .allowsHitTesting(router.selectedTab == tab)
                         .accessibilityHidden(router.selectedTab != tab)
@@ -122,24 +124,28 @@ struct RootView: View {
         case .home:
             NavigationStack(path: $router.homePath) {
                 HomeView()
+                    .watchedScreen(tab.sitePath, isRoot: true)
                     .yardRouteDestinations()
                     .safeAreaPadding(.bottom, Spacing.tabPillClearance)
             }
         case .search:
             NavigationStack(path: $router.searchPath) {
                 SearchView(query: "")
+                    .watchedScreen(tab.sitePath, isRoot: true)
                     .yardRouteDestinations()
                     .safeAreaPadding(.bottom, Spacing.tabPillClearance)
             }
         case .bag:
             NavigationStack(path: $router.bagPath) {
                 BagView()
+                    .watchedScreen(tab.sitePath, isRoot: true)
                     .yardRouteDestinations()
                     .safeAreaPadding(.bottom, Spacing.tabPillClearance)
             }
         case .you:
             NavigationStack(path: $router.youPath) {
                 YouView()
+                    .watchedScreen(tab.sitePath, isRoot: true)
                     .yardRouteDestinations()
                     .safeAreaPadding(.bottom, Spacing.tabPillClearance)
             }

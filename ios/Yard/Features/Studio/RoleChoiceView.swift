@@ -16,6 +16,7 @@ struct RoleChoiceView: View {
     var body: some View {
         NavigationStack(path: $path) {
             content
+                .watchedScreen(QualityPath.welcome, in: .cover)
                 .navigationDestination(for: SellerFlowRoute.self) { route in
                     switch route {
                     case .application:

@@ -117,12 +117,15 @@ final class APIClient: @unchecked Sendable {
     func data(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil) async throws -> Data {
         var request = try makeRequest(method, path, query: query, body: body)
         let attested = await attest(&request)
+        let watched = QualityRecorder.shared.watch(request)
         let result: (Data, URLResponse)
         do {
             result = try await session.data(for: request)
         } catch {
+            watched?.failed(error)
             throw APIError.network(error)
         }
+        watched?.answered(result.1)
         let data = result.0
         let response = result.1
         guard let http = response as? HTTPURLResponse else {

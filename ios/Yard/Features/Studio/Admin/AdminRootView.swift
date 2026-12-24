@@ -35,6 +35,7 @@ struct AdminTabsShell: View {
             ForEach(admin.tabs) { tab in
                 if visited.contains(tab) {
                     stack(tab)
+                        .environment(\.screenPlace, .admin(tab))
                         .opacity(admin.selectedTab == tab ? 1 : 0)
                         .allowsHitTesting(admin.selectedTab == tab)
                         .accessibilityHidden(admin.selectedTab != tab)
@@ -68,6 +69,7 @@ struct AdminTabsShell: View {
             set: { admin.setPath($0, for: tab) }
         )) {
             root(tab)
+                .watchedScreen(tab.sitePath, isRoot: true)
                 .adminDestinations()
                 .safeAreaPadding(.bottom, Spacing.tabPillClearance)
         }
@@ -90,15 +92,18 @@ extension View {
     @MainActor
     func adminDestinations() -> some View {
         navigationDestination(for: AdminRoute.self) { route in
-            switch route {
-            case .page(let page): AdminPageView(page: page)
-            case .onboardWebsite: AdminWebsiteOnboardView()
-            case .onboardByHand: AdminManualOnboardView()
-            case .claim(let brandId): AdminClaimLinkView(brandId: brandId)
-            case .payout(let id): AdminPayoutDetailView(payoutId: id)
-            case .supportCase(let id): AdminSupportThreadView(caseId: id)
-            case .user(let id, let name): AdminUserDetailView(userId: id, name: name)
+            Group {
+                switch route {
+                case .page(let page): AdminPageView(page: page)
+                case .onboardWebsite: AdminWebsiteOnboardView()
+                case .onboardByHand: AdminManualOnboardView()
+                case .claim(let brandId): AdminClaimLinkView(brandId: brandId)
+                case .payout(let id): AdminPayoutDetailView(payoutId: id)
+                case .supportCase(let id): AdminSupportThreadView(caseId: id)
+                case .user(let id, let name): AdminUserDetailView(userId: id, name: name)
+                }
             }
+            .watchedScreen(route.sitePath)
         }
     }
 }

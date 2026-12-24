@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A shimmering placeholder block for loading states.
+/// A shimmering placeholder block for loading states. While one shows, the screen's content isn't
+/// there yet (Docs/quality.md).
 ///
 ///   Skeleton().frame(height: 220)                      // image-radius block
 ///   Skeleton(cornerRadius: 6).frame(width: 120, height: 14)   // a text line
@@ -35,6 +36,7 @@ struct Skeleton: View {
         }
         .shimmering()
         .accessibilityHidden(true)
+        .countsAsPlaceholder()
     }
 }
 

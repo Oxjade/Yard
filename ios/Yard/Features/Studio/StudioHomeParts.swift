@@ -787,6 +787,7 @@ struct StudioHomeSkeleton: View {
             }
         }
         .shimmering(animated)
+        .countsAsPlaceholder()
         .accessibilityElement()
         .accessibilityLabel(Text("Loading"))
     }

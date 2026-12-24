@@ -21,6 +21,10 @@ struct YardApp: App {
 
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        QualityRecorder.shared.start()
+    }
+
     private var preferredScheme: ColorScheme? {
         (AppearancePreference(rawValue: appearance) ?? .system).colorScheme
     }
@@ -31,6 +35,7 @@ struct YardApp: App {
                 // BEFORE the .environment calls: a modifier applied after them sits above them
                 // and can't read the router, follow store or session (it crashed at launch).
                 .yardPushNotifications()
+                .watchesScreens()
                 .environment(session)
                 .environment(cart)
                 .environment(follows)
@@ -123,7 +128,10 @@ struct YardApp: App {
                 }
             } else if phase == .background {
                 // A turn later: the screens have then handed in what they were timing.
-                Task { @MainActor in ActivityRecorder.shared.flushInBackground() }
+                Task { @MainActor in
+                    ActivityRecorder.shared.flushInBackground()
+                    QualityRecorder.shared.flushInBackground()
+                }
             }
         }
     }

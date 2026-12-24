@@ -133,6 +133,8 @@ struct RemoteImage<Placeholder: View>: View {
                         }
                     } else {
                         Skeleton(cornerRadius: 0)
+                            // The screen is there when its words are: a photo comes when it comes.
+                            .environment(\.screenSlot, nil)
                     }
                 }
             }
@@ -160,6 +162,7 @@ struct RemoteImage<Placeholder: View>: View {
         } catch {
             guard !Task.isCancelled else { return }
             failed = true
+            QualityRecorder.shared.photoFailed(error)
         }
     }
 }

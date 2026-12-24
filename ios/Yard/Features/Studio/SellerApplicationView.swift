@@ -185,6 +185,8 @@ struct SellerApplicationView: View {
         }
         .sensoryFeedback(.error, trigger: model.problem) { _, new in new != nil }
         .sensoryFeedback(.selection, trigger: model.step)
+        // Here, not where it is shown: three places open it, each its own way.
+        .watchedScreen(QualityPath.sellerSetup, in: .cover)
     }
 
     // MARK: Flow

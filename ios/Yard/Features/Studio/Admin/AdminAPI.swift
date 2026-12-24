@@ -66,12 +66,15 @@ enum AdminAPI {
         request.mainDocumentURL = Config.baseURL
         request.cachePolicy = .reloadIgnoringLocalCacheData
         _ = await api.attest(&request)
+        let watched = QualityRecorder.shared.watch(request)
         let result: (Data, URLResponse)
         do {
             result = try await session.data(for: request)
         } catch {
+            watched?.failed(error)
             throw APIError.network(error)
         }
+        watched?.answered(result.1)
         guard let http = result.1 as? HTTPURLResponse else {
             throw APIError(status: 0, code: "network", message: "We couldn't reach Yard. Try again.")
         }
@@ -164,12 +167,15 @@ enum AdminAPI {
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.setValue(String(body.count), forHTTPHeaderField: "Content-Length")
         request.timeoutInterval = 90
+        let watched = QualityRecorder.shared.watch(request)
         let result: (Data, URLResponse)
         do {
             result = try await session.upload(for: request, from: body)
         } catch {
+            watched?.failed(error)
             throw APIError.network(error)
         }
+        watched?.answered(result.1)
         guard let http = result.1 as? HTTPURLResponse else {
             throw APIError(status: 0, code: "network", message: "We couldn't reach Yard. Try again.")
         }

@@ -121,12 +121,15 @@ enum InboxAPI {
         request.httpBody = body
         request.timeoutInterval = 60
 
+        let watched = QualityRecorder.shared.watch(request)
         let result: (Data, URLResponse)
         do {
             result = try await APIClient.shared.session.data(for: request)
         } catch {
+            watched?.failed(error)
             throw APIError.network(error)
         }
+        watched?.answered(result.1)
         guard let http = result.1 as? HTTPURLResponse else {
             throw APIError(status: 0, code: "network", message: "We couldn't reach Yard. Try again.")
         }

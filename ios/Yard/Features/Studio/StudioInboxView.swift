@@ -129,6 +129,7 @@ struct StudioThreadView: View {
                 LazyVStack(spacing: Spacing.s) {
                     if !loaded && error == nil {
                         ProgressView().tint(Color.yard.ink).padding(.top, Spacing.xxl)
+                            .countsAsPlaceholder()
                     } else if let error, messages.isEmpty, !isEmptySupport {
                         EmptyState.error(message: error) { await load() }
                     } else if messages.isEmpty {
