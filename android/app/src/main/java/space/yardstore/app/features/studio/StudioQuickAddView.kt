@@ -84,6 +84,7 @@ import space.yardstore.app.designsystem.YardShapes
 import space.yardstore.app.designsystem.monospacedDigits
 import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
+import space.yardstore.app.designsystem.components.EmptyState
 import space.yardstore.app.designsystem.components.SlideToComplete
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonStyle
@@ -184,6 +185,9 @@ class StudioQuickAddModel(private val store: StudioStore?, previewCategories: Li
     val stock = mutableStateMapOf<String, Int>()
     var categories by mutableStateOf(previewCategories.orEmpty())
         private set
+    /** Why there are no [categories]; null while they load. */
+    var categoriesError by mutableStateOf<String?>(null)
+        private set
     var problem by mutableStateOf<String?>(null)
     var working by mutableStateOf<String?>(null)
         private set
@@ -198,8 +202,15 @@ class StudioQuickAddModel(private val store: StudioStore?, previewCategories: Li
     fun loadCategories() {
         val store = store ?: return
         if (categories.isNotEmpty()) return
+        categoriesError = null
         viewModelScope.launch {
-            runCatching { categories = store.categories() }
+            try {
+                categories = store.categories().ifEmpty { throw APIError.http(404) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                categoriesError = APIError.messageFor(APIError.network(e))
+            }
             if (store.brandCurrency == null) runCatching { store.brandCurrency = store.dashboard(7).brand.currency }
         }
     }
@@ -517,10 +528,11 @@ private fun NameStep(model: StudioQuickAddModel) {
     val haptics = rememberYardHaptics()
     StudioTextField(model.title, { model.title = it.take(120); model.problem = null }, "Product name", label = "Product name", large = true, capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)
     Text("Category", style = YardFonts.headline, color = Color.yard.ink)
-    if (model.categories.isEmpty()) {
-        CircularProgressIndicator(color = Color.yard.ink, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
-    } else {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+    val error = model.categoriesError
+    when {
+        model.categories.isEmpty() && error != null -> EmptyState.Error(error) { model.loadCategories() }
+        model.categories.isEmpty() -> CircularProgressIndicator(color = Color.yard.ink, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+        else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             model.categories.forEach { c ->
                 val on = model.category == c.slug
                 Text(
