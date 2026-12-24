@@ -1,3 +1,4 @@
+import { watchRequest } from "@/components/quality/report-quality"
 import { ApiError } from "./client"
 import type { MediaDto, UploadPurpose } from "./contracts/uploads"
 
@@ -30,7 +31,9 @@ function sendFile<T>(url: string, file: Blob & { name?: string }, pick: (data: u
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && onProgress) onProgress(Math.min(1, ev.loaded / ev.total))
     }
+    const ended = watchRequest("POST", url)
     xhr.onload = () => {
+      ended(xhr.status)
       let data: unknown
       try {
         data = xhr.responseText ? JSON.parse(xhr.responseText) : undefined
@@ -46,8 +49,14 @@ function sendFile<T>(url: string, file: Blob & { name?: string }, pick: (data: u
       const retry = Number(xhr.getResponseHeader("Retry-After"))
       reject(new ApiError(xhr.status, err?.code ?? (xhr.status === 404 ? "not_found" : "internal"), err?.message ?? "The upload didn't go through. Try again.", err?.fields, Number.isFinite(retry) && retry > 0 ? retry : undefined))
     }
-    xhr.onerror = () => reject(new ApiError(0, "network", "The upload stopped. Check your connection and try again."))
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"))
+    xhr.onerror = () => {
+      ended("network")
+      reject(new ApiError(0, "network", "The upload stopped. Check your connection and try again."))
+    }
+    xhr.onabort = () => {
+      ended("cancelled")
+      reject(new DOMException("Upload cancelled", "AbortError"))
+    }
     const form = new FormData()
     form.append("file", file, file.name ?? "upload")
     xhr.send(form)

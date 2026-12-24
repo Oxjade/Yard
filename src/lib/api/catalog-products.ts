@@ -1,3 +1,4 @@
+import { watchedFetch } from "@/components/quality/report-quality"
 import { sampleDataOff } from "@/lib/sample-switch"
 import type { CurrencyCode, CountryCode } from "@/config/markets"
 import { api } from "@/lib/api/client"
@@ -105,7 +106,7 @@ export async function loadPublicCatalog(): Promise<Product[]> {
   let offset = 0
 
   do {
-    const response = await fetch(`/api/catalog/products?limit=60&offset=${offset}`, { credentials: "same-origin" })
+    const response = await watchedFetch(`/api/catalog/products?limit=60&offset=${offset}`, { credentials: "same-origin" })
     if (!response.ok) throw new Error("The shop catalogue could not be loaded.")
     const page = (await response.json()) as PublicCatalogPage
     products.push(...page.products.map(toCatalogProduct))

@@ -2,6 +2,7 @@
 
 import type { Feature, FeatureCollection, Geometry, MultiLineString } from "geojson"
 import type { GeometryCollection, Topology } from "topojson-specification"
+import { watchedFetch } from "@/components/quality/report-quality"
 
 /**
  * The bundled Natural Earth layer (world-atlas 2.0.2), served by /vendor/world-atlas/* and
@@ -14,7 +15,7 @@ const cache = new Map<string, Promise<unknown>>()
 async function topo(file: "land-50m" | "land-110m" | "countries-110m"): Promise<Topology> {
   let p = cache.get(file)
   if (!p) {
-    p = fetch(`/vendor/world-atlas/${file}.json?v=${V}`).then((r) => {
+    p = watchedFetch(`/vendor/world-atlas/${file}.json?v=${V}`).then((r) => {
       if (!r.ok) throw new Error(`world-atlas ${file}: ${r.status}`)
       return r.json()
     })
@@ -100,7 +101,7 @@ const coastCache = new Map<string, Promise<CityCoast>>()
 export function loadCoast(slug: string): Promise<CityCoast> {
   let p = coastCache.get(slug)
   if (!p) {
-    p = fetch(`/vendor/around-coast/${slug}.json?v=${COAST_V}`)
+    p = watchedFetch(`/vendor/around-coast/${slug}.json?v=${COAST_V}`)
       .then((r) => {
         if (!r.ok) throw new Error(`coast ${slug}: ${r.status}`)
         return r.json() as Promise<CoastFile>

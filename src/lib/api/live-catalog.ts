@@ -1,5 +1,6 @@
 "use client"
 
+import { watchedFetch } from "@/components/quality/report-quality"
 import { brandById } from "@/lib/data/brands"
 import { productById, variantById } from "@/lib/data/products"
 import type { Product } from "@/lib/data/types"
@@ -36,7 +37,7 @@ export async function loadLiveProducts(ids: string[]) {
     const chunk = unknown.slice(i, i + 60)
     const query = new URLSearchParams({ limit: "60" })
     for (const id of chunk) query.append("ids", id)
-    const response = await fetch(`/api/catalog/products?${query}`, { credentials: "same-origin" })
+    const response = await watchedFetch(`/api/catalog/products?${query}`, { credentials: "same-origin" })
     if (!response.ok) throw new Error("The cart's products could not be loaded.")
     const page = (await response.json()) as { products: PublicCatalogProduct[] }
     added += registerLiveProducts(page.products.map(toCatalogProduct))

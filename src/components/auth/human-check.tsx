@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { watchedFetch } from "@/components/quality/report-quality"
 import { HONEYPOT_NAME, type CaptchaConfigDto, type HumanCheckFields } from "@/lib/api/contracts/human-check"
 
 /**
@@ -32,7 +33,7 @@ const SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=exp
 
 let configPromise: Promise<CaptchaConfigDto> | null = null
 function captchaConfig(): Promise<CaptchaConfigDto> {
-  configPromise ??= fetch("/api/auth/captcha", { headers: { "X-Yard-Client": "1" }, cache: "no-store" })
+  configPromise ??= watchedFetch("/api/auth/captcha", { headers: { "X-Yard-Client": "1" }, cache: "no-store" })
     .then((r) => (r.ok ? (r.json() as Promise<CaptchaConfigDto>) : { provider: null, siteKey: null }))
     .catch(() => {
       configPromise = null

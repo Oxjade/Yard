@@ -1,4 +1,5 @@
 import type { z } from "zod"
+import { watchedFetch } from "@/components/quality/report-quality"
 
 /**
  * The typed fetch helper every client component uses to call the v2 server (§1.9). Sends
@@ -59,7 +60,7 @@ export async function api<T = unknown>(path: string, init: ApiInit<T> = {}): Pro
   try {
     let res: Response
     try {
-      res = await fetch(withQuery(path, init.query), {
+      res = await watchedFetch(withQuery(path, init.query), {
         method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
         credentials: "same-origin",
         headers,

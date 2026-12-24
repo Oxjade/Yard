@@ -1,3 +1,5 @@
+import { watchedFetch } from "@/components/quality/report-quality"
+
 /**
  * GET /api/catalog/brands: the listed brands on the server (never the bundled sample brands), the
  * one brand list production pages read (/brands, "Brands in …", "Brands like this", the Following
@@ -30,7 +32,7 @@ export type PublicBrandsParams = { q?: string; category?: string; country?: stri
 export async function fetchPublicBrands(params: PublicBrandsParams = {}, init?: RequestInit): Promise<PublicBrandsPage> {
   const query = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") query.set(k, String(v))
-  const res = await fetch(`/api/catalog/brands?${query}`, { credentials: "same-origin", ...init })
+  const res = await watchedFetch(`/api/catalog/brands?${query}`, { credentials: "same-origin", ...init })
   if (!res.ok) throw new Error("Brands couldn't be loaded.")
   return (await res.json()) as PublicBrandsPage
 }
