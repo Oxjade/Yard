@@ -53,6 +53,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.quality.QualityFront
+import space.yardstore.app.core.quality.QualityLayer
+import space.yardstore.app.core.quality.rememberQualityScreen
+import space.yardstore.app.core.quality.sitePath
 import space.yardstore.app.core.AppLinkStatus
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.networking.APIError
@@ -153,6 +157,13 @@ class AdminNav {
     val stack: SnapshotStateList<AdminRoute> get() = stack(tab)
     val depth: Int get() = stack(tab).size
 
+    /** The screen in front (one name for each spot in the stacks) and the website's page for it. */
+    internal val screen: Pair<String, String>
+        get() {
+            val route = stack.lastOrNull() ?: return "$tab" to tab.sitePath
+            return "$tab $depth $route" to route.sitePath
+        }
+
     /** Another tab; the current one again goes back to its root. */
     fun select(t: AdminTab) {
         if (t == tab) stack(t).clear() else tab = t
@@ -238,6 +249,9 @@ fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
     // A tab the role no longer has falls back to Home.
     LaunchedEffect(tabs) { if (nav.tab !in tabs) nav.select(AdminTab.Home) }
     BackHandler { if (!nav.back()) admin.close() }
+    val (screen, path) = nav.screen
+    val quality = rememberQualityScreen("admin ${admin.visit} $screen", path)
+    QualityFront(QualityLayer.Admin, quality.takeIf { admin.showing })
     CompositionLocalProvider(LocalAdminNav provides nav, LocalYardGlyphs provides YardGlyphs.Studio) {
         val backdrop = rememberGlassBackdrop()
         var visited by remember { mutableStateOf(setOf(AdminTab.Home)) }

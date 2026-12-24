@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.quality.fastTapsAreFine
 import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
@@ -348,6 +349,7 @@ fun SlideToComplete(
 
     BoxWithConstraints(
         modifier
+            .fastTapsAreFine()
             .fillMaxWidth()
             .height(thumbSize + inset * 2)
             .graphicsLayer { if (dark && !enabled && !locked) alpha = 0.4f }

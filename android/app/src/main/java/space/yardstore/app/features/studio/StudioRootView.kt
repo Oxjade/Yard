@@ -59,6 +59,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.core.quality.QualityFront
+import space.yardstore.app.core.quality.QualityLayer
+import space.yardstore.app.core.quality.QualityPages
+import space.yardstore.app.core.quality.rememberQualityScreen
+import space.yardstore.app.core.quality.sitePath
 import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
@@ -150,6 +155,18 @@ class StudioNav {
     val top: StudioRoute? get() = stack(tab).lastOrNull()
     val depth: Int get() = stack(tab).size
 
+    /** The screen in front (one name for each spot in the stacks) and the website's page for it. */
+    internal val screen: Pair<String, String>
+        get() {
+            val route = top
+            return when {
+                showsPayoutAccount -> "payout account $payoutAccountKey" to QualityPages.PAYOUT_ACCOUNT
+                showsAdd -> "add" to QualityPages.QUICK_ADD
+                route != null -> "$tab $depth $route" to route.sitePath
+                else -> "$tab" to tab.sitePath
+            }
+        }
+
     fun select(t: StudioTab) {
         if (t == StudioTab.Add) {
             showsAdd = true
@@ -240,6 +257,9 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
             else -> (context as? Activity)?.moveTaskToBack(true)
         }
     }
+
+    val (screen, path) = nav.screen
+    QualityFront(QualityLayer.Studio, rememberQualityScreen("studio ${studio.generation} $screen", path))
 
     CompositionLocalProvider(LocalStudioNav provides nav, LocalYardGlyphs provides YardGlyphs.Studio) {
         val backdrop = rememberGlassBackdrop()

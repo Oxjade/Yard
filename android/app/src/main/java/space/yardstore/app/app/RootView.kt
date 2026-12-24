@@ -108,6 +108,14 @@ import space.yardstore.app.core.activity.ActivityPlaceHost
 import space.yardstore.app.core.activity.ActivitySource
 import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.core.activity.activitySource
+import space.yardstore.app.core.quality.LocalQualityCenter
+import space.yardstore.app.core.quality.QualityFront
+import space.yardstore.app.core.quality.QualityLayer
+import space.yardstore.app.core.quality.QualityPages
+import space.yardstore.app.core.quality.QualityTab
+import space.yardstore.app.core.quality.rememberQualityScreen
+import space.yardstore.app.core.quality.rememberQualityStack
+import space.yardstore.app.core.quality.sitePath
 import space.yardstore.app.core.stores.LocalAppearanceStore
 import space.yardstore.app.core.stores.LocalCartStore
 import space.yardstore.app.core.stores.LocalFollowStore
@@ -186,6 +194,7 @@ fun RootView(container: AppContainer) {
         LocalToastCenter provides toast,
         LocalAppearanceStore provides container.appearance,
         LocalActivityCenter provides container.activity,
+        LocalQualityCenter provides container.quality,
     ) {
         var visitedTabs by rememberSaveable { mutableStateOf(setOf(AppTab.Home.name)) }
         LaunchedEffect(router.selectedTab) { visitedTabs = visitedTabs + router.selectedTab.name }
@@ -251,17 +260,21 @@ fun RootView(container: AppContainer) {
                 }
               }
                 if (studioShowing) StudioRootView()
+                val application = studio.showsApplication && session.isSignedIn
+                val role = studio.needsRoleChoice && router.sheet == null && !studio.showsApplication
+                QualityFront(QualityLayer.Role, if (role) rememberQualityScreen("role", QualityPages.ROLE) else null)
+                QualityFront(QualityLayer.Application, if (application) rememberQualityScreen("application", QualityPages.APPLICATION) else null)
                 // "What brings you to Yard?" (once per account on this device), then the short
                 // application when they sell.
                 AnimatedVisibility(
-                    visible = studio.needsRoleChoice && router.sheet == null && !studio.showsApplication,
+                    visible = role,
                     enter = fadeIn(Motion.crossfade()),
                     exit = fadeOut(Motion.crossfade()),
                 ) {
                     RoleSelectionView()
                 }
                 AnimatedVisibility(
-                    visible = studio.showsApplication && session.isSignedIn,
+                    visible = application,
                     enter = slideInVertically(Motion.emphasized()) { it / 3 } + fadeIn(Motion.crossfade()),
                     exit = slideOutVertically(Motion.standard()) { it / 3 } + fadeOut(Motion.crossfade()),
                 ) {
@@ -372,6 +385,9 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
     val topEntry by controller.currentBackStackEntryAsState()
     val top = topEntry?.let(::shellRelevantRoute)
     LaunchedEffect(tab, top) { tops.set(tab, top) }
+    val screens = rememberQualityStack()
+    val screen = screens.top(controller)
+    if (selected) QualityTab(screen)
     val realOwner = LocalOnBackPressedDispatcherOwner.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val detached = remember(lifecycle) { DetachedBackOwner(lifecycle) }
@@ -401,7 +417,8 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
                 popEnterTransition = popEnter,
                 popExitTransition = popExit,
             ) {
-                composable<TabRoot> {
+                composable<TabRoot> { entry ->
+                    screens.Name(entry, tab.sitePath)
                     CompositionLocalProvider(LocalBackAction provides null, LocalTabPillClearance provides clearance.value) {
                         ActivityPlaceHost(tab.activitySource) {
                             when (tab) {
@@ -413,7 +430,8 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
                         }
                     }
                 }
-                yardRouteDestinations { _, route ->
+                yardRouteDestinations { entry, route ->
+                    screens.Name(entry, route.sitePath, route)
                     val back = remember(controller) { BackAction(isClose = false) { controller.popBackStack() } }
                     CompositionLocalProvider(LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
                         ActivityPlaceHost(route.activitySource) { RouteView(route) }
@@ -462,6 +480,8 @@ private fun RouteSheetHost(router: Router) {
             YardToastHost(toast, Modifier.fillMaxSize()) {
                 val controller = rememberNavController()
                 val close = remember(router) { BackAction(isClose = true) { router.dismissSheet() } }
+                val screens = rememberQualityStack()
+                QualityFront(QualityLayer.Sheet, screens.top(controller).takeIf { router.sheet != null })
                 NavHost(
                     navController = controller,
                     startDestination = route,
@@ -472,6 +492,7 @@ private fun RouteSheetHost(router: Router) {
                     popExitTransition = popExit,
                 ) {
                     yardRouteDestinations { entry, r ->
+                        screens.Name(entry, r.sitePath, r)
                         val isRoot = remember(entry) { controller.previousBackStackEntry == null }
                         val back = if (isRoot) close else BackAction(isClose = false) { controller.popBackStack() }
                         CompositionLocalProvider(LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {

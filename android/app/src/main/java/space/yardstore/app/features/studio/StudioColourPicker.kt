@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.core.quality.fastTapsAreFine
 import space.yardstore.app.core.models.ShopHex
 import space.yardstore.app.core.models.ShopPalette
 import space.yardstore.app.designsystem.Spacing
@@ -198,6 +199,7 @@ private fun ShadeSquare(hue: ShopHue, onMove: (ShopHue) -> Unit) {
     val pure = shopColor(ShopHue(hue.hue, 1f, 1f).hex)
     Canvas(
         Modifier
+            .fastTapsAreFine()
             .fillMaxWidth()
             .height(180.dp)
             .testTag(ShopColourTags.SHADE)
@@ -238,6 +240,7 @@ private fun HueBar(hue: ShopHue, onMove: (ShopHue) -> Unit) {
     val rainbow = remember { (0..6).map { shopColor(ShopHue(it * 60f, 1f, 1f).hex) } }
     Canvas(
         Modifier
+            .fastTapsAreFine()
             .fillMaxWidth()
             .height(48.dp)
             .testTag(ShopColourTags.HUE)
