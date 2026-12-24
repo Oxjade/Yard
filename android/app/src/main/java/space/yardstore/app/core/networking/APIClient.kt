@@ -15,6 +15,7 @@ import kotlinx.serialization.serializerOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.CookieJar
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -70,10 +71,17 @@ typealias Query = List<Pair<String, String?>>
  * or a raw JSON `String`.
  */
 class APIClient(
-    /** The configured OkHttp client (cookies + `X-Yard-Client`); share it for images/uploads. */
-    val http: OkHttpClient,
+    http: OkHttpClient,
     val json: Json = YardJson,
 ) {
+    /** Hears about every request (core/quality). Installed by `AppContainer`; null in previews. */
+    @Volatile var watcher: RequestWatcher? = null
+
+    /** The configured OkHttp client (cookies + `X-Yard-Client`); share it for images/uploads. */
+    val http: OkHttpClient = http.newBuilder()
+        .eventListenerFactory { watcher?.let(::WatchedCall) ?: EventListener.NONE }
+        .build()
+
     companion object {
         private var instance: APIClient? = null
 
