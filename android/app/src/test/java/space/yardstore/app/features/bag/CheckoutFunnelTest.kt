@@ -1,7 +1,11 @@
 package space.yardstore.app.features.bag
 
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -51,6 +55,8 @@ class CheckoutFunnelTest {
     @After fun tearDown() {
         BagCheckoutOptions.cached = null
         model.cancelPolling()
+        // A refused order loads the delivery prices again: that may not outlive the main dispatcher.
+        runBlocking { model.viewModelScope.coroutineContext.job.cancelAndJoin() }
         server.shutdown()
         Dispatchers.resetMain()
     }
