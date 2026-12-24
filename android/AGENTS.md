@@ -304,6 +304,7 @@ Components (`designsystem/components/`, trailing lambda = action):
 - `EmptyState(title, modifier, message, icon, actionTitle) { action }`, `EmptyState.Error(error) { retry() }`, `EmptyState.Error(message = …) { }`, `EmptyState.SignedOut(message) { signIn() }`
 - `Toast`, `ToastView`, `YardToastHost(center) { }` (root and route sheet already host)
 - `QuantityStepper(value, modifier, range = 0..10, isBusy) { newQty -> }`
+- `Modifier.countsAsPlaceholder()` on a screen's loading state that isn't drawn with `Skeleton` (Docs/quality.md); `Skeleton(…, isContent = false)` for a photo
 - `Modifier.fastTapsAreFine()` on a new stepper, slider, gallery or map: many fast taps are normal there (Docs/quality.md)
 - `Card(modifier, padding = 16.dp, background) { }`, `Modifier.yardCard()`, `Modifier.yardScreenBackground()`, `YardDivider()`
 - `YardTextArea(…)`: a multi-line field (label, limit, count near it, error). A new kind of product card also needs `Modifier.seenCard(product.id)`, and a list of pieces `withoutNotForMe(list)` (Docs/activity.md)
