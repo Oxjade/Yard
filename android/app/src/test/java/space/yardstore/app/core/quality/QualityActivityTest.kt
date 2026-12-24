@@ -94,7 +94,7 @@ class QualityActivityTest {
         app.pause().stop()
         val (first, second) = sent()
         assertTrue(first, Regex(""".*"visits":\[\{"path":"/","ms":\d+,"seconds":[56],"bad":\[]}],"problems":\[]}""").matches(first))
-        assertTrue(second, """"visits":[{"path":"/","ms":0,"seconds":3,"bad":[]}],"problems":[]}""" in second)
+        assertTrue(second, """"visits":[{"path":"/","ms":null,"seconds":3,"bad":[]}],"problems":[]}""" in second)
     }
 
     @Test fun tapsThatDoNothing() {

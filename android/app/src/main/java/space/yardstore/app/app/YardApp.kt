@@ -63,6 +63,6 @@ class YardApp : Application(), SingletonImageLoader.Factory {
                     .build()
             }
             .crossfade(true)
-            .eventListener(container.quality.photos)
+            .eventListenerFactory(container.quality.photos)
             .build()
 }

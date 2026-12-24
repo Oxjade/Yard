@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import space.yardstore.app.core.quality.countsAsPlaceholder
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
 import space.yardstore.app.designsystem.YardFonts
@@ -413,7 +414,7 @@ internal fun HomeSkeleton(rows: Int = 3) {
     @Composable
     fun Disc(size: Dp) = Box(Modifier.size(size).background(Color.yard.studioTile2, CircleShape))
     val shape = RoundedCornerShape(HomeCardRadius)
-    Column(Modifier.clearAndSetSemantics {}) {
+    Column(Modifier.countsAsPlaceholder().clearAndSetSemantics {}) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             repeat(2) {
                 Column(

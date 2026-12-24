@@ -3,21 +3,30 @@ package space.yardstore.app.core.quality
 import java.util.EnumMap
 import space.yardstore.app.core.networking.RequestEnd
 
-/**
- * One screen in one spot of the app: a stack can hold two products, and each is its own place.
- * [timed]: how long its content takes can be told from its requests (not so for a page of the website).
- */
-data class QualityPlace(val key: String, val path: String, val timed: Boolean = true)
+/** One screen in one spot of the app: a stack can hold two products, and each is its own place. */
+data class QualityPlace(val key: String, val path: String)
 
-/** The parts of the app, from back to front. The front one that shows a screen is what the person sees. */
-enum class QualityLayer { Shopper, Studio, Role, Application, Admin, Sheet }
+/**
+ * The parts of the app, from back to front. The front one that shows a screen is what the person sees.
+ * [covers]: it only lies over the part under it, whose visit goes on afterwards; the others take its place.
+ */
+enum class QualityLayer(val covers: Boolean = true) {
+    Shopper(covers = false),
+    Studio(covers = false),
+    /** Quick add and the payout account, over Studio's tabs. */
+    StudioFlow,
+    Role,
+    Application,
+    Admin,
+    Sheet,
+}
 
 /**
  * Turns what happens in the app into visits and problems. Knows nothing of Android: every call says
  * when it happened, on a clock that never jumps. One call at a time ([QualityCenter] sees to that).
  *
  * A visit begins when a screen comes to the front and ends when another takes its place or the app is
- * left. A sheet only covers the screen under it: that visit waits, and goes on afterwards.
+ * left. What only covers a screen ([QualityLayer.covers]) lets its visit wait, and go on afterwards.
  */
 internal class QualityTracker(private val out: Out) {
     interface Out {
@@ -28,19 +37,27 @@ internal class QualityTracker(private val out: Out) {
         fun onScreen(path: String)
     }
 
-    /** [wasReady]: the content was there already the last time; [wasBroken]: it hadn't come. */
-    class Visit(val place: QualityPlace, var firstMomentEnds: Long, val wasReady: Boolean, val wasBroken: Boolean) {
+    /** What is known about a place's content, visited or not. */
+    class Content {
+        /** How many placeholders show there now (`Modifier.countsAsPlaceholder`). */
+        var placeholders = 0
+        var wasThere = false
+    }
+
+    class Visit(val place: QualityPlace, private val content: Content) {
         private var front = 0L
         private var since: Long? = null
 
-        // What the screen asked for in its first moment, and how long the last answer took.
-        val opening = mutableSetOf<Request>()
-        var asked = false
-        var answeredAfter: Long? = null
-        var failed = false
+        // When was the content there?
+        private var isOpening = true
+        private var hasWaited = false
+        /** The time in front when the last placeholder went; null while one shows. */
+        private var clearFrom: Long? = null
+        private var ms: Long? = null
 
         val bad = LinkedHashSet<QualityKind>()
         val told = HashSet<QualityProblem>()
+        val isSlow get() = (ms ?: 0) > SLOW_SCREEN_MS
 
         fun inFront(at: Long) = front + (since?.let { (at - it).coerceAtLeast(0) } ?: 0)
         fun uncover(at: Long) {
@@ -50,12 +67,41 @@ internal class QualityTracker(private val out: Out) {
             front = inFront(at)
             since = null
         }
+
+        /** Whether the content is there by now. */
+        fun look(at: Long) {
+            if (!isOpening) return
+            val time = inFront(at)
+            val clear = clearFrom
+            when {
+                clear != null && time - clear >= SETTLE_MS -> contentCame(clear)
+                content.placeholders > 0 -> {
+                    hasWaited = true
+                    clearFrom = null
+                }
+                clear == null -> clearFrom = time
+            }
+        }
+
+        private fun contentCame(after: Long) {
+            isOpening = false
+            // Without a wait it needed nothing, or it was still there from the last time and nothing was opened.
+            ms = if (hasWaited) after else if (content.wasThere) null else 0
+            content.wasThere = true
+        }
+
+        /** They left: how long the content took, or how long they waited for it if that was long; null: not known. */
+        fun finish(at: Long): Long? {
+            val waited = inFront(at)
+            if (isOpening) clearFrom?.let(::contentCame)
+            if (isOpening && waited > SLOW_SCREEN_MS) ms = waited
+            return ms
+        }
     }
 
     /** A request on its way, and the visit it was made in. */
     class Request(val method: String, val path: String, val startedAt: Long) {
         var visit: Visit? = null
-        var isContent = false
         /** The app wasn't in front all the while. */
         var wasHidden = false
     }
@@ -65,13 +111,17 @@ internal class QualityTracker(private val out: Out) {
     private val layers = EnumMap<QualityLayer, Pair<QualityPlace, Long>>(QualityLayer::class.java)
     private var lastChange = Long.MIN_VALUE
     private var appShown = false
+    /** How often the app has been covered or left. */
+    var timesCovered = 0
+        private set
+    /** The visits that aren't over: [front] and those it only covers. */
+    private val open = mutableListOf<Visit>()
     private var front: Visit? = null
-    private var covered: Visit? = null
     private var left: Left? = null
     private val onTheirWay = LinkedHashSet<Request>()
-    /** Places whose content has been there (true) or failed to come (false), the latest ones. */
-    private val known = object : LinkedHashMap<String, Boolean>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > KNOWN_PLACES
+    /** By place, those used last. */
+    private val contents = object : LinkedHashMap<String, Content>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Content>?) = size > KNOWN_PLACES
     }
     private val lastHour = ArrayDeque<Long>()
 
@@ -86,7 +136,10 @@ internal class QualityTracker(private val out: Out) {
 
     /** [layer] shows nothing any more. */
     fun hide(layer: QualityLayer, at: Long) {
-        if (layers.remove(layer) != null) settle(at)
+        val (place) = layers.remove(layer) ?: return
+        settle(at)
+        // Closed: the next time it is opened anew. (While the app isn't shown it only starts again in place.)
+        if (layer.covers && appShown) contents.remove(place.key)
     }
 
     fun appShown(at: Long) {
@@ -97,6 +150,7 @@ internal class QualityTracker(private val out: Out) {
     /** Something else is in front of the app, or it is about to be left: the clocks stop. */
     fun appCovered(at: Long) {
         appShown = false
+        timesCovered += 1
         front?.cover(at)
         lastChange = at
         onTheirWay.forEach { it.wasHidden = true }
@@ -105,9 +159,9 @@ internal class QualityTracker(private val out: Out) {
     /** The app was left: the visits end. */
     fun appLeft(at: Long) {
         appCovered(at)
-        listOfNotNull(front, covered).forEach { end(it, at) }
+        open.forEach { end(it, at) }
+        open.clear()
         front = null
-        covered = null
         left = null
     }
 
@@ -115,30 +169,33 @@ internal class QualityTracker(private val out: Out) {
         val since = lastChange
         lastChange = at
         if (!appShown) return
-        val top = layers.entries.lastOrNull() ?: return
-        val (place, builtAt) = top.value
-        val beneath = if (top.key == QualityLayer.Sheet) layers.entries.toList().getOrNull(layers.size - 2)?.value?.first else null
-        covered?.takeIf { it.place != beneath && it.place != place }?.let {
-            end(it, at)
-            covered = null
-        }
+        val (place, builtAt) = layers.values.lastOrNull() ?: return
         val before = front
-        if (before?.place == place) return before.uncover(at)
+        val isSame = before?.place == place
+        val openedAt = if (!isSame && builtAt > since) builtAt.coerceAtMost(at) else at
 
-        val openedAt = if (builtAt > since) builtAt.coerceAtMost(at) else at
-        // Asked for while the new screen was being built, a moment before this call.
-        val itsOwn = onTheirWay.filter { (it.visit === before && it.startedAt >= openedAt) || (it.isContent && it.visit?.place == place) }
-        itsOwn.forEach { it.visit?.opening?.remove(it) }
+        // Asked for while the new screen was being built, a moment before this call, or the last time it was here.
+        val itsOwn = if (isSame) emptyList() else onTheirWay.filter { it.visit?.place == place || (it.visit === before && it.startedAt >= openedAt) }
 
-        val open = listOfNotNull(before, covered)
-        open.filter { it.place != place && it.place != beneath }.forEach { end(it, openedAt) }
-        covered = open.find { it.place == beneath }?.also { it.cover(openedAt) }
-        val visit = open.find { it.place == place } ?: backAgain(place, openedAt)
-            ?: Visit(place, openedAt + FIRST_MOMENT_MS, wasReady = known[place.key] == true, wasBroken = known[place.key] == false)
-        visit.uncover(openedAt)
+        val standing = standing()
+        open.filter { it.place !in standing }.forEach { end(it, openedAt) }
+        open.removeAll { it.place !in standing }
+        if (!isSame) before?.cover(openedAt)
+        val visit = open.find { it.place == place }
+            ?: (backAgain(place, openedAt) ?: Visit(place, contents.getOrPut(place.key, ::Content))).also { open += it }
         front = visit
-        itsOwn.forEach { join(it, visit) }
+        visit.uncover(openedAt)
+        look(visit, at)
+        if (isSame) return
+        itsOwn.forEach { it.visit = visit }
         out.onScreen(place.path)
+    }
+
+    /** The screen in front and those that only lie under it. */
+    private fun standing(): List<QualityPlace> {
+        val fromTheFront = layers.entries.reversed()
+        val last = fromTheFront.indexOfFirst { !it.key.covers }
+        return fromTheFront.subList(0, if (last < 0) fromTheFront.size else last + 1).map { it.value.first }
     }
 
     /** Only passed another screen (a fast switch and back): the visit goes on as if it hadn't. */
@@ -151,15 +208,14 @@ internal class QualityTracker(private val out: Out) {
     private fun end(visit: Visit, at: Long) {
         visit.cover(at)
         val shownFor = visit.inFront(at)
-        val waits = isWaiting(visit) && shownFor > SLOW_SCREEN_MS
-        if (waits) problem(visit, QualityKind.Slow, "screen", null, at)
         // Nobody looks at a screen for so short a time: it was only passed.
         if (shownFor < PASSING_MS && visit.bad.isEmpty()) return
-        val ms = if (waits) shownFor else contentAfter(visit)
+        val ms = visit.finish(at)
+        tellIfSlow(visit, at)
         val report = QualityVisit(
             path = visit.place.path,
             ms = ms?.coerceAtMost(MAX_MS)?.toInt(),
-            seconds = (shownFor / 1000).coerceAtMost(MAX_SECONDS).toInt(),
+            seconds = ((shownFor + 500) / 1000).coerceAtMost(MAX_SECONDS).toInt(),
             bad = visit.bad.toList(),
         )
         out.add(report)
@@ -170,33 +226,28 @@ internal class QualityTracker(private val out: Out) {
 
     // region Is the content there?
 
-    private fun isWaiting(visit: Visit) = visit.place.timed && !visit.failed && visit.opening.isNotEmpty()
-
-    /** How long the content took; null: not known, or it isn't there. */
-    private fun contentAfter(visit: Visit): Long? = when {
-        !visit.place.timed -> null
-        visit.wasReady -> 0
-        visit.failed || visit.opening.isNotEmpty() -> null
-        visit.asked -> visit.answeredAfter
-        visit.wasBroken || onTheirWay.any { it.path == SESSION } -> null
-        // It needed nothing from the server.
-        else -> 0
+    /** A placeholder shows on [place], where its content isn't yet. */
+    fun placeholderShown(place: QualityPlace, at: Long) {
+        contents.getOrPut(place.key, ::Content).placeholders += 1
+        look(at)
     }
 
-    private fun join(request: Request, visit: Visit) {
-        request.visit = visit
-        request.isContent = !visit.wasReady &&
-            (request.isContent || (request.startedAt <= visit.firstMomentEnds && isContent(request, visit.place.path)))
-        if (!request.isContent) return
-        visit.asked = true
-        visit.opening += request
+    /** It is gone. True: it was the last one, and the content is there unless the whole screen went. */
+    fun placeholderGone(place: QualityPlace): Boolean {
+        val content = contents[place.key]?.takeIf { it.placeholders > 0 } ?: return false
+        content.placeholders -= 1
+        return content.placeholders == 0
     }
 
-    private fun isContent(request: Request, path: String): Boolean {
-        if (request.method != "GET" || request.path in NEVER_CONTENT) return false
-        // The app keeps these for every screen; they are content only where they are shown.
-        val at = SHARED[request.path] ?: return true
-        return path in at
+    fun look(at: Long) = open.forEach { look(it, at) }
+
+    private fun look(visit: Visit, at: Long) {
+        visit.look(at)
+        tellIfSlow(visit, at)
+    }
+
+    private fun tellIfSlow(visit: Visit, at: Long) {
+        if (visit.isSlow) problem(visit, QualityKind.Slow, "screen", null, at)
     }
 
     // endregion
@@ -207,7 +258,7 @@ internal class QualityTracker(private val out: Out) {
         val request = Request(method, path, at)
         onTheirWay += request
         request.wasHidden = !appShown
-        front?.let { join(request, it) }
+        request.visit = front
         return request
     }
 
@@ -228,39 +279,6 @@ internal class QualityTracker(private val out: Out) {
             code != null && !unfelt -> problem(visit, QualityKind.Failed, code, api, at)
             status != null && !request.wasHidden && at - request.startedAt > SLOW_REQUEST_MS -> problem(visit, QualityKind.Slow, "request", api, at)
         }
-        content(request, visit, end, failed = code != null, at)
-    }
-
-    private fun content(request: Request, visit: Visit, end: RequestEnd, failed: Boolean, at: Long) {
-        // Who is signed in comes first at a start: a screen that waits for it has its first moment then.
-        if (request.path == SESSION && !visit.asked && request.startedAt <= visit.firstMomentEnds) {
-            if (failed) visit.failed = true
-            return extend(visit, at)
-        }
-        if (!visit.opening.remove(request)) {
-            // Tried again, and it came.
-            if (!failed && end is RequestEnd.Answered && request.method == "GET" && known[visit.place.key] == false) known.remove(visit.place.key)
-            return
-        }
-        when {
-            // Asked for once more, in a moment.
-            end == RequestEnd.Cancelled -> extend(visit, at)
-            failed -> {
-                visit.failed = true
-                known[visit.place.key] = false
-            }
-            else -> {
-                val after = visit.inFront(at)
-                visit.answeredAfter = after
-                if (visit.failed || visit.opening.isNotEmpty()) return
-                if (visit.place.timed && after > SLOW_SCREEN_MS) problem(visit, QualityKind.Slow, "screen", null, at)
-                known[visit.place.key] = true
-            }
-        }
-    }
-
-    private fun extend(visit: Visit, at: Long) {
-        visit.firstMomentEnds = maxOf(visit.firstMomentEnds, at + FIRST_MOMENT_MS)
     }
 
     // endregion
@@ -282,8 +300,8 @@ internal class QualityTracker(private val out: Out) {
     }
 
     companion object {
-        /** What a screen asks for within this time of coming is what it needs to show itself. */
-        const val FIRST_MOMENT_MS = 500L
+        /** Content is there once no placeholder has shown for this long: one part often loads after another. */
+        const val SETTLE_MS = 500L
         /** Shorter than this, a screen was only passed on the way to another. */
         const val PASSING_MS = 300L
         const val SLOW_SCREEN_MS = 4_000L
@@ -294,17 +312,5 @@ internal class QualityTracker(private val out: Out) {
         const val MAX_AN_HOUR = 50
         private const val HOUR_MS = 3_600_000L
         private const val KNOWN_PLACES = 50
-
-        private const val SESSION = "/api/session"
-        /** Small things around a screen (badges, the offer line, app checks) that it doesn't wait for. */
-        private val NEVER_CONTENT = setOf(
-            SESSION, "/api/inbox/unread", "/api/studio/inbox/unread", "/api/announcement", "/api/admin/queues/counts",
-            "/api/activity/settings", "/api/app/attest/config", "/api/follows/counts",
-        )
-        private val SHARED = mapOf(
-            "/api/cart" to setOf("/bag", "/checkout"),
-            "/api/follows" to setOf("/following"),
-            "/api/wishlist" to setOf("/wishlist"),
-        )
     }
 }

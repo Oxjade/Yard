@@ -1,6 +1,7 @@
 package space.yardstore.app.core.quality
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import space.yardstore.app.app.AppTab
@@ -13,16 +14,18 @@ import space.yardstore.app.features.studio.StudioNav
 import space.yardstore.app.features.studio.StudioRoute
 import space.yardstore.app.features.studio.StudioTab
 
+/** One of every kind; [QualityPathsTest] sees to it that none is missing. */
+internal val everyRoute: List<Route> = listOf(
+    Route.BrandsDirectory, Route.Brand("ada"), Route.Collection("ada", "summer"), Route.Product("boxy-tee"), Route.Categories,
+    Route.Category("tops"), Route.Shop, Route.Search("red dress"), Route.Bag, Route.Checkout, Route.OrderConfirmation("co_1"),
+    Route.Orders, Route.Order("o_1"), Route.Drops, Route.Drop("d_1"), Route.MyDrops, Route.SignIn, Route.Welcome, Route.You,
+    Route.Settings, Route.Appearance, Route.NotificationSettings, Route.Interests, Route.Addresses, Route.Account, Route.Inbox,
+    Route.Conversation("SECRET"), Route.MessageBrand("SECRET"), Route.YardSupport("SECRET", "SECRET"), Route.Saved, Route.Following,
+    Route.Charts, Route.Around, Route.Notifications,
+) + LegalPage.entries.map { Route.Legal(it) }
+
 /** Every screen of the app has a page of the website for a name. */
 class QualityPathsTest {
-    private val routes = listOf(
-        Route.BrandsDirectory, Route.Brand("ada"), Route.Collection("ada", "summer"), Route.Product("boxy-tee"), Route.Categories,
-        Route.Category("tops"), Route.Shop, Route.Search("red dress"), Route.Bag, Route.Checkout, Route.OrderConfirmation("co_1"),
-        Route.Orders, Route.Order("o_1"), Route.Drops, Route.Drop("d_1"), Route.MyDrops, Route.SignIn, Route.Welcome, Route.You,
-        Route.Settings, Route.Appearance, Route.NotificationSettings, Route.Interests, Route.Addresses, Route.Account, Route.Inbox,
-        Route.Conversation("SECRET"), Route.MessageBrand("SECRET"), Route.YardSupport("SECRET", "SECRET"), Route.Saved, Route.Following,
-        Route.Charts, Route.Around, Route.Notifications,
-    ) + LegalPage.entries.map { Route.Legal(it) }
     private val studio = listOf(
         StudioRoute.Order("mo_1"), StudioRoute.Product("p_1"), StudioRoute.WebsitePieces, StudioRoute.Suggestions(false), StudioRoute.Payouts,
         StudioRoute.Inbox, StudioRoute.Thread("SECRET"), StudioRoute.Support, StudioRoute.Shipping, StudioRoute.CourierPickup, StudioRoute.ShopColours,
@@ -35,10 +38,10 @@ class QualityPathsTest {
 
     @Test fun everyScreenHasOneTheServerTakes() {
         // None is missing here: the compiler sees to it in QualityPaths.kt, this list to the test.
-        for ((all, type) in listOf(routes to Route::class.java, studio to StudioRoute::class.java, admin to AdminRoute::class.java)) {
+        for ((all, type) in listOf(everyRoute to Route::class.java, studio to StudioRoute::class.java, admin to AdminRoute::class.java)) {
             assertEquals(type.declaredClasses.filter { type.isAssignableFrom(it) }.map { it.simpleName }.toSet(), all.map { it.javaClass.simpleName }.toSet())
         }
-        val shopper = routes.map { it.sitePath } + AppTab.entries.map { it.sitePath }
+        val shopper = everyRoute.map { it.sitePath } + AppTab.entries.map { it.sitePath }
         val inStudio = studio.map { it.sitePath } + StudioTab.entries.map { it.sitePath } + QualityPages.APPLICATION + QualityPages.PAYOUT_ACCOUNT
         val inAdmin = admin.map { it.sitePath } + AdminTab.entries.map { it.sitePath }
         for (path in shopper + inStudio + inAdmin) {
@@ -57,22 +60,30 @@ class QualityPathsTest {
 
     @Test fun studiosAndAdminsScreenInFront() {
         val nav = StudioNav()
-        assertEquals("/studio", nav.screen.second)
+        val home = nav.place(nav.tab, 0)
+        assertEquals("/studio", home.path)
         nav.push(StudioRoute.Product("p_1"), on = StudioTab.Products)
-        val first = nav.screen
-        assertEquals("/studio/products/p_1", first.second)
+        val first = nav.place(nav.tab, 0)
+        assertEquals("/studio/products/p_1", first.path)
+        // Quick add and the payout account lie over it.
+        assertNull(nav.flow)
         nav.select(StudioTab.Add)
-        assertEquals("/studio/products/quick", nav.screen.second)
+        assertEquals("/studio/products/quick", nav.flow?.path)
+        assertEquals(first, nav.place(nav.tab, 0))
         nav.showsAdd = false
-        assertEquals(first, nav.screen)
+        assertNull(nav.flow)
         nav.push(StudioRoute.Product("p_1"))
-        assertTrue(first.first != nav.screen.first)
+        // The same piece twice in the stack, the tab under both, and another shop.
+        val names = listOf(home, first, nav.place(nav.tab, 0), nav.place(nav.tab, 0, depth = 0), nav.place(nav.tab, 1))
+        assertEquals(names.size, names.map { it.key }.toSet().size)
+        assertEquals(first, nav.place(nav.tab, 0, depth = 1))
         nav.openPayoutAccount(null)
-        assertEquals("/studio/payouts", nav.screen.second)
+        assertEquals("/studio/payouts", nav.flow?.path)
 
         val control = AdminNav()
-        assertEquals("/admin", control.screen.second)
+        assertEquals("/admin", control.place(control.tab, 1).path)
         control.push(AdminRoute.User("u_1"), on = AdminTab.Users)
-        assertEquals("/admin/users", control.screen.second)
+        assertEquals("/admin/users", control.place(control.tab, 1).path)
+        assertTrue(control.place(control.tab, 1).key != control.place(control.tab, 1, depth = 0).key)
     }
 }

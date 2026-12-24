@@ -21,8 +21,18 @@ class QualityTrackerTest {
     private val problems get() = reports.filterIsInstance<QualityProblem>()
 
     private fun pass(ms: Long) { now += ms }
-    private fun open(path: String, layer: QualityLayer = QualityLayer.Shopper, key: String = path, timed: Boolean = true) =
-        tracker.show(layer, QualityPlace(key, path, timed), now, now)
+    private fun open(path: String, layer: QualityLayer = QualityLayer.Shopper, key: String = path) =
+        tracker.show(layer, QualityPlace(key, path), now, now)
+    /** A placeholder on [path]'s screen, for [ms] if it goes again. */
+    private fun waits(path: String, ms: Long? = null) {
+        tracker.placeholderShown(QualityPlace(path, path), now)
+        if (ms == null) return
+        pass(ms)
+        loaded(path)
+    }
+    private fun loaded(path: String) {
+        if (tracker.placeholderGone(QualityPlace(path, path))) tracker.look(now)
+    }
     private fun get(path: String) = tracker.requestStarted("GET", path, now)
     private fun QualityTracker.Request.end(how: RequestEnd = RequestEnd.Answered(200), online: Boolean = true) = tracker.requestEnded(this, how, online, now)
     private fun start(path: String = "/") {
@@ -34,10 +44,8 @@ class QualityTrackerTest {
 
     @Test fun aVisitIsToldWhenItEnds() {
         start("/")
-        val feed = get("/api/catalog/products")
-        pass(1_830)
-        feed.end()
-        pass(22_900)
+        waits("/", 1_830)
+        pass(21_900)
         assertTrue(reports.isEmpty())
         open("/bag")
         assertEquals(listOf(QualityVisit("/", ms = 1_830, seconds = 24)), reports)
@@ -46,19 +54,18 @@ class QualityTrackerTest {
 
     @Test fun leavingTheAppEndsTheVisitAndComingBackIsANewOne() {
         start("/")
-        get("/api/catalog/products").also { pass(700) }.end()
+        waits("/", 700)
         pass(4_300)
         tracker.appCovered(now)
         pass(200)
         tracker.appLeft(now)
         assertEquals(listOf(QualityVisit("/", 700, 5)), reports)
-        // An hour away counts for nothing, and the content was still there, though it loads again.
+        // An hour away counts for nothing, and the content was still there: nothing was opened.
         pass(3_600_000)
         tracker.appShown(now)
-        get("/api/catalog/products")
         pass(9_000)
         tracker.appLeft(now)
-        assertEquals(QualityVisit("/", 0, 9), visits.last())
+        assertEquals(QualityVisit("/", null, 9), visits.last())
         assertEquals(2, visits.size)
         assertTrue(problems.isEmpty())
     }
@@ -79,7 +86,7 @@ class QualityTrackerTest {
 
     @Test fun aSheetPausesTheScreenUnderIt() {
         start("/products/boxy-tee")
-        get("/api/catalog/products/boxy-tee").also { pass(1_000) }.end()
+        waits("/products/boxy-tee", 1_000)
         pass(9_000)
         open("/sign-in", QualityLayer.Sheet)
         pass(30_000)
@@ -103,7 +110,7 @@ class QualityTrackerTest {
         tracker.hide(QualityLayer.Sheet, now)
         pass(2_000)
         tracker.appLeft(now)
-        assertEquals(listOf(QualityVisit("/sign-in", 0, 1), QualityVisit("/bag", 0, 2)), reports.drop(2))
+        assertEquals(listOf(QualityVisit("/sign-in", null, 1), QualityVisit("/bag", null, 2)), reports.drop(2))
     }
 
     @Test fun aScreenThatChangesUnderASheetEnds() {
@@ -120,22 +127,70 @@ class QualityTrackerTest {
         assertEquals(listOf(QualityVisit("/sign-in", 0, 2), QualityVisit("/you", 0, 3)), reports.drop(1))
     }
 
-    @Test fun studioAndTheControlCenterTakeTheirScreensPlace() {
+    @Test fun studioTakesTheScreensPlaceAndWhatCoversOneDoesNot() {
         start("/you")
         pass(2_000)
-        open("/studio", QualityLayer.Studio)
-        pass(3_000)
+        open("/studio/products", QualityLayer.Studio)
+        waits("/studio/products", 5_000)
+        // Quick add, and the Control Center over that: each a visit of its own, and Products waits.
+        open("/studio/products/quick", QualityLayer.StudioFlow)
+        pass(30_000)
         open("/admin", QualityLayer.Admin)
         pass(4_000)
         tracker.hide(QualityLayer.Admin, now)
-        pass(5_000)
+        pass(30_000)
+        tracker.hide(QualityLayer.StudioFlow, now)
+        pass(2_000)
         tracker.hide(QualityLayer.Studio, now)
         pass(6_000)
         tracker.appLeft(now)
         assertEquals(
-            listOf("/you" to 2, "/studio" to 3, "/admin" to 4, "/studio" to 5, "/you" to 6),
-            visits.map { it.path to it.seconds },
+            listOf(
+                QualityVisit("/you", 0, 2), QualityVisit("/admin", 0, 4), QualityVisit("/studio/products/quick", 0, 60),
+                QualityVisit("/studio/products", 5_000, 7, listOf(QualityKind.Slow)), QualityVisit("/you", null, 6),
+            ),
+            visits,
         )
+    }
+
+    @Test fun theQuestionAndTheApplicationOnlyCoverHome() {
+        start("/")
+        pass(1_000)
+        open("/welcome", QualityLayer.Role)
+        pass(10_000)
+        // One takes the other's place: Home isn't seen in between.
+        open("/studio/onboarding", QualityLayer.Application)
+        tracker.hide(QualityLayer.Role, now)
+        pass(60_000)
+        tracker.hide(QualityLayer.Application, now)
+        pass(3_000)
+        tracker.appLeft(now)
+        assertEquals(listOf("/welcome" to 10, "/studio/onboarding" to 60, "/" to 4), visits.map { it.path to it.seconds })
+    }
+
+    @Test fun whatWasClosedIsOpenedAnew() {
+        start("/")
+        repeat(2) {
+            pass(1_000)
+            open("/studio/products/quick", QualityLayer.StudioFlow)
+            pass(1_000)
+            tracker.hide(QualityLayer.StudioFlow, now)
+        }
+        assertEquals(listOf(0, 0), visits.map { it.ms })
+    }
+
+    @Test fun leavingStudioWithSomethingOpenOverItCountsNothingTwice() {
+        start("/")
+        pass(1_000)
+        open("/studio/settings", QualityLayer.Studio)
+        pass(1_000)
+        open("/studio/payouts", QualityLayer.StudioFlow)
+        pass(1_000)
+        tracker.hide(QualityLayer.Studio, now)
+        tracker.hide(QualityLayer.StudioFlow, now)
+        pass(1_000)
+        tracker.appLeft(now)
+        assertEquals(listOf("/", "/studio/settings", "/studio/payouts", "/"), visits.map { it.path })
     }
 
     @Test fun fastSwitchingLosesNothingAndCountsNothingTwice() {
@@ -165,6 +220,15 @@ class QualityTrackerTest {
         assertEquals(listOf(10, 2), visits.map { it.seconds })
     }
 
+    @Test fun secondsAreRounded() {
+        for (ms in listOf(5_400L, 5_500L, 5_900L)) {
+            start("/")
+            pass(ms)
+            tracker.appLeft(now)
+        }
+        assertEquals(listOf(5, 6, 6), visits.map { it.seconds })
+    }
+
     @Test fun twoScreensOfTheSameKindAreTwoVisits() {
         start("/")
         pass(1_000)
@@ -178,7 +242,7 @@ class QualityTrackerTest {
 
     @Test fun nothingIsLongerThanTheLimits() {
         start("/")
-        get("/api/catalog/products")
+        waits("/")
         pass(4 * 3_600_000L)
         tracker.appLeft(now)
         assertEquals(QualityVisit("/", 120_000, 3_600, listOf(QualityKind.Slow)), visits.single())
@@ -188,150 +252,140 @@ class QualityTrackerTest {
 
     // region Is the content there?
 
-    @Test fun theContentIsThereWhenEverythingAskedForAtFirstHasCome() {
+    @Test fun theContentIsThereWhenNothingStandsInForItAnyMore() {
         start("/")
-        val a = get("/api/catalog/products")
-        pass(300)
-        val b = get("/api/drops")
+        waits("/")
+        waits("/")
+        pass(800)
+        loaded("/")
         pass(200)
-        a.end()
-        pass(500)
-        b.end()
-        // Later: the next page, not what the screen waited for.
-        val more = get("/api/catalog/products")
-        pass(3_000)
-        more.end()
+        loaded("/")
+        // One part often starts to load after another: still the same wait.
+        pass(300)
+        waits("/", 700)
+        pass(1_000)
+        // Later: another choice of clothes, not what they waited for at first.
+        waits("/", 9_000)
         open("/bag")
-        assertEquals(1_000, visits.single().ms)
+        assertEquals(listOf(QualityVisit("/", 2_000, 12)), reports)
     }
 
-    @Test fun aScreenAsksWhileItIsBeingBuilt() {
+    @Test fun requestsWithoutAPlaceholderKeepNobodyWaiting() {
+        start("/you")
+        // The badges of the You tab, and a delivery estimate far down the page.
+        val badge = get("/api/orders")
+        pass(4_800)
+        badge.end()
+        get("/api/shipping/estimate").also { pass(100) }.end(RequestEnd.Answered(503))
+        tracker.appLeft(now)
+        assertEquals(QualityVisit("/you", 0, 5, listOf(QualityKind.Failed)), visits.single())
+    }
+
+    @Test fun aScreenIsBuiltBeforeItIsKnownToBeInFront() {
         start("/")
-        get("/api/catalog/products").also { pass(100) }.end()
         pass(5_000)
         val built = now
         val product = get("/api/catalog/products/a")
-        pass(12)
-        tracker.show(QualityLayer.Shopper, QualityPlace("a", "/products/a"), built, now)
-        pass(988)
+        waits("/products/a")
+        pass(30)
+        tracker.show(QualityLayer.Shopper, QualityPlace("/products/a", "/products/a"), built, now)
+        pass(970)
         product.end(RequestEnd.Answered(500))
+        // The error stands where the content would: they no longer wait.
+        loaded("/products/a")
         pass(1_000)
         tracker.appLeft(now)
-        assertEquals(QualityVisit("/", 100, 5), visits[0])
-        assertEquals(QualityVisit("/products/a", null, 2, listOf(QualityKind.Failed)), visits[1])
+        assertEquals(QualityVisit("/", 0, 5), visits[0])
+        assertEquals(QualityVisit("/products/a", 1_000, 2, listOf(QualityKind.Failed)), visits[1])
     }
 
     @Test fun aSlowScreenIsToldOnceWhenItIsThere() {
         start("/")
-        val feed = get("/api/catalog/products")
-        pass(4_001)
+        waits("/", 4_001)
+        pass(499)
+        tracker.look(now)
         assertTrue(reports.isEmpty())
-        feed.end()
+        pass(1)
+        tracker.look(now)
         assertEquals(listOf(QualityProblem(QualityKind.Slow, "/", "screen")), reports)
         pass(1_000)
         tracker.appLeft(now)
-        assertEquals(QualityVisit("/", 4_001, 5, listOf(QualityKind.Slow)), visits.single())
+        assertEquals(QualityVisit("/", 4_001, 6, listOf(QualityKind.Slow)), visits.single())
         assertEquals(1, problems.size)
     }
 
     @Test fun whoeverLeavesAfterALongWaitTellsHowLong() {
         start("/")
-        get("/api/catalog/products")
+        waits("/")
         pass(6_200)
+        // The placeholder goes with the screen: that isn't the content coming.
+        tracker.placeholderGone(QualityPlace("/", "/"))
         open("/bag")
         assertEquals(listOf(QualityProblem(QualityKind.Slow, "/", "screen"), QualityVisit("/", 6_200, 6, listOf(QualityKind.Slow))), reports)
     }
 
     @Test fun whoeverLeavesBeforeItIsThereTellsNoTime() {
         start("/")
-        val feed = get("/api/catalog/products")
+        waits("/")
         pass(3_000)
         open("/bag")
         assertEquals(listOf(QualityVisit("/", null, 3)), reports)
-        // Back while it is still on its way: that is what the second visit waits for.
+        // Back while it still loads: that is what the second visit waits for.
         pass(1_000)
         open("/")
         pass(500)
-        feed.end()
-        pass(500)
+        loaded("/")
+        pass(700)
         tracker.appLeft(now)
         assertEquals(QualityVisit("/", 500, 1), visits.last())
     }
 
-    @Test fun contentThatFailedIsNotThere() {
+    @Test fun comingBackIsNoOpeningUnlessItLoadsAgain() {
         start("/")
-        get("/api/catalog/products").also { pass(200) }.end(RequestEnd.NoAnswer, online = false)
+        waits("/", 6_000)
+        pass(1_000)
+        repeat(3) {
+            open("/bag")
+            pass(2_000)
+            open("/")
+            pass(2_000)
+        }
+        // Android threw it away meanwhile: they wait for it like the first time.
+        open("/bag")
         pass(2_000)
-        open("/bag")
-        pass(1_000)
         open("/")
-        pass(1_000)
-        // Offline is nobody's fault, but nothing was shown either.
-        assertEquals(QualityVisit("/", null, 2), visits[0])
-        val again = get("/api/catalog/products")
-        pass(500)
-        again.end()
-        open("/bag")
-        assertNull(visits.last().ms)
-        pass(1_000)
-        // It came in the end.
-        open("/")
+        waits("/", 900)
         pass(1_000)
         tracker.appLeft(now)
-        assertEquals(0, visits.last().ms)
+        assertEquals(listOf(6_000, null, null, null, 900), visits.filter { it.path == "/" }.map { it.ms })
     }
 
-    @Test fun atTheStartAScreenMayWaitForTheSession() {
-        start("/following")
-        val session = get("/api/session")
-        pass(1_500)
-        session.end()
-        pass(50)
-        val follows = get("/api/follows")
-        pass(450)
-        follows.end()
+    @Test fun aSheetOverAScreenThatLoadsStopsItsWait() {
+        start("/bag")
+        waits("/bag")
         pass(1_000)
-        tracker.appLeft(now)
-        assertEquals(QualityVisit("/following", 2_000, 3), visits.single())
-    }
-
-    @Test fun whatTheAppKeepsForEveryScreenIsNotTheScreensContent() {
-        start("/")
-        val feed = get("/api/catalog/products")
-        val bag = get("/api/cart")
-        val unread = get("/api/inbox/unread")
-        pass(400)
-        feed.end()
-        pass(2_000)
-        bag.end()
-        unread.end()
-        open("/bag")
-        assertEquals(400, visits.single().ms)
-        val own = get("/api/cart")
-        pass(900)
-        own.end()
-        tracker.appLeft(now)
-        assertEquals(900, visits.last().ms)
-    }
-
-    @Test fun aRequestStartedAnewCountsInsteadOfTheCancelledOne() {
-        start("/")
-        val first = get("/api/catalog/products")
-        pass(700)
-        first.end(RequestEnd.Cancelled)
-        val second = get("/api/catalog/products")
-        pass(700)
-        second.end()
-        tracker.appLeft(now)
-        assertEquals(listOf(QualityVisit("/", 1_400, 1)), reports)
-    }
-
-    @Test fun nothingIsSaidAboutAPageOfTheWebsite() {
-        tracker.appShown(now)
-        open("/legal/terms", timed = false)
+        open("/sign-in", QualityLayer.Sheet)
+        pass(20_000)
+        loaded("/bag")
+        pass(1_000)
+        tracker.hide(QualityLayer.Sheet, now)
         pass(3_000)
         tracker.appLeft(now)
-        assertEquals(listOf(QualityVisit("/legal/terms", null, 3)), reports)
+        assertEquals(QualityVisit("/bag", 1_000, 4), visits.last())
+        assertTrue(problems.isEmpty())
+    }
+
+    @Test fun aScreenOnlyPassedHasNotBeenOpened() {
+        start("/")
+        pass(1_000)
+        open("/you")
+        pass(100)
+        open("/bag")
+        pass(1_000)
+        open("/you")
+        pass(1_000)
+        tracker.appLeft(now)
+        assertEquals(QualityVisit("/you", 0, 1), visits.last())
     }
 
     // endregion
@@ -440,6 +494,19 @@ class QualityTrackerTest {
         assertEquals("/products/a", problems.single().path)
         tracker.appLeft(now)
         assertTrue(visits.last().bad.isEmpty())
+    }
+
+    @Test fun aRequestStillOnItsWayWhenTheyComeBackIsTheNewVisits() {
+        start("/orders")
+        val orders = get("/api/orders")
+        pass(1_000)
+        open("/bag")
+        pass(1_000)
+        open("/orders")
+        orders.end(RequestEnd.Answered(500))
+        pass(1_000)
+        tracker.appLeft(now)
+        assertEquals(listOf(emptyList(), emptyList(), listOf(QualityKind.Failed)), visits.map { it.bad })
     }
 
     @Test fun nothingInTheBackgroundIsAProblem() {

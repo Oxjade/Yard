@@ -2,13 +2,14 @@ package space.yardstore.app.core.quality
 
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -33,7 +34,7 @@ class QualityCenterTest {
         crashes = crashes,
         isOnline = { online },
         now = { scope.testScheduler.currentTime },
-        later = { _, _ -> },
+        later = { ms, then -> scope.backgroundScope.launch { delay(ms); then() } },
     ) { answer(); sent += it }
 
     private fun QualityCenter.open(path: String) = show(QualityLayer.Shopper, QualityScreen(QualityPlace(path, path), now()))
@@ -74,7 +75,7 @@ class QualityCenterTest {
         q.appLeft()
         runCurrent()
         assertEquals(1, sent.size)
-        assertFalse(""""seconds":2""" in sent[0])
+        assertTrue(""""ms":null,"seconds":1""" in sent[0])
     }
 
     @Test fun anOlderServerSwitchesItOff() = scope.runTest {
@@ -125,15 +126,67 @@ class QualityCenterTest {
         q.open("/")
         online = false
         q.started("GET", "/api/cart")!!(RequestEnd.NoAnswer)
-        q.photoFailed()
+        q.photoFailed(q.photoStarted())
         advanceTimeBy(1_000)
         online = true
-        q.photoFailed()
+        q.photoFailed(q.photoStarted())
         q.started("GET", "/api/cart")!!(RequestEnd.NoAnswer)
         q.appLeft()
         runCurrent()
         assertTrue(""""bad":["photo","failed"]""" in sent.single())
         assertTrue(""""code":"network","api":"GET /api/cart"""" in sent.single())
+    }
+
+    @Test fun aPhotoCutOffByPuttingTheAppAwayIsNoProblem() = scope.runTest {
+        val q = center()
+        q.appShown()
+        q.open("/")
+        val cutOff = q.photoStarted()
+        advanceTimeBy(1_000)
+        q.appLeft()
+        advanceTimeBy(60_000)
+        q.appShown()
+        advanceTimeBy(200)
+        q.photoFailed(cutOff)
+        advanceTimeBy(1_000)
+        q.appLeft()
+        q.appShown()
+        q.photoFailed(q.photoStarted())
+        q.appLeft()
+        runCurrent()
+        assertEquals(listOf("[]", "[]", "[\"photo\"]"), sent.flatMap { Regex(""""bad":(\[.*?])""").findAll(it) }.map { it.groupValues[1] })
+    }
+
+    @Test fun aSlowScreenIsToldWhileTheyAreStillOnIt() = scope.runTest {
+        val q = center()
+        val place = QualityPlace("/", "/")
+        q.appShown()
+        q.open("/")
+        repeat(2) { q.placeholderShown(place) }
+        advanceTimeBy(5_000)
+        repeat(2) { q.placeholderGone(place) }
+        advanceTimeBy(20_000)
+        assertTrue(sent.single().endsWith(""""visits":[],"problems":[{"kind":"slow","path":"/","code":"screen","api":null,"message":null,"where":null,"killed":false}]}"""))
+        q.appLeft()
+        runCurrent()
+        assertTrue(""""ms":5000,"seconds":25,"bad":["slow"]""" in sent.last())
+    }
+
+    @Test fun aScreenThatGoesWhileItLoadsIsNotThere() = scope.runTest {
+        val q = center()
+        val place = QualityPlace("/studio", "/studio")
+        q.appShown()
+        q.open("/")
+        q.show(QualityLayer.Studio, QualityScreen(place, q.now()))
+        q.placeholderShown(place)
+        advanceTimeBy(3_000)
+        // Studio is closed: what it shows goes a moment before it says so.
+        q.placeholderGone(place)
+        q.hide(QualityLayer.Studio)
+        advanceTimeBy(1_000)
+        q.appLeft()
+        runCurrent()
+        assertTrue(""""path":"/studio","ms":null,"seconds":3""" in sent.single())
     }
 
     @Test fun aCrashIsToldAtTheNextStartWithItsOwnVersion() = scope.runTest {

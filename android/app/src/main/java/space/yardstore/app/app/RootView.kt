@@ -109,9 +109,11 @@ import space.yardstore.app.core.activity.ActivitySource
 import space.yardstore.app.core.activity.LocalActivityCenter
 import space.yardstore.app.core.activity.activitySource
 import space.yardstore.app.core.quality.LocalQualityCenter
+import space.yardstore.app.core.quality.LocalQualityPlace
 import space.yardstore.app.core.quality.QualityFront
 import space.yardstore.app.core.quality.QualityLayer
 import space.yardstore.app.core.quality.QualityPages
+import space.yardstore.app.core.quality.QualityPlace
 import space.yardstore.app.core.quality.QualityTab
 import space.yardstore.app.core.quality.rememberQualityScreen
 import space.yardstore.app.core.quality.rememberQualityStack
@@ -262,8 +264,8 @@ fun RootView(container: AppContainer) {
                 if (studioShowing) StudioRootView()
                 val application = studio.showsApplication && session.isSignedIn
                 val role = studio.needsRoleChoice && router.sheet == null && !studio.showsApplication
-                QualityFront(QualityLayer.Role, if (role) rememberQualityScreen("role", QualityPages.ROLE) else null)
-                QualityFront(QualityLayer.Application, if (application) rememberQualityScreen("application", QualityPages.APPLICATION) else null)
+                QualityFront(QualityLayer.Role, if (role) rememberQualityScreen(QualityPlace("role", QualityPages.ROLE)) else null)
+                QualityFront(QualityLayer.Application, if (application) rememberQualityScreen(QualityPlace("application", QualityPages.APPLICATION)) else null)
                 // "What brings you to Yard?" (once per account on this device), then the short
                 // application when they sell.
                 AnimatedVisibility(
@@ -418,8 +420,8 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
                 popExitTransition = popExit,
             ) {
                 composable<TabRoot> { entry ->
-                    screens.Name(entry, tab.sitePath)
-                    CompositionLocalProvider(LocalBackAction provides null, LocalTabPillClearance provides clearance.value) {
+                    val place = screens.name(entry, tab.sitePath)
+                    CompositionLocalProvider(LocalQualityPlace provides place, LocalBackAction provides null, LocalTabPillClearance provides clearance.value) {
                         ActivityPlaceHost(tab.activitySource) {
                             when (tab) {
                                 AppTab.Home -> HomeView()
@@ -431,9 +433,9 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
                     }
                 }
                 yardRouteDestinations { entry, route ->
-                    screens.Name(entry, route.sitePath, route)
+                    val place = screens.name(entry, route.sitePath)
                     val back = remember(controller) { BackAction(isClose = false) { controller.popBackStack() } }
-                    CompositionLocalProvider(LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
+                    CompositionLocalProvider(LocalQualityPlace provides place, LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
                         ActivityPlaceHost(route.activitySource) { RouteView(route) }
                     }
                 }
@@ -492,10 +494,10 @@ private fun RouteSheetHost(router: Router) {
                     popExitTransition = popExit,
                 ) {
                     yardRouteDestinations { entry, r ->
-                        screens.Name(entry, r.sitePath, r)
+                        val place = screens.name(entry, r.sitePath)
                         val isRoot = remember(entry) { controller.previousBackStackEntry == null }
                         val back = if (isRoot) close else BackAction(isClose = false) { controller.popBackStack() }
-                        CompositionLocalProvider(LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
+                        CompositionLocalProvider(LocalQualityPlace provides place, LocalBackAction provides back, LocalTabPillClearance provides 0.dp) {
                             RouteView(r)
                         }
                     }

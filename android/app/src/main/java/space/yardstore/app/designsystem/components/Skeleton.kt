@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.core.quality.countsAsPlaceholder
 import space.yardstore.app.designsystem.LocalYardWindow
 import space.yardstore.app.designsystem.Radius
 import space.yardstore.app.designsystem.Spacing
@@ -52,7 +53,8 @@ enum class SkeletonShape { Rounded, Circle, Capsule }
 
 /**
  * A shimmering placeholder block for loading states. Mirrors `Skeleton.swift`. It fills the size
- * you give it.
+ * you give it. While one shows, the screen's content isn't there yet (Docs/quality.md); [isContent]
+ * is false for a photo, which nobody waits for.
  *
  *   Skeleton(Modifier.fillMaxWidth().height(220.dp))                          // image-radius block
  *   Skeleton(Modifier.width(120.dp).height(14.dp), cornerRadius = 6.dp)       // a text line
@@ -60,7 +62,7 @@ enum class SkeletonShape { Rounded, Circle, Capsule }
  *   anyModifier.shimmering()                                                   // shimmer anything
  */
 @Composable
-fun Skeleton(modifier: Modifier = Modifier, cornerRadius: Dp = Radius.image, shape: SkeletonShape = SkeletonShape.Rounded) {
+fun Skeleton(modifier: Modifier = Modifier, cornerRadius: Dp = Radius.image, shape: SkeletonShape = SkeletonShape.Rounded, isContent: Boolean = true) {
     val s: Shape = when (shape) {
         SkeletonShape.Rounded -> RoundedCornerShape(cornerRadius)
         SkeletonShape.Circle -> CircleShape
@@ -68,6 +70,7 @@ fun Skeleton(modifier: Modifier = Modifier, cornerRadius: Dp = Radius.image, sha
     }
     Box(
         modifier
+            .then(if (isContent) Modifier.countsAsPlaceholder() else Modifier)
             .clearAndSetSemantics { }
             .background(Color.yard.surface2, s)
             .shimmering(),

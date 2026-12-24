@@ -34,7 +34,7 @@ class QualityCenter internal constructor(
     private val isOnline: () -> Boolean = { true },
     /** A clock that never jumps: the one touches are timed with. */
     internal val now: () -> Long = SystemClock::uptimeMillis,
-    later: (Long, () -> Unit) -> Unit = { ms, then -> Handler(Looper.getMainLooper()).postDelayed(then, ms) },
+    private val later: (Long, () -> Unit) -> Unit = { ms, then -> Handler(Looper.getMainLooper()).postDelayed(then, ms) },
     private val send: suspend (String) -> Unit,
 ) : RequestWatcher {
     private val batches = BatchSender<QualityReport>(scope, bodies = { QualityBatches.bodies(app, it) }, send = ::post)
@@ -117,6 +117,17 @@ class QualityCenter internal constructor(
 
     internal fun hide(layer: QualityLayer) = happens { tracker.hide(layer, it) }
 
+    /** A placeholder shows on [place]: its content isn't there yet. */
+    internal fun placeholderShown(place: QualityPlace) = synchronized(lock) { tracker.placeholderShown(place, now()) }
+
+    internal fun placeholderGone(place: QualityPlace) {
+        val at = now()
+        if (!synchronized(lock) { tracker.placeholderGone(place) }) return
+        // A moment later it is known whether the content came or the whole screen went.
+        later(A_MOMENT_MS) { synchronized(lock) { tracker.look(at) } }
+        later(QualityTracker.SETTLE_MS) { synchronized(lock) { tracker.look(now()) } }
+    }
+
     private inline fun happens(what: (Long) -> Unit) {
         val at = now()
         taps.happened(at)
@@ -142,15 +153,28 @@ class QualityCenter internal constructor(
     }
 
     /** For the app's one image loader. */
-    internal val photos = object : EventListener() {
+    internal val photos = EventListener.Factory { Photo() }
+
+    /** One photo on its way. */
+    private inner class Photo : EventListener() {
+        private var startedAfter = 0
+
+        override fun onStart(request: ImageRequest) {
+            startedAfter = photoStarted()
+        }
+
         override fun onError(request: ImageRequest, result: ErrorResult) {
             if (result.throwable is NullRequestDataException || !request.data.toString().startsWith("http")) return
-            scope.launch { photoFailed() }
+            scope.launch { photoFailed(startedAfter) }
         }
     }
 
-    internal fun photoFailed() {
-        if (isOnline()) synchronized(lock) { tracker.problem(QualityKind.Photo, now()) }
+    /** How often the app had been covered by then. */
+    internal fun photoStarted(): Int = synchronized(lock) { tracker.timesCovered }
+
+    /** Not one that was cut off because the app was put away meanwhile. */
+    internal fun photoFailed(startedAfter: Int) {
+        if (isOnline()) synchronized(lock) { if (tracker.timesCovered == startedAfter) tracker.problem(QualityKind.Photo, now()) }
     }
 
     // endregion
@@ -159,6 +183,8 @@ class QualityCenter internal constructor(
         const val PATH = "/api/quality"
         /** Offline for long: what comes after this many isn't kept. */
         private const val MAX_WAITING = 200
+        /** Longer than a screen needs to go, a few frames. */
+        private const val A_MOMENT_MS = 100L
 
         /** What the app sends by itself in the background, and photos (they have their own listener). */
         private val UNWATCHED = listOf(PATH, "/api/activity", "/api/funnel", "/api/signals", "/api/app/attest", "/api/media")

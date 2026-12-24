@@ -82,7 +82,7 @@ fun RemoteImage(
             is AsyncImagePainter.State.Error ->
                 Box(Modifier.matchParentSize().background(Color.yard.surface2), contentAlignment = Alignment.Center) { placeholder() }
             is AsyncImagePainter.State.Success -> Unit
-            else -> Skeleton(Modifier.matchParentSize(), cornerRadius = 0.dp)
+            else -> Skeleton(Modifier.matchParentSize(), cornerRadius = 0.dp, isContent = false)
         }
     }
 }
