@@ -128,6 +128,14 @@ IndexNow tells Bing, Yandex, Seznam and Naver which URLs changed, so they re-cra
 - **Testing:** `INDEXNOW_ENDPOINT` points submissions at a mock instead of `https://api.indexnow.org/indexnow` (http:// only in development or with `YARD_ALLOW_HTTP=1`).
 - **Cost:** the API is free. Requests are bounded by time (at most 3 every 5 minutes, none when the queue is empty), not by traffic.
 
+### Retired pages
+
+A public page that is removed keeps answering with a permanent redirect, so search engines drop it instead of reporting a 404 in Search Console's "Not found (404)" list. The list is `RETIRED_PAGES` in `next.config.ts`:
+
+- `/alternatives` and everything under it go to `/sell`. The comparison pages were live on 20 Dec 2026 and removed the same day.
+
+When you remove a public page, add it there with the closest page that still exists.
+
 ### What is deliberately not used
 
 - **Sitemap ping:** Google retired `google.com/ping?sitemap=` in 2023 (and Bing retired its ping earlier). It is not added. Google reads the sitemap from Search Console and robots.txt, and Bing gets changes through IndexNow.

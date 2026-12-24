@@ -3,6 +3,9 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import { HTML_LIMITED_BOTS } from "./src/lib/seo/bots";
 import { PRIVATE_PAGE_PREFIXES } from "./src/lib/seo/meta";
 
+/** Public pages that no longer exist, and where each one's visitors (and its search listing) go. */
+const RETIRED_PAGES: readonly (readonly [from: string, to: string])[] = [["/alternatives", "/sell"]]
+
 /**
  * A production build never carries the demo switches (hosting plan C.5): they are runtime-only
  * (`npm run start:demo` sets them when it starts the server, not when it builds), so a build that
@@ -100,6 +103,15 @@ const nextConfig = (phase: string): NextConfig => {
           destination: "https://:domain/:path*",
           permanent: true,
         },
+        // Retired pages keep answering: the comparison pages (/alternatives, /alternatives/<name>)
+        // were live on 20 Dec 2026 and removed the same day (owner decision: no pages naming other
+        // platforms). Search engines had already found them, and a 404 there shows up in Search
+        // Console as pages that can't be indexed. A permanent redirect to /sell, the page for brands
+        // they pointed to, lets Google and Bing drop them cleanly. src/lib/seo/retired-pages.test.ts
+        ...RETIRED_PAGES.flatMap(([from, to]) => [
+          { source: from, destination: to, permanent: true },
+          { source: `${from}/:path*`, destination: to, permanent: true },
+        ]),
       ]
     },
     async headers() {
