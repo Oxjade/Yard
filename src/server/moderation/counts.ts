@@ -8,6 +8,7 @@ import type { QueueCountsDto } from "@/lib/api/contracts/admin"
 import { OPEN_REPORT } from "./shared"
 import { heldNoteCount, lateOrderCount } from "./delivery"
 import { supportCounts } from "../support/service"
+import { openProblemCount } from "../quality/store"
 import { brands } from "../db/schema/brands"
 import { claimedNotLiveSql } from "../admin/brands-directory-db"
 
@@ -22,6 +23,7 @@ export const queuePermission: Record<keyof QueueCountsDto, AdminPermission> = {
   support: "support.manage",
   feedback: "support.manage",
   golive: "brands.restrict",
+  experience: "audit.view",
 }
 
 const n = (rows: { n: number | string }[]) => Number(rows.at(0)?.n ?? 0)
@@ -57,7 +59,7 @@ export async function allQueueCounts(): Promise<Required<QueueCountsDto>> {
   const support = await supportCounts()
   const unread = n(await d.select({ n: sql<number>`count(*)::int` }).from(feedback).where(isNull(feedback.readAt)))
   const golive = n(await d.select({ n: sql<number>`count(*)::int` }).from(brands).where(claimedNotLiveSql()))
-  return { messages: msgReports + held, content: posts, places: placeReports + places + events, charts: flags + freezes, delivery: complaints + late + heldNotes, abuse: alerts, support: support.unread, feedback: unread, golive }
+  return { messages: msgReports + held, content: posts, places: placeReports + places + events, charts: flags + freezes, delivery: complaints + late + heldNotes, abuse: alerts, support: support.unread, feedback: unread, golive, experience: await openProblemCount() }
 }
 
 /** GET /api/admin/queues/counts: only the counts this admin's role may see; the others are left out. */

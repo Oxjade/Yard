@@ -1047,6 +1047,106 @@ Search words are shown (page, CSV and the MCP tool) only when at least 3 people 
 when they look like an email or a phone number; the rest are one number, `fewSearches` and
 `fewSearchesEmpty`. Counted at most once every five minutes per period (`src/server/activity/report.ts`).
 
+## Faults and experience
+
+Yard notices by itself when something breaks, is slow or does nothing, on the website, in both apps and on
+the server, and keeps one plain score per screen: the share of its visits that went well. Admins see both
+in Control Center › Experience and are told when enough people hit the same problem. Collected also with
+Personal picks off: it chooses nothing for anyone and names no one. Code: `src/lib/quality.ts` (kinds,
+limits, cleaning, plain words), `src/lib/screens.ts` (screen names), `src/server/quality`.
+
+### `POST /api/quality`
+
+```json
+{
+  "app": "1.4.0 (12)",
+  "visits":   [{ "path": "/products/boxy-tee", "ms": 1830, "seconds": 24, "bad": ["failed"] }],
+  "problems": [{ "kind": "failed", "path": "/products/boxy-tee", "code": "http_500", "api": "GET /api/cart",
+                 "message": null, "where": null, "killed": false }]
+}
+```
+
+→ `204`, always and at once. At most **8 KB**, **20 visits** and **20 problems**. What the server doesn't know
+or can't use is skipped one by one. Only a body that isn't JSON (400), is over 8 KB (413) or comes without
+the app's usual `Origin` header (403) is refused: drop that report, never resend one. A `404` is an older
+server: stop sending until the app next starts. Same headers and `yard_anon` cookie as `/api/activity`.
+
+- `app`: version and build, at most 24 characters of `0-9 A-Z a-z . ( ) _ -` and spaces. Apps only.
+- `path`: the website's address of the same screen, without host or query (`/products/<slug>`, `/you/orders/<id>`,
+  `/studio/orders`, `/admin/likes`; `/orders` counts as `/you/orders`). The server keeps the kind of screen only,
+  never which piece, shop or order. An address it doesn't know is "Another page".
+
+**`visits`**: one per screen visit, sent when it ends (left, or the app goes to the background).
+
+| Field | Notes |
+|---|---|
+| `ms` | Whole milliseconds from opening the screen until its content was there (not a placeholder), 0 to 120,000. Null when unknown, or when they left before it was ready; left after more than 4 s of waiting: the waiting time |
+| `seconds` | Whole seconds in front, 0 to 3,600 |
+| `bad` | The kinds of problem that happened during it, each once; may be empty |
+
+A visit went well when `bad` is empty, `ms` is not over 4,000 and the app didn't die in it.
+
+**`problems`**: the same one (kind, path, code, api, message) once per screen visit, at most 10 different ones
+a visit and 50 an hour per app run.
+
+| `kind` | When | `code` |
+|---|---|---|
+| `crash` | The app died, or the page fell back to "Something broke" | Apps: the exception type or signal (`sigabrt`). Website: null or the error's class |
+| `error` | Website only: a script error that didn't take the page down | as `crash` |
+| `failed` | A request from the screen failed | `http_500`…`http_599`, `http_408`, `http_429`, `timeout`, or `network` (no answer while online). Never another 4xx, a cancelled request or being offline |
+| `slow` | Content not there after 4 s, or one request over 8 s | `screen` or `request` |
+| `frozen` | Apps only: the app didn't react (ANR, hang) | null or a type |
+| `stuck` | 4 taps on one spot within 1.5 s and nothing happened | null |
+| `photo` | A photo that should be there didn't load; once a visit | null |
+
+- `api`: for `failed`, and `slow` with `request`: `METHOD /api/path` without its query, at most 160 characters.
+  Ids may stay in it: the server turns them into `[id]`. Never `/api/quality`, `/api/activity`, `/api/funnel`,
+  `/api/signals` or `/api/realtime/…`.
+- `message`: `crash` and `error` only. The program's own error text, at most 200 characters, cleaned by the
+  sender and again by the server: e-mail addresses, phone numbers, anything in quotes, numbers of 4 digits or more,
+  what follows a `?` in an address and long tokens become `…` (`cleanMessage` in `src/lib/quality.ts` is the
+  reference, and `quality.test.ts` has the examples). Never anything a person typed or a response's body.
+- `where`: `crash`, `error` and `frozen` only. Up to 3 frames of Yard's own code, nearest first, one per line or
+  separated by `, `: `BagViewModel.kt:123` or `BagView.load`. At most 200 characters, no memory addresses, no folders.
+- `killed`: true only when the app died and tells it at its next start. That visit was never sent, so the server
+  counts one visit that broke for it.
+
+**Limits.** Over any of them it is still 204 and nothing is counted. A person: 30 reports a minute, 100 problems
+and 300 visits an hour, 20 new problems a day. An address: 300 a minute, 2,000 and 6,000 an hour, 40 new
+problems a day. Everyone: 3,000 reports and 5,000 problems a minute, 200 new problems a day (50 of them kept
+for the server's own faults).
+
+**Not counted:** bots. Visits of admins and demo accounts, and visits to `/admin/…`; their problems are, so a
+broken Control Center page is noticed too.
+
+### What is kept
+
+- Reports are only added up in memory; every 15 seconds, and at shutdown, one flush writes the sums in short
+  transactions. The cost grows with time, not with traffic, and a crash of the server loses at most those seconds.
+  When the database is what is broken, the sums wait in memory (bounded) and are written later.
+- `quality_visits`: one row per UTC day, screen and device. 400 days.
+- `quality_problems`: the same kind, screen, code, api, message and first frame are one problem, whatever the
+  device (file names without the part that changes with every build). With `quality_problem_days` (times per day
+  and device) and `quality_problem_people` (an HMAC made only for this, at most 1,000 per problem). Deleted 90 days
+  after it was last seen. Migration 0057.
+- The server's own faults join in as kind `server`: an unexpected 500 in `route()` and a page that failed to
+  render (`onRequestError` in `src/instrumentation.ts`). A `failed` problem shows what the server said about the
+  same `api`.
+- Never kept: account ids, names, e-mails, IP addresses, queries, anything typed, or which piece, shop or order.
+
+### Reading it (`audit.view`)
+
+- `GET /api/admin/quality?days=1|7|30&from=all|web|iphone_app|android_app` → `figures`, `problems` (open first, then
+  most people), `moreProblems` and `screens` (lowest score first); shapes in
+  `src/lib/api/contracts/quality.ts`. Sums are kept a UTC day at a time, so a period starts at the beginning of its first
+  day (`since`). `&format=csv` downloads both lists as one table with a `section` column.
+- `POST /api/admin/quality/problems/{id}` `{ "status": "fixed" | "open" }` → `{ id, status, fixedAt, fixedBy }`, audited.
+  Seen again more than 10 minutes after it was marked fixed, a problem opens by itself ("back again"); from an app
+  only when the version is newer than the ones that had reported it.
+- Alerts go to admins with `audit.view`, once per problem: a crash 2 people hit within 24 hours, any other kind 5,
+  `slow` and `photo` 20, or a fixed one that is back. At most 5 a UTC day, then one that says how many more there are.
+- `experience` in `GET /api/admin/queues/counts`: open problems admins were told about, seen in the last 30 days.
+
 ## Feedback
 
 One table, `feedback` (migration 0055), holds what shoppers say about delivered pieces and what anyone

@@ -17,6 +17,7 @@ import { clientProtocolOf, type ClientProtocol } from "./client-protocol"
 import { clientIp, ipHash as hashIp } from "./request"
 import { record as recordMetric } from "../monitoring/metrics"
 import { recordRequest } from "../monitoring/minutes"
+import { recordServerFault } from "../quality/collect"
 import { logRequest } from "./request-log"
 
 /**
@@ -284,7 +285,7 @@ function finish(res: Response, opts: RouteOpts, requestId: string) {
   return res
 }
 
-function errorResponse(e: unknown, requestId: string): Response {
+function errorResponse(e: unknown, requestId: string, req: NextRequest): Response {
   if (e instanceof HttpError) {
     const headers: Record<string, string> = {}
     if (e.retryAfter) headers["Retry-After"] = String(e.retryAfter)
@@ -311,6 +312,7 @@ function errorResponse(e: unknown, requestId: string): Response {
     return Response.json({ error: { code: "busy", message: "Yard is busy right now. Try again shortly." } }, { status: 503, headers: { "Retry-After": "5" } })
   }
   log.error(`[yard] request ${requestId} failed`, e)
+  recordServerFault(e, { method: req.method, path: new URL(req.url).pathname, headers: req.headers })
   return Response.json({ error: { code: "internal", message: "Something went wrong on our side. Try again." } }, { status: 500 })
 }
 
@@ -382,7 +384,7 @@ export function route<const O extends RouteOpts>(opts: O, handler: Handler<O>) {
       if (auditSetup && hook && !hook.ran && res.status < 400) await auditSetup({ status: res.status, inTransaction: false })
       return finish(res, opts, requestId)
     } catch (e) {
-      return finish(errorResponse(e, requestId), { ...opts, cache: "no-store" }, requestId)
+      return finish(errorResponse(e, requestId, req), { ...opts, cache: "no-store" }, requestId)
     }
   }
 }

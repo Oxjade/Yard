@@ -78,6 +78,8 @@ export const queueCountsDto = z.object({
   feedback: z.number().optional(),
   /** Founding brands claimed by their owner but not live yet (Admin › Brands › Make live). */
   golive: z.number().optional(),
+  /** Open problems enough people hit for admins to be told (Admin › Experience). */
+  experience: z.number().optional(),
 })
 export type QueueCountsDto = z.infer<typeof queueCountsDto>
 

@@ -1,3 +1,5 @@
+import type { Instrumentation } from "next"
+
 /**
  * Warms the embedded server before the first request (§1.3): env, the production demo-auth
  * warning, then the database (boot, migrations, seeds, schedulers). Installs the SIGTERM/SIGINT
@@ -20,6 +22,23 @@ export async function register() {
         process.exit(1)
       }
       console.error("[yard] warm-up failed", e)
+    }
+  }
+}
+
+/**
+ * A page that failed to render is noticed like any other fault (src/server/quality, Control Center ›
+ * Experience). Only counted in memory. route() records its own, so API requests rarely come here.
+ */
+export const onRequestError: Instrumentation.onRequestError = async (error, request) => {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    try {
+      const { recordServerFault } = await import("@/server/quality/collect")
+      const headers = new Headers()
+      for (const [name, value] of Object.entries(request.headers)) if (value !== undefined) headers.set(name, Array.isArray(value) ? value.join("; ") : value)
+      recordServerFault(error, { method: request.method, path: request.path, headers })
+    } catch {
+      /* noticing a fault must never add one */
     }
   }
 }

@@ -39,7 +39,7 @@ const features: Record<string, () => Promise<FeatureModule>> = {
   activity: () => import("./activity"),
 }
 
-/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days, feedback > 2 years (and either at once when the account it came from is deleted). */
+/** F1's own hourly purge: event log > 24 h, expired sessions and OAuth states, expired buckets, funnel events > 400 days, what people did > 180 days, feedback > 2 years (and either at once when the account it came from is deleted), screen visits > 400 days and problems > 90 days after they were last seen. */
 export async function purgeExpired() {
   const d = await db()
   const now = new Date()
@@ -50,7 +50,8 @@ export async function purgeExpired() {
   const funnel = await purgeFunnelEvents(now)
   const activity = await (await import("./activity")).purgeActivity(now)
   const feedback = await (await import("./feedback")).purgeFeedback(now)
-  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel, activityEvents: activity, feedback }
+  const quality = await (await import("./quality")).purgeQuality(now)
+  return { events: events.length, sessions: s.length, oauthStates: o.length, buckets: b.length, funnelEvents: funnel, activityEvents: activity, feedback, quality }
 }
 
 async function runFeatureJob(feature: string, job: string) {
@@ -195,6 +196,12 @@ export function startSchedulers() {
     every(flushMs, flushMs, flushMetrics)
     every(untilUtcMidnight() + 40 * MIN, untilUtcMidnight, rollupMetrics)
     setTimeout(() => void runJob(recordBoot), 5_000).unref()
+  })
+  // Admin › Experience (src/server/quality): what people hit and how each screen did, as sums. Nothing
+  // is written, or asked, when nobody was there.
+  void import("./quality").then(({ flushQuality }) => {
+    ;(yard as { flushQuality?: () => Promise<unknown> }).flushQuality = () => flushQuality()
+    every(15_000, 15_000, () => flushQuality())
   })
 }
 
