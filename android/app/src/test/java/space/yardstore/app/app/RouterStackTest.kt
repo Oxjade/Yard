@@ -3,6 +3,12 @@ package space.yardstore.app.app
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -12,6 +18,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -47,6 +55,7 @@ class RouterStackTest {
     private lateinit var back: OnBackPressedDispatcher
     private val router get() = container.router
     private val app = StateRestorationTester(compose)
+    private var window by mutableStateOf(DpSize(412.dp, 915.dp))
 
     @Before fun setUp() {
         // Somebody with a shop isn't asked what brings them to Yard.
@@ -56,7 +65,7 @@ class RouterStackTest {
         container = AppContainer(RuntimeEnvironment.getApplication())
         app.setContent {
             back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
-            YardTheme { RootView(container) }
+            YardTheme { Box(Modifier.requiredSize(window)) { RootView(container) } }
         }
         settle()
         compose.runOnIdle { container.studio.leave() }
@@ -153,6 +162,33 @@ class RouterStackTest {
         // The root itself never goes.
         then(0) { repeat(3) { router.pop() } }
         then(1) { router.push(Route.Orders) }
+    }
+
+    /** A second tap lands while the screen is still sliding away: the tab's root stays. */
+    @Test fun twoQuickTapsOnBackLeaveTheRoot() {
+        then(1) { router.push(Route.Orders) }
+        compose.mainClock.autoAdvance = false
+        val button = compose.onNode(backButton)
+        button.performClick()
+        compose.mainClock.advanceTimeBy(64)
+        button.performClick()
+        compose.mainClock.autoAdvance = true
+        assertDepth(0)
+        // An empty tab would take no screen on top of its root, and have no root to go back to.
+        then(1) { router.push(Route.Orders) }
+        press(backButton, 0)
+    }
+
+    /** A foldable is folded: the room for the side rail springs away, and must not go below nothing. */
+    @Test fun foldingKeepsTheAppUp() {
+        for (depth in listOf(0, 2)) {
+            window = DpSize(673.dp, 841.dp)
+            settle()
+            if (depth == 2) compose.runOnIdle { router.push(Route.Orders); router.push(Route.Saved) }
+            settle()
+            window = DpSize(360.dp, 800.dp)
+            assertDepth(depth)
+        }
     }
 
     /** Another appearance builds the activity anew (turning the phone doesn't): same stacks, other controllers. */
