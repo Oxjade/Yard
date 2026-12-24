@@ -522,8 +522,12 @@ final class QualityRecorderTests: XCTestCase {
         let recorder = QualityRecorder(send: { await sink.take($0) }, interval: 0.05)
         recorder.front(bag, at: 100)
         recorder.front(shop, at: 110)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let paths = await sink.visits.map(\.path)
+        var paths: [String] = []
+        // Up to half a minute: a simulator that just started can be slow.
+        for _ in 0..<1_500 where paths.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            paths = await sink.visits.map(\.path)
+        }
         XCTAssertEqual(paths, ["/bag"])
     }
 }

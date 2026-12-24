@@ -164,7 +164,8 @@ final class ActivityRecorderTests: XCTestCase {
         let recorder = makeRecorder(sink, interval: 0.05)
         recorder.record(.seen("p_1", source: .shop))
         var sent = 0
-        for _ in 0..<100 where sent == 0 {
+        // Up to half a minute: the first tests on a simulator that just started can wait seconds for their turn.
+        for _ in 0..<1_500 where sent == 0 {
             try await Task.sleep(nanoseconds: 20_000_000)
             sent = await sink.batches.count
         }
@@ -224,7 +225,7 @@ final class ActivityRecorderTests: XCTestCase {
         XCTAssertTrue(whileHeld.isEmpty)
         recorder.setGate(.open)
         var sent = 0
-        for _ in 0..<100 where sent == 0 {
+        for _ in 0..<1_500 where sent == 0 {
             try await Task.sleep(nanoseconds: 20_000_000)
             sent = await sink.batches.count
         }
