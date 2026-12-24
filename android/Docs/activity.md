@@ -2,14 +2,15 @@
 
 What the app tells Yard about what a shopper likes, how the shopper switches it off or clears it, and the
 places where it asks something. Server side: `docs/APP.md` on the website's branch › "Activity and personal picks", "For You feed",
-"How is it?" and "Send feedback". Nothing else in the app reports what someone does.
+"How is it?" and "Send feedback". Faults and how well each screen does are another thing (`Docs/quality.md`); nothing else in
+the app reports what someone does.
 
 ## The parts
 
 | File | What it is |
 |---|---|
 | `core/activity/ActivityEvents.kt` | `ActivityKind`, `ActivitySource`, `ActivityEvent` (one event as it is sent), `ActivityBatches` (50 events, 16 KB) |
-| `core/activity/ActivityRecorder.kt` | collects events in memory and sends them in batches, on a background thread |
+| `core/activity/ActivityRecorder.kt` | collects events in memory and sends them in batches, on a background thread (`core/networking/BatchSender.kt`) |
 | `core/activity/ActivityLook.kt` | the rules without Android in them: `ActivityTrail` (what a piece was opened from), `ProductLook` (seconds in front), `SeenVisit` (seen once per visit), `SearchReports` (the same words once in ten minutes) |
 | `core/activity/ActivityPlace.kt` | `ActivityPlaceHost` around every shopper screen (`RootView`), `Modifier.seenCard(productId)`, `Route.activitySource` |
 | `core/activity/ActivityCenter.kt` | one for the app (`AppContainer.activity`, `LocalActivityCenter`): the recorder, the funnel, the opinions, Personal picks (`picks`) and Clear my activity, `withoutNotForMe(list)` |
