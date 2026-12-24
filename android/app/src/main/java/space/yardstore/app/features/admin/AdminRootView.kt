@@ -53,6 +53,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import space.yardstore.app.core.quality.LocalQualityPlace
+import space.yardstore.app.core.quality.QualityFront
+import space.yardstore.app.core.quality.QualityLayer
+import space.yardstore.app.core.quality.QualityPlace
+import space.yardstore.app.core.quality.rememberQualityScreen
+import space.yardstore.app.core.quality.sitePath
 import space.yardstore.app.core.AppLinkStatus
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.networking.APIError
@@ -153,6 +159,12 @@ class AdminNav {
     val stack: SnapshotStateList<AdminRoute> get() = stack(tab)
     val depth: Int get() = stack(tab).size
 
+    /** The screen on top of [t]'s stack, or [depth] deep in it: one name for each spot, and the website's page for it. */
+    internal fun place(t: AdminTab, visit: Int, depth: Int = stack(t).size): QualityPlace {
+        val route = stack(t).getOrNull(depth - 1) ?: return QualityPlace("admin $visit $t", t.sitePath)
+        return QualityPlace("admin $visit $t $depth $route", route.sitePath)
+    }
+
     /** Another tab; the current one again goes back to its root. */
     fun select(t: AdminTab) {
         if (t == tab) stack(t).clear() else tab = t
@@ -238,6 +250,8 @@ fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
     // A tab the role no longer has falls back to Home.
     LaunchedEffect(tabs) { if (nav.tab !in tabs) nav.select(AdminTab.Home) }
     BackHandler { if (!nav.back()) admin.close() }
+    val quality = rememberQualityScreen(nav.place(nav.tab, admin.visit))
+    QualityFront(QualityLayer.Admin, quality.takeIf { admin.showing })
     CompositionLocalProvider(LocalAdminNav provides nav, LocalYardGlyphs provides YardGlyphs.Studio) {
         val backdrop = rememberGlassBackdrop()
         var visited by remember { mutableStateOf(setOf(AdminTab.Home)) }
@@ -284,6 +298,7 @@ fun AdminRootView(nav: AdminNav = remember { AdminNav() }) {
 @Composable
 private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
     val stack = nav.stack(tab)
+    val visit = LocalAdminStore.current.visit
     val reduce = rememberReducedMotion()
     Box(Modifier.fillMaxSize()) {
         // The root stays composed under pushed screens (scroll position, loaded data).
@@ -293,20 +308,22 @@ private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
                 layout(p.width, p.height) { if (stack.isEmpty()) p.place(0, 0) }
             },
         ) {
-            if (tab == AdminTab.Home) {
-                // Home caps its own content: its page scrolls and refreshes across the full width.
-                AdminHomeView()
-            } else {
-                Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
-                    Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) {
-                        CompositionLocalProvider(LocalAdminTabRoot provides true) {
-                            when (tab) {
-                                AdminTab.Payouts -> AdminPayoutsView()
-                                AdminTab.Review -> AdminBrandReviewView()
-                                AdminTab.Support -> AdminSupportView()
-                                AdminTab.Users -> AdminUsersView()
-                                AdminTab.Me -> AdminMeView()
-                                AdminTab.Home -> Unit
+            CompositionLocalProvider(LocalQualityPlace provides nav.place(tab, visit, depth = 0)) {
+                if (tab == AdminTab.Home) {
+                    // Home caps its own content: its page scrolls and refreshes across the full width.
+                    AdminHomeView()
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
+                        Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) {
+                            CompositionLocalProvider(LocalAdminTabRoot provides true) {
+                                when (tab) {
+                                    AdminTab.Payouts -> AdminPayoutsView()
+                                    AdminTab.Review -> AdminBrandReviewView()
+                                    AdminTab.Support -> AdminSupportView()
+                                    AdminTab.Users -> AdminUsersView()
+                                    AdminTab.Me -> AdminMeView()
+                                    AdminTab.Home -> Unit
+                                }
                             }
                         }
                     }
@@ -329,8 +346,10 @@ private fun AdminTabStack(tab: AdminTab, nav: AdminNav) {
             label = "admin-stack-${tab.name}",
         ) { route ->
             if (route != null) {
-                Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
-                    Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) { AdminRouteView(route) }
+                CompositionLocalProvider(LocalQualityPlace provides remember { nav.place(tab, visit) }) {
+                    Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
+                        Box(Modifier.fillMaxSize().adaptiveContentWidth(maxWidth = AdminContentMaxWidth)) { AdminRouteView(route) }
+                    }
                 }
             }
         }

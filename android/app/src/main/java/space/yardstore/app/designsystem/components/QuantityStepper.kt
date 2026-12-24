@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import space.yardstore.app.core.quality.fastTapsAreFine
 import space.yardstore.app.designsystem.YardFonts
 import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardShapes
@@ -55,6 +56,7 @@ fun QuantityStepper(
     val removesOnMinus = value - 1 <= 0 && range.first <= 0
     Row(
         modifier
+            .fastTapsAreFine()
             .background(Color.yard.surface2, YardShapes.pill)
             .padding(3.dp)
             .semantics(mergeDescendants = false) { stateDescription = "Quantity $value" },

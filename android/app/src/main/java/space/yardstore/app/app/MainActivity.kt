@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -17,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import space.yardstore.app.core.AppearancePreference
 import space.yardstore.app.core.WebPages
+import space.yardstore.app.core.quality.QualityCenter
+import space.yardstore.app.core.quality.touched
 import space.yardstore.app.designsystem.YardTheme
 import space.yardstore.app.features.auth.AuthAppHandoff
 import space.yardstore.app.features.auth.AuthEmailLinks
@@ -38,8 +41,10 @@ import space.yardstore.app.features.studio.StudioPushTap
  */
 class MainActivity : ComponentActivity() {
     private val container: AppContainer get() = (application as YardApp).container
+    private val quality: QualityCenter get() = container.quality
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        quality.appOpening()
         installSplashScreen()
         super.onCreate(savedInstanceState)
         applyOrientationPolicy(resources.configuration)
@@ -86,6 +91,40 @@ class MainActivity : ComponentActivity() {
         if (isInMultiWindowMode) return
         val wanted = orientationFor(config.smallestScreenWidthDp)
         if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
+    // What core/quality needs from the activity: when the app is in front, when something is drawn,
+    // and touches. It only looks on; no touch is held back or changed.
+
+    override fun onStart() {
+        super.onStart()
+        quality.appOpening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        quality.appShown()
+    }
+
+    override fun onPause() {
+        quality.appCovered()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        // Restarted in place (light and dark, text size): the person hasn't left.
+        if (!isChangingConfigurations) quality.appLeft()
+        super.onStop()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        window.decorView.viewTreeObserver.addOnDrawListener { quality.somethingDrawn() }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        quality.touched(event, window)
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {

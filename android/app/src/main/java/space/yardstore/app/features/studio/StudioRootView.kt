@@ -59,6 +59,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import space.yardstore.app.core.quality.LocalQualityPlace
+import space.yardstore.app.core.quality.QualityFront
+import space.yardstore.app.core.quality.QualityLayer
+import space.yardstore.app.core.quality.QualityPages
+import space.yardstore.app.core.quality.QualityPlace
+import space.yardstore.app.core.quality.rememberQualityScreen
+import space.yardstore.app.core.quality.sitePath
 import space.yardstore.app.designsystem.LocalYardGlyphs
 import space.yardstore.app.designsystem.Motion
 import space.yardstore.app.designsystem.Spacing
@@ -149,6 +156,22 @@ class StudioNav {
     fun stack(t: StudioTab): SnapshotStateList<StudioRoute> = stacks.getOrPut(t) { mutableStateListOf() }
     val top: StudioRoute? get() = stack(tab).lastOrNull()
     val depth: Int get() = stack(tab).size
+
+    /** The screen on top of [t]'s stack, or [depth] deep in it: one name for each spot, and the website's page for it. */
+    internal fun place(t: StudioTab, generation: Int, depth: Int = stack(t).size): QualityPlace {
+        val route = stack(t).getOrNull(depth - 1) ?: return QualityPlace("studio $generation $t", t.sitePath)
+        return QualityPlace("studio $generation $t $depth $route", route.sitePath)
+    }
+
+    internal val payoutAccountPlace: QualityPlace get() = QualityPlace("payout account $payoutAccountKey", QualityPages.PAYOUT_ACCOUNT)
+
+    /** What lies over the tabs, if anything does. */
+    internal val flow: QualityPlace?
+        get() = when {
+            showsPayoutAccount -> payoutAccountPlace
+            showsAdd -> QualityPlace("add", QualityPages.QUICK_ADD)
+            else -> null
+        }
 
     fun select(t: StudioTab) {
         if (t == StudioTab.Add) {
@@ -241,6 +264,10 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
         }
     }
 
+    val flow = nav.flow
+    QualityFront(QualityLayer.Studio, rememberQualityScreen(nav.place(nav.tab, studio.generation)))
+    QualityFront(QualityLayer.StudioFlow, if (flow != null) rememberQualityScreen(flow) else null)
+
     CompositionLocalProvider(LocalStudioNav provides nav, LocalYardGlyphs provides YardGlyphs.Studio) {
         val backdrop = rememberGlassBackdrop()
         var visited by remember { mutableStateOf(setOf(StudioTab.Home)) }
@@ -289,7 +316,9 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
             ) {
                 Box(Modifier.fillMaxSize().background(Color.yard.bg)) {
                     Box(Modifier.fillMaxSize().adaptiveContentWidth()) {
-                        key(studio.generation, nav.payoutAccountKey) { StudioPayoutAccountView(onClose = { nav.closePayoutAccount() }) }
+                        CompositionLocalProvider(LocalQualityPlace provides nav.payoutAccountPlace) {
+                            key(studio.generation, nav.payoutAccountKey) { StudioPayoutAccountView(onClose = { nav.closePayoutAccount() }) }
+                        }
                     }
                 }
             }
@@ -305,6 +334,7 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
 @Composable
 private fun StudioTabStack(tab: StudioTab, nav: StudioNav) {
     val stack = nav.stack(tab)
+    val generation = LocalStudioStore.current.generation
     val reduce = rememberReducedMotion()
     Box(Modifier.fillMaxSize()) {
         // The root stays composed under pushed screens (scroll position, loaded data).
@@ -314,12 +344,14 @@ private fun StudioTabStack(tab: StudioTab, nav: StudioNav) {
                 layout(p.width, p.height) { if (stack.isEmpty()) p.place(0, 0) }
             },
         ) {
-            when (tab) {
-                StudioTab.Home -> StudioHomeView()
-                StudioTab.Orders -> StudioOrdersView()
-                StudioTab.Products -> StudioProductsView()
-                StudioTab.Me -> StudioMeView()
-                StudioTab.Add -> Unit
+            CompositionLocalProvider(LocalQualityPlace provides nav.place(tab, generation, depth = 0)) {
+                when (tab) {
+                    StudioTab.Home -> StudioHomeView()
+                    StudioTab.Orders -> StudioOrdersView()
+                    StudioTab.Products -> StudioProductsView()
+                    StudioTab.Me -> StudioMeView()
+                    StudioTab.Add -> Unit
+                }
             }
         }
         AnimatedContent(
@@ -338,7 +370,9 @@ private fun StudioTabStack(tab: StudioTab, nav: StudioNav) {
             label = "studio-stack-${tab.name}",
         ) { route ->
             if (route != null) {
-                Box(Modifier.fillMaxSize().background(Color.yard.bg)) { StudioRouteView(route) }
+                CompositionLocalProvider(LocalQualityPlace provides remember { nav.place(tab, generation) }) {
+                    Box(Modifier.fillMaxSize().background(Color.yard.bg)) { StudioRouteView(route) }
+                }
             }
         }
     }

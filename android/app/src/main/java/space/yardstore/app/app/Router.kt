@@ -254,8 +254,11 @@ class Router {
     var reselectedAtRoot: Boolean = true
         private set
 
+    /** How deep a tab without a NavHost is: not built yet, or being built anew. */
     private val depths = mutableStateMapOf<AppTab, Int>()
-    private val controllers = mutableMapOf<AppTab, NavHostController>()
+    private val controllers = mutableStateMapOf<AppTab, NavHostController>()
+    /** Goes up with every move in a tab's NavHost, so that whoever shows [depth] reads it again. */
+    private var moves by mutableIntStateOf(0)
     private val listeners = mutableMapOf<AppTab, NavController.OnDestinationChangedListener>()
     private val pending = mutableMapOf<AppTab, MutableList<Route>>()
 
@@ -280,7 +283,7 @@ class Router {
         if (controller == null) {
             pending[tab]?.removeLastOrNull()
             depths[tab] = pending[tab]?.size ?: 0
-        } else if ((depths[tab] ?: 0) > 0) {
+        } else if (controller.previousBackStackEntry != null) {
             controller.popBackStack()
         }
     }
@@ -326,10 +329,13 @@ class Router {
     }
 
     /** Number of screens pushed on the selected tab. */
-    val depth: Int get() = depths[selectedTab] ?: 0
+    val depth: Int get() = depth(selectedTab)
 
-    /** Number of screens pushed on [tab]. */
-    fun depth(tab: AppTab): Int = depths[tab] ?: 0
+    /** Number of screens pushed on [tab]: what its NavHost's stack holds at this moment. */
+    fun depth(tab: AppTab): Int {
+        moves
+        return controllers[tab]?.let(::depth) ?: depths[tab] ?: 0
+    }
 
     /** Whether the floating pill is visible: only on tab roots, and not while suppressed or a sheet is up. */
     val isTabPillVisible: Boolean get() = depth == 0 && !isTabPillSuppressed && sheet == null
@@ -358,17 +364,19 @@ class Router {
 
     // region NavHost wiring (RootView only)
 
-    /** Called by `RootView` when a tab's NavHost is created. Replays queued pushes. */
     // currentBackStack is library-restricted but stable on the pinned navigation-compose version;
     // it is the only way to read the tab's depth. Re-check when bumping androidx.navigation.
     @android.annotation.SuppressLint("RestrictedApi")
+    private fun depth(controller: NavHostController): Int =
+        (controller.currentBackStack.value.count { it.destination !is NavGraph } - 1).coerceAtLeast(0)
+
+    /** Called by `RootView` when a tab's NavHost is created. Replays queued pushes. */
     fun attach(tab: AppTab, controller: NavHostController) {
         if (controllers[tab] === controller) return
         controllers[tab]?.let { old -> listeners[tab]?.let { old.removeOnDestinationChangedListener(it) } }
         controllers[tab] = controller
-        val listener = NavController.OnDestinationChangedListener { c, _, _ ->
-            depths[tab] = (c.currentBackStack.value.count { it.destination !is NavGraph } - 1).coerceAtLeast(0)
-        }
+        // The library calls its listeners before it hands out the new stack: no counting here.
+        val listener = NavController.OnDestinationChangedListener { _, _, _ -> moves += 1 }
         listeners[tab] = listener
         controller.addOnDestinationChangedListener(listener)
         pending.remove(tab)?.forEach { controller.navigate(it) }
@@ -378,6 +386,7 @@ class Router {
     fun detach(tab: AppTab, controller: NavHostController) {
         if (controllers[tab] !== controller) return
         listeners.remove(tab)?.let { controller.removeOnDestinationChangedListener(it) }
+        depths[tab] = depth(controller)
         controllers.remove(tab)
     }
 

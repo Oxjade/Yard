@@ -37,7 +37,10 @@ Navigation: one `NavHost` per tab (type-safe `@Serializable` routes; each tab's 
 back handlers are detached). `router.present(route)` shows a `YardSheet` with its own `NavHost`
 (so the sheet's screen gets its own ViewModel scope) and toast host. Pushes requested for a tab that
 has not been opened yet are queued and replayed. Android back pops the current tab; on a non-Home
-tab root it returns to Home first. Push/pop animate like iOS (slide from the right).
+tab root it returns to Home first. Push/pop animate like iOS (slide from the right). `router.depth`
+(tab bar, Search's field, the bag's reload) is read from the tab's own stack each time, never counted
+in an `OnDestinationChangedListener`: the library calls those before it hands out the new stack.
+`RouterStackTest` guards it with the whole app.
 
 Large screens: `designsystem/YardWindow.kt` (`YardWidthClass` / `YardHeightClass` with Material
 breakpoints 600/840 and 480/900dp, `YardWindow` with `isWide`, `isExpanded`, `gridColumns` 2/3/4,

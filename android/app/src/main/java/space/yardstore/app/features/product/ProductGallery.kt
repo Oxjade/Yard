@@ -1,5 +1,6 @@
 package space.yardstore.app.features.product
 
+import space.yardstore.app.core.quality.fastTapsAreFine
 import space.yardstore.app.designsystem.onPhotoGlassTint
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
@@ -148,7 +149,7 @@ fun ProductGallery(
             } else {
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().fastTapsAreFine(),
                     key = { i -> images[i].id.ifEmpty { "img-$i" } },
                 ) { page ->
                     val image = images[page]

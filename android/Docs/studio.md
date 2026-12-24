@@ -200,7 +200,8 @@ the fresh re-confirmation on this brand), then the action runs again.
 ### Add (`StudioQuickAddView`) — Quick add
 
 Photos (library via the photo picker or the camera, each through the profile photo's square crop,
-`YouPhotoCropDialog`; up to 12; first is the cover) → name + category chips → price (brand currency
+`YouPhotoCropDialog`; up to 12; first is the cover) → name + category chips (when they can't be
+loaded: "Couldn't load this" with Try again) → price (brand currency
 from the dashboard) → options & stock (0–3 generic options, values as chips, stock stepper per
 variant; no options = one stock count) → review → **Slide to publish**: `POST /api/uploads?
 purpose=social_post&as=brand` per photo, `POST /api/studio/catalog/products` (a draft; SKUs
@@ -382,7 +383,8 @@ Springs everywhere (`Motion.*`), all instant under reduced motion (`rememberRedu
 choice, switch-before-call / re-switch-and-retry-once on 401 / give up / brand change / switch 401,
 link waiting for the session, dashboard + order detail parsing, orders page merge, application step
 validation and body, review row status / completeness and Skip (no check, nothing cleared), You card state, deep links, push taps, nav routing, slide threshold and ticks,
-Quick add variants / SKUs / body / prices, re-confirm parsing. `StudioPayoutAccountTest.kt`: digits,
+Quick add variants / SKUs / body / prices, re-confirm parsing. `StudioQuickAddTest.kt`: categories that
+failed can be tried again. `StudioPayoutAccountTest.kt`: digits,
 when to check, error mapping, Save rules, body, search, cooldown; the model against MockWebServer on
 virtual time (one check after the debounce, cancel on change, no repeat for an answered pair, 409 →
 typed name, 429 pause, reauth then the same PUT, non-owner 403). Motion frames: `MotionFramesTest` (test clock, frames at 0–4600 ms → `build/outputs/roborazzi/motion/`). Screenshots: `ScreenScreenshotTest`

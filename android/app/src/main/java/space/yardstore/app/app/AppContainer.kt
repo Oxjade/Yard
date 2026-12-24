@@ -14,6 +14,8 @@ import space.yardstore.app.core.networking.AppAttestConfig
 import space.yardstore.app.core.networking.AppAttestor
 import space.yardstore.app.core.networking.PlayIntegrityTokenSource
 import space.yardstore.app.core.networking.PersistentCookieJar
+import space.yardstore.app.core.quality.QualityCenter
+import space.yardstore.app.core.quality.QualityCrashes
 import space.yardstore.app.core.stores.CartStore
 import space.yardstore.app.core.stores.FollowStore
 import space.yardstore.app.core.stores.SavedStore
@@ -29,9 +31,19 @@ import space.yardstore.app.features.you.YouRegion
  * No DI framework: screens read the stores through CompositionLocals (`LocalSessionStore` …)
  * and the API through `APIClient.shared`.
  */
-class AppContainer(context: Context) {
+class AppContainer(context: Context, crashes: QualityCrashes? = null) {
     val cookieJar = PersistentCookieJar(Config.preferences)
     val api: APIClient = APIClient(APIClient.buildHttpClient(cookieJar)).also { APIClient.install(it) }
+    /**
+     * Where the app works well and where people run into trouble (core/quality, Docs/quality.md).
+     * Early here, so that it hears about every request. Its work is done one thing at a time on a background thread.
+     */
+    val quality = QualityCenter.create(
+        context,
+        api,
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)),
+        crashes,
+    ).also { api.watcher = it }
 
     init {
         // App attestation (docs/APP.md "App attestation"): Play Integrity on the protected calls.

@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import space.yardstore.app.core.quality.fastTapsAreFine
 import space.yardstore.app.designsystem.LocalYardWindow
 import java.time.Instant
 import kotlin.math.min
@@ -348,6 +349,7 @@ fun AroundMap(
 
     Box(
         modifier
+            .fastTapsAreFine()
             .clipToBounds()
             .background(GlobeSpace)
             .onSizeChanged { size ->
