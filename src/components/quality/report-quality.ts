@@ -57,6 +57,8 @@ let hour = { from: 0, sent: 0 }
 let hides = 0
 /** When something last happened that a tap may have caused. */
 let happened = 0
+/** The browser's id was asked for since the page was loaded. */
+let greeted = false
 
 const now = () => performance.now()
 const inFront = () => document.visibilityState === "visible"
@@ -102,6 +104,16 @@ function withinTheHour() {
   return ++hour.sent <= QUALITY_MAX_PER_HOUR
 }
 
+/**
+ * People are told apart by a cookie the server gives, and a report that comes without it is nobody's.
+ * So a browser that has none yet asks for it when something goes wrong, seconds before it tells what.
+ */
+function greet() {
+  if (greeted) return
+  greeted = true
+  send('{"visits":[],"problems":[]}')
+}
+
 /** A problem in a visit. The same one is sent once per visit. */
 function note(v: Visit, kind: QualitySentKind, { code = null, api = null, message = null, where = null }: Partial<Pick<QualityProblem, "code" | "api" | "message" | "where">> = {}) {
   const key = JSON.stringify([kind, code, api, message])
@@ -109,6 +121,7 @@ function note(v: Visit, kind: QualitySentKind, { code = null, api = null, messag
   if (!v.sent.bad.includes(kind)) v.sent.bad.push(kind)
   if (v.told.size >= QUALITY_MAX_PER_VISIT || !withinTheHour()) return
   v.told.add(key)
+  greet()
   problems.push({ kind, path: v.sent.path, code, api, message, where, killed: false })
   flushSoon()
 }
@@ -239,17 +252,23 @@ function onVisibility() {
 /** A part of the site that went missing is cured by reloading. Only one that is still missing just after a reload is a fault. */
 const curedByReload = (error: unknown) => isMissingChunk(error) && !((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "reload" && now() < 60_000)
 
+/** What this page's address names and what is typed in it. Only compared with an error's text, never sent. */
+const wordsHere = () =>
+  [window.location.pathname.replace(/^\/[^/]*/, ""), ...new URLSearchParams(window.location.search).values(), ...[...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].map((field) => field.value)].join(" ")
+
+const factsOf = (error: unknown, place?: string) => errorFacts(error, window.location.origin, place, wordsHere())
+
 /** The page fell back to "Something broke". */
 export const reportCrash = quietly((error: unknown) => {
   if (!visit) return
   visit.waiting = false
   visit.sent.path = window.location.pathname
-  if (!curedByReload(error)) note(visit, "crash", errorFacts(error, window.location.origin))
+  if (!curedByReload(error)) note(visit, "crash", factsOf(error))
 })
 
-function onScriptError(error: unknown, place = "") {
+function onScriptError(error: unknown, place?: string) {
   if (!visit || isNoise(error) || curedByReload(error)) return
-  const facts = errorFacts(error, window.location.origin, place)
+  const facts = factsOf(error, place)
   // Null when it isn't Yard's own code.
   if (facts.where) note(visit, "error", facts)
 }
@@ -325,18 +344,37 @@ const FAST_TAPS =
   "input, textarea, select, label, [contenteditable], [role=slider], [role=spinbutton], [role=scrollbar], canvas, video, audio, iframe, [aria-roledescription], .snap-x, .maplibregl-map, [role=group][aria-label^=Quantity], " +
   ["Increase", "Decrease", "One more", "One fewer", "Next", "Previous", "Zoom"].map((word) => `[aria-label^="${word}"]`).join(", ")
 
+/**
+ * What changes by itself (rolling words, countdowns, rails that glide) carries data-self-moving, or every
+ * one of its changes would pass for the answer to a tap. In the document's head nothing is seen.
+ */
+const SELF_MOVING = "head, [data-self-moving]"
+
 type Tap = { x: number; y: number; at: number }
 let down: Tap | null = null
 let taps: Tap[] = []
+let tapped: Element | null = null
 let screenWatch: MutationObserver | null = null
 let screenWatchTimer: number | undefined
 
+/** Whether a change here may be what a tap did. In something that moves by itself, only when the tap was in it too. */
+function mayBeAnswer(changed: Node) {
+  const el = changed instanceof Element ? changed : changed.parentElement
+  // Already gone again: that it went is a change of what it was in.
+  if (!el?.isConnected) return false
+  const moving = el.closest(SELF_MOVING)
+  return !moving || (moving !== el && moving.contains(tapped))
+}
+
 /** Until a moment after the last tap: one change on the page is an answer, and then it stops looking. */
 function watchScreen() {
-  screenWatch ??= new MutationObserver(() => {
-    happened = now()
-    screenWatch?.disconnect()
-  })
+  screenWatch ??= new MutationObserver(
+    quietly((changes) => {
+      if (!changes.some((c) => mayBeAnswer(c.target))) return
+      happened = now()
+      screenWatch?.disconnect()
+    }),
+  )
   screenWatch.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
   window.clearTimeout(screenWatchTimer)
   screenWatchTimer = window.setTimeout(() => screenWatch?.disconnect(), QUALITY_STUCK_MS + ANSWER_MS)
@@ -349,6 +387,7 @@ function onPointerDown(e: PointerEvent) {
   const el = e.target instanceof Element ? e.target : null
   if (!e.isPrimary || e.button !== 0 || !el || el.closest(FAST_TAPS)) return void (taps = [])
   down = { x: e.clientX, y: e.clientY, at: now() }
+  tapped = el
   watchScreen()
 }
 
@@ -369,6 +408,16 @@ function onPointerUp(e: PointerEvent) {
 
 const somethingHappened = () => {
   happened = now()
+}
+
+/** The browser goes somewhere (Navigation API; older browsers never tell). */
+function onNavigate(e: Event) {
+  somethingHappened()
+  const to = (e as Event & { destination?: { url: string; sameDocument: boolean } }).destination
+  const v = visit
+  if (!to || to.sameDocument || !v?.before || v.over || v.sent.bad.length || now() - v.openedAt > QUALITY_SLOW_MS) return
+  // The page that was just opened is loaded afresh, because a newer version is live: that load is the visit, not this.
+  if (new URL(to.url).pathname === v.sent.path) visit = null
 }
 
 /* ---------- Starting ---------- */
@@ -396,5 +445,5 @@ export const watchQuality = quietly(() => {
   // What a tap can do that the page itself doesn't show: scroll, open another app or window, or load another page.
   document.addEventListener("scroll", somethingHappened, { capture: true, passive: true })
   window.addEventListener("blur", somethingHappened)
-  ;(window as Window & { navigation?: EventTarget }).navigation?.addEventListener("navigate", somethingHappened)
+  ;(window as Window & { navigation?: EventTarget }).navigation?.addEventListener("navigate", quietly(onNavigate))
 })

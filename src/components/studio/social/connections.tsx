@@ -215,7 +215,7 @@ export function ConnectionCard({ account: a, brand, paused, onChanged, onUpload,
           <>
             <Button variant="secondary" disabled={!!disabledReason || limited || a.syncing} loading={sync.pending} onClick={() => void sync.run()}>
               <ArrowsClockwiseIcon aria-hidden />
-              {limited ? <span className="tabular">Sync again in {clock(syncLimitedUntil - now)}</span> : "Sync now"}
+              {limited ? <span className="tabular" data-self-moving>Sync again in {clock(syncLimitedUntil - now)}</span> : "Sync now"}
             </Button>
             <Button variant="secondary" onClick={() => onChoosePosts(a.provider)}>
               <ImagesSquareIcon aria-hidden /> Choose posts

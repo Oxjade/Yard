@@ -139,7 +139,7 @@ export function LiveDropDetail({ slug }: { slug: string }) {
           <section className="rounded-lg border border-line-soft bg-card p-5 sm:p-6">
             <p className="text-xs uppercase text-ink-3">{drop.access === "draw" ? "Draw release" : drop.access === "early_access" ? "Early access release" : "Limited release"}</p>
             <p className="mt-2 font-display text-display-sm text-ink">{timing}</p>
-            {countdown !== null && now !== null ? <p className="mt-2 text-sm tabular text-ink-2">{countdownLabel} {timeRemaining(countdown)}</p> : null}
+            {countdown !== null && now !== null ? <p className="mt-2 text-sm tabular text-ink-2" data-self-moving>{countdownLabel} {timeRemaining(countdown)}</p> : null}
             <p className="mt-4 text-sm leading-relaxed break-words text-ink-2">{drop.description}</p>
             <div className="mt-5 grid gap-2">
               {mode ? <NotifyButton drop={{ id: drop.id, access: dropAccessForButton(drop.access) }} mode={mode} size="lg" className="w-full" onChange={reload} /> : null}

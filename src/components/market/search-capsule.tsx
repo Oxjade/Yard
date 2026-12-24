@@ -50,7 +50,7 @@ export function SearchCapsule({ className, compact = false }: { className?: stri
         <>
           <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
             <span className="text-ink-3">Search</span>
-            <span className="relative block h-5 flex-1 overflow-hidden" aria-hidden>
+            <span className="relative block h-5 flex-1 overflow-hidden" aria-hidden data-self-moving>
               <AnimatePresence initial={false} mode="popLayout">
                 <motion.span
                   key={i}

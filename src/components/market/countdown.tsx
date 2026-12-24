@@ -79,7 +79,7 @@ export function Countdown({
 
   return (
     <div className={className}>
-      <div className="flex items-end gap-3 sm:gap-5" role="timer" aria-label={phase === "upcoming" ? `Releases ${releaseText}` : "Live now"}>
+      <div className="flex items-end gap-3 sm:gap-5" role="timer" aria-label={phase === "upcoming" ? `Releases ${releaseText}` : "Live now"} data-self-moving>
         {t.days > 0 ? <Digit value={t.days} label="days" size={size} /> : null}
         <Digit value={t.hours} label="hrs" size={size} />
         <Digit value={t.minutes} label="min" size={size} />

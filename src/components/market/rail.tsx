@@ -121,7 +121,7 @@ export function Rail({
       >
         {/* A plain rail lays the items straight into the scroller (display: contents); the
             marquee moves them as one track, followed by a copy for the seamless loop. */}
-        <div ref={trackRef} className={moving ? "flex w-max shrink-0 gap-3 will-change-transform sm:gap-4" : "contents"}>
+        <div ref={trackRef} data-self-moving={moving || undefined} className={moving ? "flex w-max shrink-0 gap-3 will-change-transform sm:gap-4" : "contents"}>
           <div className={moving ? "flex gap-3 sm:gap-4" : "contents"}>{children.map((c, i) => item(c, i, true))}</div>
           {/* The copy is there to be seen and tapped, not read: hidden from assistive tech and
               out of the tab order (useMarquee), so each card is announced and tabbed once. It
