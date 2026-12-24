@@ -171,7 +171,7 @@ final class ActivityRecorder: @unchecked Sendable {
     /// The app is going to the background: sends what is waiting, with a little time from iOS for it.
     @MainActor
     func flushInBackground() {
-        let time = BackgroundTime()
+        let time = BackgroundTime("yard.activity")
         time.begin()
         flush {
             Task { @MainActor in time.end() }
@@ -195,13 +195,16 @@ final class ActivityRecorder: @unchecked Sendable {
 
 /// The seconds iOS gives an app that is leaving, given back as soon as the work is done.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
+    private let name: String
     private var id: UIBackgroundTaskIdentifier = .invalid
 
-    init() {}
+    init(_ name: String) {
+        self.name = name
+    }
 
     func begin() {
-        id = UIApplication.shared.beginBackgroundTask(withName: "yard.activity") { [self] in
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [self] in
             // iOS calls this on the main thread, just before the time is up.
             MainActor.assumeIsolated { self.end() }
         }

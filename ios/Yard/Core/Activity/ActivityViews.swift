@@ -218,7 +218,7 @@ final class SeenTracker {
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// The app is portrait and full screen on iPhone: its window is the screen.
-    private static func windowBounds() -> CGRect {
+    static func windowBounds() -> CGRect {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.first?.coordinateSpace.bounds ?? .null
     }
