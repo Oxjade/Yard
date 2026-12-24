@@ -120,17 +120,32 @@ final class StudioQuickAddModel {
     var problem: String?
 
     private(set) var categories: [WelcomeCategory] = []
+    private(set) var categoriesError: String?
     private(set) var publishing: Bool = false
     private(set) var created: StudioProduct?
     private(set) var published: Bool = false
 
     static let maxPhotos = 12
 
+    private let fetchCategories: () async throws -> [WelcomeCategory]
+
+    /// `fetchCategories` is swapped in tests.
+    init(fetchCategories: @escaping () async throws -> [WelcomeCategory] = { try await StudioAPI.categories() }) {
+        self.fetchCategories = fetchCategories
+    }
+
     func currency(_ studio: StudioStore) -> String { studio.brandCurrency ?? "USD" }
 
     func loadCategories() async {
         guard categories.isEmpty else { return }
-        categories = (try? await StudioAPI.categories()) ?? []
+        categoriesError = nil
+        do {
+            categories = try await fetchCategories()
+        } catch {
+            if (error as? APIError)?.isCancelled != true {
+                categoriesError = APIError.message(for: error)
+            }
+        }
     }
 
     // MARK: Photos
@@ -593,7 +608,9 @@ struct StudioQuickAddView: View {
             Text("Category")
                 .font(.yardHeadline)
                 .foregroundStyle(Color.yard.ink2)
-            if model.categories.isEmpty {
+            if let error = model.categoriesError, model.categories.isEmpty {
+                EmptyState.error(message: error) { await model.loadCategories() }
+            } else if model.categories.isEmpty {
                 ProgressView().tint(Color.yard.ink)
             } else {
                 WelcomeFlowLayout(spacing: Spacing.s) {

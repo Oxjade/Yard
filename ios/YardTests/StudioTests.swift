@@ -672,6 +672,32 @@ final class StudioQuickAddTests: XCTestCase {
         XCTAssertEqual(plain.variants[0].options, [:])
         XCTAssertEqual(plain.variants[0].initialStock, 5)
     }
+
+    @MainActor
+    func testCategoriesThatCouldNotBeLoadedCanBeTriedAgain() async {
+        let answer = APIError(status: 500, code: "internal", message: "Yard is having trouble right now. Try again in a moment.")
+        let home = WelcomeCategory(slug: "home", name: "Home")
+        var answers: [Result<[WelcomeCategory], Error>] = [.failure(answer), .failure(APIError.network(CancellationError())), .success([home])]
+        let model = StudioQuickAddModel(fetchCategories: { try answers.removeFirst().get() })
+        XCTAssertNil(model.categoriesError, "still loading")
+
+        await model.loadCategories()
+        XCTAssertEqual(model.categoriesError, answer.message)
+        XCTAssertTrue(model.categories.isEmpty)
+
+        // Closed while it was loading: nothing to tell anyone.
+        await model.loadCategories()
+        XCTAssertNil(model.categoriesError)
+
+        await model.loadCategories()
+        XCTAssertNil(model.categoriesError)
+        XCTAssertEqual(model.categories, [home])
+
+        // There already: not asked again.
+        await model.loadCategories()
+        XCTAssertEqual(model.categories, [home])
+        XCTAssertTrue(answers.isEmpty)
+    }
 }
 
 // MARK: - Batches (Accept all, Decline all, Add all)
