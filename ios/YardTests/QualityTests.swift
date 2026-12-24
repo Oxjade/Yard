@@ -136,10 +136,15 @@ final class ScreenVisitTests: XCTestCase {
         XCTAssertEqual(end(visit, at: 9000), QualityVisit(path: "/shop", ms: 120_000, seconds: 3600, bad: []))
     }
 
-    func testAScreenThatOnlyPassedByIsNoVisit() {
-        let passed = makeVisit(ScreenContent())
+    func testAScreenThatWasOnlyPassedIsNoVisit() {
+        let content = ScreenContent()
+        let passed = makeVisit(content)
         passed.start(at: 100)
-        XCTAssertNil(end(passed, at: 100.05))
+        XCTAssertNil(end(passed, at: 100.25))
+        // It has not been opened either: the next time it is.
+        let opened = makeVisit(content)
+        opened.start(at: 200)
+        XCTAssertEqual(end(opened, at: 200.35), QualityVisit(path: "/shop", ms: 0, seconds: 0, bad: []))
         // Unless something went wrong on it.
         let broken = makeVisit(ScreenContent())
         broken.start(at: 100)
@@ -164,6 +169,7 @@ final class ScreenVisitsTests: XCTestCase {
     private let home = QualityScreen(id: 1, path: "/")
     private let bag = QualityScreen(id: 2, path: "/bag")
     private let signIn = QualityScreen(id: 3, path: "/sign-in")
+    private let you = QualityScreen(id: 4, path: "/you")
 
     private func closed(_ over: [ScreenVisit]) -> [QualityVisit] {
         over.compactMap { $0.close() }
@@ -207,6 +213,51 @@ final class ScreenVisitsTests: XCTestCase {
         _ = visits.front(home, level: 0, at: 100)
         _ = visits.front(signIn, level: 2, at: 105)
         XCTAssertEqual(closed(visits.leave(at: 109)).map(\.seconds), [5, 4])
+    }
+
+    func testAVisitGoesOnWhenAnotherScreenWasOnlyPassed() {
+        var visits = ScreenVisits()
+        _ = visits.front(home, level: 0, at: 100)
+        let left = closed(visits.front(bag, level: 0, at: 110))
+        XCTAssertEqual(left.map(\.seconds), [10])
+        XCTAssertTrue(closed(visits.front(you, level: 0, at: 110.1)).isEmpty)
+        var back: [QualityVisit] = []
+        let passed = visits.front(home, level: 0, at: 110.2, takeBack: { line in
+            back.append(line)
+            return true
+        })
+        XCTAssertTrue(closed(passed).isEmpty)
+        XCTAssertEqual(back, left)
+        XCTAssertEqual(closed(visits.leave(at: 115)), [QualityVisit(path: "/", ms: 0, seconds: 15, bad: [])])
+    }
+
+    func testAScreenThatWasLookedAtEndsTheOneBefore() {
+        // Long enough to look at it, or something went wrong on it.
+        for (time, goesWrong) in [(110.4, false), (110.1, true)] {
+            var visits = ScreenVisits()
+            _ = visits.front(home, level: 0, at: 100)
+            XCTAssertEqual(closed(visits.front(bag, level: 0, at: 110)).map(\.path), ["/"])
+            if goesWrong { XCTAssertEqual(visits.current?.takes(QualityProblem(kind: .photo, path: "/bag")), true) }
+            XCTAssertEqual(closed(visits.front(home, level: 0, at: time)).map(\.path), ["/bag"])
+            XCTAssertEqual(closed(visits.leave(at: time + 2)), [QualityVisit(path: "/", ms: nil, seconds: 2, bad: [])])
+        }
+    }
+
+    func testTwoScreensPassedCanBeTooLongAway() {
+        var visits = ScreenVisits()
+        _ = visits.front(home, level: 0, at: 100)
+        XCTAssertEqual(closed(visits.front(bag, level: 0, at: 110)).map(\.path), ["/"])
+        XCTAssertTrue(closed(visits.front(you, level: 0, at: 110.2)).isEmpty)
+        XCTAssertTrue(closed(visits.front(home, level: 0, at: 110.4)).isEmpty)
+        XCTAssertEqual(closed(visits.leave(at: 112.4)).map(\.seconds), [2])
+    }
+
+    func testAVisitThatWasSentIsNotContinued() {
+        var visits = ScreenVisits()
+        _ = visits.front(home, level: 0, at: 100)
+        XCTAssertEqual(closed(visits.front(bag, level: 0, at: 110)).map(\.seconds), [10])
+        XCTAssertTrue(closed(visits.front(home, level: 0, at: 110.1, takeBack: { _ in false })).isEmpty)
+        XCTAssertEqual(closed(visits.leave(at: 112.1)).map(\.seconds), [2])
     }
 }
 
@@ -423,6 +474,52 @@ final class QualityRecorderTests: XCTestCase {
         await recorder.flushed()
         let problems = await sink.problems
         XCTAssertEqual(problems.map(\.code), ["timeout", "timeout"])
+    }
+
+    func testPassingAnotherScreenCountsNothingTwice() async throws {
+        let sink = QualitySink()
+        let recorder = makeRecorder(sink)
+        recorder.front(bag, at: 100)
+        let cart = recorder.watch(try request("/api/cart"), at: 109)
+        recorder.front(shop, at: 110)
+        // It failed while the other screen was passed: that belongs to the visit too.
+        cart?.answered(try answer(500), at: 110.05)
+        recorder.front(bag, at: 110.1)
+        recorder.leave(at: 115)
+        await recorder.flushed()
+        let visits = await sink.visits
+        let problems = await sink.problems
+        XCTAssertEqual(visits, [QualityVisit(path: "/bag", ms: 0, seconds: 15, bad: [.failed])])
+        XCTAssertEqual(problems.map(\.path), ["/bag"])
+    }
+
+    func testAVisitThatWasSentStaysOver() async {
+        let sink = QualitySink()
+        let recorder = makeRecorder(sink)
+        recorder.front(bag, at: 100)
+        recorder.front(shop, at: 110)
+        await recorder.flushed()
+        recorder.front(bag, at: 110.1)
+        recorder.leave(at: 112.1)
+        await recorder.flushed()
+        let visits = await sink.visits
+        XCTAssertEqual(visits.map(\.path), ["/bag", "/bag"])
+        XCTAssertEqual(visits.map(\.seconds), [10, 2])
+    }
+
+    func testAScreenThatWasLeftIsKeptForAMoment() async throws {
+        let sink = QualitySink()
+        let recorder = QualityRecorder(send: { await sink.take($0) }, interval: 0)
+        let start = QualityRecorder.now
+        recorder.front(bag, at: 100)
+        recorder.front(shop, at: 110)
+        var isSent = false
+        for _ in 0..<1_500 where !isSent {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            isSent = await !sink.visits.isEmpty
+        }
+        XCTAssertTrue(isSent)
+        XCTAssertGreaterThanOrEqual(QualityRecorder.now - start, ScreenVisit.passing)
     }
 
     func testASlowRequestAndASlowScreen() async throws {
@@ -741,6 +838,25 @@ final class ScreenWatchTests: XCTestCase {
         let visits = await sink.visits
         XCTAssertEqual(visits.map(\.path), ["/studio/products/quick", "/studio", "/sign-in"])
         XCTAssertEqual(visits.map(\.seconds), [3, 4, 7])
+    }
+
+    func testPassingTabsCountsNothing() async {
+        let sink = QualitySink()
+        let (watch, recorder) = makeWatch(sink)
+        for tab in AppTab.allCases { watch.appeared(ScreenSlot(path: tab.sitePath, isRoot: true), in: .shop(tab)) }
+        watch.stageChanged(to: stage(.shop(.home)))
+        clock.now += 10
+        let switches: [(tab: AppTab, time: TimeInterval)] = [(.bag, 0.04), (.you, 0.04), (.home, 1)]
+        for _ in 0..<5 {
+            for (tab, time) in switches {
+                watch.stageChanged(to: stage(.shop(tab)))
+                clock.now += time
+            }
+        }
+        watch.stageChanged(to: stage(.shop(.home), phase: .away))
+        await recorder.flushed()
+        let visits = await sink.visits
+        XCTAssertEqual(visits, [QualityVisit(path: "/", ms: 0, seconds: 15, bad: [])])
     }
 
     func testFastTabs() async {

@@ -30,12 +30,14 @@ One visit goes on until the screen is left:
 | The root's sheet, a full-screen flow or the Control Center opens over it | Waits; goes on afterwards |
 | The notifications prompt, Control Centre, a call | Waits; goes on afterwards |
 | Another tab, a screen pushed or popped, Studio opened or closed | Over |
+| Another screen is only passed, and they are back within 0.3 s | Goes on, as if nothing had happened |
 | The app goes to the background | Over, and sent; coming back is a new visit |
 | A swipe back that is let go again | Nothing |
 | A screen's own sheets (sizes, filters, photos) | Count as the screen |
 | Signing out | Nothing: a visit belongs to no account |
 
-A screen in front for less than a tenth of a second only passed by and isn't sent, unless something went wrong on it.
+A screen in front for less than 0.3 s was only passed, as on Android: it isn't sent and wasn't opened, unless something
+went wrong on it.
 
 ## When a screen's content is there (`ms`)
 
@@ -82,8 +84,9 @@ to every touch and comparing the screen, and that can't be shown never to hold a
 ## Sending (`QualityRecorder.shared`)
 
 - Everything returns at once and is worked out on a queue of its own, off the main thread.
-- What waits is sent when a screen is left (at most every 10 s), at the latest 10 s after a problem, and when the app
-  goes to the background. At most 20 visits, 20 problems and 8 KB a request.
+- What waits is sent 0.3 s after a screen is left (at most every 10 s), at the latest 10 s after a problem, and when the
+  app goes to the background. At most 20 visits, 20 problems and 8 KB a request. A visit that was sent is over, also when
+  they are back at once.
 - What fails is dropped. A 404 (an older server) ends it until the app starts again.
 - Off in unit tests.
 
@@ -113,9 +116,10 @@ build's dSYM (Xcode's archive) and add 100000000 to the number:
 
 ## Tests
 
-`QualityTests`: time and content of a visit, sheets, tabs, swipe back, limits, batches, cleaning, paths, what is and
-isn't a problem, crash notes, MetricKit's call stacks. MetricKit itself only runs on a phone: Xcode › Debug › Simulate
-MetricKit Payloads.
+`QualityTests`: time and content of a visit, sheets, tabs, screens only passed, swipe back,
+ limits, batches, cleaning, paths, what is and isn't a problem, crash notes, MetricKit's call stacks.
+MetricKit itself only runs on a phone:
+Xcode › Debug › Simulate MetricKit Payloads.
 
 ## Store forms
 

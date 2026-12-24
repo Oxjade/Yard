@@ -32,8 +32,9 @@ final class ScreenVisit: @unchecked Sendable {
     static let settle: TimeInterval = 0.5
     /// Longer than this until the content is there is slow.
     static let slow: TimeInterval = 4
-    /// Nobody sees a screen for less than this: it only passed by while another one was opened.
-    static let shortest: TimeInterval = 0.1
+    /// In front for less than this, a screen was only passed on the way to another. Whoever is back on the
+    /// one before it within this time never left it.
+    static let passing: TimeInterval = 0.3
     static let maxSeconds: Int = 3600
     static let maxMs: Int = 120_000
     /// Different problems told for one visit.
@@ -50,6 +51,8 @@ final class ScreenVisit: @unchecked Sendable {
     private var isOpening: Bool
     private(set) var ms: Int?
     private(set) var isOver: Bool = false
+    /// What there is to send about it, once it is over; nil when it was only passed.
+    private(set) var line: QualityVisit?
     private var bad: [QualityKind] = []
     private var told: Set<QualityProblem> = []
 
@@ -61,6 +64,9 @@ final class ScreenVisit: @unchecked Sendable {
 
     /// Its content took longer than `slow`, or they left after waiting that long.
     var isSlow: Bool { (ms ?? 0) > ScreenVisit.milliseconds(ScreenVisit.slow) }
+
+    /// Nobody looked at it for so short a time, and nothing went wrong on it.
+    var wasOnlyPassed: Bool { total < ScreenVisit.passing && bad.isEmpty }
 
     // MARK: Time in front
 
@@ -109,7 +115,7 @@ final class ScreenVisit: @unchecked Sendable {
 
     /// Whether this problem is still to be told: each one once, and not too many a visit.
     func takes(_ problem: QualityProblem) -> Bool {
-        if !isOver, !bad.contains(problem.kind) { bad.append(problem.kind) }
+        if !bad.contains(problem.kind) { bad.append(problem.kind) }
         guard told.count < ScreenVisit.maxProblems else { return false }
         return told.insert(problem).inserted
     }
@@ -119,7 +125,8 @@ final class ScreenVisit: @unchecked Sendable {
     /// They left. Whoever waited longer than `slow` for content that never came waited that long.
     func end(at now: TimeInterval) {
         pause(at: now)
-        guard isOpening else { return }
+        // Passing a screen isn't opening it: that is still to come.
+        guard isOpening, !wasOnlyPassed else { return }
         if let clearFrom {
             contentWasThere(after: clearFrom)
         } else if total > ScreenVisit.slow {
@@ -127,18 +134,27 @@ final class ScreenVisit: @unchecked Sendable {
         }
     }
 
-    /// What is sent about it, once; nil when the screen was never really in front.
+    /// What is sent about it, once; nil when the screen was only passed.
     func close() -> QualityVisit? {
         guard !isOver else { return nil }
         isOver = true
-        guard total >= ScreenVisit.shortest || !bad.isEmpty else { return nil }
-        return QualityVisit(path: screen.path, ms: ms, seconds: min(ScreenVisit.maxSeconds, Int(total.rounded())), bad: bad)
+        guard !wasOnlyPassed else { return nil }
+        line = QualityVisit(path: screen.path, ms: ms, seconds: min(ScreenVisit.maxSeconds, Int(total.rounded())), bad: bad)
+        return line
+    }
+
+    /// They only passed another screen and are back: it isn't over after all.
+    fileprivate func goOn() {
+        isOver = false
+        line = nil
     }
 }
 
 /// The visits that aren't over: the one in front, and under it the ones it only covers.
 struct ScreenVisits {
     private(set) var pile: [ScreenVisit] = []
+    /// The last visit that ended, and when: they can be back before it counts as left.
+    private var left: (visit: ScreenVisit, at: TimeInterval)?
 
     init() {}
 
@@ -151,7 +167,13 @@ struct ScreenVisits {
 
     /// `screen` is in front from now on; nil: nothing is, for the moment. Returns the visits that are
     /// over: a screen beside another one ends it, a sheet or a cover leaves what is under it waiting.
-    mutating func front(_ screen: QualityScreen?, level: Int, at now: TimeInterval) -> [ScreenVisit] {
+    /// `takeBack` gives back the line of a visit that goes on after all; false: it was sent already.
+    mutating func front(
+        _ screen: QualityScreen?,
+        level: Int,
+        at now: TimeInterval,
+        takeBack: (QualityVisit) -> Bool = { _ in true }
+    ) -> [ScreenVisit] {
         guard let screen else {
             pile.last?.pause(at: now)
             return []
@@ -164,9 +186,22 @@ struct ScreenVisits {
         let over: [ScreenVisit] = pile.filter { $0.level >= level && $0.screen.id != screen.id }
         for visit in over { visit.end(at: now) }
         pile.removeAll { visit in over.contains { $0 === visit } }
-        if visit(to: screen) == nil { pile.append(ScreenVisit(screen: screen, level: level)) }
+        if let last = over.last(where: { !$0.wasOnlyPassed }) { left = (visit: last, at: now) }
+        if visit(to: screen) == nil {
+            pile.append(backAgain(on: screen, at: now, takeBack: takeBack) ?? ScreenVisit(screen: screen, level: level))
+        }
         pile.last?.start(at: now)
         return over
+    }
+
+    /// The visit that ended a moment ago, when they only passed another screen since (a fast switch and
+    /// back): it goes on as if they hadn't.
+    private mutating func backAgain(on screen: QualityScreen, at now: TimeInterval, takeBack: (QualityVisit) -> Bool) -> ScreenVisit? {
+        guard let (visit, end) = left, visit.screen.id == screen.id, now - end < ScreenVisit.passing else { return nil }
+        left = nil
+        guard let line = visit.line, takeBack(line) else { return nil }
+        visit.goOn()
+        return visit
     }
 
     /// The app is no longer in front: every visit is over.
@@ -174,6 +209,7 @@ struct ScreenVisits {
         let over: [ScreenVisit] = pile
         for visit in over { visit.end(at: now) }
         pile = []
+        left = nil
         return over
     }
 }

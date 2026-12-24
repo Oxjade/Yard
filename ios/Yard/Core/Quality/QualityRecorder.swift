@@ -7,7 +7,7 @@ import Network
 /// anyone, so it also runs with Personal picks off (Docs/quality.md).
 ///
 /// - Every call returns at once: it is worked out on a queue of its own, off the main thread.
-/// - What waits goes about every ten seconds and when a screen is left, and when the app goes to the
+/// - What waits goes about every ten seconds, just after a screen is left, and when the app goes to the
 ///   background (`flushInBackground()`), in requests of at most 20 visits, 20 problems and 8 KB.
 /// - What fails is dropped: nothing is tried again, and nothing is written to a log.
 /// - On disk are only the current screen's path and a crash (`QualityNotes`), for the next start.
@@ -87,7 +87,7 @@ final class QualityRecorder: @unchecked Sendable {
     func front(_ screen: QualityScreen?, level: Int = 0, at time: TimeInterval = QualityRecorder.now) {
         queue.async {
             guard self.isEnabled else { return }
-            self.finish(self.screens.front(screen, level: level, at: time), at: time)
+            self.finish(self.screens.front(screen, level: level, at: time, takeBack: self.takeBack), at: time)
             if let screen { self.note(screen.path) }
         }
     }
@@ -136,8 +136,16 @@ final class QualityRecorder: @unchecked Sendable {
             if visit.isSlow { tell(.slow, code: "screen", on: visit, at: time) }
             guard let line = visit.close(), isEnabled, visits.count < QualityRecorder.maxWaiting else { continue }
             visits.append(line)
-            sendBy(lastSent + interval)
+            // Not at once: they can be back on it, and then the visit goes on.
+            sendBy(max(lastSent + interval, QualityRecorder.now + ScreenVisit.passing))
         }
+    }
+
+    /// The visit of the last line isn't over after all; false when the line was sent already.
+    private func takeBack(_ line: QualityVisit) -> Bool {
+        guard visits.last == line else { return false }
+        visits.removeLast()
+        return true
     }
 
     private func note(_ path: String) {
