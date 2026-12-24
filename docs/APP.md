@@ -1070,6 +1070,9 @@ limits, cleaning, plain words), `src/lib/screens.ts` (screen names), `src/server
 or can't use is skipped one by one. Only a body that isn't JSON (400), is over 8 KB (413) or comes without
 the app's usual `Origin` header (403) is refused: drop that report, never resend one. A `404` is an older
 server: stop sending until the app next starts. Same headers and `yard_anon` cookie as `/api/activity`.
+A report that comes without the cookie still counts, but as nobody's (times, not people): the browser may be
+getting another id from another answer at that moment. The answer brings the cookie, and so does an empty
+report `{"visits":[],"problems":[]}`; the website sends one when something first goes wrong after a page load.
 
 - `app`: version and build, at most 24 characters of `0-9 A-Z a-z . ( ) _ -` and spaces. Apps only.
 - `path`: the website's address of the same screen, without host or query (`/products/<slug>`, `/you/orders/<id>`,
@@ -1104,10 +1107,13 @@ a visit and 50 an hour per app run.
   `/api/signals` or `/api/realtime/…`.
 - `message`: `crash` and `error` only. The program's own error text, at most 200 characters, cleaned by the
   sender and again by the server: e-mail addresses, phone numbers, anything in quotes, numbers of 4 digits or more,
-  what follows a `?` in an address and long tokens become `…` (`cleanMessage` in `src/lib/quality.ts` is the
-  reference, and `quality.test.ts` has the examples). Never anything a person typed or a response's body.
+  keys and passwords, what an address names (`/products/…`) or has after a `?`, and long tokens become `…`
+  (`cleanMessage` in `src/lib/quality.ts` is the reference, and `quality.test.ts` has the examples). Never anything a
+  person typed or a response's body. One thing in quotes stays, without them: the property a browser names, "(reading
+  price)", when it is a plain word of letters and no word of the page's address or fields.
 - `where`: `crash`, `error` and `frozen` only. Up to 3 frames of Yard's own code, nearest first, one per line or
   separated by `, `: `BagViewModel.kt:123` or `BagView.load`. At most 200 characters, no memory addresses, no folders.
+  The website's built files keep their whole name and the column (`0-gkyjtqxe_9r.js:1:2345`): nearly all code is on line 1.
 - `killed`: true only when the app died and tells it at its next start. That visit was never sent, so the server
   counts one visit that broke for it.
 
@@ -1126,11 +1132,12 @@ broken Control Center page is noticed too.
   When the database is what is broken, the sums wait in memory (bounded) and are written later.
 - `quality_visits`: one row per UTC day, screen and device. 400 days.
 - `quality_problems`: the same kind, screen, code, api, message and first frame are one problem, whatever the
-  device (file names without the part that changes with every build). With `quality_problem_days` (times per day
+  device (of a built file only its name counts, without the part that changes with every build). The newest places are
+  kept to look at, with the app versions and website releases (`YARD_DEPLOYMENT_ID`) it was seen in. With `quality_problem_days` (times per day
   and device) and `quality_problem_people` (an HMAC made only for this, at most 1,000 per problem). Deleted 90 days
   after it was last seen. Migration 0057.
 - The server's own faults join in as kind `server`: an unexpected 500 in `route()` and a page that failed to
-  render (`onRequestError` in `src/instrumentation.ts`). A `failed` problem shows what the server said about the
+  render (`onRequestError` in `src/instrumentation.ts`), but not a value in an address that Postgres refuses. A `failed` problem shows what the server said about the
   same `api`.
 - Never kept: account ids, names, e-mails, IP addresses, queries, anything typed, or which piece, shop or order.
 
@@ -1138,8 +1145,9 @@ broken Control Center page is noticed too.
 
 - `GET /api/admin/quality?days=1|7|30&from=all|web|iphone_app|android_app` → `figures`, `problems` (open first, then
   most people), `moreProblems` and `screens` (lowest score first); shapes in
-  `src/lib/api/contracts/quality.ts`. Sums are kept a UTC day at a time, so a period starts at the beginning of its first
-  day (`since`). `&format=csv` downloads both lists as one table with a `section` column.
+  `src/lib/api/contracts/quality.ts`. Sums are kept a UTC day at a time, so `days=1` is yesterday and today ("Since
+  yesterday"), and 7 and 30 are calendar days with today; `since` says from when. Visits to "Another page", which may not
+  exist at all, are in no figure and no list. `&format=csv` downloads both lists as one table with a `section` column.
 - `POST /api/admin/quality/problems/{id}` `{ "status": "fixed" | "open" }` → `{ id, status, fixedAt, fixedBy }`, audited.
   Seen again more than 10 minutes after it was marked fixed, a problem opens by itself ("back again"); from an app
   only when the version is newer than the ones that had reported it.
@@ -1163,7 +1171,11 @@ interactive. It waits in memory, goes with `sendBeacon` after 10 seconds or when
 - **Script errors** count only when their nearest frame is a built file of Yard's. Left out: extensions, other companies'
   scripts, code an in-app browser puts in the page, and what React puts right by itself (hydration).
   A missing part of an older version counts only when a reload didn't cure it.
-- **Taps**: number steppers, carousels, maps and fields are left out by the `FAST_TAPS` list.
+- **Taps**: number steppers, carousels, maps and fields are left out by the `FAST_TAPS` list. A part of a page that
+  changes by itself (rolling words, a countdown, a gliding rail) needs `data-self-moving`, or its next change passes for
+  the answer to a tap and dead buttons on that page are missed.
+- **A new release** makes the browser load the next page afresh. That is one visit: the one opened just before the load isn't
+  counted (in browsers that announce it).
 - "Something broke" (`src/app/error.tsx`, `src/app/global-error.tsx`) reports a `crash`.
 
 ## Feedback

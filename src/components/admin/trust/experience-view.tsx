@@ -21,7 +21,7 @@ import { qualityReportResult, qualityStatusResult, type QualityFrom, type Qualit
 import { errorMessage } from "@/lib/api/errors"
 import { revalidatePrefix, useApi } from "@/lib/api/use-api"
 import { formatNumber } from "@/lib/money"
-import { QUALITY_GOOD_SCORE, QUALITY_MIN_VISITS, QUALITY_SLOW_MS } from "@/lib/quality"
+import { problemDetail, QUALITY_GOOD_SCORE, QUALITY_MIN_VISITS, QUALITY_SLOW_MS } from "@/lib/quality"
 import { cn } from "@/lib/utils"
 import { LoadError, PanelList, panelRow, TrustGate } from "./shared"
 
@@ -31,7 +31,8 @@ import { LoadError, PanelList, panelRow, TrustGate } from "./shared"
  */
 
 type Days = "1" | "7" | "30"
-const DAYS: { value: Days; label: string }[] = [{ value: "1", label: "24 hours" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }]
+/** Visits are kept a day at a time, so the shortest period is yesterday and today, not the last 24 hours. */
+const DAYS: { value: Days; label: string }[] = [{ value: "1", label: "Since yesterday" }, { value: "7", label: "7 days" }, { value: "30", label: "30 days" }]
 const FROM: { value: QualityFrom; label: string }[] = [{ value: "all", label: "All" }, { value: "web", label: "Website" }, { value: "iphone_app", label: "iPhone" }, { value: "android_app", label: "Android" }]
 
 const people = (n: number) => `${formatNumber(n)} ${n === 1 ? "person" : "people"}`
@@ -71,9 +72,11 @@ function ExperienceBody() {
 
   const r = q.data
   const f = r?.figures
-  const period = days === "1" ? "last 24 hours" : `last ${days} days`
+  const period = days === "1" ? "since yesterday" : `in the last ${days} days`
   const judged = r?.screens.filter((s) => s.visits >= QUALITY_MIN_VISITS)
   const few = r && judged ? r.screens.length - judged.length : 0
+  /** Titles more than one problem has: those rows say what tells them apart. */
+  const shared = new Set(r?.problems.map((p) => p.title).filter((title, i, all) => all.indexOf(title) !== i))
 
   /** The row stays where it is; the next refresh puts it in its new place. */
   function saved(p: QualityProblemRow, s: QualityStatusResult) {
@@ -108,14 +111,14 @@ function ExperienceBody() {
         <LoadError error={q.error} onRetry={() => void q.revalidate()} what="how Yard is working" />
       ) : r && !r.figures.visits && !r.problems.length ? (
         <Panel className="rounded-[20px]">
-          <EmptyState icon={GaugeIcon} title="Nothing counted yet" body={`Nobody has opened Yard here in the ${period}. Visits and problems appear by themselves.`} />
+          <EmptyState icon={GaugeIcon} title="Nothing counted yet" body={`Nobody has opened Yard here ${period}. Visits and problems appear by themselves.`} />
         </Panel>
       ) : (
         <>
           <InPageLinks>
             <StatRow label="Experience figures" columns={3}>
               <RevealItem className="min-w-0">
-                <StatCard surface="admin" icon={SmileyIcon} label="Visits that went well" value={f?.score ?? 0} format={() => of100(f?.score)} hint={f ? `${formatNumber(f.visits)} visits in the ${period}` : "Counting visits"} href="#screens" hrefLabel="Go to the screens" ready={!!r} className="h-full" />
+                <StatCard surface="admin" icon={SmileyIcon} label="Visits that went well" value={f?.score ?? 0} format={() => of100(f?.score)} hint={f ? `${formatNumber(f.visits)} visits ${period}` : "Counting visits"} href="#screens" hrefLabel="Go to the screens" ready={!!r} className="h-full" />
               </RevealItem>
               <RevealItem className="min-w-0">
                 <StatCard surface="admin" variant={f?.open ? "brand" : "default"} icon={WarningIcon} label="Open problems" value={f?.open ?? 0} format={formatNumber} hint="Not marked as fixed" href="#problems" hrefLabel="Go to the problems" ready={!!r} className="h-full" />
@@ -130,11 +133,11 @@ function ExperienceBody() {
             title="Problems people hit"
             description="Open ones first, the most people first."
             count={r?.problems.length}
-            empty={`Nobody ran into trouble in the ${period}.`}
+            empty={`Nobody ran into trouble ${period}.`}
             rest={r?.moreProblems ? `And ${formatNumber(r.moreProblems)} more in the CSV.` : undefined}
           >
             {r?.problems.map((p) => (
-              <Problem key={p.id} p={p} until={r.until} onSaved={(s) => saved(p, s)} />
+              <Problem key={p.id} p={p} detail={shared.has(p.title) ? problemDetail(p) : null} until={r.until} onSaved={(s) => saved(p, s)} />
             ))}
           </PanelList>
           <div className="grid gap-3">
@@ -147,7 +150,7 @@ function ExperienceBody() {
         </>
       )}
       <p className="px-1 text-[12px] leading-relaxed text-ink-3">
-        A visit went well when the screen was there within {QUALITY_SLOW_MS / 1000} seconds and nothing went wrong on it. Visits of admins and demo accounts are left out. {r ? `Counted from ${formatDateTime(r.since)}. ` : ""}Updates every minute.
+        A visit went well when the screen was there within {QUALITY_SLOW_MS / 1000} seconds and nothing went wrong on it. Left out: visits of admins and demo accounts, and to pages that don&apos;t exist. {r ? `Counted from ${formatDateTime(r.since)}. ` : ""}Updates every minute.
       </p>
     </div>
   )
@@ -188,13 +191,13 @@ function details(p: QualityProblemRow) {
     ["Where in the code", p.where],
     ["What the server said", p.reason && technical(p.reason)],
     ["Devices", p.devices.join(", ")],
-    ["App versions", p.versions.join(", ")],
+    ["Versions", p.versions.join(", ")],
     ["Id", p.id],
   ]
   return lines.flatMap(([label, value]) => (value ? [`${label}: ${value}`] : [])).join("\n")
 }
 
-function Problem({ p, until, onSaved }: { p: QualityProblemRow; until: string; onSaved: (s: QualityStatusResult) => void }) {
+function Problem({ p, detail, until, onSaved }: { p: QualityProblemRow; detail: string | null; until: string; onSaved: (s: QualityStatusResult) => void }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const now = useNow(60_000) ?? Date.parse(until)
@@ -207,7 +210,7 @@ function Problem({ p, until, onSaved }: { p: QualityProblemRow; until: string; o
   const facts: [string, string][] = [
     ["First seen", formatDateTime(p.firstAt)],
     ["Devices", p.devices.join(", ")],
-    ["App versions", p.versions.join(", ")],
+    ["Versions", p.versions.join(", ")],
     ["Marked as fixed", p.fixedAt ? `${formatDateTime(p.fixedAt)}${p.fixedBy ? ` by ${p.fixedBy}` : ""}` : ""],
   ]
   return (
@@ -218,6 +221,7 @@ function Problem({ p, until, onSaved }: { p: QualityProblemRow; until: string; o
             <span className={cn("text-[14px] font-medium", fixed ? "text-ink-2" : "text-ink")}>{p.title}</span>
             {fixed ? <StatusBadge tone="muted">Fixed</StatusBadge> : p.chip ? <StatusBadge tone={p.chip === "back" ? "attention" : "neutral"}>{p.chip === "back" ? "Back again" : "New"}</StatusBadge> : null}
           </span>
+          {detail ? <span className="mt-1 line-clamp-2 text-[12px] text-ink-2 sm:line-clamp-1">{detail}</span> : null}
           <span className="mt-1 block text-[12px] text-ink-3 tabular">
             {p.people ? `${people(p.people)} · ` : ""}
             {times(p.times)} · {lastSeen(p.lastAt, now)}

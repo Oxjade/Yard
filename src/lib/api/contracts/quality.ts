@@ -11,7 +11,7 @@ import { QUALITY_KINDS } from "../../quality"
 export const qualityBody = z.object({ app: z.unknown().optional(), visits: z.array(z.unknown()).catch([]), problems: z.array(z.unknown()).catch([]) }).catch({ visits: [], problems: [] })
 export type QualityReceived = z.infer<typeof qualityBody>
 
-/** GET /api/admin/quality?days=1|7|30&from=all|web|iphone_app|android_app (Control Center › Experience; &format=csv downloads the same lists, longer). */
+/** GET /api/admin/quality?days=1|7|30&from=all|web|iphone_app|android_app: today and yesterday, or 7 or 30 calendar days with today (Control Center › Experience; &format=csv downloads the same lists, longer). */
 export const QUALITY_DAYS = [1, 7, 30] as const
 export type QualityDays = (typeof QUALITY_DAYS)[number]
 export const QUALITY_FROM = ["all", "web", "iphone_app", "android_app"] as const
@@ -41,7 +41,7 @@ const problemRow = z.object({
   /** "GET /api/orders/[id]" */
   api: z.string().nullable(),
   message: z.string().nullable(),
-  /** "src/lib/cart.ts:41, …" */
+  /** "src/lib/cart.ts:41, …"; a built file with its whole name and the column: "0-gkyjtqxe_9r.js:1:2345". */
   where: z.string().nullable(),
   /** `failed` only: what the server itself reported for the same request, the newest one. */
   reason: z.object({ id: z.string(), code: z.string().nullable(), message: z.string().nullable(), where: z.string().nullable() }).nullable(),
@@ -53,7 +53,7 @@ const problemRow = z.object({
   lastAt: z.string(),
   /** In plain words: "Phone", "iPhone app". */
   devices: z.array(z.string()),
-  /** App versions that reported it, newest first: "iPhone app 1.4.0 (12)". */
+  /** App versions that reported it and the website's releases it was seen in, newest first: "iPhone app 1.4.0 (12)", "Website 3f2c1ab90d12". */
   versions: z.array(z.string()),
   fixedAt: z.string().nullable(),
   /** The admin's name. */
@@ -95,7 +95,7 @@ export const qualityReportResult = z.object({
   problems: z.array(problemRow),
   /** How many more problems there were than `problems` lists. */
   moreProblems: z.number(),
-  /** Every screen visited, the lowest score first. One with fewer than QUALITY_MIN_VISITS visits is too little to judge. */
+  /** Every screen visited, the lowest score first; pages nobody named and addresses that don't exist are left out, here and in the figures. One with fewer than QUALITY_MIN_VISITS visits is too little to judge. */
   screens: z.array(screenRow),
 })
 export type QualityReport = z.infer<typeof qualityReportResult>

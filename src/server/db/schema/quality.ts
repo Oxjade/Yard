@@ -42,7 +42,7 @@ export const qualityProblems = pgTable(
   "quality_problems",
   {
     id: text("id").primaryKey(),
-    /** A hash of the kind, screen, code, api, message and first frame: the same six are the same problem. */
+    /** A hash of the kind, screen, code, api, message and first frame (as it is in every build): the same six are the same problem. */
     groupKey: text("group_key").notNull().unique(),
     kind: text("kind").notNull(),
     /** Null for a fault behind an API address: the server doesn't know the screen. */
@@ -55,7 +55,7 @@ export const qualityProblems = pgTable(
     firstAt: tz("first_at").notNull(),
     lastAt: tz("last_at").notNull(),
     times: bigint("times", { mode: "number" }).notNull().default(0),
-    /** The app versions that reported it, newest first: { iphone_app: ["1.4.0 (12)"] }. */
+    /** The app versions that reported it and the website's releases it was seen in, newest first: { iphone_app: ["1.4.0 (12)"], website: ["3f2c1ab90d12"] }. */
     versions: jsonb("versions").$type<Record<string, string[]>>().notNull().default({}),
     status: text("status").notNull().default("open"),
     fixedAt: tz("fixed_at"),

@@ -2,17 +2,18 @@ import "server-only"
 import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm"
 import { problemTitle, QUALITY_SENT_KINDS, type QualityKind } from "@/lib/quality"
 import { screenNamed } from "@/lib/screens"
-import { DAY_MS, num, rowsOf, utcDay } from "../analytics/common"
+import { DAY_MS, dayStart, num, rowsOf, utcDay } from "../analytics/common"
 import { db, withTx } from "../db"
 import { qualityProblemDays, qualityProblemPeople, qualityProblems, qualityVisits } from "../db/schema"
 import { pgErrorCode } from "../http/pg-errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { publishCountsAfterCommit } from "../moderation/shared"
+import { runningBuild } from "../monitoring/service"
 import { notifyAdmins } from "../notify"
 import { dailyHit, dailyUsed, hit } from "../security/rate-limit"
 import { MAX_PEOPLE, putBack, qualityState, takeWaiting, type Batch, type VisitSum, type Waiting } from "./collect"
-import { alertLevel, isBack, withVersion, type Versions } from "./core"
+import { alertLevel, firstDayOf, isApp, isBack, withRelease, withVersion, type Versions } from "./core"
 
 /**
  * Writes what ./collect.ts counted: one flush at a time, in short transactions of a few statements,
@@ -54,7 +55,25 @@ function mayAdd(w: Waiting, used: number) {
   if (w.facts.kind === "server") return used < NEW_A_DAY
   if (used >= NEW_FROM_OUTSIDE) return false
   const { person, address } = w.by
-  return (!person || hit(`quality:new:p:${person}`, NEW_PER_PERSON, 86_400).ok) && (!address || hit(`quality:new:ip:${address}`, NEW_PER_ADDRESS, 86_400).ok)
+  return (w.letIn ??= (!person || hit(`quality:new:p:${person}`, NEW_PER_PERSON, 86_400).ok) && (!address || hit(`quality:new:ip:${address}`, NEW_PER_ADDRESS, 86_400).ok))
+}
+
+/** The release that is running, or null when nothing says it. */
+let release: string | null | undefined
+const running = () => {
+  if (release === undefined) {
+    const { id, version } = runningBuild()
+    release = id === "unknown" ? null : version
+  }
+  return release
+}
+
+/** What the row says already, and what these reports add. */
+function versionsOf(w: Waiting, before: Versions = {}) {
+  const sightings = [...w.seen.values()]
+  const all = sightings.reduce<Versions>((v, s) => withVersion(v, s.device, s.version), before)
+  const site = running()
+  return site && (w.facts.kind === "server" || sightings.some((s) => !isApp(s.device))) ? withRelease(all, site) : all
 }
 
 async function writeProblems(batch: [string, Waiting][]) {
@@ -82,7 +101,6 @@ async function writeProblems(batch: [string, Waiting][]) {
           const row = known.get(key)
           const { where, ...facts } = w.facts
           const sightings = [...w.seen.values()]
-          const versions = sightings.reduce<Versions>((all, s) => withVersion(all, s.device, s.version), row?.versions ?? {})
           const back = row?.status === "fixed" && row.fixedAt !== null && isBack({ at: row.fixedAt, versions: row.fixedVersions }, sightings)
           return {
             id: newId("qp"),
@@ -92,7 +110,7 @@ async function writeProblems(batch: [string, Waiting][]) {
             firstAt: new Date(w.firstAt),
             lastAt: new Date(w.lastAt),
             times: [...w.days.values()].reduce((n, d) => n + d.times, 0),
-            versions,
+            versions: versionsOf(w, row?.versions),
             status: back ? "open" : (row?.status ?? "open"),
             backAt: back ? new Date(w.lastAt) : (row?.backAt ?? null),
             alertAt: back ? null : (row?.alertAt ?? null),
@@ -227,7 +245,7 @@ export async function openProblemCount(now = new Date()) {
   const [row] = await (await db())
     .select({ n: sql<number>`count(*)::int` })
     .from(qualityProblems)
-    .where(and(eq(qualityProblems.status, "open"), isNotNull(qualityProblems.alertAt), sql`${qualityProblems.lastAt} > ${new Date(now.getTime() - SHOWN_DAYS * DAY_MS).toISOString()}::timestamptz`))
+    .where(and(eq(qualityProblems.status, "open"), isNotNull(qualityProblems.alertAt), sql`${qualityProblems.lastAt} >= ${dayStart(firstDayOf(SHOWN_DAYS, now.getTime())).toISOString()}::timestamptz`))
   return num(row?.n)
 }
 

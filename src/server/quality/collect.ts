@@ -4,6 +4,7 @@ import { cleanApi, cleanFrame, cleanMessage, QUALITY_SENT_KINDS, type BadVisits 
 import { screenOf } from "@/lib/screens"
 import { utcDay } from "../analytics/common"
 import { deviceFrom } from "../funnel/core"
+import { pgDataException } from "../http/pg-errors"
 import { redact } from "../log"
 import { hmacHex } from "../security/crypto"
 import { keys } from "../security/keys"
@@ -40,6 +41,8 @@ export type Waiting = {
   seen: Map<string, Sighting>
   /** Who told Yard first, for the limits on new problems. In memory only. */
   by: Reporter
+  /** What those limits said. Asked once: a problem that waits for a broken database is tried again and again. */
+  letIn?: boolean
 }
 export type Reporter = { person: string | null; address: string | null }
 export type Batch = { visits: Map<string, VisitSum>; problems: Map<string, Waiting> }
@@ -133,16 +136,20 @@ function cookieOf(headers: Headers, name: string) {
   return headers.get("cookie")?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1)
 }
 
+/** The time, without Date.now(): while Next prepares a page in advance, that call makes it throw the page away. */
+const clock = () => Math.round(performance.timeOrigin + performance.now())
+
 /**
  * An unexpected 500 (route()) or a page that didn't render (instrumentation.ts), as a problem of kind
  * `server`: its API address or page, the cleaned message and the first frame of Yard's own code. A
  * `failed` report from a screen has the same `api`, so the two are shown together. Never throws,
  * never waits, and leaves POST /api/quality itself out, so it can't go round in circles.
  */
-export function recordServerFault(e: unknown, req: { method: string; path: string; headers: Headers }, now = Date.now()) {
+export function recordServerFault(e: unknown, req: { method: string; path: string; headers: Headers }, now = clock()) {
   try {
     const path = req.path.split(/[?#]/)[0]
-    if (path === "/api/quality" || isOnPurpose(e)) return
+    // A value Postgres refuses came with the address (route() answers those 400): somebody trying things out.
+    if (path === "/api/quality" || isOnPurpose(e) || pgDataException(e)) return
     const webhook = path.startsWith("/api/webhooks/")
     if (!webhook && isBot(req.headers.get("user-agent"))) return
     const isApi = /^\/api(\/|$)/.test(path)

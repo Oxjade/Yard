@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { qualityBody } from "../../lib/api/contracts/quality"
 import { QUALITY_KINDS, QUALITY_MAX_MS } from "../../lib/quality"
-import { alertLevel, compareVersions, groupKey, isBack, newestVersions, noWaits, readReport, typicalWait, waitStep, withVersion, WAIT_STEPS, type ProblemFacts } from "./core"
+import { alertLevel, compareVersions, firstDayOf, groupKey, isBack, newestVersions, noWaits, readReport, typicalWait, waitStep, withRelease, withVersion, WAIT_STEPS, type ProblemFacts, type Versions } from "./core"
 
 const read = (body: unknown, device: Parameters<typeof readReport>[1] = "phone") => readReport(qualityBody.parse(body), device)
 const visit = (over: object = {}) => ({ path: "/products/boxy-tee", ms: 1200, seconds: 20, bad: [], ...over })
@@ -66,6 +66,11 @@ describe("which reports are the same problem", () => {
     const others: Partial<ProblemFacts>[] = [{ kind: "error" }, { screen: "bag" }, { code: null }, { api: "GET /api/cart" }, { message: null }, { where: "src/b.ts:2" }]
     assert.equal(new Set([facts, ...others.map((o) => ({ ...facts, ...o }))].map(groupKey)).size, others.length + 1)
   })
+  it("the same fault in the next release, and another fault in the same file", () => {
+    const built = (where: string, message = "Cannot read properties of undefined (reading price)") => groupKey({ ...facts, where, message })
+    assert.equal(built("0-gkyjtqxe_9r.js:1:2345"), built("1mnyjtqxe_9r2.js:3:99"))
+    assert.notEqual(built("0-gkyjtqxe_9r.js:1:2345"), built("0-gkyjtqxe_9r.js:1:2345", "Cannot read properties of undefined (reading storeName)"))
+  })
 })
 
 describe("fixed, and back again", () => {
@@ -84,6 +89,12 @@ describe("fixed, and back again", () => {
     assert.deepEqual(newestVersions(all), { iphone_app: "1.5", android_app: "" })
   })
 
+  it("remembers the website's newest releases beside them", () => {
+    let all: Versions = { iphone_app: ["1.4"] }
+    for (const r of ["a", "b", "b", "a", "c"]) all = withRelease(all, r)
+    assert.deepEqual(all, { iphone_app: ["1.4"], website: ["c", "a", "b"] })
+  })
+
   it("the website after ten minutes, an app only in a newer version", () => {
     const at = new Date("2026-12-24T10:00:00Z")
     const fixed = { at, versions: { iphone_app: "1.4.0 (12)", android_app: "" } }
@@ -94,6 +105,11 @@ describe("fixed, and back again", () => {
     assert.deepEqual([seen("android_app", "1.0", 60), seen("android_app", null, 60)], [true, false])
     assert.equal(isBack({ at, versions: {} }, [{ device: "iphone_app", version: "1.0", at: at.getTime() + 3_600_000 }]), true, "an app that never had it before")
   })
+})
+
+it("a period is whole days: yesterday and today, or 7 or 30 with today", () => {
+  const at = Date.parse("2026-12-24T03:15:00Z")
+  assert.deepEqual([1, 7, 30].map((days) => firstDayOf(days, at)), ["2026-12-23", "2026-12-18", "2026-11-25"])
 })
 
 describe("waits and alerts", () => {

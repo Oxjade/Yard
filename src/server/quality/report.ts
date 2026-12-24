@@ -7,10 +7,10 @@ import { sql } from "drizzle-orm"
 import type { QualityFrom, QualityProblemRow, QualityReport, QualityScreenRow, QualityStatus } from "../../lib/api/contracts/quality"
 import { FUNNEL_DEVICE_LABELS, type FunnelDevice } from "../../lib/funnel"
 import { problemTitle, QUALITY_SENT_KINDS, scoreOf, screenReason, type BadVisits, type QualityKind } from "../../lib/quality"
-import { screenNamed } from "../../lib/screens"
-import { DAY_MS, dayStart, num, rowsOf, utcDay, type Db } from "../analytics/common"
+import { isNamed, screenNamed } from "../../lib/screens"
+import { DAY_MS, dayStart, num, rowsOf, type Db } from "../analytics/common"
 import { csvOf } from "../csv"
-import { isApp, noWaits, typicalWait, type ProblemDevice, type Versions } from "./core"
+import { firstDayOf, isApp, noWaits, typicalWait, type ProblemDevice, type Versions } from "./core"
 
 const SHOWN = 100
 /** Problems in the CSV. */
@@ -66,7 +66,7 @@ function problemRow(r: ProblemRow, reasons: Map<string, ReasonRow>, now: Date): 
     firstAt: iso(r.first_at),
     lastAt: iso(r.last_at),
     devices: devices.map(deviceName),
-    versions: devices.filter(isApp).flatMap((d) => (r.versions[d] ?? []).map((v) => `${deviceName(d)} ${v}`)),
+    versions: [...devices.filter(isApp).flatMap((d) => (r.versions[d] ?? []).map((v) => `${deviceName(d)} ${v}`)), ...(r.kind === "server" || devices.some((d) => !isApp(d)) ? (r.versions.website ?? []).map((v) => `Website ${v}`) : [])],
     fixedAt: r.fixed_at ? iso(r.fixed_at) : null,
     fixedBy: r.fixed_by_name,
   }
@@ -82,7 +82,7 @@ function screenRow(r: ScreenSums, waits: number[]): QualityScreenRow {
 }
 
 export async function qualityReportDb(db: Db, q: { days: number; from: QualityFrom }, limit = SHOWN, now = new Date()): Promise<QualityReport> {
-  const firstDay = utcDay(now.getTime() - q.days * DAY_MS)
+  const firstDay = firstDayOf(q.days, now.getTime())
   const since = dayStart(firstDay)
   const from = fromSql(q.from)
 
@@ -114,11 +114,12 @@ export async function qualityReportDb(db: Db, q: { days: number; from: QualityFr
       )
     : []
 
+  // A page nobody named, or an address that doesn't exist, is no screen that works well or badly.
   const sums = rowsOf<ScreenSums>(
     await db.execute(sql`
       select screen, sum(visits) as visits, sum(well) as well, sum(left_early) as left_early, ${sql.raw(QUALITY_SENT_KINDS.map((k) => `sum(${k}) as ${k}`).join(", "))}
       from quality_visits where day >= ${firstDay} and ${from} group by screen`),
-  )
+  ).filter((r) => isNamed(screenNamed(r.screen)))
   const waits = new Map<string, number[]>()
   for (const r of rowsOf<{ screen: string; i: number | string; n: number | string }>(
     await db.execute(sql`select screen, w.i, sum(w.n) as n from quality_visits, unnest(waits) with ordinality as w(n, i) where day >= ${firstDay} and ${from} group by screen, w.i`),

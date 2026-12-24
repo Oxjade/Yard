@@ -35,6 +35,8 @@ const CHECKS = [
   "a score per screen, its main reason and the typical wait",
   "the CSV is safe to open and holds both lists",
   "old sums and problems go, and at most 1,000 people are kept per problem",
+  "a browser that has no cookie yet is nobody, so a first visit is never two people",
+  "a problem that waits long for the database is asked about the day's limits once",
 ] as const
 type Check = (typeof CHECKS)[number]
 
@@ -45,7 +47,7 @@ if (!CHILD) {
     before(() => {
       dir = mkdtempSync(path.join(tmpdir(), "yard-quality-"))
       const text = execFileSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF], {
-        env: { ...process.env, QUALITY_CHILD: "run", YARD_TRUSTED_PROXY_HOPS: "1", NODE_ENV: "test", NODE_TEST_CONTEXT: "", YARD_DATA_DIR: dir, DATABASE_URL: "" },
+        env: { ...process.env, QUALITY_CHILD: "run", YARD_TRUSTED_PROXY_HOPS: "1", NODE_ENV: "test", NODE_TEST_CONTEXT: "", YARD_DATA_DIR: dir, DATABASE_URL: "", YARD_DEPLOYMENT_ID: "3f2c1ab90d12" },
         encoding: "utf8",
         timeout: 240_000,
         maxBuffer: 16 * 1024 * 1024,
@@ -119,6 +121,11 @@ if (!CHILD) {
       return inRequest(req, () => handler(req as never, { params: Promise.resolve(o.params ?? {}) } as never), keep(j))
     }
     const send = (body: unknown, o: { j?: Jar; ip?: string; headers?: Record<string, string> } = {}) => call(o.j ?? new Map(), "POST", "/api/quality", sendRoute.POST as never, body, o)
+    /** A browser that was here before: it has its cookie. An empty report brings one. */
+    const known = async (j: Jar = new Map()) => {
+      assert.equal((await send({}, { j })).status, 204)
+      return j
+    }
     const admin = (j: Jar, q = "") => call(j, "GET", `/api/admin/quality${q}`, reportRoute.GET as never)
     const mark = (j: Jar, id: string, body: unknown) => call(j, "POST", `/api/admin/quality/problems/${id}`, statusRoute.POST as never, body, { params: { id } })
     const badge = async (j: Jar) => (await (await call(j, "GET", "/api/admin/queues/counts", countsRoute.GET as never)).json()).experience
@@ -163,7 +170,7 @@ if (!CHILD) {
     }
 
     await check(CHECKS[0], async () => {
-      const j: Jar = await signIn("shopper", "ada")
+      const j: Jar = await known(await signIn("shopper", "ada"))
       const crash = problem({ kind: "crash", code: "type_error", api: null, message: 'No price for "Boxy tee" of ada@example.test, call 0803 123 4567', where: "src/lib/cart.ts:41" })
       const r = await send({ app: "9.9", visits: [visit(), visit({ path: "/brands/lagos-loom", ms: 6000, bad: ["failed"] })], problems: [problem({ api: "GET /api/orders/ord_9x2?as=shopper" }), crash] }, { j, headers: { "user-agent": PHONE } })
       assert.equal(r.status, 204)
@@ -200,8 +207,8 @@ if (!CHILD) {
       await send(both, { headers: { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" } })
       await send(both, { headers: { "user-agent": "" } })
       assert.equal(qualityState().problems.size, 0)
-      await send(both, { j: await signIn("admin", "owner") })
-      await send(both, { j: await signIn("shopper", "demo") })
+      await send(both, { j: await known(await signIn("admin", "owner")) })
+      await send(both, { j: await known(await signIn("shopper", "demo")) })
       assert.deepEqual([qualityState().visits.size, [...qualityState().problems.values()][0].people.size], [0, 2])
       await send({ visits: [visit({ path: "/admin/likes" })], problems: [problem({ path: "/admin/likes" })] })
       assert.deepEqual([qualityState().visits.size, qualityState().problems.size], [0, 2])
@@ -222,30 +229,34 @@ if (!CHILD) {
     })
 
     await check(CHECKS[4], async () => {
-      const j: Jar = new Map()
-      const crash = (where: string, message = "Cannot read properties of undefined (reading 'price')") => ({ problems: [problem({ kind: "crash", code: null, message, where })] })
+      const j = await known()
+      const crash = (where: string, property = "price") => ({ problems: [problem({ kind: "crash", code: null, message: `Cannot read properties of undefined (reading '${property}')`, where })] })
       await send(crash("https://yard.ng/_next/static/chunks/0-gkyjtqxe_9r.js:1:2345"), { j })
-      await send(crash("https://yard.ng/_next/static/chunks/1mnyjtqxe_9r2.js:1:99", "Cannot read properties of undefined (reading 'title')"), { j, headers: { "user-agent": PHONE } })
+      await send(crash("https://yard.ng/_next/static/chunks/1mnyjtqxe_9r2.js:1:99"), { j, headers: { "user-agent": PHONE } })
       await flushQuality()
       await send(crash("https://yard.ng/_next/static/chunks/2-gkyjtqxe_9r.js:1:7"), { j })
-      await send(crash("https://yard.ng/_next/static/chunks/2-gkyjtqxe_9r.js:1:7"))
+      await send(crash("https://yard.ng/_next/static/chunks/2-gkyjtqxe_9r.js:1:7"), { j: await known() })
       await flushQuality()
       const p = await only()
-      assert.deepEqual([p.times, p.message, p.frames], [4, "Cannot read properties of undefined (reading …)", "chunk.js:1"])
+      assert.deepEqual([p.times, p.message, p.frames], [4, "Cannot read properties of undefined (reading price)", "2-gkyjtqxe_9r.js:1:7"], "the newest place, to look there")
       assert.deepEqual((await d.select().from(PD).orderBy(PD.device)).map((x) => [x.device, x.times]), [["desktop", 3], ["phone", 1]])
       assert.equal((await d.select().from(PP)).length, 2)
       const [row] = (await report()).problems
-      assert.deepEqual([row.title, row.people, row.times, row.chip, row.devices], ["Product page broke on the website", 2, 4, "new", ["Phone", "Desktop"]])
+      assert.deepEqual([row.title, row.people, row.times, row.chip, row.devices, row.versions], ["Product page broke on the website", 2, 4, "new", ["Phone", "Desktop"], ["Website 3f2c1ab90d12"]])
+      // Another fault in the same file is another problem.
+      await send(crash("https://yard.ng/_next/static/chunks/2-gkyjtqxe_9r.js:1:900", "storeName"), { j })
+      await flushQuality()
+      assert.deepEqual((await problems()).map((x) => x.times), [4, 1])
     })
 
     await check(CHECKS[5], async () => {
       // One person: 30 reports a minute.
-      const j: Jar = new Map()
+      const j = await known()
       for (let i = 0; i < 35; i++) assert.equal((await send({ visits: [visit()] }, { j })).status, 204)
       const seen = () => [...qualityState().visits.values()].reduce((n, v) => n + v.visits, 0)
       assert.equal(seen(), 30)
       // 100 problems an hour, however few reports they come in.
-      const k: Jar = new Map()
+      const k = await known()
       for (let i = 0; i < 6; i++) await send({ problems: Array(20).fill(problem({ code: "timeout" })) }, { j: k })
       assert.equal([...qualityState().problems.values()][0].days.values().next().value?.times, 100)
       // Without a cookie, one address makes ten new people a minute and no more.
@@ -326,7 +337,16 @@ if (!CHILD) {
         const context = { routerKind: "App Router", routePath: "/products/[slug]", routeType: "render" } as never
         await instrumentation.onRequestError(new Error("The page broke"), sent, context)
         await instrumentation.onRequestError(Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/x" }), sent, context)
-        await instrumentation.onRequestError("just text", { ...sent, path: "/bag" }, context)
+        // Next stops preparing a page in advance when something asks for the time.
+        const { now } = Date
+        Date.now = () => assert.fail("Date.now() while a page is prepared")
+        try {
+          await instrumentation.onRequestError("just text", { ...sent, path: "/bag" }, context)
+        } finally {
+          Date.now = now
+        }
+        // A made-up address with a value Postgres refuses is nobody's fault here either.
+        await instrumentation.onRequestError(Object.assign(new Error("Failed query"), { cause: Object.assign(new Error("invalid byte sequence"), { code: "22021" }) }), { ...sent, path: "/brands/%00" }, context)
       } finally {
         process.env.NEXT_RUNTIME = old
       }
@@ -405,7 +425,7 @@ if (!CHILD) {
       hits(1, {}, { ...app, version: "1.5.0 (1)" }, fixed + 61 * MIN)
       await flushQuality(new Date(fixed + 61 * MIN))
       const back = await only()
-      assert.deepEqual([back.status, back.backAt?.getTime(), back.versions], ["open", fixed + 61 * MIN, { iphone_app: ["1.5.0 (1)", "1.4.0 (12)", "1.3"] }])
+      assert.deepEqual([back.status, back.backAt?.getTime(), back.versions], ["open", fixed + 61 * MIN, { iphone_app: ["1.5.0 (1)", "1.4.0 (12)", "1.3"], website: ["3f2c1ab90d12"] }])
       const [row] = (await report(7, "all", new Date(fixed + 62 * MIN))).problems
       assert.deepEqual([row.chip, row.fixedBy, row.versions[0]], ["back", "Name owner", "iPhone app 1.5.0 (1)"])
       const told = await d.select().from(notifications).where(eq(notifications.eventKey, `quality:${id}`))
@@ -504,6 +524,13 @@ if (!CHILD) {
       assert.deepEqual([cut.problems.length, cut.moreProblems, cut.figures.open], [1, 3, 3])
       const none = await report(1, "android_app")
       assert.deepEqual([none.figures, none.screens], [{ visits: 0, score: null, open: 1, slow: 0, slowShare: null }, []])
+      // Whole days: yesterday and today, or 7 or 30 of them with today.
+      await clear()
+      for (const days of [0, 1, 2, 6, 7, 29, 30]) addVisit({ screen: "bag", well: true, leftEarly: false, bad: [], ms: 100 }, "phone", Date.now() - days * DAY)
+      await flushQuality()
+      const counted = []
+      for (const days of [1, 7, 30]) counted.push((await report(days)).figures.visits)
+      assert.deepEqual(counted, [2, 4, 6])
     })
 
     await check(CHECKS[16], async () => {
@@ -516,8 +543,9 @@ if (!CHILD) {
       many(3, { screen: "home" }, "desktop")
       many(1, { screen: "gone_page" })
       await flushQuality()
-      const { screens } = await report()
-      assert.deepEqual(screens.map((s) => [s.key, s.name, s.score]), [["product", "Product page", 74], ["home", "Home", 100], ["other", "Another page", 100]])
+      const { screens, figures } = await report()
+      assert.deepEqual(screens.map((s) => [s.key, s.name, s.score]), [["product", "Product page", 74], ["home", "Home", 100]], "an address nobody named is no screen that works well")
+      assert.deepEqual([figures.visits, figures.score], [103, 75])
       const { waitMs, ...product } = screens[0]
       assert.deepEqual(product, { key: "product", name: "Product page", visits: 100, score: 74, slow: 20, leftEarly: 6, reason: "Slow for 1 in 5 visits" })
       assert.ok(waitMs! > 750 && waitMs! <= 1000, String(waitMs))
@@ -561,6 +589,37 @@ if (!CHILD) {
       assert.equal(kept.length, MAX_PEOPLE)
       assert.equal(kept.filter((p) => p.person.startsWith("b")).length, 40, "the newest stay")
       assert.equal((await d.select().from(PP).where(inArray(PP.person, ["a0", "a39"]))).length, 0)
+    })
+
+    await check(CHECKS[19], async () => {
+      const crash = { visits: [visit({ bad: ["crash"] })], problems: [problem({ kind: "crash", code: null, api: null, message: "x is not a function" })] }
+      // Two reports leave at the same moment; each answer brings another cookie, and the browser keeps the last.
+      const [first, last]: Jar[] = [new Map(), new Map()]
+      await Promise.all([send(crash, { j: first }), send(crash, { j: last })])
+      assert.ok(first.size && last.size && [...first.values()][0] !== [...last.values()][0])
+      await send(crash, { j: last })
+      await send(crash, { j: last })
+      await flushQuality()
+      const p = await only()
+      assert.deepEqual([p.times, (await d.select().from(PP)).length, p.alertAt], [4, 1, null], "every time counts, one person, and nobody is told")
+      assert.equal((await d.select().from(V))[0].visits, 4)
+      await send(crash, { j: await known() })
+      await flushQuality()
+      assert.notEqual((await only()).alertAt, null, "a second person is two")
+    })
+
+    await check(CHECKS[20], async () => {
+      const from = { person: "maker", address: "their_address" }
+      hits(1, { code: "waited" }, from)
+      await d.execute(sql.raw("alter table quality_problem_days rename to quality_problem_days_away"))
+      for (let i = 0; i < 25; i++) await flushQuality()
+      assert.equal(qualityState().problems.size, 1, "still waiting")
+      await d.execute(sql.raw("alter table quality_problem_days_away rename to quality_problem_days"))
+      await flushQuality()
+      assert.equal((await only()).times, 1)
+      for (let i = 0; i < 25; i++) hits(1, { code: `after_${i}` }, from)
+      await flushQuality()
+      assert.equal((await problems()).length, 20, "and it counted as one of their 20")
     })
     return out
   }

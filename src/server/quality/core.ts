@@ -10,6 +10,7 @@ import {
   cleanApi,
   cleanMessage,
   cleanWhere,
+  firstFrame,
   isBackgroundApi,
   isFailedCode,
   QUALITY_APP_VERSION,
@@ -87,10 +88,10 @@ export function readReport(body: QualityReceived, device: FunnelDevice): CleanRe
   }
 }
 
-/** The same kind, screen, code, api, message and first frame are the same problem, whatever the device. */
+/** The same kind, screen, code, api, message and first frame are the same problem, whatever the device and the release. */
 export const groupKey = (p: ProblemFacts) =>
   createHash("sha256")
-    .update(JSON.stringify([p.kind, p.screen, p.code, p.api, p.message, p.where?.split(", ")[0] ?? null]))
+    .update(JSON.stringify([p.kind, p.screen, p.code, p.api, p.message, firstFrame(p.where)]))
     .digest("hex")
     .slice(0, 32)
 
@@ -110,7 +111,7 @@ export function compareVersions(a: string, b: string): number {
   return 0
 }
 
-/** Versions kept per app and problem. */
+/** Versions kept per app, and releases of the website, per problem. */
 const VERSIONS = 5
 export type Versions = Record<string, string[]>
 /** One report's app and version. An app that didn't say its version is still remembered, with none. */
@@ -119,6 +120,8 @@ export function withVersion(all: Versions, device: ProblemDevice, version: strin
   const list = [...new Set([...(all[device] ?? []), ...(version ? [version] : [])])].sort((a, b) => compareVersions(b, a))
   return { ...all, [device]: list.slice(0, VERSIONS) }
 }
+/** The website's release that was running when it was reported, the newest first: it says which build a frame is from. */
+export const withRelease = (all: Versions, release: string): Versions => ({ ...all, website: [...new Set([release, ...(all.website ?? [])])].slice(0, VERSIONS) })
 /** The newest of each app, kept when a problem is marked fixed. */
 export const newestVersions = (all: Versions): Record<string, string> => Object.fromEntries(Object.entries(all).map(([device, list]) => [device, list[0] ?? ""]))
 
@@ -156,6 +159,14 @@ export function typicalWait(waits: readonly number[]): number | null {
   }
   return null
 }
+
+/* ---------- Periods ---------- */
+
+/**
+ * The first UTC day a period counts from. Visits are kept a whole day at a time, so 7 and 30 days are that
+ * many calendar days with today, and the shortest period is today and yesterday.
+ */
+export const firstDayOf = (days: number, now: number) => new Date(now - Math.max(1, days - 1) * 86_400_000).toISOString().slice(0, 10)
 
 /* ---------- When admins are told ---------- */
 
