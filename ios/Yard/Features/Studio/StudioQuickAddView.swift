@@ -134,7 +134,8 @@ final class StudioQuickAddModel {
         self.fetchCategories = fetchCategories
     }
 
-    func currency(_ studio: StudioStore) -> String { studio.brandCurrency ?? "USD" }
+    /// The shop's, and naira until it is loaded. It isn't sent: the server knows it.
+    func currency(_ studio: StudioStore) -> String { studio.brandCurrency ?? "NGN" }
 
     func loadCategories() async {
         guard categories.isEmpty else { return }
