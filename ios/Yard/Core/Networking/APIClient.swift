@@ -19,7 +19,7 @@ struct EmptyResponse: Decodable, Sendable {
 ///
 /// - Base URL: `Config.baseURL`; pass paths like `"/api/catalog/products"`.
 /// - Headers: `X-Yard-Client: 2` on every request (`APIClient.clientVersion`: this app prices the
-///   service fee, VAT and live courier delivery; the server keeps apps sending `1` on the old
+///   service fee, any VAT and live courier delivery; the server keeps apps sending `1` on the old
 ///   totals); `Origin` + `Content-Type: application/json` on every non-GET (the server's CSRF rule).
 /// - Cookies: `HTTPCookieStorage.shared`, so the session cookie (`yard_s`) persists after sign-in.
 /// - Errors: throws `APIError` (server `{error:{code,message,fields}}` decoded; show `.message`).
@@ -37,8 +37,8 @@ final class APIClient: @unchecked Sendable {
     static let shared = APIClient(attestor: AppAttestor.live)
 
     /// The `X-Yard-Client` value every request carries. "2" = an app that shows and pays the
-    /// buyer service fee and VAT and prices courier brands by the courier (src/lib/charges.ts,
-    /// docs/SHIPPING.md); requests with "1" (older apps) get no fee or VAT.
+    /// buyer service fee (and VAT, when the server has a rate) and prices courier brands by the
+    /// courier (src/lib/charges.ts, docs/SHIPPING.md); requests with "1" (older apps) get neither.
     static let clientVersion = "2"
 
     let session: URLSession

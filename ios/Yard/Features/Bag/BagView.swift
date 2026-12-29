@@ -16,7 +16,7 @@ struct BagView: View {
     @State private var shipTo: String = BagMarkets.shipTo
     @State private var checkoutTaps: Int = 0
     @State private var removedTaps: Int = 0
-    /// VAT and the buyer service fee the server charges (GET /api/checkout/options `charges`).
+    /// The buyer service fee (and any VAT) the server charges (GET /api/checkout/options `charges`).
     @State private var charges: ChargesConfig = .defaults
     /// Where Yard delivers (GET /api/checkout/options `deliveryCountries`; Nigeria until it loads).
     @State private var deliveryCountries: [String] = DeliveryArea.defaultCountries
@@ -238,7 +238,7 @@ struct BagView: View {
     // MARK: Summary
 
     /// The bag's charges for the delivery country it prices for (the website's priceCart): the
-    /// service fee on the items, VAT on items + fee for delivery in Nigeria in NGN. Delivery is
+    /// service fee on the items, and VAT only when the server has a rate. Delivery is
     /// pass-through, so these are known before shipping is.
     private func breakdown(_ c: Cart) -> ChargeBreakdown {
         Charges.compute(itemsMinor: c.subtotalMinor, deliveryMinor: shippingTotal(c) ?? 0, currency: c.currency, country: shipTo, config: charges)
@@ -317,8 +317,8 @@ struct BagView: View {
             }
             HStack(spacing: Spacing.m) {
                 VStack(alignment: .leading, spacing: 2) {
-                    // Until every brand's delivery is priced: the items plus the fee and VAT (known
-                    // already), "before delivery"; then the total checkout charges.
+                    // Until every brand's delivery is priced: the items plus the fee and any VAT
+                    // (known already), "before delivery"; then the total checkout charges.
                     Text("\(shipping != nil ? "Total" : (extras > 0 ? "Before delivery" : "Subtotal")), \(plural(c.itemCount, "item"))")
                         .font(.yardCaption)
                         .foregroundStyle(Color.yard.ink2)

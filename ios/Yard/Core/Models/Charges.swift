@@ -6,16 +6,16 @@ import Foundation
 ///  - Service fee: Yard's buyer fee, `buyerFeeBps` of the items subtotal (after discounts),
 ///    clamped to [`buyerFeeMinMinor`, `buyerFeeMaxMinor`]. The min/max are NGN minor units,
 ///    converted to the checkout currency when it isn't NGN. One fee per checkout.
-///  - VAT: Nigeria's standard rate (`vatRateBps`, 7.5% = 750), only when the order is delivered
-///    in Nigeria (NG) and charged in NGN. The VAT base is the items subtotal plus the service
-///    fee. Delivery (a brand's rates or a courier's price, store pickup = 0) is a pass-through
-///    charge and is NOT in the VAT base.
+///  - VAT: off. `vatRateBps` is 0 until the server sends a rate (Yard's owner can turn it on
+///    without a new app); with one it applies only when the order is delivered in Nigeria (NG)
+///    and charged in NGN, on the items subtotal plus the service fee. Delivery (a brand's rates
+///    or a courier's price, store pickup = 0) is a pass-through charge and is NOT in the base.
 ///
 /// The server charges with the same numbers (GET /api/checkout/options `charges`), so the total
 /// the bag and checkout show is the `expectedTotalMinor` the server checks. All amounts are
 /// integer minor units; each charge line is rounded half up once; no floats reach a final amount.
 struct ChargesConfig: Decodable, Hashable, Sendable {
-    /// VAT rate in basis points (750 = 7.5%). 0 turns VAT off.
+    /// VAT rate in basis points (750 = 7.5%). 0: no VAT, and no VAT row or words anywhere.
     let vatRateBps: Int
     /// Buyer service fee in basis points of the items subtotal (200 = 2%). 0 turns the fee off.
     let buyerFeeBps: Int
@@ -31,8 +31,8 @@ struct ChargesConfig: Decodable, Hashable, Sendable {
         self.buyerFeeMaxMinor = buyerFeeMaxMinor
     }
 
-    /// The server's DEFAULT_CHARGES (used when an older server sends no `charges`).
-    static let defaults = ChargesConfig(vatRateBps: 750, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000)
+    /// The server's DEFAULT_CHARGES (used until its `charges` load, or when it sends none): no VAT.
+    static let defaults = ChargesConfig(vatRateBps: 0, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000)
 
     enum CodingKeys: String, CodingKey { case vatRateBps, buyerFeeBps, buyerFeeMinMinor, buyerFeeMaxMinor }
     init(from decoder: Decoder) throws {

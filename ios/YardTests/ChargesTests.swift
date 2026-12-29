@@ -9,9 +9,22 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 }
 
 final class ChargesTests: XCTestCase {
-    private let cfg = ChargesConfig.defaults
+    /// A server with a VAT rate (the defaults have none).
+    private let cfg = ChargesConfig(vatRateBps: 750, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000)
 
-    func testWorkedExampleLagos() {
+    func testNoVatByDefault() {
+        let d = ChargesConfig.defaults
+        XCTAssertEqual(d, ChargesConfig(vatRateBps: 0, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000))
+        // ₦25,000 item + ₦3,000 delivery to Lagos: 2% of the item, nothing else.
+        let c = Charges.compute(itemsMinor: 2_500_000, deliveryMinor: 300_000, currency: "NGN", country: "NG", config: d)
+        XCTAssertEqual(c.serviceFeeMinor, 50_000)
+        XCTAssertEqual(c.vatRateBps, 0)
+        XCTAssertEqual(c.vatMinor, 0)
+        XCTAssertEqual(c.totalMinor, 2_850_000)
+        XCTAssertNil(Charges.vatNote(applies: c.vatRateBps > 0, configuredBps: d.vatRateBps), "no words about VAT either")
+    }
+
+    func testWorkedExampleLagosWithVat() {
         // ₦25,000 item + ₦3,000 delivery to Lagos
         let c = Charges.compute(itemsMinor: 2_500_000, deliveryMinor: 300_000, currency: "NGN", country: "NG", config: cfg)
         XCTAssertEqual(c.serviceFeeMinor, 50_000) // 2% = ₦500
@@ -274,12 +287,13 @@ final class CourierQuoteTests: XCTestCase {
     }
 
     @MainActor
-    func testTotalIncludesFeeAndVat() throws {
+    func testTotalIncludesTheFeeAndNoVat() throws {
         let m = try model(pending: false)
         XCTAssertEqual(m.shippingMinor, 300_000)
         XCTAssertEqual(m.charges?.serviceFeeMinor, 50_000)
-        XCTAssertEqual(m.charges?.vatMinor, 191_250)
-        XCTAssertEqual(m.totalMinor, 2_500_000 + 300_000 + 50_000 + 191_250)
+        XCTAssertEqual(m.charges?.vatMinor, 0)
+        XCTAssertEqual(m.charges?.vatRateBps, 0)
+        XCTAssertEqual(m.totalMinor, 2_500_000 + 300_000 + 50_000)
         XCTAssertEqual(m.courierState(for: "b1"), .notCourier)
         XCTAssertNil(m.courierRequest, "no courier brand: nothing to ask")
     }
@@ -293,9 +307,9 @@ final class CourierQuoteTests: XCTestCase {
         XCTAssertNil(m.totalMinor)
         XCTAssertTrue(m.shippingAfterAddress)
         XCTAssertEqual(m.shippingBlock, "Acme Studio ships by courier, priced once your address is in.")
-        // Fee and VAT are known before delivery is.
+        // The fee is known before delivery is.
         XCTAssertEqual(m.charges?.serviceFeeMinor, 50_000)
-        XCTAssertEqual(m.charges?.vatMinor, 191_250)
+        XCTAssertEqual(m.charges?.vatMinor, 0)
     }
 
     @MainActor
