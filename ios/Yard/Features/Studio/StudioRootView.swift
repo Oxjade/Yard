@@ -104,6 +104,7 @@ extension View {
                 case .shipping: StudioShippingView()
                 case .courierPickup: StudioCourierPickupView()
                 case .shopColours: StudioShopColoursView()
+                case .promoCodes: StudioPromoCodesView()
                 }
             }
             .watchedScreen(route.sitePath)

@@ -121,6 +121,20 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
     pickup point (`city_default`) show as on the web.
   - `StudioCourierReadyBanner` (Home first under the hero, Orders under the title, Shipping): the website's
     courier-ready banner for shipping.manage members; dismissed until the app restarts.
+- **Promo codes** (`PromoCodes/`, website: Studio › Promotions): Me › Settings › Promo codes
+  (`StudioRoute.promoCodes`). The row shows once `GET /api/studio/promotions` has answered
+  (`StudioPromoCodesSupport`, asked by Me); a 404 (an older server) keeps it hidden.
+  - `StudioPromoCodesView`: the shop's codes, active first (discount, what it covers, days, uses and sales,
+    status). Tap = the form; hold = Copy code, Pause / Resume, Delete (asks first). Only the owner and admins
+    write (`canEdit` in the answer, else the role); everyone else reads.
+  - `StudioPromoCodeEditor` (a sheet): code, internal note, percentage or fixed amount in the shop's currency, all
+    products / one collection (`GET /api/studio/catalog/collections`) / chosen products
+    (`StudioPromoProductsSheet`), first and last day, total uses, once per customer; for a code that exists also
+    Paused and Delete. A used code shows its code, discount and products without letting them change.
+  - `StudioPromoCodeRules` holds the rules, in the website's words. `body`: POST sends everything, PATCH only what
+    changed (`null` empties the end date or the limit). Days are the shop's (its dashboard's time zone), kept as
+    "yyyy-MM-dd". Tests: `YardTests/StudioPromoCodeTests.swift`.
+  - What a code took off an order: the "Promo CODE" row under Items in the order (orders.md, bag.md).
 - **Push**: `POST /api/devices { platform: "ios", token, appVersion, studio }` on sign-in / new token /
   Studio access change; `DELETE /api/devices` before sign-out. Taps with `scope: "studio"` open
   `link` (or `url`) via `StudioLink`, switching brand (`brandId`) and mode. `yard://studio/…` URLs too.

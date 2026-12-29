@@ -134,6 +134,8 @@ enum StudioRoute: Hashable, Sendable {
     case courierPickup
     /// Me › Shop colours: the looks, two colours of their own, Save.
     case shopColours
+    /// Me › Promo codes: the shop's codes for checkout.
+    case promoCodes
 }
 
 /// A Studio deep link: `yard://studio/…` (push `data.link`) or the website path `/studio/…`

@@ -89,6 +89,7 @@ extension StudioRoute {
         case .notificationSettings: return "/studio/settings"
         case .shipping, .courierPickup: return "/studio/shipping"
         case .shopColours: return "/studio/storefront"
+        case .promoCodes: return "/studio/promotions"
         }
     }
 }

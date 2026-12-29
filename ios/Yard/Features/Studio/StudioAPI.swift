@@ -231,6 +231,30 @@ enum StudioAPI {
         }
     }
 
+    // MARK: Promo codes
+
+    /// Any member may read them; owners and admins write. 404: an older server.
+    static func promoCodes() async throws -> StudioPromoCodesPage {
+        try await api.get("/api/studio/promotions", as: StudioPromoCodesPage.self)
+    }
+
+    static func createPromoCode(_ body: StudioPromoCodeBody) async throws -> StudioPromoCode {
+        try await api.post("/api/studio/promotions", body: body, as: StudioPromoCodeEnvelope.self).promotion
+    }
+
+    /// Only what `body` sets changes.
+    static func updatePromoCode(_ id: String, _ body: StudioPromoCodeBody) async throws -> StudioPromoCode {
+        try await api.patch("/api/studio/promotions/\(escaped(id))", body: body, as: StudioPromoCodeEnvelope.self).promotion
+    }
+
+    static func deletePromoCode(_ id: String) async throws {
+        try await api.send(.delete, "/api/studio/promotions/\(escaped(id))")
+    }
+
+    static func collections() async throws -> [StudioCollection] {
+        try await api.get("/api/studio/catalog/collections", as: StudioCollectionsPage.self).collections
+    }
+
     // MARK: Settings
 
     static func pushPrefs() async throws -> StudioPushPrefsEnvelope {

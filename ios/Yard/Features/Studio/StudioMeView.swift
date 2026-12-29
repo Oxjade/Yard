@@ -3,7 +3,7 @@ import UserNotifications
 import Observation
 
 /// Studio › Me: the brand (and brand picker), balance, payouts, inbox, Yard Support, feedback, share, shop
-/// colours, shipping, notifications, Switch to shopping, Sign out.
+/// colours, shipping, promo codes, notifications, Switch to shopping, Sign out.
 @MainActor
 struct StudioMeView: View {
     @Environment(StudioStore.self) private var studio
@@ -80,6 +80,14 @@ struct StudioMeView: View {
                     }
                     .buttonStyle(.plain)
                     divider
+                    // Only once the server says it has them.
+                    if StudioPromoCodesSupport.shared.isThere == true {
+                        Button { open(.promoCodes) } label: {
+                            SettingsRow("Promo codes", icon: .tag)
+                        }
+                        .buttonStyle(.plain)
+                        divider
+                    }
                     Button { open(.notificationSettings) } label: {
                         SettingsRow("Notifications", icon: .bell)
                     }
@@ -111,6 +119,7 @@ struct StudioMeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await loadPayouts() }
         .task(id: "\(studio.activeBrandId ?? "")|\(studio.dataVersion)") { await loadPayouts() }
+        .task(id: studio.activeBrandId) { await StudioPromoCodesSupport.shared.ask(studio: studio) }
         .sheet(isPresented: $showsBrandPicker) {
             StudioBrandPicker()
                 .yardSheet(detents: [.medium, .large])

@@ -385,6 +385,7 @@ final class QualityPathTests: XCTestCase {
         XCTAssertEqual(Route.legal(.dataDeletion).sitePath, "/legal/data-deletion")
         XCTAssertEqual(StudioRoute.product(id: "prd_1").sitePath, "/studio/products/prd_1")
         XCTAssertEqual(StudioRoute.thread(.support).sitePath, "/studio/support")
+        XCTAssertEqual(StudioRoute.promoCodes.sitePath, "/studio/promotions")
         XCTAssertEqual(AdminRoute.payout(id: "po_1").sitePath, "/admin/finance")
     }
 
