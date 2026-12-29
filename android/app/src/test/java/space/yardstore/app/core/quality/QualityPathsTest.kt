@@ -29,6 +29,7 @@ class QualityPathsTest {
     private val studio = listOf(
         StudioRoute.Order("mo_1"), StudioRoute.Product("p_1"), StudioRoute.WebsitePieces, StudioRoute.Suggestions(false), StudioRoute.Payouts,
         StudioRoute.Inbox, StudioRoute.Thread("SECRET"), StudioRoute.Support, StudioRoute.Shipping, StudioRoute.CourierPickup, StudioRoute.ShopColours,
+        StudioRoute.PromoCodes, StudioRoute.PromoCode("SECRET"),
     )
     private val admin = listOf(
         AdminRoute.Onboard, AdminRoute.FromWebsite, AdminRoute.ByHand, AdminRoute.FoundingBrands, AdminRoute.ClaimLink("SECRET", "SECRET", "SECRET"),

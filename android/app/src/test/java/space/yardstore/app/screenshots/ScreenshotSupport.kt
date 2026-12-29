@@ -44,6 +44,7 @@ import space.yardstore.app.features.studio.StudioOrdersPage
 import space.yardstore.app.features.studio.StudioPrefs
 import space.yardstore.app.features.studio.StudioProductResponse
 import space.yardstore.app.features.studio.StudioProductsPage
+import space.yardstore.app.features.studio.StudioPromoCodesPage
 import space.yardstore.app.features.studio.StudioProposalsPage
 import space.yardstore.app.features.studio.StudioSwitchResult
 import space.yardstore.app.features.studio.StudioUnread
@@ -189,6 +190,8 @@ object FakeYardBackend {
 
     /** The member behind the Studio session (their role and permissions). */
     @Volatile var studioProfile = StudioFixtures.profile
+    /** GET /api/studio/promotions; null: a server without them (404). */
+    @Volatile var promoCodes: StudioPromoCodesPage? = StudioFixtures.promoCodes
 
     /** The last PUT /api/studio/storefront/colours, as sent. */
     @Volatile var savedColours: String? = null
@@ -239,6 +242,7 @@ object FakeYardBackend {
         path == "/api/studio/inbox/unread" -> json(StudioUnread(2))
         path == "/api/studio/inbox/conversations" -> json(StudioFixtures.conversations)
         path.startsWith("/api/studio/inbox/conversations/") && path.endsWith("/messages") -> json(StudioFixtures.thread)
+        path == "/api/studio/promotions" -> promoCodes?.let { json(it) } ?: notFound
         path == "/api/studio/settings/notifications" -> json(StudioFixtures.notifications)
         path == "/api/studio/apply" -> json(StudioApplicationResponse(null))
         else -> notFound

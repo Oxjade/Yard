@@ -81,6 +81,7 @@ val StudioRoute.sitePath: String
         StudioRoute.Support -> "/studio/support"
         StudioRoute.Shipping, StudioRoute.CourierPickup -> "/studio/shipping"
         StudioRoute.ShopColours -> "/studio/storefront"
+        StudioRoute.PromoCodes, is StudioRoute.PromoCode -> "/studio/promotions"
     }
 
 val AdminTab.sitePath: String

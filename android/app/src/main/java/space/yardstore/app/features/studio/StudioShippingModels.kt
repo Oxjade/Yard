@@ -628,13 +628,13 @@ object StudioShippingRules {
     fun timeZoneCity(tz: String): String = tz.substringAfterLast('/').replace('_', ' ')
 
     /** "Your role (Viewer) can't change shipping settings. Ask an owner or admin." (`roleCantSentence`). */
-    fun roleCantSentence(role: String?): String {
+    fun roleCantSentence(role: String?, what: String = "shipping settings"): String {
         val label = when (role) {
             "yard_setup" -> "Yard setup"
             null, "" -> "Member"
             else -> role.replaceFirstChar { it.uppercase() }
         }
-        return "Your role ($label) can't change shipping settings. Ask an owner or admin."
+        return "Your role ($label) can't change $what. Ask an owner or admin."
     }
 
     /** Field errors: the local ones once Save was tapped, then the server's (they win). */

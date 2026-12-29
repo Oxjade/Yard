@@ -112,6 +112,10 @@ sealed interface StudioRoute {
     data object CourierPickup : StudioRoute
     /** Me › Shop colours (members with content.publish). */
     data object ShopColours : StudioRoute
+    /** Me › Promo codes (servers that have them). */
+    data object PromoCodes : StudioRoute
+    /** Me › Promo codes › a code, or a new one ([id] null). Owners and admins. */
+    data class PromoCode(val id: String?) : StudioRoute
 }
 
 /**
@@ -392,6 +396,8 @@ private fun StudioRouteView(route: StudioRoute) {
         StudioRoute.Shipping -> StudioShippingView()
         StudioRoute.CourierPickup -> StudioCourierPickupView()
         StudioRoute.ShopColours -> StudioShopColoursView()
+        StudioRoute.PromoCodes -> StudioPromoCodesView()
+        is StudioRoute.PromoCode -> StudioPromoCodeEditorView(route.id)
     }
 }
 

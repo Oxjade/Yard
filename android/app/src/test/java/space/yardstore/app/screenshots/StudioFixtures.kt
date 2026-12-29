@@ -48,6 +48,9 @@ import space.yardstore.app.features.studio.StudioSeriesPoint
 import space.yardstore.app.features.studio.StudioSitePieces
 import space.yardstore.app.features.studio.StudioSitePiece
 import space.yardstore.app.features.studio.StudioProposal
+import space.yardstore.app.features.studio.StudioPromoCodesPage
+import space.yardstore.app.features.studio.StudioPromoPreview
+import space.yardstore.app.features.studio.StudioPushChoices
 import space.yardstore.app.features.studio.StudioStore
 import space.yardstore.app.features.studio.StudioStoreViews
 import space.yardstore.app.features.studio.StudioThread
@@ -218,7 +221,8 @@ object StudioFixtures {
         StudioProposal("pr_6", kind = "new", status = "accepted", productId = "p_2", title = "Stoneware mug", cover = "/api/media/fake-mug?as=brand"),
         StudioProposal("pr_7", kind = "edit", status = "declined", productId = "p_3", title = "Linen tote", fields = listOf("price", "images")),
     )
-    val notifications = StudioNotificationSettings()
+    val notifications = StudioNotificationSettings(StudioPushChoices(ordersEmail = true))
+    val promoCodes = StudioPromoCodesPage(StudioPromoPreview.codes, canEdit = true)
 }
 
 /** A signed-in session + Studio store loaded from the fake backend (brands from [FakeYardBackend.sessionBrands]). */

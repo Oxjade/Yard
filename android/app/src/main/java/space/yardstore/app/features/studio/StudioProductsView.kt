@@ -210,26 +210,7 @@ internal fun StudioProductsScreen(model: StudioProductsModel) {
                 contentAlignment = Alignment.Center,
             ) { Icon(YardIcons.PlusBold, contentDescription = null, tint = Color.yard.onAcid, modifier = Modifier.size(20.dp)) }
         }
-        // Search
-        Row(
-            Modifier.padding(horizontal = Spacing.gutter).fillMaxWidth().height(46.dp).background(Color.yard.surface2, YardShapes.pill).padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.s),
-        ) {
-            Icon(YardIcons.MagnifyingGlass, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(20.dp))
-            Box(Modifier.weight(1f)) {
-                if (model.query.isEmpty()) Text("Search your products", style = YardFonts.callout, color = Color.yard.ink3)
-                BasicTextField(
-                    model.query,
-                    { model.query = it.take(100) },
-                    singleLine = true,
-                    textStyle = YardFonts.callout.copy(color = Color.yard.ink),
-                    cursorBrush = SolidColor(Color.yard.ink),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search your products" },
-                )
-            }
-        }
+        StudioSearchField(model.query, { model.query = it }, Modifier.padding(horizontal = Spacing.gutter))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.m), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             StudioProductFilter.entries.forEach { f ->
                 val on = model.filter == f
@@ -297,6 +278,30 @@ internal fun StudioProductsScreen(model: StudioProductsModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** "Search your products", in Products and wherever products are chosen. */
+@Composable
+internal fun StudioSearchField(query: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().height(46.dp).background(Color.yard.surface2, YardShapes.pill).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Icon(YardIcons.MagnifyingGlass, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(20.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text("Search your products", style = YardFonts.callout, color = Color.yard.ink3)
+            BasicTextField(
+                query,
+                { onChange(it.take(100)) },
+                singleLine = true,
+                textStyle = YardFonts.callout.copy(color = Color.yard.ink),
+                cursorBrush = SolidColor(Color.yard.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search your products" },
+            )
         }
     }
 }

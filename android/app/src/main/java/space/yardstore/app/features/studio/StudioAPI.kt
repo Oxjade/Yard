@@ -1,5 +1,6 @@
 package space.yardstore.app.features.studio
 
+import kotlinx.serialization.json.JsonObject
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.models.ShopColours
 import space.yardstore.app.core.models.ShopPalette
@@ -220,6 +221,26 @@ suspend fun StudioStore.shopCover(): String? {
     val media = config.coverMediaId?.ifEmpty { null } ?: return config.coverUrl
     return Config.url("${Config.mediaPath(media)}?as=brand")
 }
+
+// endregion
+
+// region Promo codes
+
+/** Any member may read them; owners and admins write. 404: an older server. */
+suspend fun StudioStore.promoCodes(): StudioPromoCodesPage = call { it.get(p("/api/studio/promotions")) }
+
+suspend fun StudioStore.createPromoCode(body: JsonObject): StudioPromoCode =
+    call { it.post<StudioPromoCodeResponse>(p("/api/studio/promotions"), body) }.promotion
+
+/** Only what [body] has changes. */
+suspend fun StudioStore.updatePromoCode(id: String, body: JsonObject): StudioPromoCode =
+    call { it.patch<StudioPromoCodeResponse>(p("/api/studio/promotions/${enc(id)}"), body) }.promotion
+
+suspend fun StudioStore.deletePromoCode(id: String) =
+    call { it.send(HTTPMethod.DELETE, p("/api/studio/promotions/${enc(id)}")) }
+
+suspend fun StudioStore.collections(): List<StudioCollection> =
+    call { it.get<StudioCollectionsPage>(p("/api/studio/catalog/collections")) }.collections
 
 // endregion
 
