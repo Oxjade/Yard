@@ -242,9 +242,9 @@ describe("Permissions", () => {
     assert.deepEqual(ADMIN_ROLES.filter(canAdminFinance), ["owner", "finance"])
   })
 
-  it("production no longer redirects Analytics or Customers to coming soon, and keeps the features that don't exist yet gated", () => {
+  it("production no longer redirects Analytics, Customers or Promotions to coming soon, and keeps the features that don't exist yet gated", () => {
     const proxy = src("src/proxy.ts")
-    assert.doesNotMatch(proxy, /"\/studio\/(analytics|customers)/)
-    for (const gated of ["/studio/campaigns", "/studio/advertising", "/admin/advertising"]) assert.ok(proxy.includes(`["${gated}"`), gated)
+    assert.doesNotMatch(proxy, /"\/studio\/(analytics|customers|campaigns)/)
+    for (const gated of ["/studio/advertising", "/admin/advertising"]) assert.ok(proxy.includes(`["${gated}"`), gated)
   })
 })

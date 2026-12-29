@@ -5,7 +5,7 @@
 
 export const dropsDescription = "Limited releases with a countdown, and a Notify me button for followers."
 
-export const promotionsDescription = "Discount codes shoppers type at checkout, and sales that apply on their own. You fund the discount; it comes off the item price."
+export const promotionsDescription = "Discount codes shoppers type at checkout. You fund the discount; it comes off the item price."
 
 export const advertisingDescription = "Fixed-price sponsored placements on Discover, Brands, categories, search and Drops. Paid placements are always labelled Sponsored and never replace organic results."
 
@@ -15,5 +15,5 @@ export const advertisingDescription = "Fixed-price sponsored placements on Disco
  */
 export const CATALOGUE_NOTE = "Saved in Studio. Shoppers see these once the catalogue backend is connected."
 
-/** Promotions are recorded in Studio; checkout doesn't apply them yet. */
-export const PROMOTIONS_NOTE = "Saved in Studio. Discounts apply at checkout once the catalogue backend is connected; until then shoppers pay full price."
+/** The sample shop's promotions are only in this browser; a real shop's codes work at checkout (live-promotions.tsx). */
+export const PROMOTIONS_NOTE = "Saved in Studio for this sample shop. Shoppers pay full price."

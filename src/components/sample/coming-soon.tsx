@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button"
  */
 export const COMING_SOON = {
   studio: {
-    promotions: { title: "Promotions", body: "Discount codes and sales are on their way. You'll set them up here when they launch.", back: { href: "/studio", label: "Back to Overview" } },
     advertising: { title: "Advertising", body: "Sponsored placements across Yard are on their way. You'll plan and track campaigns here when they launch.", back: { href: "/studio", label: "Back to Overview" } },
   },
   admin: {
