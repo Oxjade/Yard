@@ -119,7 +119,9 @@ export type StudioDashboardDto = {
 /* ---------- Studio push preferences ---------- */
 
 export type StudioPushTopic = "orders" | "messages" | "lowStock" | "payouts"
-export type StudioPushPreferencesDto = { push: Record<StudioPushTopic, boolean> }
+/** One member's choices for one brand: the pushes they get, and `ordersEmail`, "New orders by email" (only the members whose role fulfils orders are ever sent it). */
+export type StudioPushPreferencesDto = { push: Record<StudioPushTopic, boolean> & { ordersEmail: boolean } }
+/** What is left out stays as it is (apps from before `ordersEmail` don't send it). */
 export const studioPushPreferencesBody = z.strictObject({
-  push: z.strictObject({ orders: z.boolean().optional(), messages: z.boolean().optional(), lowStock: z.boolean().optional(), payouts: z.boolean().optional() }),
+  push: z.strictObject({ orders: z.boolean().optional(), messages: z.boolean().optional(), lowStock: z.boolean().optional(), payouts: z.boolean().optional(), ordersEmail: z.boolean().optional() }),
 })

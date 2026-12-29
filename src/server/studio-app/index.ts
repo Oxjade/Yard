@@ -25,7 +25,7 @@ import { log } from "../log"
 import { studioOverview } from "../orders/overview"
 import { sendStudioPush } from "../push/studio"
 import { hit } from "../security/rate-limit"
-import { applicationDto, ApplyRefused, dashboardNumbers, latestApplication, membershipsOf, pushPrefsOf, savePushPrefs, switchTarget, writeShortApplication, type PushPrefs } from "./core"
+import { applicationDto, ApplyRefused, dashboardNumbers, latestApplication, membershipsOf, pushPrefsOf, savePushPrefs, switchTarget, writeShortApplication, type NoticePrefs } from "./core"
 
 /**
  * Studio in the Yard apps: the request half (docs/APP.md › Studio in the app). The database
@@ -181,7 +181,7 @@ export async function getPushPreferences(actor: BrandActor): Promise<StudioPushP
   return { push: await pushPrefsOf(await db(), actor.userId, actor.brandId) }
 }
 
-export async function setPushPreferences(actor: BrandActor, patch: Partial<PushPrefs>): Promise<StudioPushPreferencesDto> {
+export async function setPushPreferences(actor: BrandActor, patch: Partial<NoticePrefs>): Promise<StudioPushPreferencesDto> {
   return { push: await withTx(async () => savePushPrefs(await db(), actor.userId, actor.brandId, patch)) }
 }
 

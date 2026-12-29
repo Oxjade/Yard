@@ -17,6 +17,7 @@ import { countries, currencies, type CountryCode, type CurrencyCode } from "@/co
 import { Bone } from "@/components/feedback/skeletons"
 import { api, ApiError } from "@/lib/api/client"
 import type { PayoutSummaryDto } from "@/lib/api/contracts/payouts"
+import type { StudioPushPreferencesDto } from "@/lib/api/contracts/studio-app"
 import { errorMessage } from "@/lib/api/errors"
 import { useApi } from "@/lib/api/use-api"
 import { brandEmailKeys, getStudioEmailSettings, updateStudioEmailSettings } from "@/lib/api/brand-emails"
@@ -32,6 +33,7 @@ import { useAsyncAction } from "@/hooks/use-async-action"
 import { useSearchParam } from "@/hooks/use-search-param"
 import { useStudio } from "@/lib/stores/studio"
 import { duration, ease, spring } from "@/lib/motion"
+import { canBrand } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { formatDateTime } from "./model"
 import { LivePayoutAccountForm } from "./payout-account-form"
@@ -734,8 +736,9 @@ function YourAccountSection() {
 }
 
 /**
- * Emails from Yard: the brand's switch for reminder emails (a product left in drafts, a storefront
- * never published). Owners and admins change it; decisions about the brand always send.
+ * Emails from Yard: your own switch for new orders, the brand's switch for reminder emails (a
+ * product left in drafts, a storefront never published; owners and admins change it), and your own
+ * for Yard's news. Decisions about the brand always send.
  */
 function EmailsSection() {
   const member = useServerSession((s) => s.brand)
@@ -748,13 +751,14 @@ function EmailsSection() {
   const nudges = q.data?.nudges ?? true
   const canEdit = !!q.data?.canEdit
   return (
-    <Panel id="emails" title="Emails from Yard" description="Friendly nudges when something in your shop is almost ready, like a product sitting in drafts or a storefront that isn't published yet.">
+    <Panel id="emails" title="Emails from Yard" description="New orders, and friendly nudges when something in your shop is almost ready, like a product sitting in drafts or a storefront that isn't published yet.">
       {!member ? (
         <p className="text-sm text-ink-2">Sign in to Studio to change your brand&apos;s emails.</p>
       ) : q.error && !q.data ? (
         <p role="alert" className="text-sm text-danger">{errorMessage(q.error, "Couldn't load your email settings.")}</p>
       ) : (
         <div className="grid gap-3">
+          {canBrand(member.role, "orders.fulfil") ? <OrderEmailsSetting brandId={member.brand.id} /> : null}
           <div className="flex items-start gap-3">
             <Switch id="emails-nudges" checked={nudges} disabled={!q.data || !canEdit || save.pending} onCheckedChange={(v) => void save.run(v)} className="mt-0.5" />
             <Label htmlFor="emails-nudges" className="grid gap-0.5 font-normal">
@@ -767,6 +771,25 @@ function EmailsSection() {
         </div>
       )}
     </Panel>
+  )
+}
+
+/** "New orders by email", for the signed-in member and this brand: shown to the people who fulfil orders, the only ones it is sent to. */
+function OrderEmailsSetting({ brandId }: { brandId: string }) {
+  const q = useApi(`studio.prefs.notifications:${brandId}`, () => api<StudioPushPreferencesDto>("/api/studio/settings/notifications"))
+  const save = useAsyncAction(async (on: boolean) => {
+    const r = await api<StudioPushPreferencesDto>("/api/studio/settings/notifications", { method: "PUT", body: { push: { ordersEmail: on } } })
+    q.mutate(r)
+    toast.success(on ? "New orders come by email" : "New-order emails switched off", { description: on ? "One email for every order that's paid." : "New orders still show in Studio." })
+  })
+  return (
+    <div className="flex items-start gap-3 border-b border-line-soft pb-3">
+      <Switch id="emails-orders" checked={q.data?.push.ordersEmail ?? true} disabled={!q.data || save.pending} onCheckedChange={(v) => void save.run(v)} className="mt-0.5" />
+      <Label htmlFor="emails-orders" className="grid gap-0.5 font-normal">
+        <span className="text-sm text-ink">New orders by email</span>
+        <span className="text-xs text-ink-3">Just for you, not your whole team. One email for every order that&apos;s paid, with what to pack.</span>
+      </Label>
+    </div>
   )
 }
 

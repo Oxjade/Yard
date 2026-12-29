@@ -217,11 +217,15 @@ describe("GET /api/studio/dashboard: the aggregates", () => {
 
 describe("Studio push preferences", () => {
   it("default to on and are per member and brand", async () => {
-    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_live"), { orders: true, messages: true, lowStock: true, payouts: true })
+    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_live"), { orders: true, messages: true, lowStock: true, payouts: true, ordersEmail: true })
     await savePushPrefs(d, "u_ada", "b_live", { orders: false })
-    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_live"), { orders: false, messages: true, lowStock: true, payouts: true })
-    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_found"), { orders: true, messages: true, lowStock: true, payouts: true })
+    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_live"), { orders: false, messages: true, lowStock: true, payouts: true, ordersEmail: true })
+    assert.deepEqual(await pushPrefsOf(d, "u_ada", "b_found"), { orders: true, messages: true, lowStock: true, payouts: true, ordersEmail: true })
     assert.deepEqual(await wantingPush(d, "b_live", ["u_ada", "u_bo"], "orders"), ["u_bo"])
+    // "New orders by email" is its own choice: an app that doesn't know it leaves it as it was.
+    await savePushPrefs(d, "u_ada", "b_live", { ordersEmail: false })
+    assert.deepEqual(await savePushPrefs(d, "u_ada", "b_live", { orders: true }), { orders: true, messages: true, lowStock: true, payouts: true, ordersEmail: false })
+    await savePushPrefs(d, "u_ada", "b_live", { orders: false })
     assert.deepEqual(await wantingPush(d, "b_live", ["u_ada", "u_bo"], "messages"), ["u_ada", "u_bo"])
   })
 })

@@ -318,15 +318,17 @@ export async function dashboardNumbers(d: Db, input: { brandId: string; timeZone
 /* ---------- Studio push preferences ---------- */
 
 export type PushPrefs = { orders: boolean; messages: boolean; lowStock: boolean; payouts: boolean }
-export const DEFAULT_PUSH_PREFS: PushPrefs = { orders: true, messages: true, lowStock: true, payouts: true }
+/** The push topics, and "New orders by email" (`brand_new_order`, orders/order-alerts.ts), which is kept beside them. */
+export type NoticePrefs = PushPrefs & { ordersEmail: boolean }
+const DEFAULT_PREFS: NoticePrefs = { orders: true, messages: true, lowStock: true, payouts: true, ordersEmail: true }
 
-export async function pushPrefsOf(d: Db, userId: string, brandId: string): Promise<PushPrefs> {
+export async function pushPrefsOf(d: Db, userId: string, brandId: string): Promise<NoticePrefs> {
   const [r] = await d.select().from(studioPushPreferences).where(and(eq(studioPushPreferences.userId, userId), eq(studioPushPreferences.brandId, brandId))).limit(1)
-  return r ? { orders: r.orders, messages: r.messages, lowStock: r.lowStock, payouts: r.payouts } : { ...DEFAULT_PUSH_PREFS }
+  return r ? { orders: r.orders, messages: r.messages, lowStock: r.lowStock, payouts: r.payouts, ordersEmail: r.ordersEmail } : { ...DEFAULT_PREFS }
 }
 
-export async function savePushPrefs(d: Db, userId: string, brandId: string, patch: Partial<PushPrefs>): Promise<PushPrefs> {
-  const next = { ...(await pushPrefsOf(d, userId, brandId)), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => typeof v === "boolean")) } as PushPrefs
+export async function savePushPrefs(d: Db, userId: string, brandId: string, patch: Partial<NoticePrefs>): Promise<NoticePrefs> {
+  const next = { ...(await pushPrefsOf(d, userId, brandId)), ...Object.fromEntries(Object.entries(patch).filter(([, v]) => typeof v === "boolean")) } as NoticePrefs
   await d
     .insert(studioPushPreferences)
     .values({ userId, brandId, ...next, updatedAt: new Date() })

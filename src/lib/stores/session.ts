@@ -37,7 +37,6 @@ export type NotificationPrefs = {
   collections: boolean
   promotions: boolean
   email: boolean
-  push: boolean
 }
 
 export type AuthIntent = "follow" | "save" | "notify" | "checkout" | "account" | "message" | "report"
@@ -121,7 +120,6 @@ export const useSession = create<SessionState>()(
         collections: true,
         promotions: false,
         email: true,
-        push: false,
       },
       authPrompt: null,
       serverPending: false,

@@ -32,11 +32,6 @@ const topics: { key: keyof NotificationPrefs; label: string; body: string }[] = 
   { key: "promotions", label: "Promotions", body: "Sales and offers from brands you follow. Never from brands you don't." },
 ]
 
-const channels: { key: keyof NotificationPrefs; label: string; body: string }[] = [
-  { key: "email", label: "Email", body: "Sent to the address on your account. Not connected in this development build." },
-  { key: "push", label: "Push", body: "On this device, once you allow it. Not connected in this development build." },
-]
-
 function Row({ id, label, body, checked, onChange }: { id: string; label: string; body: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <div className="flex items-start justify-between gap-6 py-4 first:pt-0 last:pb-0">
@@ -91,7 +86,6 @@ export function SettingsView() {
   const currency = useSession((s) => s.currency)
   const following = useSaved((s) => s.following.length)
   const reminders = useSaved((s) => s.notify.length)
-  const anyChannel = prefs.email || prefs.push
   const [lastChange, setLastChange] = useState<string | null>(null)
   // News and offers from Yard (the Newsletter): consent-based, off until switched on; email only. Signed in only.
   const [marketing, setMarketing] = useState<boolean | null>(null)
@@ -161,14 +155,14 @@ export function SettingsView() {
 
       <Section id="set-notify" title="Notifications" description="Choose what you hear about and how. Brands only ever reach you through these settings.">
         <Notice icon={BellRing}>
-          <p className="text-ink">Brands you follow and the drop reminders you set only reach you for the topics, and through the channels, switched on below.</p>
+          <p className="text-ink">Brands you follow and the drop reminders you set only reach you for the topics switched on below.</p>
           {following || reminders ? (
             <p className="mt-1">
               Right now that covers {following === 1 ? "1 brand" : `${following} brands`} and {reminders === 1 ? "1 drop reminder" : `${reminders} drop reminders`}.
             </p>
           ) : null}
           <p className="mt-1">
-            Email and push aren&apos;t connected in this development build, so nothing is sent yet. Your choices are saved and apply once they are. Every update also appears in{" "}
+            Drop reminders, price drops and restocks come by email, and as notifications in the Yard app if you allow them on your phone. Order updates always come by email. Every update also appears in{" "}
             <Link href="/notifications" className="text-violet underline-offset-4 hover:underline">
               Notifications
             </Link>
@@ -183,9 +177,7 @@ export function SettingsView() {
         </div>
         <h3 className="mt-8 text-xs text-ink-3">Send them by</h3>
         <div className="mt-3 divide-y divide-line-soft">
-          {channels.map((c) => (
-            <Row key={c.key} id={`n-${c.key}`} label={c.label} body={c.body} checked={prefs[c.key]} onChange={(v) => change(c.key, `${c.label} notifications`, v)} />
-          ))}
+          <Row id="n-email" label="Email" body="Sent to the address on your account. Order updates are sent even when this is off." checked={prefs.email} onChange={(v) => change("email", "Email notifications", v)} />
         </div>
         {shopperId && marketing !== null ? (
           <>
@@ -224,7 +216,7 @@ export function SettingsView() {
             </div>
           </>
         ) : null}
-        {!anyChannel ? <p className="mt-5 text-xs text-acid">Email and push are both off. Updates still appear in Notifications and your Following feed, but nothing will be sent to you.</p> : null}
+        {!prefs.email ? <p className="mt-5 text-xs text-ink-2">Email is off. Updates still appear in Notifications and in the Yard app, and order updates still come by email.</p> : null}
         <div className="mt-5 border-t border-line-soft pt-4">
           <SavedNote message={lastChange} idle="Changes save as you switch." />
         </div>
