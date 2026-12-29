@@ -84,7 +84,9 @@ Steps and errors for Yard's funnel report (`bag` to `review`, codes only): activ
   same name/phone/line1/city/postcode Pay sends as `shipTo`, so the courier price held is the one charged)
 - `POST /api/checkout` (idempotencyKey, currency, shipTo, shipping[] = { brandId, service, option? }
   with `option` = the courier option key "c:{courier}:{service}", expectedTotalMinor = items +
-  shipping + service fee (+ any VAT), paymentMethod)
+  shipping + service fee (+ any VAT), paymentMethod). The key stays the same for the same details, so a retry
+  returns the checkout it started; "the same" is compared with sorted keys (`CheckoutModel.signature`), as
+  `JSONEncoder` doesn't promise an order. "View order status" of an earlier checkout stays until the server answers.
 - `POST /api/checkout/promo` { currency, codes } → { applied, refused, discountMinor } (Promo codes, below);
   `POST /api/checkout` then takes `promoCodes` (left out when no code is on)
 - `GET /api/checkout/{id}`, `POST /api/checkout/{id}/verify`
@@ -106,20 +108,28 @@ keeps its VAT row. With no rate and no VAT on the order, the word VAT is on no s
 ## Promo codes
 
 `PromoCodes.swift` (rules + answers), `CheckoutModel` (state), `CheckoutPromoLine` / `CheckoutPromoRow` in
-`CheckoutView.swift`. Tests: `YardTests/PromoCodeTests.swift`. Checkout only, never in the bag.
+`CheckoutView.swift`. Tests: `YardTests/PromoCodeTests.swift`, and paying with codes on a stand-in server in
+`YardTests/CheckoutPayTests.swift`. Checkout only, never in the bag.
 
 - The shop pays: the discount comes off its pieces, never off delivery. The service fee is worked out on
   the pieces **after** the discount (`CheckoutModel.itemsMinor`), as the server does, so the slider's amount and
   `expectedTotalMinor` are the server's total. The Subtotal row is the pieces before it, then "Promo CODE  −₦x".
-- "Add promo code" opens the field with Apply. A code that works closes it and gets its row with a remove
+- "Add promo code" ("Add another promo code" with one on) opens the field with Apply. A code that works closes it and gets its row with a remove
   button; one that doesn't keeps the field open with the server's sentence under it. One code per shop, codes
-  of several shops in one checkout (at most 10): the line goes once every shop in the bag has one.
+  of several shops in one checkout (at most 10): the line goes once every shop in the bag has one. A better code
+  just takes the place of the other of its shop. The same word at two shops is one row with both added up
+  (`PromoCodes.rows`), and is sent once.
 - A code is cleaned before it is sent (capitals, no spaces). What can't be a code (3–20 letters and digits) gets
   "That code doesn't work for the shops in your cart." without asking: guesses are limited (20 a minute).
 - Asked again when the pieces, quantities or currency change (`promoKey`), after a 409, and before paying. If the
   total is then not the one on the slider, nothing is sent: the new total and the reason show first. A code left
-  in the field without Apply is tried when they slide.
+  in the field without Apply is tried when they slide. A retry of the same checkout doesn't ask: it has its codes
+  already, and if it was paid meanwhile the cart is empty and they would be refused.
 - The codes are kept in memory while the person goes back to the bag, and let go once the order is placed.
+- A code with no price for this bag yet (`promosPending`: just back in checkout, or the check failed) keeps its row
+  without an amount. If the check failed, "Your promo code couldn't be checked. Try again, or remove it." shows
+  under it with Retry. Pay asks again first, and doesn't place the order until the code is priced or removed. A
+  code that is priced isn't held up by a failed check: the server checks it, and the total, when the order is placed.
 - Which servers have it: `GET /api/checkout/promo` once per app start. 405 = it is there (only POST is taken),
   404 = an older server (it looks for a checkout called "promo"): no line. POST on an older server is 405 too.
 - In every DTO `subtotalMinor` is the pieces **after** the discount and `discountMinor` what came off; both

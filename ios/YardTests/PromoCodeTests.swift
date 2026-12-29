@@ -182,7 +182,7 @@ final class PromoCheckoutTests: XCTestCase {
         // 2% of ₦35,000 before a code.
         XCTAssertEqual(m.charges?.serviceFeeMinor, 70_000)
         XCTAssertEqual(m.totalMinor, 3_500_000 + 300_000 + 70_000)
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]), currency: "NGN")
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]))
         XCTAssertEqual(m.promoDiscountMinor, 350_000)
         XCTAssertEqual(m.itemsMinor, 3_150_000)
         // 2% of ₦31,500 after it; delivery stays whole.
@@ -214,7 +214,7 @@ final class PromoCheckoutTests: XCTestCase {
 
     func testAnAnswerInAnotherCurrencyDoesNotCount() throws {
         let m = try model()
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 230)]), currency: "USD")
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 230)]), for: "USD|v1:2500000,v2:1000000")
         XCTAssertEqual(m.promoDiscountMinor, 0)
         XCTAssertTrue(m.promos.isEmpty, "until it is asked again in the checkout's currency")
         XCTAssertEqual(m.promoCodes, ["WELCOME10"])
@@ -222,9 +222,9 @@ final class PromoCheckoutTests: XCTestCase {
 
     func testARefusedCodeGoesBackIntoTheField() throws {
         let m = try model()
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]), currency: "NGN")
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]))
         // The cart changed and the code no longer works: the discount goes, the reason shows.
-        m.takePromos(CheckoutPromoAnswer(applied: [], refused: [RefusedPromo(code: "WELCOME10", message: "This code has ended.")]), currency: "NGN")
+        m.takePromos(CheckoutPromoAnswer(applied: [], refused: [RefusedPromo(code: "WELCOME10", message: "This code has ended.")]))
         XCTAssertEqual(m.promoDiscountMinor, 0)
         XCTAssertEqual(m.promoCodes, [])
         XCTAssertTrue(m.promoOpen)
@@ -238,7 +238,7 @@ final class PromoCheckoutTests: XCTestCase {
         let m = try model()
         m.openPromo()
         m.typePromo("save")
-        m.takePromos(CheckoutPromoAnswer(applied: [], refused: [RefusedPromo(code: "WELCOME10", message: "This code has ended.")]), currency: "NGN")
+        m.takePromos(CheckoutPromoAnswer(applied: [], refused: [RefusedPromo(code: "WELCOME10", message: "This code has ended.")]))
         XCTAssertEqual(m.promoDraft, "save", "what they type stays")
         XCTAssertEqual(m.promoMessage, "WELCOME10: This code has ended.")
     }
@@ -264,7 +264,7 @@ final class PromoCheckoutTests: XCTestCase {
         XCTAssertTrue(m.canAddPromo)
         XCTAssertTrue(try model().takesPromos, "the next checkout knows at once")
         // One code per shop, and this bag has one shop.
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]), currency: "NGN")
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]))
         XCTAssertFalse(m.canAddPromo)
         // The call isn't there after all: the line and the code go.
         m.promosFailed(APIError(status: 405, code: "http_405", message: "Something went wrong. Try again."))
@@ -273,22 +273,48 @@ final class PromoCheckoutTests: XCTestCase {
         XCTAssertNil(m.promoMessage)
     }
 
+    private let tooMany = APIError(status: 429, code: "rate_limited", message: "Too many tries. Wait a moment and try again.")
+
     func testAFailedCheckKeepsTheCode() throws {
         let m = try model()
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]), currency: "NGN")
-        m.promosFailed(APIError(status: 429, code: "rate_limited", message: "Too many tries. Wait a moment and try again."))
-        XCTAssertEqual(m.promoDiscountMinor, 350_000)
-        XCTAssertEqual(m.promoMessage, "Too many tries. Wait a moment and try again.")
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]))
+        m.promosFailed(tooMany)
+        XCTAssertEqual(m.promoDiscountMinor, 350_000, "still priced for this bag")
+        XCTAssertFalse(m.promosUnchecked)
+        XCTAssertNil(m.promoMessage, "nothing is wrong with what is in the field")
     }
 
     func testCodesAreKeptForTheNextTimeCheckoutOpens() throws {
         let m = try model()
-        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]), currency: "NGN")
+        m.promoSupportAnswered(status: 405)
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 350_000)]))
+        XCTAssertFalse(m.promosPending)
+        XCTAssertEqual(m.promoRows, [PromoCodes.Row(code: "WELCOME10", discountMinor: 350_000)])
+
         let again = try model()
         XCTAssertEqual(again.promoCodes, ["WELCOME10"])
         XCTAssertEqual(again.promoDiscountMinor, 0, "nothing counts until the server has priced it again")
+        XCTAssertTrue(again.promosPending)
+        XCTAssertEqual(again.promoRows, [PromoCodes.Row(code: "WELCOME10", discountMinor: nil)], "there to be seen, and to be taken off")
+        XCTAssertFalse(again.canAddPromo, "the one shop in the bag has its code")
+        XCTAssertFalse(again.promosUnchecked, "nothing has gone wrong yet")
+        again.promosFailed(tooMany)
+        XCTAssertTrue(again.promosUnchecked)
         m.removePromo("WELCOME10")
         XCTAssertEqual(try model().promoCodes, [])
+    }
+
+    func testACodePricedForAnotherBagHasNoPrice() throws {
+        let m = try model()
+        m.takePromos(CheckoutPromoAnswer(applied: [applied("WELCOME10", 250_000)]), for: "NGN|v1:2500000")
+        XCTAssertEqual(m.promoDiscountMinor, 0)
+        XCTAssertTrue(m.promosPending)
+    }
+
+    func testAWordTwoShopsBothUseIsOneRow() {
+        let north = AppliedPromo(brandId: "b2", brandName: "Northside", code: "SAVE10", label: "10% off", discountMinor: 100_000)
+        let rows = PromoCodes.rows(["SAVE10", "TEE"], applied: [applied("SAVE10", 350_000), north, AppliedPromo(brandId: "b3", brandName: "Tees", code: "TEE", label: "₦500 off", discountMinor: 50_000)])
+        XCTAssertEqual(rows, [PromoCodes.Row(code: "SAVE10", discountMinor: 450_000), PromoCodes.Row(code: "TEE", discountMinor: 50_000)])
     }
 
     func testThePiecesDecideWhenTheCodesArePricedAgain() throws {

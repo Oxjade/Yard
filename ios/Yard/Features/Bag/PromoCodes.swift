@@ -19,6 +19,9 @@ enum PromoCodes {
     /// The server's words for a code no shop in the cart has. Something that can't be a code gets
     /// the same answer without asking.
     static let unknownCode = "That code doesn't work for the shops in your cart."
+    /// The codes on a checkout have no price for its bag yet: the order waits (the website's words).
+    static let unchecked = "Your promo code couldn't be checked. Try again, or remove it."
+    static let checking = "Your promo code is being checked."
 
     /// A code as typed → as it is written: capital letters, no spaces. "  welcome 10" → "WELCOME10".
     static func clean(_ raw: String) -> String {
@@ -36,6 +39,24 @@ enum PromoCodes {
     static func discount(_ applied: [AppliedPromo], subtotalMinor: Int) -> Int {
         let sum = applied.reduce(0) { $0 + max(0, $1.discountMinor) }
         return min(max(0, subtotalMinor), sum)
+    }
+
+    /// A code's row under the subtotal. `discountMinor` is nil until the server has priced it.
+    struct Row: Hashable, Sendable, Identifiable {
+        let code: String
+        let discountMinor: Int?
+
+        var id: String { code }
+    }
+
+    /// One row per code: a word two shops both use is one code to the shopper, with what it takes off
+    /// at both added up (website: `promosByCode`). `applied` nil: not priced yet.
+    static func rows(_ codes: [String], applied: [AppliedPromo]?) -> [Row] {
+        codes.map { (code: String) -> Row in
+            guard let applied else { return Row(code: code, discountMinor: nil) }
+            let minor = applied.filter { $0.code == code }.reduce(0) { $0 + $1.discountMinor }
+            return Row(code: code, discountMinor: minor)
+        }
     }
 
     /// "Promo WELCOME10" (a checkout with codes of two shops: "Promo WELCOME10, SAVE20").
