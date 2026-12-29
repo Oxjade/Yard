@@ -185,7 +185,7 @@ export function OrderSummaryAside(props: SummaryProps) {
           <SummaryLines {...props} />
         </ScrollArea>
         <div className="shrink-0 border-t border-line px-5 pt-4 pb-5 xl:px-6 xl:pb-6">
-          <PromoLine promo={props.promo} currency={props.currency} shops={props.groups.length} className="mb-4" />
+          <PromoLine promo={props.promo} currency={props.currency} shops={props.groups.length} className="mb-2" />
           <SummaryTotals {...props} />
         </div>
       </div>

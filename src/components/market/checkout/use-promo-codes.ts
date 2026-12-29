@@ -18,7 +18,7 @@ const SETTLE_MS = 250
  * checkout asks for a re-check (the review, a refused order); never while typing. Nothing is taken
  * until the order is placed, where the server checks the codes again.
  */
-export function usePromoCodes({ lines, currency, saved, onCodesChange }: { lines: CartLine[]; currency: CurrencyCode; saved?: SavedPromos | null; onCodesChange: () => void }) {
+export function usePromoCodes({ lines, currency, saved, onCodesChange }: { lines: CartLine[]; currency: CurrencyCode; saved?: SavedPromos | null; /** `byPerson`: applied or removed by hand, not dropped by a re-check. */ onCodesChange: (byPerson: boolean) => void }) {
   const [state, setState] = useState<PromoState>(() => initialPromos(saved))
   const [applying, setApplying] = useState(false)
   /** Why the codes in use couldn't be priced for this bag. */
@@ -36,11 +36,11 @@ export function usePromoCodes({ lines, currency, saved, onCodesChange }: { lines
   /** Only the last question's answer counts. */
   const asked = useRef(0)
 
-  const update = useCallback((next: PromoState) => {
+  const update = useCallback((next: PromoState, byPerson = false) => {
     const changed = promoCodesOf(next.applied).join() !== promoCodesOf(latest.current.state.applied).join()
     latest.current.state = next
     setState(next)
-    if (changed) latest.current.onCodesChange()
+    if (changed) latest.current.onCodesChange(byPerson)
   }, [])
 
   const ask = useCallback(async () => {
@@ -52,7 +52,7 @@ export function usePromoCodes({ lines, currency, saved, onCodesChange }: { lines
     try {
       const answer = await api<PromoPreviewResponse>("/api/checkout/promo", { body: { currency, codes: want } })
       if (mine !== asked.current) return
-      update(settlePromos(latest.current.state, answer, key, typed.current))
+      update(settlePromos(latest.current.state, answer, key, typed.current), typed.current !== null)
     } catch (e) {
       if (mine !== asked.current) return
       const message = errorMessage(e, "Your code couldn't be checked. Check your connection and try again.")
@@ -104,7 +104,7 @@ export function usePromoCodes({ lines, currency, saved, onCodesChange }: { lines
       setApplying(false)
       setFailure(null)
       const next = withoutPromo(latest.current.state, code)
-      update(next)
+      update(next, true)
       if (next.applied.length && next.pricedFor !== key) recheck()
     },
     recheck,

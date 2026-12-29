@@ -74,7 +74,7 @@ export function PromoLine({ promo, currency, shops, className }: { promo: PromoC
       {promo.open ? (
         <form
           noValidate
-          className={cn(rows.length && "mt-2")}
+          className={cn("max-lg:py-2 lg:pb-2", rows.length && "lg:mt-2")}
           onSubmit={(e) => {
             e.preventDefault()
             follow.current = true
@@ -113,7 +113,7 @@ export function PromoLine({ promo, currency, shops, className }: { promo: PromoC
           variant="link"
           size="sm"
           data-promo="add"
-          className="h-10"
+          className="h-10 px-0"
           onClick={() => {
             follow.current = true
             promo.show()

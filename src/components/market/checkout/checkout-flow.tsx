@@ -239,7 +239,16 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   const quote = useShippingQuote(lines, country, quoteCity, currency, { address: quoteAddress })
   const methodFor = (brandId: string): ShippingChoice => shipping[brandId] ?? "standard"
   // Codes are part of what the attempt key stands for (the server hashes them): others, a fresh key.
-  const promo = usePromoCodes({ lines, currency, saved: saved?.promo, onCodesChange: () => setAttemptKey(null) })
+  const promo = usePromoCodes({
+    lines,
+    currency,
+    saved: saved?.promo,
+    onCodesChange: (byPerson) => {
+      setAttemptKey(null)
+      // A refusal about the code they just replaced or took off no longer applies.
+      if (byPerson) setPlaceError(null)
+    },
+  })
   const discounts = useMemo(() => (promo.pending ? {} : lineDiscounts(promo.applied)), [promo.pending, promo.applied])
   const bag = useMemo(() => priceCart(lines, country, currency, quote.quotes, (b) => shipping[b], charges, discounts), [lines, country, currency, quote.quotes, shipping, charges, discounts])
   const totals: CheckoutTotals = { subtotal: bag.subtotal, discount: bag.discount, beforeShipping: bag.totalBeforeShipping, shipping: bag.shipping, serviceFee: bag.serviceFee, vat: bag.vat, vatRateBps: bag.vatRateBps, vatConfiguredBps: bag.vatConfiguredBps, total: promo.pending ? null : bag.total, count: bagCount(lines) }

@@ -193,10 +193,10 @@ export function PromotionsView({ promotions, brandId, currency, today, collectio
             {/* Phones: the button's hit area covers the whole first cell, never the checkbox or the row menu. */}
             {canEdit ? (
               <button type="button" data-promo={p.id} onClick={() => setEditing(p)} className="block min-w-0 rounded-sm text-left outline-none after:absolute after:-inset-y-2 after:inset-x-0 focus-visible:ring-2 focus-visible:ring-violet md:after:hidden">
-                <PromoName p={p} />
+                <PromoName p={p} live={live} />
               </button>
             ) : (
-              <PromoName p={p} />
+              <PromoName p={p} live={live} />
             )}
             <span className="text-sm whitespace-nowrap text-ink tabular md:hidden">{discountLabel(p, currency)}</span>
           </div>
@@ -341,7 +341,9 @@ export function PromotionsView({ promotions, brandId, currency, today, collectio
   )
 }
 
-function PromoName({ p }: { p: Promotion }) {
+function PromoName({ p, live }: { p: Promotion; live: boolean }) {
+  // Every live promotion is a code, so only its note is worth a line.
+  const under = p.kind === "automatic" ? "Automatic sale, no code needed" : live ? p.title : p.title ? `Discount code, ${p.title}` : "Discount code"
   return (
     <div className="min-w-0">
       {p.kind === "code" ? (
@@ -349,7 +351,7 @@ function PromoName({ p }: { p: Promotion }) {
       ) : (
         <p className="truncate font-medium text-ink">{p.title}</p>
       )}
-      <p className="mt-1 truncate text-xs text-ink-3">{p.kind === "code" ? (p.title ? `Discount code, ${p.title}` : "Discount code") : "Automatic sale, no code needed"}</p>
+      {under ? <p className="mt-1 truncate text-xs text-ink-3">{under}</p> : null}
     </div>
   )
 }

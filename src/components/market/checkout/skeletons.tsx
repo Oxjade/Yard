@@ -87,7 +87,7 @@ export function CheckoutSkeleton({ withTitle = false }: { withTitle?: boolean })
             </div>
           ))}
         </div>
-        <Bone className="mt-6 h-[52px] w-full rounded-lg lg:hidden" />
+        <Bone className="mt-6 h-[111px] w-full rounded-lg lg:hidden" />
         <div className="mt-8 md:mt-10" aria-hidden>
           <Bone className="h-3 w-20" />
           <Bone className="mt-3 h-8 w-44" />

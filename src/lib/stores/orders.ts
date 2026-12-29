@@ -282,7 +282,7 @@ export const useOrders = create<OrdersState>()(
           checkout = await shopperRequest(() => api<CheckoutStartResponse>("/api/checkout", { body }))
         } catch (e) {
           if (e instanceof CheckoutError) throw e
-          if (e instanceof ApiError && e.status === 409) throw new CheckoutError("changed", e.message)
+          if (e instanceof ApiError && e.status === 409) throw new CheckoutError("changed", e.fields?.promoCodes ? `${e.message} Nothing was placed. Check the new total.` : e.message)
           // The server's cart has brands this bag doesn't show (another device, an account merge).
           if (e instanceof ApiError && e.status === 400 && Object.keys(e.fields ?? {}).some((k) => k.startsWith("shipping."))) {
             throw new CheckoutError("changed", "Your cart changed since you last looked. Check it and place your order again.")
