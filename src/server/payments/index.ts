@@ -17,7 +17,7 @@ import { settlePending } from "./settle"
  */
 export const IMPL: string = "CHECKOUT-v3-2026-11-08"
 
-export { requestRefund, initiatePayout, RefundRefused, listCapturedPayments, listMoneyMovements, listProviderEventsForReconciliation, eraseCustomerData } from "./money"
+export { requestRefund, initiatePayout, RefundRefused, listCapturedPayments, listMoneyMovements, listProviderEventsForReconciliation, eraseCustomerData, type JointRefund } from "./money"
 export { listEvents } from "./events"
 export { paymentsConfig } from "./config"
 

@@ -121,7 +121,8 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
 - **A checkout that ended unpaid** is asked about once an hour for 24 hours. A payment found there is
   a late capture: the orders stay cancelled, the money is refunded, and the buyer gets an email and a
   notification saying so (`payment_late`). When Bachs refuses the refund (it can't return Nigerian
-  bank transfers), the finance roles get a notification after 5 tries: send it back by hand.
+  bank transfers), the finance roles get a notification after 5 tries: send it back by hand. A payment
+  for several shops goes back in one refund (below).
 - **Held for review** (Bachs `accepted`: not the exact amount or currency): the buyer hears that Yard
   has the payment and not to pay again (`payment_review`), the finance roles get a notification that
   opens the order. Yard asks again once an hour for 72 hours; when Bachs settles it the order is
@@ -145,6 +146,11 @@ anything is sent:
   payment, and this payment already has one. Refund the rest by hand (from the Bachs dashboard or
   by bank transfer) and record it."* One checkout with several brands is one payment, so refunding
   one brand's order uses up the refund for the whole checkout.
+- Cancelled orders whose money is still here (a late payment for several brands) go back together: one
+  request to Bachs for all of them, and a refund of its own on each order (the others carry
+  `provider_ref` = `with:<the id of the one that was sent>` and get the same outcome).
+- When a cancelled order can't be refunded because the payment already had its refund, the finance roles
+  get a notification to send it by hand, once that first refund is through (a refused one leaves room).
 - A partial refund is asked for in the currency the payment settled in. Bachs holds only NGN and
   USD, so GHS and KES payments can only be refunded in full from Yard.
 - NGN **bank transfer** payments can't be refunded through Bachs at all; Bachs refuses and the

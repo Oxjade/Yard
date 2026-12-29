@@ -1,10 +1,11 @@
 import "server-only"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm"
 import { writeAudit } from "../audit"
 import { restock } from "../catalog"
-import type { Tx } from "../db"
-import { orderEvents, orderLines, orderRefunds } from "../db/schema/orders-v3"
-import { conflict, notFound, rule } from "../http/errors"
+import { inSavepoint, type Tx } from "../db"
+import { orderEvents, orderLines, orderRefunds, orderStates } from "../db/schema/orders-v3"
+import { payments, refunds } from "../db/schema/payments"
+import { conflict, HttpError, notFound, rule } from "../http/errors"
 import { log } from "../log"
 import { notify } from "../notify"
 import { releaseOrderPromoUse } from "../promo-codes/uses"
@@ -132,37 +133,96 @@ async function cancellationRefundKey(tx: Tx, orderRefId: string): Promise<string
   return failed === 0 ? `cancel:${orderRefId}` : `cancel:${orderRefId}:retry${failed}`
 }
 
+type Locked = NonNullable<Awaited<ReturnType<typeof lockOrder>>>
+type Owed = { order: OrderRefRow; remaining: number; key: string }
+
+/** A cancelled order whose captured money can go back now (an open chargeback waits: a refund could pay the shopper twice). */
+const owesRefund = (l: Locked | null): l is Locked => !!l && l.state.fulfilmentStatus === "cancelled" && CAPTURED.has(l.state.paymentStatus) && l.state.disputeStatus !== "open"
+
+/**
+ * The orders to refund together with this one, itself included: Bachs takes ONE refund per payment,
+ * so all the cancelled orders of a payment go back in one request (PAYMENTS requestRefund `joint`).
+ * Any other provider refunds each order on its own. In id order, the order they are locked in.
+ */
+async function refundedWith(tx: Tx, orderRefId: string): Promise<string[]> {
+  const [at] = await tx.select({ paymentId: orderStates.paymentId, provider: payments.provider }).from(orderStates).leftJoin(payments, eq(payments.id, orderStates.paymentId)).where(eq(orderStates.orderRefId, orderRefId)).limit(1)
+  if (!at?.paymentId || at.provider !== "bachs") return [orderRefId]
+  const rows = await tx
+    .select({ id: orderStates.orderRefId })
+    .from(orderStates)
+    .where(and(eq(orderStates.paymentId, at.paymentId), or(eq(orderStates.orderRefId, orderRefId), eq(orderStates.fulfilmentStatus, "cancelled"))))
+    .orderBy(asc(orderStates.orderRefId))
+  return rows.map((r) => r.id)
+}
+
 /**
  * A cancelled order whose payment is still captured: refund what's left. Two cases reach here
  * (markCheckoutPaid and the hourly sweep): the order was cancelled while unpaid and the payment
  * then landed (restock what CHECKOUT's commitHold took), or it was cancelled while paid and the
  * refund is still pending or was declined (the stock decision was made at cancel time and is kept).
- * Returns the id of a refund it actually requested now, else null. Safe to run again.
+ * A refund Yard can't ask for (Bachs already gave this payment its one refund) goes to the finance
+ * admins. Returns the id of a refund it actually requested now, else null. Safe to run again.
  */
 export async function refundCancelledPaidOrder(tx: Tx, orderRefId: string) {
-  const locked = await lockOrder(tx, orderRefId)
-  if (!locked) return null
-  const { order, state } = locked
-  if (state.fulfilmentStatus !== "cancelled" || !CAPTURED.has(state.paymentStatus)) return null
-  // An open chargeback: no refund now (it could pay the shopper twice); the sweep retries once it's settled.
-  if (state.disputeStatus === "open") return null
-  const remaining = state.totalMinor - (await committedRefunds(tx, order.id))
-  let refundId: string | null = null
-  if (remaining > 0) {
-    const k = await cancellationRefundKey(tx, order.id)
-    if (!k) {
-      log.warn(`[yard] orders: the cancellation refund for ${order.id} was declined ${CANCEL_REFUND_ATTEMPTS} times; Yard's team must refund it by hand`)
-      await tellRefundStuck(order, remaining)
-    } else {
-      const r = await issueRefund(tx, { orderRefId: order.id, amountMinor: remaining, reason: "Order was cancelled before the payment arrived", kind: "cancellation", idempotencyKey: k, actor: SYSTEM })
-      if (!r.duplicate && r.refund.status !== "failed") refundId = r.refund.id
+  const locked: Locked[] = []
+  for (const id of await refundedWith(tx, orderRefId)) {
+    const l = await lockOrder(tx, id)
+    if (owesRefund(l)) locked.push(l)
+  }
+  const mine = locked.find((l) => l.order.id === orderRefId)
+  if (!mine) return null
+  const { order, state } = mine
+
+  const owed: Owed[] = []
+  for (const l of locked) {
+    const remaining = l.state.totalMinor - (await committedRefunds(tx, l.order.id))
+    if (remaining <= 0) continue
+    const key = await cancellationRefundKey(tx, l.order.id)
+    if (key) owed.push({ order: l.order, remaining, key })
+    else if (l === mine) {
+      log.warn(`[yard] orders: the cancellation refund for ${l.order.id} was declined ${CANCEL_REFUND_ATTEMPTS} times; Yard's team must refund it by hand`)
+      await tellRefundStuck(l.order, remaining)
     }
   }
+  const refundId = owed.some((o) => o.order.id === order.id) ? await refundTogether(tx, state.paymentId, owed, order.id) : null
   // Restock only what CHECKOUT's commitHold took (after a failed/expired payment the hold was
   // released instead), and never for an order cancelled while paid: cancelOrder already applied
   // the canceller's restock choice (restock:false means the goods are gone).
   if (!state.stockReleased && !(await cancelledWhilePaid(tx, order.id))) await restockLines(tx, order, await linesOf(tx, order.id), null, "Cancelled before payment")
   return refundId
+}
+
+/** Asks for these refunds in one request (one alone: an ordinary refund). Returns the id of `orderId`'s, or null when it wasn't asked for now. */
+async function refundTogether(tx: Tx, paymentId: string | null, owed: Owed[], orderId: string): Promise<string | null> {
+  const totalMinor = owed.reduce((s, o) => s + o.remaining, 0)
+  try {
+    return await inSavepoint(async (sp) => {
+      let firstId: string | undefined
+      let mine: string | null = null
+      for (const o of owed) {
+        const r = await issueRefund(sp, { orderRefId: o.order.id, amountMinor: o.remaining, reason: "Order was cancelled before the payment arrived", kind: "cancellation", idempotencyKey: o.key, actor: SYSTEM, ...(owed.length > 1 ? { joint: { totalMinor, firstId } } : {}) })
+        firstId ??= r.refund.paymentRefundId ?? undefined
+        if (o.order.id === orderId && !r.duplicate && r.refund.status !== "failed") mine = r.refund.id
+      }
+      return mine
+    })
+  } catch (e) {
+    // Refused before anything was sent, and it would be refused every hour from now on.
+    if (!(e instanceof HttpError) || e.status !== 422) throw e
+    log.warn(`[yard] orders: no refund could be asked for on cancelled order ${orderId}: ${e.message}`)
+    if (!(await otherRefundOpen(tx, paymentId))) for (const o of owed) await tellRefundStuck(o.order, o.remaining)
+    return null
+  }
+}
+
+/**
+ * Whether another refund of this payment is still open. If the provider refuses it, there is room
+ * for this one after all, so nobody is asked to send the money by hand yet (up to 3 days).
+ */
+async function otherRefundOpen(tx: Tx, paymentId: string | null) {
+  if (!paymentId) return false
+  const [r] = await tx.select({ id: refunds.id }).from(refunds).where(and(eq(refunds.paymentId, paymentId), eq(refunds.status, "pending"), gt(refunds.createdAt, new Date(Date.now() - 3 * 86_400_000)))).limit(1)
+  return !!r
 }
 
 /** Whether cancelOrder ran on a captured payment (it recorded `paid` on the order.cancelled event). */

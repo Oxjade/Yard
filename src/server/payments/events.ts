@@ -396,13 +396,22 @@ async function applyRefundEvent(tx: Tx, type: string, data: Record<string, unkno
   return { status: "processed" }
 }
 
+/** `refunds.provider_ref` of a refund that goes back in another one's request (money.ts requestRefund `joint`). */
+export const sentWith = (refundId: string) => `with:${refundId}`
+
 /**
  * Tells ORDERS the provider's final word on a refund it requested (ORDERS settles the refund,
- * posts LEDGER postRefund and emails the shopper). Not called for the status requestRefund
- * returned synchronously: ORDERS acts on that return value itself.
+ * posts LEDGER postRefund and emails the shopper), and on those sent back in the same request. Not
+ * called for the status requestRefund returned synchronously: ORDERS acts on that return value itself.
  */
 export async function refundOutcome(tx: Tx, refundId: string, status: "succeeded" | "failed", reason?: string) {
   await handleRefundOutcome(tx, { refundId, status, reason })
+  const joined = await tx
+    .update(refunds)
+    .set({ status, failureReason: status === "failed" ? (reason?.slice(0, 300) ?? "Refund failed") : null, updatedAt: new Date() })
+    .where(and(eq(refunds.providerRef, sentWith(refundId)), eq(refunds.status, "pending")))
+    .returning({ id: refunds.id })
+  for (const r of joined) await handleRefundOutcome(tx, { refundId: r.id, status, reason })
 }
 
 /* ---------- Transfers ---------- */

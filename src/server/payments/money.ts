@@ -7,7 +7,7 @@ import { HttpError } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { getOrderForMoney } from "../orders"
-import { applyTransferOutcome, refundOutcome } from "./events"
+import { applyTransferOutcome, refundOutcome, sentWith } from "./events"
 import { BACHS_ONE_REFUND_MESSAGE, getProvider, ProviderError } from "./providers"
 import { decideResend, refundNote } from "./refund-recovery"
 
@@ -21,15 +21,21 @@ export class RefundRefused extends HttpError {
   }
 }
 
+export type JointRefund = { totalMinor: number; firstId?: string }
+
 /**
  * PAYMENTS.requestRefund. Idempotent by `idempotencyKey` (the same key returns the same refund;
  * the same key with different details throws). Never refunds more than the order's total or the
  * payment's amount across all non-failed refunds. The provider call runs after the transaction
  * commits; a stub payment (nothing was charged) is refunded at once with provider = 'stub'.
+ * `joint`: orders of one payment that go back in one request to the provider (Bachs takes only one
+ * refund per payment). `totalMinor` is what the request sends back. Each order keeps a refund of its
+ * own; only the first one is sent, for all of them, and the others (`firstId`: its id, asked for in
+ * the same transaction) get the same outcome (events.ts refundOutcome).
  */
 export async function requestRefund(
   tx: Tx,
-  input: { paymentId: string; orderId: string; amountMinor: number; currency: string; reason: string; idempotencyKey: string },
+  input: { paymentId: string; orderId: string; amountMinor: number; currency: string; reason: string; idempotencyKey: string; joint?: JointRefund },
 ): Promise<{ refundId: string; status: "pending" | "succeeded" | "failed" }> {
   if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) throw new RefundRefused("Refund amount must be a positive whole number of minor units.")
   const [prior] = await tx.select().from(refunds).where(eq(refunds.idempotencyKey, input.idempotencyKey)).limit(1)
@@ -57,13 +63,17 @@ export async function requestRefund(
     .where(and(live, eq(refunds.orderId, input.orderId)))
   if (Number(orderTotal) + input.amountMinor > order.totalMinor) throw new RefundRefused("That's more than is left to refund on this order.")
   if (Number(paymentTotal) + input.amountMinor > pay.amountMinor) throw new RefundRefused("That's more than is left to refund on this payment.")
-  if (pay.provider === "bachs") {
+  const firstId = input.joint?.firstId
+  if (firstId) {
+    const [first] = await tx.select().from(refunds).where(eq(refunds.id, firstId)).limit(1)
+    if (!first || first.paymentId !== pay.id || first.status !== "pending" || first.providerRef || first.attempts > 0) throw new RefundRefused("The refund this one goes with was already sent.")
+  } else if (pay.provider === "bachs") {
     // Bachs takes ONE refund per charge (a failed one doesn't count), so a second refund on the
     // same payment would only be refused later. Several orders paid in one checkout share a charge.
     if (Number(paymentTotal) > 0) throw new RefundRefused(BACHS_ONE_REFUND_MESSAGE)
     // A partial refund is asked for in the currency the payment settled in; Bachs holds only NGN and
     // USD, so a GHS or KES payment settled in USD can only be refunded in full here.
-    if (input.amountMinor !== pay.amountMinor && pay.currency !== "NGN" && pay.currency !== "USD") {
+    if ((input.joint?.totalMinor ?? input.amountMinor) !== pay.amountMinor && pay.currency !== "NGN" && pay.currency !== "USD") {
       throw new RefundRefused(`Bachs settles ${pay.currency} payments in USD, so only a full refund can be sent from Yard. Refund part of it by hand from the Bachs dashboard and record it.`)
     }
   }
@@ -80,10 +90,10 @@ export async function requestRefund(
     reason: input.reason.slice(0, 300),
     provider: stub ? "stub" : pay.provider === "bachs" ? "bachs" : "paystack",
     status: stub ? "succeeded" : "pending",
-    providerRef: stub ? `stub-${refundId}` : null,
+    providerRef: stub ? `stub-${refundId}` : firstId ? sentWith(firstId) : null,
   })
   if (stub) return { refundId, status: "succeeded" }
-  afterCommit(() => submitRefund(refundId))
+  if (!firstId) afterCommit(() => submitRefund(refundId))
   return { refundId, status: "pending" }
 }
 
@@ -107,6 +117,8 @@ export async function submitRefund(refundId: string) {
     .returning({ id: refunds.id })
   if (!claimed) return
   const provider = getProvider()
+  // The refunds that go back in this one's request (requestRefund `joint`).
+  const [{ joined }] = await d.select({ joined: sql<number>`coalesce(sum(${refunds.amountMinor}), 0)::bigint` }).from(refunds).where(eq(refunds.providerRef, sentWith(rf.id)))
 
   const settle = async (r: { providerRef: string; status: "pending" | "succeeded" | "failed" }) =>
     withTx(async (tx) => {
@@ -134,7 +146,7 @@ export async function submitRefund(refundId: string) {
   }
 
   try {
-    const r = await provider.refund({ transactionReference: pay.reference, amountMinor: rf.amountMinor, currency: rf.currency, note: refundNote(rf.reason, rf.id), providerTxnId: pay.providerTxnId, paymentAmountMinor: pay.amountMinor, refundId: rf.id })
+    const r = await provider.refund({ transactionReference: pay.reference, amountMinor: rf.amountMinor + Number(joined), currency: rf.currency, note: refundNote(rf.reason, rf.id), providerTxnId: pay.providerTxnId, paymentAmountMinor: pay.amountMinor, refundId: rf.id })
     await settle(r)
   } catch (e) {
     const message = (e instanceof Error ? e.message : String(e)).slice(0, 300)

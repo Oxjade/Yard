@@ -11,7 +11,7 @@ import { conflict, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { notify } from "../notify"
-import { requestRefund } from "../payments"
+import { requestRefund, type JointRefund } from "../payments"
 import { addEvent, announce, committedRefunds, emailCustomer, lockOrder, orderPath, orderUrl, setMerchantStatus, updateState, type OrderActor, type OrderRefRow, type OrderStateRow } from "./core"
 
 export type RefundRow = typeof orderRefunds.$inferSelect
@@ -40,6 +40,8 @@ export type IssueRefundInput = {
   actor: OrderActor
   returnId?: string | null
   disputeId?: string | null
+  /** Several orders of one payment refunded in one request to the provider (PAYMENTS requestRefund). */
+  joint?: JointRefund
   /** A dispute the provider already settled against Yard: recorded as succeeded, nothing is requested. */
   providerTaken?: boolean
   /** Brand scoping: refuse when the order isn't this brand's (404). */
@@ -116,7 +118,7 @@ export async function issueRefund(tx: Tx, input: IssueRefundInput): Promise<{ re
   } else {
     let r: Awaited<ReturnType<typeof requestRefund>>
     try {
-      r = await requestRefund(tx, { paymentId: state.paymentId!, orderId: order.id, amountMinor: input.amountMinor, currency: state.currency, reason: input.reason.slice(0, 200), idempotencyKey: `order-refund:${id}` })
+      r = await requestRefund(tx, { paymentId: state.paymentId!, orderId: order.id, amountMinor: input.amountMinor, currency: state.currency, reason: input.reason.slice(0, 200), idempotencyKey: `order-refund:${id}`, joint: input.joint })
     } catch (e) {
       // PAYMENTS refuses with a RefundRefused (its own cap, an unknown payment): a 422 for people; the whole write rolls back.
       if (e instanceof Error && e.name === "RefundRefused") throw rule(e.message)
