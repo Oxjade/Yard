@@ -37,6 +37,7 @@ type ChildResult = {
   sentBack: { what: string; amount: string; held: Shot; back: Shot; use: string }[]
   endedReview: { held: Shot; settled: Shot }
   onTheWay: { refused: string; first: Shot; paid: Shot; tooLong: { first: string; second: string } }
+  justPaid: { refused: string; first: Shot; checkouts: number; retry: { status: number; same: boolean; checkout: string }; others: { first: string; second: string; pieces: Record<string, number>; subtotal: number }; race: { refused: string; checkouts: number } }
   moved: { before: number; after: number }
   restart: { asked: number; checkout: string }
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
@@ -203,6 +204,20 @@ if (!CHILD) {
       assert.deepEqual(r.onTheWay.tooLong, { first: "expired", second: "pending_payment" })
     })
 
+    it("a new checkout that finds the earlier one just paid is refused when it has the same piece, and nothing is created", () => {
+      const said = "409 Your earlier payment just went through, so there's no need to pay again. You'll find it in Your orders."
+      assert.equal(r.justPaid.refused, said)
+      assert.equal(r.justPaid.first.checkout, "paid")
+      one(mail(r.justPaid.first, "order_confirmation"), "confirmation email")
+      assert.equal(r.justPaid.checkouts, 1, "only the paid one")
+      assert.deepEqual(r.justPaid.retry, { status: 200, same: true, checkout: "paid" }, "the same key still gets its own checkout back")
+      assert.deepEqual(r.justPaid.race, { refused: said, checkouts: 1 }, "also when the payment lands at the very last moment")
+    })
+
+    it("an earlier payment for other pieces doesn't stop a new checkout, which takes the cart as it is after that", () => {
+      assert.deepEqual(r.justPaid.others, { first: "paid", second: "pending_payment", pieces: { v_oa_other: 3 }, subtotal: 3 * 2_500_000 })
+    })
+
     it("after a restart the buyer who has just paid is asked about before the checkouts that ended", () => {
       assert.deepEqual(r.restart, { asked: 40, checkout: "paid" })
     })
@@ -280,6 +295,8 @@ if (!CHILD) {
     /* Bachs' API, answered here: checkout sessions by id, and refunds refused as for a Nigerian bank transfer. */
     const sessions = new Map<string, unknown>()
     const asked = new Map<string, number>()
+    /** What else happens while Yard waits for the answer about a session. */
+    const meanwhile = new Map<string, () => Promise<unknown>>()
     let pages = 0
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       const u = new URL(String(url instanceof Request ? url.url : url))
@@ -287,6 +304,7 @@ if (!CHILD) {
       const id = /\/v1\/checkout-sessions\/([\w-]+)$/.exec(u.pathname)?.[1]
       if (id && (init?.method ?? "GET") === "GET") {
         asked.set(id, (asked.get(id) ?? 0) + 1)
+        await meanwhile.get(id)?.()
         return sessions.has(id) ? reply(200, sessions.get(id)) : reply(404, { error: "not found" })
       }
       if (u.pathname.endsWith("/v1/checkout-sessions")) return reply(200, { checkout_id: `cs_new_${++pages}`, checkout_url: `https://checkout.bachs.test/new-${pages}` })
@@ -320,7 +338,7 @@ if (!CHILD) {
     const { completeDue, retryCancelledRefunds } = await import("./jobs")
     const d = await db()
 
-    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo", "back1", "back2", "back3", "back4", "ended", "ontheway", "ended40", "restart"]
+    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo", "back1", "back2", "back3", "back4", "ended", "ontheway", "justpaid", "otherpieces", "race", "ended40", "restart"]
     await d.insert(users).values([
       ...buyers.map((b) => ({ id: `u_oa_${b}`, kind: "shopper", name: "Ada Obi", email: b === "noaddr" ? "no address" : `${b}@buyer.test`, demo: false })),
       { id: "u_oa_owner", kind: "brand_staff", name: "Tobi", email: "owner@shop-a.test", demo: false },
@@ -537,26 +555,28 @@ if (!CHILD) {
     await d.insert(shippingMethods).values({ id: "sm_oa", zoneId: "sz_oa", brandId: "b_oa_a", service: "standard", label: "Standard", transitMin: 1, transitMax: 3 })
     await d.insert(shippingRates).values({ id: "sr_oa", methodId: "sm_oa", minSubtotalMinor: 0, amountMinor: 200_000, currency: "NGN" })
     await d.insert(catalogVariants).values({ id: "v_oa_again", productId: "p_oa", brandId: "b_oa_a", sku: "sku-again", options: { Size: "M" }, onHand: 5 })
-    const again10 = { kind: "shopper" as const, sessionId: "s_oa", userId: "u_oa_ontheway", name: "Ada Obi", email: "ontheway@buyer.test", status: "active", createdAt: new Date(), demo: false } as Parameters<typeof startCheckout>[0]
     let tries = 0
-    const order = async () => {
-      await d.delete(carts).where(eq(carts.customerId, again10.userId))
-      await d.insert(carts).values({ id: `cart_oa_${++tries}`, customerId: again10.userId })
-      await d.insert(cartLines).values({ id: `cl_oa_${tries}`, cartId: `cart_oa_${tries}`, variantId: "v_oa_again", qty: 1 })
+    const order = async (buyer = "ontheway", variantId = "v_oa_again") => {
+      const who = { kind: "shopper" as const, sessionId: "s_oa", userId: `u_oa_${buyer}`, name: "Ada Obi", email: `${buyer}@buyer.test`, status: "active", createdAt: new Date(), demo: false } as Parameters<typeof startCheckout>[0]
+      await d.delete(carts).where(eq(carts.customerId, who.userId))
+      await d.insert(carts).values({ id: `cart_oa_${++tries}`, customerId: who.userId })
+      await d.insert(cartLines).values({ id: `cl_oa_${tries}`, cartId: `cart_oa_${tries}`, variantId, qty: 1 })
       const body = startCheckoutBody.parse({ idempotencyKey: `idem-oa-${tries}`, currency: "NGN", shipTo: { name: "Ada Obi", line1: "12 Admiralty Way", city: "Lagos", country: "NG", phone: "+2348030000000" }, shipping: [{ brandId: "b_oa_a", service: "standard" }] })
-      const { view } = await startCheckout(again10, body, { version: 2, legacyApp: false } as Parameters<typeof startCheckout>[2])
+      const start = () => startCheckout(who, body, { version: 2, legacyApp: false } as Parameters<typeof startCheckout>[2])
+      const { view } = await start()
       const p = view.payment!
       const says = (session: string, status: string) => sessions.set(p.accessCode!, { checkout_id: p.accessCode, status: session, payment_status: null, amount: minorToBachsAmount(view.totalMinor, "NGN"), currency: "NGN", reference: p.reference, charge: { id: `chg_new_${tries}`, amount: minorToBachsAmount(view.totalMinor, "NGN"), currency: "NGN", payment_method: "bank_transfer", status, succeeded_at: null } })
       const look = async (): Promise<Shot> => {
         const [hold] = await d.select().from(stockHolds).where(eq(stockHolds.holdKey, view.id))
-        const s = await shot({ key: "none", checkoutId: view.id, ref: p.reference, session: p.accessCode!, orders: view.orderIds }, "ontheway")
+        const s = await shot({ key: "none", checkoutId: view.id, ref: p.reference, session: p.accessCode!, orders: view.orderIds }, buyer)
         return { ...s, stock: hold.status }
       }
-      return { id: view.id, says, look }
+      return { id: view.id, session: p.accessCode!, says, look, start }
     }
+    const refusedWith = (p: Promise<unknown>) => p.then(() => "a second checkout", (e) => `${(e as { status?: number }).status} ${(e as Error).message}`)
     const w1 = await order()
     w1.says("open", "processing")
-    const refused = await order().then(() => "a second checkout", (e) => `${(e as { status?: number }).status} ${(e as Error).message}`)
+    const refused = await refusedWith(order())
     const w1First = await w1.look()
     w1.says("completed", "succeeded")
     await settle(new Date(Date.now() + 2 * min))
@@ -566,6 +586,35 @@ if (!CHILD) {
     await d.update(checkouts).set({ expiresAt: new Date(Date.now() - 121 * min) }).where(eq(checkouts.id, w2.id))
     const w3 = await order()
     const onTheWay = { refused, first: w1First, paid: w1Paid, tooLong: { first: (await w2.look()).checkout, second: (await w3.look()).checkout } }
+
+    // 10e2. Paid, but nobody has told Yard yet, and the buyer places the order again: the last piece, so it is theirs already.
+    const checkoutsOf = async (buyer: string) => (await d.select({ id: checkouts.id }).from(checkouts).where(eq(checkouts.customerId, `u_oa_${buyer}`))).length
+    await d.insert(catalogVariants).values([{ id: "v_oa_last", productId: "p_oa", brandId: "b_oa_a", sku: "sku-last", options: { Size: "S" }, onHand: 1 }, { id: "v_oa_other", productId: "p_oa", brandId: "b_oa_a", sku: "sku-other", options: { Size: "XL" }, onHand: 5 }])
+    const j1 = await order("justpaid", "v_oa_last")
+    j1.says("completed", "succeeded")
+    const paidAlready = await refusedWith(order("justpaid", "v_oa_last"))
+    const j1Again = await j1.start()
+    // The same with other pieces in the cart, and one more of them put in while Bachs is asked.
+    const j2 = await order("otherpieces")
+    j2.says("completed", "succeeded")
+    meanwhile.set(j2.session, () => d.update(cartLines).set({ qty: 3 }).where(eq(cartLines.variantId, "v_oa_other")))
+    const j3 = await order("otherpieces", "v_oa_other")
+    const [second] = await d.select().from(checkouts).where(eq(checkouts.id, j3.id))
+    // Still unpaid when Bachs is asked, and paid while the new checkout is being written.
+    const j4 = await order("race")
+    j4.says("open", "failed")
+    await d.execute(sql.raw(`create function oa_paid_now() returns trigger language plpgsql as $$ begin update checkouts set status = 'paid' where id = '${j4.id}'; return new; end $$`))
+    await d.execute(sql.raw(`create trigger oa_paid_now before insert on checkouts for each row execute function oa_paid_now()`))
+    const paidMeanwhile = await refusedWith(order("race"))
+    await d.execute(sql.raw(`drop trigger oa_paid_now on checkouts`))
+    const justPaid: ChildResult["justPaid"] = {
+      refused: paidAlready,
+      first: await j1.look(),
+      checkouts: await checkoutsOf("justpaid"),
+      retry: { status: j1Again.status, same: j1Again.view.id === j1.id, checkout: j1Again.view.status },
+      others: { first: (await j2.look()).checkout, second: second.status, pieces: Object.fromEntries((second.groups as { lines: { variantId: string; qty: number }[] }[]).flatMap((g) => g.lines.map((l) => [l.variantId, l.qty]))), subtotal: second.subtotalMinor },
+      race: { refused: paidMeanwhile, checkouts: await checkoutsOf("race") },
+    }
 
     // 10f. Everyone at the shop who gets these emails changes their address.
     const newOrderMails = async () => (await d.select({ k: emailOutbox.dedupeKey }).from(emailOutbox).where(eq(emailOutbox.template, "brand_new_order"))).length
@@ -623,6 +672,7 @@ if (!CHILD) {
       review: { held, settled },
       sentBack,
       endedReview,
+      justPaid,
       onTheWay,
       moved,
       restart,

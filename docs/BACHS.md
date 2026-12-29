@@ -110,6 +110,9 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
   are kept up to 2 more hours. After that it ends like any unpaid checkout. Until then the buyer can't
   start another checkout (409 "Your earlier payment is still being confirmed, so there's no need to pay
   again. You'll find it in Your orders."): it would replace this one, and the money would have to go back.
+- **Paid, and Yard only finds out at the next checkout**: the new one is refused when it has a piece
+  that was just paid for (409 "Your earlier payment just went through, so there's no need to pay again.
+  You'll find it in Your orders."). With other pieces it goes on, with the cart read and priced after that.
 - **A declined try on a page that is still open** doesn't end the order: the shopper can try again
   there. It ends when the page does.
 - **A checkout that ended unpaid** is asked about once an hour for 24 hours. A payment found there is

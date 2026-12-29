@@ -406,6 +406,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
         // the server will charge.
         if (e instanceof CheckoutError && e.kind === "changed") {
           void syncCart().then(() => {
+            // Nothing left to pay for (an earlier payment just went through): this page goes to the cart, so the reason goes along.
+            if (bagCount(useCart.getState().lines) === 0) toast(message)
             quote.retry()
             promo.recheck()
           })

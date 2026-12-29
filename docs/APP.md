@@ -223,7 +223,10 @@ means the shop changed it that very moment: ask for the preview again.
 
 A shopper whose last payment is still on its way (docs/BACHS.md) can't start another checkout: 409
 `conflict` "Your earlier payment is still being confirmed, so there's no need to pay again. You'll find it
-in Your orders.", without `fields`. Show it as it is.
+in Your orders.", without `fields`. Show it as it is. When Yard finds that payment just made, and it was
+for a piece that is in this cart too, the 409 says "Your earlier payment just went through, so there's no
+need to pay again. You'll find it in Your orders.": show it as it is too, and load the cart again (the
+pieces paid for are out of it).
 
 The checkout in the answer (and in `GET /api/checkout/{id}`) has `discountMinor` and `promoCodes: string[]`.
 Every order, in lists and in detail, for the shopper, Studio and Control Center, has `discountMinor`

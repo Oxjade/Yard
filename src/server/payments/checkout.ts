@@ -283,9 +283,9 @@ function assertPromoCodesWork(p: PromoPricing) {
 /**
  * Starts (or resumes) a checkout for the shopper's server cart. Idempotent per
  * (shopper, idempotencyKey): a retry returns the same checkout, and re-tries the provider
- * initialise when the first one didn't reach Paystack. Steps: re-price from CATALOG → quote
- * shipping per brand → [tx: checkout row, drop limits, stock hold, ORDERS.createOrdersFromCheckout,
- * payment row] → provider initialise outside the transaction.
+ * initialise when the first one didn't reach Paystack. Steps: ask about earlier unpaid checkouts →
+ * re-price from CATALOG → quote shipping per brand → [tx: checkout row, drop limits, stock hold,
+ * ORDERS.createOrdersFromCheckout, payment row] → provider initialise outside the transaction.
  */
 /** Legacy-app checkouts priced in this process (logged, so we can see when the old apps stop). */
 let legacyAppCheckouts = 0
@@ -323,11 +323,18 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   }
   const to = asCountry(body.shipTo.country)
 
+  // One live checkout per shopper: earlier unpaid checkouts are replaced (below), so one account
+  // can't stack stock holds across many idempotency keys. A live payment page is asked first, so a
+  // checkout the shopper just paid is never replaced, nor its pieces charged again: the cart is
+  // priced after that (a payment takes its pieces out of it). The earlier checkouts are looked up
+  // before the cart is read, so one paid at any moment from here on is seen.
+  const earlier = await waitingCheckouts(actor.userId, body.idempotencyKey)
+  let cart = await cartToPay(actor.userId)
+  await settleLivePendingCheckouts(earlier)
+  if (await paidForOtherPieces(await db(), earlier, cart.lines)) cart = await cartToPay(actor.userId)
+
   // 1. Re-price from CATALOG.
-  const { cartId, lines: raw, removedSample } = await cartLinesOf({ kind: "customer", customerId: actor.userId })
-  // Production: sample pieces were just taken out of the cart (cartLinesOf); never charge for what's left unseen.
-  if (removedSample) throw new HttpError(409, "conflict", `${SAMPLE_LINES_REMOVED} Check your cart and try again.`, { lines: SAMPLE_LINES_REMOVED })
-  if (!raw.length) throw rule("Your cart is empty.")
+  const { cartId, lines: raw } = cart
   const lines = await priceLines(raw, currency)
   const problems: Record<string, string> = {}
   for (const l of lines) {
@@ -415,11 +422,6 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
     throw new HttpError(409, "conflict", "Prices or delivery changed since you last looked. Check the new total and try again.", { expectedTotalMinor: String(totalMinor) })
   }
 
-  // One live checkout per shopper: earlier unpaid checkouts are replaced (below), so one account
-  // can't stack stock holds across many idempotency keys. A live payment page is asked first, so a
-  // checkout the shopper just paid is never replaced.
-  await settleLivePendingCheckouts(actor.userId)
-
   // 3. The money records, in one transaction.
   const cfg = paymentsConfig()
   const provider = getProvider()
@@ -457,6 +459,8 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
     // Replace the shopper's other unpaid checkouts before holding stock: their holds and drop claims
     // are released, so the shopper's holds never add up across checkouts.
     await replacePendingCheckouts(tx, actor.userId, checkoutId)
+    // One paid since it was asked about (its webhook, this very moment) was left alone: not for the same pieces.
+    await paidForOtherPieces(tx, earlier, lines)
 
     // The codes again, now with their rows locked: a limit someone else just reached, or a code the
     // shop just paused or changed, stops the checkout here, before anything is held.
@@ -519,16 +523,49 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
 
 const REPLACED = "Replaced by a newer checkout before payment"
 const EARLIER_ON_ITS_WAY = "Your earlier payment is still being confirmed, so there's no need to pay again. You'll find it in Your orders."
+const EARLIER_PAID = "Your earlier payment just went through, so there's no need to pay again. You'll find it in Your orders."
+
+/** The shopper's cart as Place order takes it: something in it, and nothing taken out unseen. */
+async function cartToPay(customerId: string) {
+  const cart = await cartLinesOf({ kind: "customer", customerId })
+  // Production: sample pieces were just taken out of the cart (cartLinesOf); never charge for what's left unseen.
+  if (cart.removedSample) throw new HttpError(409, "conflict", `${SAMPLE_LINES_REMOVED} Check your cart and try again.`, { lines: SAMPLE_LINES_REMOVED })
+  if (!cart.lines.length) throw rule("Your cart is empty.")
+  return cart
+}
+
+/** The shopper's checkouts waiting for payment. Not the one with this key: a request sent twice gets its own checkout back. */
+async function waitingCheckouts(customerId: string, key: string): Promise<CheckoutRow[]> {
+  return (await db())
+    .select()
+    .from(checkouts)
+    .where(and(eq(checkouts.customerId, customerId), eq(checkouts.status, "pending_payment"), ne(checkouts.idempotencyKey, key)))
+}
 
 /**
- * Verifies the shopper's pending checkouts that have a live payment page (outside a transaction). One
- * whose money is on its way is never replaced, or that money would come in for a closed order and
- * have to go back: the new checkout is refused, for as long as expireCheckouts keeps the earlier one.
+ * Whether one of these checkouts, unpaid a moment ago, is paid by now. A new checkout with a piece
+ * that payment was for is refused: the shopper would pay for it twice.
  */
-async function settleLivePendingCheckouts(customerId: string) {
+async function paidForOtherPieces(d: Executor, earlier: CheckoutRow[], lines: { variantId: string }[]): Promise<boolean> {
+  if (!earlier.length) return false
+  const paid = await d
+    .select({ groups: checkouts.groups })
+    .from(checkouts)
+    .where(and(inArray(checkouts.id, earlier.map((c) => c.id)), eq(checkouts.status, "paid")))
+  const pieces = new Set(paid.flatMap((c) => (c.groups as { lines: { variantId: string }[] }[]).flatMap((g) => g.lines.map((l) => l.variantId))))
+  if (lines.some((l) => pieces.has(l.variantId))) throw conflict(EARLIER_PAID)
+  return paid.length > 0
+}
+
+/**
+ * Verifies those of the shopper's waiting checkouts that have a live payment page (outside a
+ * transaction). One whose money is on its way is never replaced, or that money would come in for a
+ * closed order and have to go back: the new checkout is refused, for as long as expireCheckouts
+ * keeps the earlier one.
+ */
+async function settleLivePendingCheckouts(earlier: CheckoutRow[]) {
   const d = await db()
-  const pending = await d.select().from(checkouts).where(and(eq(checkouts.customerId, customerId), eq(checkouts.status, "pending_payment")))
-  for (const c of pending) {
+  for (const c of earlier) {
     const p = await latestPayment(d, c.id)
     if (!isLivePayment(p)) continue
     const r = await verifyPayment(p.reference) // busy (503) when the provider can't answer
