@@ -52,7 +52,7 @@ export function ContactStep({ value, onChange, errors, country }: { value: Conta
       <Field id="co-name" label="Full name" error={errors["co-name"]} className="sm:col-span-2">
         <Input {...describedBy("co-name", errors["co-name"])} autoComplete="name" value={value.name} onChange={set("name")} className={inputClass} />
       </Field>
-      <Field id="co-email" label="Email" hint="Order updates appear in Notifications. Email receipts start once email is connected." error={errors["co-email"]}>
+      <Field id="co-email" label="Email" hint="Order updates come by email, to the address on your account." error={errors["co-email"]}>
         <Input {...describedBy("co-email", errors["co-email"], "hint")} type="email" inputMode="email" autoComplete="email" value={value.email} onChange={set("email")} className={inputClass} />
       </Field>
       <Field id="co-phone" label="Phone" hint={phoneHint} error={errors["co-phone"]}>

@@ -136,7 +136,7 @@ export function NotifyButton({
         if (user?.id === DEMO_SHOPPER) {
           const next = toggle(drop.id)
           if (!quiet) toast(next ? (draw ? "Entry saved in this browser" : "Reminder saved in this browser") : (draw ? "Entry withdrawn" : "Reminder removed"), {
-            description: next ? (draw ? "Picking winners isn't connected in this build." : `You'll see an alert in Notifications when it opens while ${site.name} is open. Email and push aren't connected in this build.`) : undefined,
+            description: next ? (draw ? "This is a sample drop, so no winners are drawn." : `You'll see an alert in Notifications when it opens while ${site.name} is open.`) : undefined,
           })
           return
         }

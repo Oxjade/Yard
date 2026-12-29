@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { PlusIcon as Plus } from "@phosphor-icons/react/ssr"
-import { PageHeader, SampleDataNote } from "@/components/dashboard/page-header"
+import { PageHeader } from "@/components/dashboard/page-header"
 import { Bone } from "@/components/feedback/skeletons"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -82,8 +82,8 @@ export function TableCardSkeleton({ rows = 6, thumb = true, toolbar = 2 }: { row
 }
 
 /*
- * The list pages' loading states render the real header (its words are fixed) and keep
- * Bones for the data regions only, as the storefront editor's loading state does.
+ * The list pages' loading states render the real header (its words are fixed) and keep Bones
+ * for the data regions, and for the note that reads differently for a real brand and the sample one.
  */
 
 export function ProductsPageSkeleton() {
@@ -98,7 +98,7 @@ export function ProductsPageSkeleton() {
           </Button>
         }
       >
-        <CatalogueNote className="mt-3" />
+        <Bone className="mt-3 h-4 w-96 max-w-full" />
       </PageHeader>
       <div role="status" aria-label="Loading products" className="grid gap-4">
         <TabsSkeleton />
@@ -112,10 +112,7 @@ export function InventoryPageSkeleton() {
   return (
     <div className="grid gap-6">
       <PageHeader title={inventoryCopy.title} description={inventoryCopy.description} actions={<Bone className="h-10 w-36 md:h-8" />}>
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SampleDataNote />
-          <CatalogueNote>{inventoryCopy.note}</CatalogueNote>
-        </div>
+        <Bone className="mt-3 h-4 w-96 max-w-full" />
       </PageHeader>
       <div role="status" aria-label="Loading inventory" className="grid gap-4">
         <TabsSkeleton count={3} />

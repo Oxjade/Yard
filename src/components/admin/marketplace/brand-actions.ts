@@ -171,8 +171,8 @@ const serverMeans: Record<BrandActionKey, string> = {
   suspend: "Yard signs its team out of Studio, takes its posts, places and chart entries off the marketplace and stops shoppers messaging it.",
   reinstate: "Yard brings its posts, places and chart entries back to the marketplace, and its team can sign in, publish and reply again.",
 }
-/** Said with every server decision: the parts of the brand that are still sample pages and don't change. */
-const SAMPLE_PAGES = "The storefront, products, checkout and payouts are sample pages in this build, so they aren't hidden, blocked or held yet."
+/** The same for its shop, when it is taken off (sellable.ts: only a verified brand is listed and sells). */
+const SHOP_OFF = "Its shop page and pieces are hidden and can't be bought. Payouts aren't held."
 
 /**
  * The decision for one brand or several (a bulk action applies one reason to each, and
@@ -216,7 +216,7 @@ export function brandDecision(key: BrandActionKey, list: BrandApplication[], { a
       local.length ? def.means : null,
       restoreLine,
       server.length ? serverMeans[key] : null,
-      server.length ? SAMPLE_PAGES : null,
+      server.length && (key === "restrict" || key === "suspend") ? SHOP_OFF : null,
       local.length ? (one ? "This application is sample data in this browser only, with no account on Yard's server yet, so the decision is recorded here." : `${plural(local.length)} selected ${local.length === 1 ? "is" : "are"} sample applications in this browser only; ${local.length === 1 ? "its" : "their"} decision is recorded here.`) : null,
       one ? warnings[0] : warnings.length ? `${warnings.length} of them ${warnings.length === 1 ? "has" : "have"} KYC that isn't verified yet.` : null,
       skipped ? `${plural(skipped)} selected ${skipped === 1 ? "isn't" : "aren't"} in a status this applies to and ${skipped === 1 ? "is" : "are"} left as ${skipped === 1 ? "it is" : "they are"}.` : null,

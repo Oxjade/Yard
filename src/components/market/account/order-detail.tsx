@@ -25,6 +25,7 @@ import { businessDays } from "@/lib/shipping/format"
 import { YouNav } from "./you-nav"
 import { useServerSession } from "@/lib/session/use-server-session"
 import { OrderFeedback } from "./order-feedback"
+import { AccountSkeleton } from "./skeletons"
 import { ServerOrderDetail } from "./server-order-detail"
 
 function Panel({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
@@ -42,6 +43,7 @@ const methodLabel = (m: string) => m.replace(/\s+—\s+/g, ", ")
 /** One brand's order: progress, items, delivery, tracking and returns. */
 export function OrderDetail({ id }: { id: string }) {
   const shopper = useServerSession((state) => state.shopper)
+  const sessionLoading = useServerSession((state) => state.status === "loading")
   const order = useOrders((s) => s.orders.find((o) => o.id === id))
   const group = useOrders((s) => s.groups.find((g) => g.orderIds.includes(id)))
   const requestReturn = useOrders((s) => s.requestReturn)
@@ -49,6 +51,9 @@ export function OrderDetail({ id }: { id: string }) {
   const returnOpener = useRef<HTMLButtonElement | null>(null)
 
   if (shopper && !shopper.demo) return <ServerOrderDetail key={`${shopper.id}:${id}`} id={id} />
+
+  // An order not in this browser may be a real account's: wait for the session to answer.
+  if (!order && sessionLoading) return <AccountSkeleton variant="detail" />
 
   if (!order) {
     return (
@@ -61,8 +66,8 @@ export function OrderDetail({ id }: { id: string }) {
             <PackageSearch className="size-6 text-ink-2" />
           </span>
           <div>
-            <p className="text-base text-ink">We can&apos;t find this order in this browser</p>
-            <p className="mt-1 max-w-sm text-sm text-ink-2">In this development build orders are kept in the browser they were placed in, so one from another browser or device won&apos;t show here.</p>
+            <p className="text-base text-ink">We can&apos;t find this order</p>
+            <p className="mt-1 max-w-sm text-sm text-ink-2">It may have been placed with another account, or in another browser.</p>
           </div>
           <Button asChild variant="primary">
             <Link href="/you/orders">See your orders</Link>

@@ -80,7 +80,7 @@ export function useDropAddBlock(drop: Drop, { describedBy, intervalMs = 15_000, 
       toast("Not released yet", { description: `${opens} ${next}`, action: seeDrop })
     } else if (drawClosed) {
       toast(phase === "ended" ? "Draw ended" : "Entries closed", {
-        description: "Only drawn winners can buy, and picking winners needs the drops backend, which isn't connected in this build.",
+        description: "Only drawn winners can buy. This is a sample drop, so no winners are drawn.",
         action: seeDrop,
       })
     } else if (phase === "sold-out") {

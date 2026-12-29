@@ -29,15 +29,15 @@ export function DropReleasePanel({ drop, brandName }: { drop: Drop; brandName: s
   const hydrated = useHydrated()
   const saved = useSaved((s) => s.notify.includes(drop.id))
   const entered = hydrated && saved
-  // What setting a reminder or entering actually did in this build, said once, next to the button.
+  // What setting a reminder or entering a sample drop's draw did, said once, next to the button.
   const status = drawClosed
     ? entered
-      ? "Your entry is saved in this browser. Picking winners needs the drops backend, which isn't connected in this build, so no one has been drawn yet."
-      : "Picking winners needs the drops backend, which isn't connected in this build, so no one has been drawn yet."
+      ? "Your entry is saved in this browser. This is a sample drop, so no winners are drawn."
+      : "This is a sample drop, so no winners are drawn."
     : phase === "upcoming" && entered
       ? drop.access === "draw"
-        ? "Entry saved in this browser. Picking winners needs the drops backend, which isn't connected in this build."
-        : `Reminder saved in this browser. When it opens you'll see an alert in Notifications while ${site.name} is open; email and push aren't connected in this build.`
+        ? "Entry saved in this browser. This is a sample drop, so no winners are drawn."
+        : `Reminder saved in this browser. You'll see an alert in Notifications when it opens while ${site.name} is open.`
       : null
   const muted = quiet ? "text-ink-2" : "text-ink/70"
   const releasedLine = now !== null && release !== null ? agoText(now - release) : releasedAgo(drop)

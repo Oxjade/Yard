@@ -154,7 +154,7 @@ export function TrackingDialog({ open, onOpenChange, order: o, brand, server = f
             <DialogDescription>
               {editing
                 ? "Correct the carrier or number. The change is logged on the timeline and sent to the shopper's order."
-                : `Saving tracking marks the order shipped and updates the shopper's estimate: ${plural(itemCount(o), "item")} to ${o.shippingAddress.city}. Contacting the carrier isn't connected in this build, so enter the number from your label.`}
+                : `Saving tracking marks the order shipped and updates the shopper's estimate: ${plural(itemCount(o), "item")} to ${o.shippingAddress.city}. Enter the number from your label.`}
             </DialogDescription>
           </DialogHeader>
 

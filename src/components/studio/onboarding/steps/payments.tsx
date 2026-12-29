@@ -142,7 +142,7 @@ export function PaymentsStep({ onNext }: StepProps) {
                   </Field>
                 </>
               )}
-              <p className="text-xs text-ink-3 sm:col-span-2">We keep only the last four digits on this device. The full details go to our payments partner in the backend phase.</p>
+              <p className="text-xs text-ink-3 sm:col-span-2">We keep only the last four digits. You add the full account in Studio once your shop is approved.</p>
             </div>
           ) : null}
           {e.payout && !needsDetails ? <FieldMessage id="ob-payout" error={e.payout} /> : null}

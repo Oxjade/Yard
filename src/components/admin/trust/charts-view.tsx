@@ -207,7 +207,7 @@ function SignalNotes({ o }: { o: ChartsOverviewDto }) {
     o.ipSignal === "unavailable"
       ? "IP signal: unavailable — set YARD_TRUSTED_PROXY_HOPS behind a proxy. Without it Yard can't see client IPs, so the IP-based detectors are off now; flags they raised earlier, while it was set, are still listed."
       : `IP signal: on — Yard reads client IPs through ${hops} (YARD_TRUSTED_PROXY_HOPS=${o.proxyHops}), so the IP cap and IP concentration detector run. Addresses are kept only as monthly hashes.`,
-    o.sample ? "Order signals: not connected (no payment provider). Sales count only from the labelled sample baseline until payments are confirmed." : "Order signals: not connected (no payment provider). Sales don't count toward the boards until payments are confirmed.",
+    o.sample ? "Order signals: not connected (no payment provider). Sales count only from the labelled sample baseline until payments are confirmed." : "Order signals: not connected yet. Sales don't count toward the boards.",
   ]
   return (
     <ul className="grid gap-1.5 px-1">

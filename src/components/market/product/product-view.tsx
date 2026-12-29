@@ -197,7 +197,7 @@ export function ProductView({ product, brand, drop, dropPanel, opinion, children
     action === "opening"
       ? `${brand.name} is opening soon on Yard. ${sel.sizes.length && !sel.variant ? "Choose your size and tap Notify me" : "Tap Notify me"} to hear when it opens, or follow ${brand.name}.`
       : action === "closed"
-      ? `${phase === "ended" ? "This draw has ended." : "Entries closed at release."} Only drawn winners can buy, and picking winners needs the drops backend, which isn't connected in this build.`
+      ? `${phase === "ended" ? "This draw has ended." : "Entries closed at release."} Only drawn winners can buy. This is a sample drop, so no winners are drawn.`
       : action === "limit"
       ? phase === "live" && drop && cap === drop.limitPerCustomer
         ? `This drop is limited to ${drop.limitPerCustomer} per customer, and your cart already has ${inBag}.`

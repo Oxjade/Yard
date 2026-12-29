@@ -18,7 +18,7 @@ import { HumanCheck, useHumanCheck } from "@/components/auth/human-check"
 const copy: Record<AuthIntent, { title: string; body: string }> = {
   follow: { title: "Sign in to follow brands", body: "Following puts their new products, drops and stories in your Following feed." },
   save: { title: "Sign in to save pieces", body: "Save pieces from any brand and keep them in one place." },
-  notify: { title: "Sign in to get drop alerts", body: "Reminders and draw entries are saved in this browser, and you'll see an alert in Notifications when the drop opens. Email and push aren't connected in this build." },
+  notify: { title: "Sign in to get drop alerts", body: "Drop reminders and draw results come by email, and as notifications in the Yard app if you allow them on your phone." },
   checkout: { title: "Sign in to check out", body: "One account for every brand, so your orders and tracking live in one place." },
   account: { title: `Sign in to ${site.name}`, body: "Follow brands, save pieces and track every order in one place." },
   message: { title: "Sign in to message brands", body: "Ask about sizing, stock and delivery. Replies arrive in your Inbox." },

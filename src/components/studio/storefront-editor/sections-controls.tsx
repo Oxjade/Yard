@@ -202,7 +202,7 @@ export function SectionsControls({
         </Reorder.Group>
         <FieldMessage id="sf-sections" error={errors.sections} />
         <CatalogueNote className="pt-2">
-          Product and collection sections preview your Studio catalogue. On your live storefront they list the marketplace catalogue until the catalogue backend is connected.
+          Product and collection sections show your published products.
         </CatalogueNote>
       </div>
     </ControlGroup>
