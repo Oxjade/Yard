@@ -130,7 +130,7 @@ final class YardPushCenter {
     /// Whether this account can open Studio (sent as `studio` when registering the device).
     private(set) var studioCapable: Bool = false
     /// What was last registered, so it isn't re-sent on every foreground.
-    @ObservationIgnored private var registered: (token: String, studio: Bool)?
+    @ObservationIgnored private var registration = PushRegistration()
     /// The soft prompt ("Get drop alerts?") shown before the system prompt, or the Offers & picks ask.
     var primingReason: PrimingReason?
     /// The last reason shown: the sheet keeps its copy and height while it slides away.
@@ -156,19 +156,27 @@ final class YardPushCenter {
         registrationError = error.localizedDescription
     }
 
-    /// Sends the device token to Yard (`POST /api/devices`, needs the shopper session; 401 when
-    /// signed out is ignored). Called on sign-in, on a new token and when Studio access changes.
+    /// Sends the device token to Yard (`POST /api/devices`, needs the shopper session: nothing is
+    /// sent while signed out). Called on sign-in, on a new token and when Studio access changes.
     func uploadTokenIfPossible() async {
         guard let token = deviceToken, !token.isEmpty else { return }
-        if let registered, registered.token == token, registered.studio == studioCapable { return }
+        guard let entry = registration.next(token: token, studio: studioCapable) else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let body = YardDeviceBody(platform: "ios", token: token, appVersion: version, studio: studioCapable)
+        let body = YardDeviceBody(platform: "ios", token: entry.token, appVersion: version, studio: entry.studio)
         do {
             try await APIClient.shared.send(.post, "/api/devices", body: body)
-            registered = (token, studioCapable)
+            registration.sent(entry)
         } catch {
-            // Signed out or offline: tried again on the next sign-in or foreground.
+            // Offline, or the session has ended: tried again on the next foreground or sign-in.
         }
+    }
+
+    /// Someone signed in (or nobody is any more): the phone is registered for them, also when an
+    /// earlier session ended without a sign-out and the token is the same.
+    func accountChanged(to accountId: String?) async {
+        registration.account(accountId)
+        guard accountId != nil else { return }
+        await uploadTokenIfPossible()
     }
 
     /// Studio access changed for the signed-in account: re-register with `studio`.
@@ -184,7 +192,7 @@ final class YardPushCenter {
     func unregisterDevice() async {
         guard let token = deviceToken, !token.isEmpty else { return }
         try? await APIClient.shared.send(.delete, "/api/devices", body: YardDeviceTokenBody(token: token))
-        registered = nil
+        registration.forget()
     }
 
     // Soft prompt
@@ -332,6 +340,45 @@ final class YardPushCenter {
     }
 }
 
+/// What the server has for this phone, so it is told once, and again when something changed: a new
+/// token, Studio access, or who is signed in.
+struct PushRegistration: Equatable, Sendable {
+    struct Entry: Equatable, Sendable {
+        let token: String
+        let studio: Bool
+        let accountId: String
+    }
+
+    private var accountId: String?
+    private var last: Entry?
+
+    init() {}
+
+    /// Who is signed in now (nil: nobody). A change forgets what was sent.
+    mutating func account(_ id: String?) {
+        guard id != accountId else { return }
+        accountId = id
+        last = nil
+    }
+
+    /// What to send now; nil when the server already has it, or nobody is signed in to send it for.
+    func next(token: String, studio: Bool) -> Entry? {
+        guard let accountId else { return nil }
+        let entry = Entry(token: token, studio: studio, accountId: accountId)
+        return entry == last ? nil : entry
+    }
+
+    /// The server took it. An answer for someone who has left since doesn't count.
+    mutating func sent(_ entry: Entry) {
+        guard entry.accountId == accountId else { return }
+        last = entry
+    }
+
+    mutating func forget() {
+        last = nil
+    }
+}
+
 /// A tapped Studio push waiting to be opened.
 struct StudioPushTap: Equatable, Sendable {
     let link: StudioLink
@@ -410,22 +457,26 @@ private struct YardPushNotificationsModifier: ViewModifier {
     @Environment(SessionStore.self) private var session
     @Environment(StudioStore.self) private var studio
     @Environment(ToastCenter.self) private var toast
+    @Environment(\.scenePhase) private var scenePhase
 
     private let center = YardPushCenter.shared
 
     func body(content: Content) -> some View {
         content
-            .task {
-                // Apple recommends registering on every launch once allowed (tokens can change).
-                let status = await NotificationsPermission.status()
-                if status == .authorized || status == .provisional || status == .ephemeral {
-                    UIApplication.shared.registerForRemoteNotifications()
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                // Apple recommends registering on every launch once allowed (tokens can change). On
+                // every return too: notifications may have been allowed in Settings meanwhile, or the
+                // last try didn't reach Yard. The answer uploads the token only when it has to.
+                guard phase == .active else { return }
+                Task { @MainActor in
+                    let status = await NotificationsPermission.status()
+                    if status == .authorized || status == .provisional || status == .ephemeral {
+                        UIApplication.shared.registerForRemoteNotifications()
+                    }
                 }
             }
             .task(id: session.shopper?.id ?? "signed-out") {
-                if session.isSignedIn {
-                    await center.uploadTokenIfPossible()
-                }
+                await center.accountChanged(to: session.shopper?.id)
             }
             .onChange(of: follows.followedIds) { oldValue, newValue in
                 // A tap on Follow inserts exactly one id after the list has loaded; a load

@@ -135,15 +135,15 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
     changed (`null` empties the end date or the limit). Days are the shop's (its dashboard's time zone), kept as
     "yyyy-MM-dd". Tests: `YardTests/StudioPromoCodeTests.swift`.
   - What a code took off an order: the "Promo CODE" row under Items in the order (orders.md, bag.md).
+- **Notifications** (`StudioNotificationSettingsView`): the four push switches, and under New orders
+  "New orders by email" (`ordersEmail`), shown only when `GET /api/studio/settings/notifications` carries it.
+  `StudioPushPrefsEnvelope` reads the field inside `push` or next to it and sends it back in the same place; a
+  server without it never receives it (its body is strict).
 - **Push**: `POST /api/devices { platform: "ios", token, appVersion, studio }` on sign-in / new token /
   Studio access change; `DELETE /api/devices` before sign-out. Taps with `scope: "studio"` open
   `link` (or `url`) via `StudioLink`, switching brand (`brandId`) and mode. `yard://studio/…` URLs too.
 
 ## Gaps
-- **Notifications** (`StudioNotificationSettingsView`): the four push switches, and under New orders
-  "New orders by email" (`ordersEmail`), shown only when `GET /api/studio/settings/notifications` carries it.
-  `StudioPushPrefsEnvelope` reads the field inside `push` or next to it and sends it back in the same place; a
-  server without it never receives it (its body is strict).
 - Push: the app registers its **APNs** device token and the server sends iOS notifications straight to
   APNs (no Firebase on iOS). Needs the server's `APNS_*` settings (docs/DEPLOY.md › iOS pushes) and the
   Push Notifications capability (`aps-environment` entitlement, already in Entitlements/).

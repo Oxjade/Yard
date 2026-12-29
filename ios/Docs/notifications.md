@@ -66,11 +66,17 @@ Lagos time. Off unless you say yes; switch off any time in Settings.", **Yes, se
 
 Tests: `YardTests/OffersPicksTests.swift` (the rule, copy, "Not now" is final, the `offers` kind, the PATCH body).
 
-## Device token — server gap
+## Device token
 
-The website has **no device-token endpoint** and sends no APNs pushes yet. The token is stored as hex in `UserDefaults` (`yard.push.apnsToken`) and `YardPushCenter.shared.deviceToken`. `YardPushCenter.uploadTokenIfPossible()` is the single place to POST it once the server adds one (suggested `POST /api/notifications/devices { token, platform: "ios", environment }`, shopper auth); it is already called on registration and on every sign-in.
+The token is stored as hex in `UserDefaults` (`yard.push.apnsToken`) and `YardPushCenter.shared.deviceToken`. `YardPushCenter.uploadTokenIfPossible()` is the single place that sends it: `POST /api/devices { platform: "ios", token, appVersion, studio }` (shopper session). The phone is registered:
 
-Expected push payload (for the server later): `{ "aps": { "alert": { "title", "body" } }, "href": "/you/orders/ord_1", "key": "<event key>" }`. A tap routes `href` (orders/inbox in the You tab, the rest in Home); no `href` → the notifications list.
+- right after sign-in (`accountChanged(to:)`), also when another account signs in after a session that ended without a sign-out;
+- right after notifications are allowed (`NotificationsPermission.request()` → APNs token → upload);
+- on launch and on every return to the app while notifications are allowed, so allowing them in the Settings app, a new token or a failed try is picked up.
+
+`PushRegistration` remembers what the server has (token, Studio access, account), so nothing is sent twice. `DELETE /api/devices` before sign-out. Tests: `YardTests/NotificationsPrimingTests.swift`.
+
+Push payload: `{ "aps": { "alert": { "title", "body" } }, "href": "/you/orders/ord_1", "key": "<event key>" }`. A tap routes `href` (orders/inbox in the You tab, the rest in Home); no `href` → the notifications list.
 
 ## Unfinished
 
