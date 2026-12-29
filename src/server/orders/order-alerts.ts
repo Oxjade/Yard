@@ -1,11 +1,12 @@
 import "server-only"
-import { and, asc, eq, gt, inArray, ne, sql } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, ne, notExists, sql } from "drizzle-orm"
 import { ADMIN_FINANCE_ROLES } from "@/lib/permissions"
 import { formatDay } from "@/lib/shipping/format"
 import { db, inSavepoint, withTx, type Executor, type Tx } from "../db"
 import { appMeta, notifications, orderRefs } from "../db/schema"
 import { emailOutbox, studioPushPreferences } from "../db/schema/engagement"
-import { orderStates, type OrderShipTo } from "../db/schema/orders-v3"
+import { orderEvents, orderStates, type OrderShipTo } from "../db/schema/orders-v3"
+import { payments } from "../db/schema/payments"
 import { enqueueEmail } from "../email"
 import { log } from "../log"
 import { notify, notifyAdminRoles, type Recipient } from "../notify"
@@ -23,7 +24,7 @@ import { money } from "./refunds"
  *
  * Two rules. A message never stops the payment from being recorded, nor another message: each is
  * written in its own savepoint (`part`). And none is lost: whatever couldn't be written is written
- * by the safety job (`messages`, every 5 minutes) while the order is under 48 hours old.
+ * by the safety job (`messages`, every 5 minutes) for 48 hours after the payment.
  */
 
 const HOUR = 3_600_000
@@ -62,6 +63,23 @@ async function notifyOnce(tx: Tx, to: Recipient, n: Parameters<typeof notify>[1]
   if (!had) await notify(to, n)
   return !had
 }
+
+/** The same for the finance admins: one of them having it means it was sent. */
+async function tellFinanceOnce(tx: Tx, n: Parameters<typeof notify>[1]): Promise<boolean> {
+  const [had] = await tx.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.recipientKind, "admin"), eq(notifications.eventKey, n.key))).limit(1)
+  return had ? false : (await notifyAdminRoles(ADMIN_FINANCE_ROLES, n)).length > 0
+}
+
+/** The buyer's email under this key, unless it is there. */
+async function emailOnce(tx: Tx, customerId: string, template: string, vars: Record<string, string | number>, key: string): Promise<boolean> {
+  const there = async () => (await tx.select({ id: emailOutbox.id }).from(emailOutbox).where(eq(emailOutbox.dedupeKey, key)).limit(1)).length > 0
+  if (await there()) return false
+  await emailCustomer(tx, customerId, template, vars, key)
+  return there() // an account without an address gets none
+}
+
+/** How many of these were written now. */
+const count = (done: (boolean | null)[]) => done.filter(Boolean).length
 
 /* ---------- A paid order ---------- */
 
@@ -183,43 +201,43 @@ export async function tellOrdersPaid(input: { checkoutId: string; orders: OrderR
 /**
  * The money came in for orders that had already closed (ORDERS refunds them by itself, and the
  * `refund` email follows when it is sent), or (`returned`: what the provider had taken) it went back
- * on its own. The buyer hears it now, once per payment. Never throws.
+ * on its own. The buyer hears it now, once per payment. Never throws; returns how many were written.
  */
-export async function tellPaymentLate(input: { paymentId: string; orders: OrderRefRow[]; returned?: { amountMinor: number; currency: string } }): Promise<void> {
+export async function tellPaymentLate(input: { paymentId: string; orders: OrderRefRow[]; returned?: { amountMinor: number; currency: string } }): Promise<number> {
   const { paymentId, orders } = input
-  if (!orders.length) return
+  if (!orders.length) return 0
   const amount = input.returned?.amountMinor ? money(input.returned.amountMinor, input.returned.currency) : money(sum(orders), orders[0].currency)
   const reference = orders.length === 1 ? orders[0].reference : groupReference(orders[0])
   const returned = input.returned ? 1 : 0
-  await part(`the late-payment notification for ${paymentId}`, (tx) => notifyOnce(tx, { kind: "shopper", id: orders[0].customerId }, { key: lateKey(paymentId), template: "order.payment_late", vars: { amount, reference, returned }, href: buyerPath(orders) }))
-  await part(`the late-payment email for ${paymentId}`, (tx) => emailCustomer(tx, orders[0].customerId, "payment_late", { amount, reference, returned, url: orders.length === 1 ? orderUrl(orders[0].id) : orderUrl() }, lateKey(paymentId)))
+  const bell = await part(`the late-payment notification for ${paymentId}`, (tx) => notifyOnce(tx, { kind: "shopper", id: orders[0].customerId }, { key: lateKey(paymentId), template: "order.payment_late", vars: { amount, reference, returned }, href: buyerPath(orders) }))
+  const mail = await part(`the late-payment email for ${paymentId}`, (tx) => emailOnce(tx, orders[0].customerId, "payment_late", { amount, reference, returned, url: orders.length === 1 ? orderUrl(orders[0].id) : orderUrl() }, lateKey(paymentId)))
+  return count([bell, mail])
 }
 
 /**
  * The money is in but it isn't what was asked for, so a person has to look (payments.status
  * `review`): the buyer hears it arrived and not to pay again, the finance admins that it waits for
- * them. `order_confirmation` follows when it is settled. Never throws.
+ * them. `order_confirmation` follows when it is settled. Never throws; returns how many were written.
  */
-export async function tellPaymentReview(input: { paymentId: string; checkoutId: string }): Promise<void> {
-  await part(`the messages about payment ${input.paymentId} in review`, async (tx) => {
+export async function tellPaymentReview(input: { paymentId: string; checkoutId: string }): Promise<number> {
+  const written = await part(`the messages about payment ${input.paymentId} in review`, async (tx) => {
     const orders = (await tx.select({ o: orderRefs }).from(orderStates).innerJoin(orderRefs, eq(orderRefs.id, orderStates.orderRefId)).where(eq(orderStates.checkoutId, input.checkoutId)).orderBy(asc(orderRefs.reference))).map((r) => r.o)
-    if (!orders.length) return
+    if (!orders.length) return 0
     const amount = money(sum(orders), orders[0].currency)
     const reference = orders.length === 1 ? orders[0].reference : groupReference(orders[0])
     const key = reviewKey(input.paymentId)
-    await part(`the finance notification about payment ${input.paymentId}`, () => notifyAdminRoles(ADMIN_FINANCE_ROLES, { key, template: "finance.payment_review", vars: { amount, reference }, href: `/admin/orders?order=${orders[0].id}` }))
-    await part(`the review notification for ${input.paymentId}`, (sp) => notifyOnce(sp, { kind: "shopper", id: orders[0].customerId }, { key, template: "order.payment_review", vars: { reference }, href: buyerPath(orders) }))
-    await part(`the review email for ${input.paymentId}`, (sp) => emailCustomer(sp, orders[0].customerId, "payment_review", { amount, reference, url: orders.length === 1 ? orderUrl(orders[0].id) : orderUrl() }, key))
+    return count([
+      await part(`the finance notification about payment ${input.paymentId}`, (sp) => tellFinanceOnce(sp, { key, template: "finance.payment_review", vars: { amount, reference }, href: `/admin/orders?order=${orders[0].id}` })),
+      await part(`the review notification for ${input.paymentId}`, (sp) => notifyOnce(sp, { kind: "shopper", id: orders[0].customerId }, { key, template: "order.payment_review", vars: { reference }, href: buyerPath(orders) })),
+      await part(`the review email for ${input.paymentId}`, (sp) => emailOnce(sp, orders[0].customerId, "payment_review", { amount, reference, url: orders.length === 1 ? orderUrl(orders[0].id) : orderUrl() }, key)),
+    ])
   })
+  return written ?? 0
 }
 
-/** The provider refused every try to send a cancelled order's money back: the finance admins hear it once, and do it by hand. */
+/** A cancelled order's money that Yard can't send back (the provider refused every try, or takes no other refund): the finance admins hear it once, and do it by hand. */
 export async function tellRefundStuck(o: OrderRefRow, amountMinor: number): Promise<void> {
-  const key = `refund-stuck:${o.id}`
-  await part(`the refund-by-hand notification for ${o.id}`, async (tx) => {
-    const [told] = await tx.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.recipientKind, "admin"), eq(notifications.eventKey, key))).limit(1)
-    if (!told) await notifyAdminRoles(ADMIN_FINANCE_ROLES, { key, template: "finance.refund_stuck", vars: { reference: o.reference, amount: money(amountMinor, o.currency) }, href: `/admin/orders?order=${o.id}` })
-  })
+  await part(`the refund-by-hand notification for ${o.id}`, (tx) => tellFinanceOnce(tx, { key: `refund-stuck:${o.id}`, template: "finance.refund_stuck", vars: { reference: o.reference, amount: money(amountMinor, o.currency) }, href: `/admin/orders?order=${o.id}` }))
 }
 
 /* ---------- The safety job ---------- */
@@ -234,16 +252,27 @@ async function alertsSince(now: Date): Promise<Date> {
 }
 
 /**
- * Job (every 5 minutes): orders paid in the last 48 hours that miss a message get it, once. It reads
- * what is there (the outbox by its unique keys, the notifications by theirs) and writes only what
- * isn't, so running it again adds nothing. Cancelled orders are left out: their buyer is told about
- * the refund.
+ * Job (every 5 minutes): orders paid in the last 48 hours that miss a message get it, once, and so do
+ * payments that came in late or are held for review. It reads what is there (the outbox by its unique
+ * keys, the notifications by theirs) and writes only what isn't, so running it again adds nothing.
  */
 export async function messages(now = new Date()): Promise<{ checked: number; written: number }> {
   const since = new Date(Math.max((await alertsSince(now)).getTime(), now.getTime() - LOOK_BACK_MS))
+  const paid = await ordersMissingWord(since)
+  const other = await paymentsMissingWord(since)
+  const written = paid.written + other.written
+  if (written) log.warn(`[yard] orders: ${written} missing order messages written by the safety job`)
+  return { checked: paid.checked + other.checked, written }
+}
+
+/** Still the shop's to pack: once it is on its way, nobody is told to pack it. */
+const toPack = (o: OrderRefRow, fulfilment: string) => (o.status === "paid" || o.status === "processing") && (fulfilment === "unfulfilled" || fulfilment === "processing")
+
+/** Paid orders whose buyer or shop misses a message. Cancelled ones are left out: their buyer is told about the refund. */
+async function ordersMissingWord(since: Date): Promise<{ checked: number; written: number }> {
   const d = await db()
   const rows = await d
-    .select({ order: orderRefs, checkoutId: orderStates.checkoutId, paidAt: orderStates.paidAt, shipTo: orderStates.shipTo })
+    .select({ order: orderRefs, checkoutId: orderStates.checkoutId, paidAt: orderStates.paidAt, shipTo: orderStates.shipTo, fulfilment: orderStates.fulfilmentStatus })
     .from(orderStates)
     .innerJoin(orderRefs, eq(orderRefs.id, orderStates.orderRefId))
     .where(and(gt(orderStates.paidAt, since), inArray(orderStates.paymentStatus, ["paid", "partially_refunded"]), ne(orderStates.fulfilmentStatus, "cancelled")))
@@ -254,21 +283,23 @@ export async function messages(now = new Date()): Promise<{ checked: number; wri
   // What each order should have, as a list of keys (a checkout's orders are paid at one moment, so its readers are read once per brand).
   const readers = new Map<string, Awaited<ReturnType<typeof newOrderReaders>>>()
   const mailKeys = new Set<string>()
-  const wants: { order: OrderRefRow; checkoutId: string; paidAt: Date; shipTo: OrderShipTo | null; shop: string[] }[] = []
-  for (const { order, checkoutId, paidAt, shipTo } of rows) {
+  const wants: { order: OrderRefRow; checkoutId: string; paidAt: Date; shipTo: OrderShipTo | null; pack: boolean; shop: string[] }[] = []
+  for (const { order, checkoutId, paidAt, shipTo, fulfilment } of rows) {
     if (!checkoutId || !paidAt) continue
+    const pack = toPack(order, fulfilment)
     const cacheKey = `${order.brandId}:${paidAt.getTime()}`
-    if (!readers.has(cacheKey)) readers.set(cacheKey, await newOrderReaders(d, order.brandId, paidAt))
-    const shop = readers.get(cacheKey)!.map((m) => brandEmailKey(newOrderEmailKey(order.id), m.email))
+    if (pack && !readers.has(cacheKey)) readers.set(cacheKey, await newOrderReaders(d, order.brandId, paidAt))
+    const shop = (pack ? readers.get(cacheKey)! : []).map((m) => brandEmailKey(newOrderEmailKey(order.id), m.email))
     for (const k of [...shop, confirmationKey(checkoutId)]) mailKeys.add(k)
-    wants.push({ order, checkoutId, paidAt, shipTo, shop })
+    wants.push({ order, checkoutId, paidAt, shipTo, pack, shop })
   }
   const bellKeys = [...new Set(wants.flatMap((w) => [confirmationKey(w.checkoutId), newOrderKey(w.order.id)]))]
   const mails = new Set((await inChunks([...mailKeys], (keys) => d.select({ key: emailOutbox.dedupeKey }).from(emailOutbox).where(inArray(emailOutbox.dedupeKey, keys)))).map((x) => x.key))
   // The shop's keys carry the readers' addresses of today. One that isn't there may have been written to an address they have changed since: look by the order alone.
   const unwritten = wants.filter((w) => w.shop.length && !w.shop.some((k) => mails.has(k))).map((w) => w.order.id)
-  const orderOf = sql<string>`split_part(${emailOutbox.dedupeKey}, ':', 2)`
-  const told = new Set((await inChunks(unwritten, (ids) => d.select({ id: orderOf }).from(emailOutbox).where(and(eq(emailOutbox.template, "brand_new_order"), inArray(orderOf, ids))))).map((x) => x.id))
+  // The release before this one told the shop about a paid courier order in "Book the courier pickup" (`brand_courier_book:paid:<order>:<address>`): that was its email about this order.
+  const orderOf = sql<string>`case when ${emailOutbox.template} = 'brand_new_order' then split_part(${emailOutbox.dedupeKey}, ':', 2) when starts_with(${emailOutbox.dedupeKey}, 'brand_courier_book:paid:') then split_part(${emailOutbox.dedupeKey}, ':', 3) end`
+  const told = new Set((await inChunks(unwritten, (ids) => d.select({ id: orderOf }).from(emailOutbox).where(and(inArray(emailOutbox.template, ["brand_new_order", "brand_courier_book"]), inArray(orderOf, ids))))).map((x) => x.id))
   const bells = new Set((await inChunks(bellKeys, (keys) => d.select({ key: notifications.eventKey, kind: notifications.recipientKind }).from(notifications).where(and(inArray(notifications.recipientId, [...new Set(wants.flatMap((w) => [w.order.customerId, w.order.brandId]))]), inArray(notifications.eventKey, keys))))).map((x) => x.key))
 
   let written = 0
@@ -277,7 +308,7 @@ export async function messages(now = new Date()): Promise<{ checked: number; wri
   }
   for (const w of wants) {
     const o = w.order
-    if (!bells.has(newOrderKey(o.id))) await write(`the new-order notification for ${o.id}`, (tx) => notifyNewOrder(tx, o, w.shipTo))
+    if (w.pack && !bells.has(newOrderKey(o.id))) await write(`the new-order notification for ${o.id}`, (tx) => notifyNewOrder(tx, o, w.shipTo))
     // One reader has it: it was written. A reader added since isn't owed an order from before.
     if (unwritten.includes(o.id) && !told.has(o.id)) await write(`the new-order email for ${o.id}`, (tx) => emailNewOrder(tx, o, w.shipTo, w.paidAt))
   }
@@ -287,8 +318,28 @@ export async function messages(now = new Date()): Promise<{ checked: number; wri
     if (!bells.has(confirmationKey(checkoutId))) await write(`the confirmation notification of ${checkoutId}`, (tx) => notifyConfirmation(tx, checkoutId, orders))
     if (!mails.has(confirmationKey(checkoutId))) await write(`the confirmation email of ${checkoutId}`, (tx) => emailConfirmation(tx, checkoutId, orders, mine[0].shipTo))
   }
-  if (written) log.warn(`[yard] orders: ${written} missing order messages written by the safety job`)
   return { checked: rows.length, written }
+}
+
+/** Payments held for review, or that came in after their orders had closed: the messages that say so, where one is missing. */
+async function paymentsMissingWord(since: Date): Promise<{ checked: number; written: number }> {
+  const d = await db()
+  const held = await d.select({ paymentId: payments.id, checkoutId: payments.checkoutId }).from(payments).where(and(eq(payments.status, "review"), gt(payments.updatedAt, since))).limit(200)
+  // An order that was cancelled after it was paid heard so then ("order cancelled", with the refund).
+  const cancelledWhenPaid = d.select({ x: sql`1` }).from(orderEvents).where(and(eq(orderEvents.orderRefId, orderStates.orderRefId), eq(orderEvents.kind, "order.cancelled"), sql`${orderEvents.data} ->> 'paid' = 'true'`))
+  const late = await d
+    .select({ paymentId: payments.id, order: orderRefs })
+    .from(orderStates)
+    .innerJoin(payments, eq(payments.id, orderStates.paymentId))
+    .innerJoin(orderRefs, eq(orderRefs.id, orderStates.orderRefId))
+    .where(and(gt(orderStates.paidAt, since), eq(payments.status, "succeeded"), eq(orderStates.fulfilmentStatus, "cancelled"), inArray(orderStates.paymentStatus, ["paid", "partially_refunded"]), notExists(cancelledWhenPaid)))
+    .orderBy(asc(orderRefs.reference))
+    .limit(200)
+  let written = 0
+  for (const p of held) written += await tellPaymentReview(p)
+  const latePayments = [...new Set(late.map((x) => x.paymentId))]
+  for (const paymentId of latePayments) written += await tellPaymentLate({ paymentId, orders: late.filter((x) => x.paymentId === paymentId).map((x) => x.order) })
+  return { checked: held.length + latePayments.length, written }
 }
 
 async function inChunks<K, R>(keys: K[], read: (keys: K[]) => Promise<R[]>): Promise<R[]> {

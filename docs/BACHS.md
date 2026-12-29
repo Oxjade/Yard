@@ -134,7 +134,8 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
   money went back (`payment_late`). Audited `payment.returned` when it was held for review.
 - The messages are written beside the payment, each on its own: one that can't be written never stops
   the payment, and `orders.messages` (every 5 minutes) writes what is missing for orders paid in the
-  last 48 hours (never for orders paid before migration 0058). docs/APP.md › Orders.
+  last 48 hours, late payments and ones held for review (never for orders paid before migration 0058).
+  A shop is told only while the order is still to be packed. docs/APP.md › Orders.
 
 ## Refunds — one per payment
 

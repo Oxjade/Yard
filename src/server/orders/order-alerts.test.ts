@@ -46,6 +46,9 @@ type ChildResult = {
   moved: { before: number; after: number }
   restart: { asked: number; checkout: string }
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
+  noWord: { late: Shot[]; review: Shot[]; cancelled: Shot }
+  switched: { before: Shot; after: Shot }
+  shipped: Shot
   noAddress: Shot
   promo: { paid: Shot; repaired: Shot; texts: string[]; use: string }
   messages: { first: OrderMessageDto[]; twice: string; again: OrderMessageDto[]; leftTeam: string; otherOrder: string; row: Mail; audit: string; erased: string[][]; noService: { shown: OrderMessageDto[]; refused: string; copies: number; old: boolean } }
@@ -275,6 +278,38 @@ if (!CHILD) {
       assert.equal(r.broken.old.bells.length, 0)
     })
 
+    it("the same for a late payment and one held for review: what couldn't be written comes later, once", () => {
+      const [during, repaired, again] = r.noWord.late
+      assert.equal(during.order, "paid/cancelled")
+      assert.equal(mail(during, "payment_late").length, 0)
+      one(mail(repaired, "payment_late"), "late-payment email from the safety job")
+      one(mail(again, "payment_late"), "late-payment email, still one")
+      one(bell(again, "u_oa_wordlate", /^payment-late:/), "late-payment bell")
+      const [held, told, still] = r.noWord.review
+      assert.deepEqual([held.checkout, mail(held, "payment_review").length, bell(held, "u_oa_finance", /^payment-review:/).length], ["review", 0, 0])
+      for (const s of [told, still]) {
+        one(mail(s, "payment_review"), "review email")
+        one(bell(s, "u_oa_wordreview", /^payment-review:/), "review bell")
+        one(bell(s, "u_oa_finance", /^payment-review:/), "finance bell")
+      }
+      assert.equal(mail(r.noWord.cancelled, "payment_late").length, 0, "a paid order the buyer cancelled isn't a late payment")
+      one(mail(r.noWord.cancelled, "order_cancelled"), "cancellation email")
+    })
+
+    it("a courier order the last release told the shop about (Book the courier pickup) isn't told again", () => {
+      assert.equal(r.switched.before.mails.length, 1)
+      assert.equal(mail(r.switched.after, "brand_courier_book").length, 1)
+      assert.equal(mail(r.switched.after, "brand_new_order").length, 0)
+      one(bell(r.switched.after, "b_oa_a", /^new-order:/), "Studio bell, which it never had")
+      one(mail(r.switched.after, "order_confirmation"), "confirmation email")
+    })
+
+    it("an order that is already on its way: the buyer still gets the confirmation, the shop isn't told to pack it", () => {
+      one(mail(r.shipped, "order_confirmation"), "confirmation email")
+      assert.equal(mail(r.shipped, "brand_new_order").length, 0)
+      assert.equal(bell(r.shipped, "b_oa_a", /^new-order:/).length, 0)
+    })
+
     it("a shop whose people change their addresses isn't sent its last orders again", () => {
       assert.ok(r.moved.before > 0)
       assert.equal(r.moved.after, r.moved.before)
@@ -397,7 +432,7 @@ if (!CHILD) {
     const { completeDue, retryCancelledRefunds } = await import("./jobs")
     const d = await db()
 
-    const buyers = ["opened", "openedend", "cancelled", "together", "refused", "second", "paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo", "back1", "back2", "back3", "back4", "ended", "ontheway", "justpaid", "otherpieces", "race", "ended40", "restart"]
+    const buyers = ["wordlate", "wordreview", "changed", "switched", "shipped", "opened", "openedend", "cancelled", "together", "refused", "second", "paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo", "back1", "back2", "back3", "back4", "ended", "ontheway", "justpaid", "otherpieces", "race", "ended40", "restart"]
     await d.insert(users).values([
       ...buyers.map((b) => ({ id: `u_oa_${b}`, kind: "shopper", name: "Ada Obi", email: b === "noaddr" ? "no address" : `${b}@buyer.test`, demo: false })),
       { id: "u_oa_owner", kind: "brand_staff", name: "Tobi", email: "owner@shop-a.test", demo: false },
@@ -471,6 +506,7 @@ if (!CHILD) {
       const bells = (await d.select().from(notifications)).filter((b) => mine(b.eventKey) || b.recipientId === `u_oa_${buyer}`).map((b) => ({ key: b.eventKey, to: b.recipientId, category: b.category, title: b.title, body: b.body, href: b.href }))
       return { checkout: co.status, reason: co.failureReason, payment: pay.status, orders: c.orders, refs: c.orders.map((o) => refs.find((x) => x.id === o)!.reference), order: `${state.paymentStatus}/${state.fulfilmentStatus}`, stock: hold?.status ?? "none", left: variant ? [variant.onHand, variant.held] : [], mails, bells }
     }
+    const cancelByBuyer = (orderRefId: string, buyer: string) => withTx((tx) => cancelOrder(tx, { orderRefId, actor: { kind: "shopper", id: `u_oa_${buyer}` }, reason: "Changed my mind", restock: true, idempotencyKey: `cancel-${orderRefId}`, customerId: `u_oa_${buyer}` }))
     const settle = async (now = new Date()) => paymentJobs.settlePending?.({ now })
     const statusOf = async (c: Placed) => (await d.select({ s: checkouts.status }).from(checkouts).where(eq(checkouts.id, c.checkoutId)))[0].s
 
@@ -557,7 +593,34 @@ if (!CHILD) {
       (e) => `threw: ${(e as Error).message}`,
     )
     const during = await shot(c9, "broken")
+    // Late, and held for review, while nothing can be written; the review's bells are lost with its email.
+    const w4 = await place("wordlate", { openedMinAgo: 31, holdEndsInMin: -1 })
+    bachsSays(w4, "expired")
+    await expireCheckouts(new Date(), { checkoutId: w4.checkoutId })
+    await withTx((tx) => applyCharge(tx, paidCharge(w4)))
+    const wordLate = [await shot(w4, "wordlate")]
+    const w5 = await place("wordreview")
+    await withTx((tx) => applyCharge(tx, { ...paidCharge(w5), review: "Bachs accepted the payment as accepted" }))
+    await d.delete(notifications).where(eq(notifications.eventKey, `payment-review:pay_${w5.key}`))
+    const wordReview = [await shot(w5, "wordreview")]
     await d.execute(sql.raw(`drop trigger oa_no_mail on email_outbox`))
+    // Paid, then cancelled by the buyer; its refund is under way.
+    refundable.add("chg_changed")
+    const w6 = await place("changed")
+    await withTx((tx) => applyCharge(tx, { ...paidCharge(w6), providerTxnId: "chg_changed" }))
+    await cancelByBuyer(w6.orders[0], "changed")
+    // Paid under the last release, which told the shop to book the courier; and one already shipped when its messages are looked for.
+    const lose = (c: Placed) => Promise.all([d.delete(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`%${c.checkoutId}%`} or ${emailOutbox.dedupeKey} like ${`%${c.orders[0]}%`}`), d.delete(notifications).where(sql`${notifications.eventKey} like ${`%${c.checkoutId}%`} or ${notifications.eventKey} like ${`%${c.orders[0]}%`}`)])
+    const w7 = await place("switched", { courier: true })
+    await withTx((tx) => applyCharge(tx, paidCharge(w7)))
+    await lose(w7)
+    await d.insert(emailOutbox).values({ id: "em_oa_book", template: "brand_courier_book", category: "orders", toEmail: "owner@shop-a.test", vars: {}, dedupeKey: `brand_courier_book:paid:${w7.orders[0]}:owner@shop-a.test`, status: "sent" })
+    const switchedBefore = await shot(w7, "switched")
+    const w8 = await place("shipped")
+    await withTx((tx) => applyCharge(tx, paidCharge(w8)))
+    await lose(w8)
+    await d.update(orderStates).set({ fulfilmentStatus: "shipped" }).where(eq(orderStates.orderRefId, w8.orders[0]))
+    await d.update(orderRefs).set({ status: "shipped" }).where(eq(orderRefs.id, w8.orders[0]))
     // An order paid before this shipped: its paid time is older than the marker the migration left.
     const old = await place("old")
     await withTx((tx) => applyCharge(tx, paidCharge(old)))
@@ -567,8 +630,15 @@ if (!CHILD) {
     if (since) await d.update(orderStates).set({ paidAt: new Date(Date.parse(String(since.value)) - 10 * min) }).where(eq(orderStates.checkoutId, old.checkoutId))
     await orderJobs.messages?.()
     const repaired = await shot(c9, "broken")
+    wordLate.push(await shot(w4, "wordlate"))
+    wordReview.push(await shot(w5, "wordreview"))
     await orderJobs.messages?.()
     const again = await shot(c9, "broken")
+    wordLate.push(await shot(w4, "wordlate"))
+    wordReview.push(await shot(w5, "wordreview"))
+    const noWord = { late: wordLate, review: wordReview, cancelled: await shot(w6, "changed") }
+    const switched = { before: switchedBefore, after: await shot(w7, "switched") }
+    const shipped = await shot(w8, "shipped")
     const oldShot = await shot(old, "old")
 
     // 10. An account whose address can't take mail.
@@ -674,7 +744,6 @@ if (!CHILD) {
     // The money of this one is on its way, but the buyer has cancelled the order.
     const o4 = await order("cancelled")
     o4.says("open", "processing", { payment: "processing" })
-    const cancelByBuyer = (orderRefId: string, buyer: string) => withTx((tx) => cancelOrder(tx, { orderRefId, actor: { kind: "shopper", id: `u_oa_${buyer}` }, reason: "Changed my mind", restock: true, idempotencyKey: `cancel-${orderRefId}`, customerId: `u_oa_${buyer}` }))
     const [ref4] = await d.select({ id: orderStates.orderRefId }).from(orderStates).where(eq(orderStates.checkoutId, o4.id))
     await cancelByBuyer(ref4.id, "cancelled")
     const o5 = await order("cancelled")
@@ -829,6 +898,9 @@ if (!CHILD) {
       onTheWay,
       onlyOpened,
       together,
+      noWord,
+      switched,
+      shipped,
       moved,
       restart,
       broken: { charge, during, repaired, again, old: oldShot },
