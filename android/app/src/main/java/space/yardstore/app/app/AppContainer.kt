@@ -90,8 +90,9 @@ class AppContainer(context: Context, crashes: QualityCrashes? = null) {
 
 /**
  * What each tab's stack shows on top, as far as the app shell needs to know: the
- * [Route.OrderConfirmation] (with its checkout id) or [Route.Checkout]; any other screen or the
- * tab root is null. `RootView` keeps it current; `MainActivity` reads it to de-duplicate links.
+ * [Route.OrderConfirmation] (with its checkout id), [Route.Checkout] or [Route.Welcome]; any other
+ * screen or the tab root is null. `RootView` keeps it current, and asks sellers nothing over these;
+ * `MainActivity` reads it to de-duplicate links.
  */
 class TabTopRoutes {
     private val tops = mutableStateMapOf<AppTab, Route?>()

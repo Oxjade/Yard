@@ -297,7 +297,7 @@ fun RootView(container: AppContainer) {
             StudioNotificationsHost(
                 covered = {
                     admin.showing || studio.needsRoleChoice || (studio.showsApplication && session.isSignedIn) || studio.showsBrandPicker || router.sheet != null ||
-                        // Quick add and the payout account; while shopping, checkout and its confirmation.
+                        // Quick add and the payout account; while shopping, checkout, its confirmation and Welcome.
                         if (studio.isStudio) studio.front?.coversTabs != false else container.tabTops[router.selectedTab] != null
                 },
                 place = { if (studio.isStudio) studio.front?.place else router.selectedTab to router.depth },
@@ -457,10 +457,11 @@ private fun TabStack(tab: AppTab, router: Router, tops: TabTopRoutes, selected: 
     }
 }
 
-/** The top entry as far as [TabTopRoutes] cares: an order confirmation (with its id), checkout, or null. */
+/** The top entry as far as [TabTopRoutes] cares: an order confirmation (with its id), checkout, Welcome, or null. */
 private fun shellRelevantRoute(entry: NavBackStackEntry): Route? = when {
     entry.destination.hasRoute<Route.OrderConfirmation>() -> runCatching { entry.toRoute<Route.OrderConfirmation>() }.getOrNull()
     entry.destination.hasRoute<Route.Checkout>() -> Route.Checkout
+    entry.destination.hasRoute<Route.Welcome>() -> Route.Welcome
     else -> null
 }
 

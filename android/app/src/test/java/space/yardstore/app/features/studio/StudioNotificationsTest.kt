@@ -897,6 +897,20 @@ class StudioNotificationsRootTest {
         settle()
         assertAsked(true)
     }
+
+    /** "What do you shop for?", opened from a /welcome link. */
+    @Test fun afterWelcome() {
+        first {
+            container.studio.leave()
+            container.router.push(Route.Welcome)
+        }
+        settle()
+        assertAsked(false)
+        compose.runOnIdle { container.router.pop() }
+        settle()
+        settle()
+        assertAsked(true)
+    }
 }
 
 /** What Android says, down to whether its popup can come up again. */
