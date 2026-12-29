@@ -141,25 +141,30 @@ class StudioPromoCodeEditor(private val list: StudioPromoCodesModel, code: Studi
             throw e
         } catch (e: Exception) {
             val api = if (e is APIError) e else APIError.network(e)
-            val (fields, other) = StudioPromoCodeRules.fieldErrors(api.fields)
+            val used = api.isConflict && code != null && usedMeanwhile(code)
+            val (fields, other) = StudioPromoCodeRules.fieldErrors(if (used) StudioPromoCodeRules.withoutFixed(api.fields) else api.fields)
             serverErrors = fields
             otherErrors = other
-            if (api.isConflict && fields.isEmpty() && code != null) usedMeanwhile(code)
             APIError.messageFor(api) to false
         } finally {
             saving = false
         }
     }
 
-    /** Someone used it while the form was open: its code, discount and products go back to what they are. */
-    private suspend fun usedMeanwhile(before: StudioPromoCode) {
+    /**
+     * The server refused a change: did someone use the code while the form was open? Then its code,
+     * discount and products go back to what they are, and the rest stays as typed.
+     */
+    private suspend fun usedMeanwhile(before: StudioPromoCode): Boolean {
+        if (StudioPromoCodeRules.isLocked(before)) return false
         list.load()
-        val fresh = list.codes?.firstOrNull { it.id == before.id } ?: return
-        if (!StudioPromoCodeRules.isLocked(fresh)) return
+        val fresh = list.codes?.firstOrNull { it.id == before.id } ?: return false
+        if (!StudioPromoCodeRules.isLocked(fresh)) return false
         val now = start(fresh)
         code = fresh
         form = form.copy(code = now.code, discount = now.discount, value = now.value, scope = now.scope, collectionId = now.collectionId, productIds = now.productIds)
         initial = now
+        return true
     }
 
     suspend fun delete(): Pair<String, Boolean>? {
@@ -272,7 +277,7 @@ private fun PromoFields(editor: StudioPromoCodeEditor, list: StudioPromoCodesMod
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
         if (code != null && editor.isLocked) {
             StudioPromoCodeRow(code, list.collections.orEmpty())
-            ReadOnlyNote("This code has been used, so its code, discount and products can't change.")
+            ReadOnlyNote("Shoppers have used this code, so the code, its discount and what it applies to stay as they are.")
         } else {
             ShippingFieldBlock("Code", hint = "Not case-sensitive for shoppers.", error = e["code"]) {
                 StudioTextField(
@@ -314,7 +319,7 @@ private fun DiscountFields(editor: StudioPromoCodeEditor, ro: Boolean) {
             SegmentedPill(f.discount, StudioPromoCode.Discount.entries, { next -> if (!ro) editor.edit { StudioPromoCodeRules.withDiscount(it, next) } }) { it.title }
         }
         val label = if (percent) "Percentage off" else "Amount off (${editor.currency})"
-        ShippingFieldBlock(label, error = error) {
+        ShippingFieldBlock(label, error = error, hint = if (percent) null else "Never more than 90% of the pieces it covers.") {
             StudioTextField(
                 f.value, { v -> editor.edit { it.copy(value = v.take(14)) } }, if (percent) "10" else "5,000", label = label, error = red(error),
                 keyboardType = if (percent) KeyboardType.Number else KeyboardType.Decimal, capitalization = KeyboardCapitalization.None, readOnly = ro,

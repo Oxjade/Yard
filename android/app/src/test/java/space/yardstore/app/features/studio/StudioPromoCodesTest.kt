@@ -72,8 +72,6 @@ class StudioPromoCodeRulesTest {
         for (role in listOf("editor", "finance", "viewer", null)) assertFalse(StudioPromoCodeRules.canEdit(null, role))
         assertFalse(StudioPromoCodeRules.canEdit(false, "owner"))
         assertTrue(StudioPromoCodeRules.canEdit(true, "viewer"))
-        assertEquals("Your role (Viewer) can't change promo codes. Ask an owner or admin.", StudioShippingRules.roleCantSentence("viewer", "promo codes"))
-        assertEquals("Your role (Viewer) can't change shipping settings. Ask an owner or admin.", StudioShippingRules.roleCantSentence("viewer"))
     }
 
     // endregion
@@ -376,14 +374,17 @@ class StudioPromoCodesModelTest {
         val m = StudioPromoCodesModel(store())
         m.load()
         val e = StudioPromoCodeEditor(m, m.codes!!.single(), m.shop!!, now)
-        e.edit { it.copy(value = "30", note = "Radio") }
+        e.edit { it.copy(value = "30", scope = StudioPromoCode.Scope.All, note = "Radio") }
         val line = "This code has been used, so its code, discount and products can't change. Delete it and make a new one."
-        answers["PATCH /api/studio/promotions/pc_1"] = 409 to """{"error":{"code":"conflict","message":"$line"}}"""
+        // The server names every field it refused.
+        answers["PATCH /api/studio/promotions/pc_1"] = 409 to """{"error":{"code":"conflict","message":"$line","fields":{"value":"$line","scope":"$line","productIds":"$line"}}}"""
         answers["GET /api/studio/promotions"] = 200 to """{"promotions":[${promotion("\"used\":0" to "\"used\":2")}],"canEdit":true}"""
         assertEquals(line to false, e.save())
         assertTrue(e.isLocked)
         assertEquals("15", e.form.value)
         assertEquals("the rest stays as typed", "Radio", e.form.note)
+        assertEquals("nothing left to put right", emptyMap<String, String>(), e.errors)
+        assertEquals(emptyList<String>(), e.otherErrors)
         assertTrue(e.dirty)
         assertEquals("""{"note":"Radio"}""", StudioPromoCodeRules.body(e.form, e.code, "NGN").toString())
     }

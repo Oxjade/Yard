@@ -308,7 +308,7 @@ once per brand and shows the row when it answers; a 404 (an older server) keeps 
 - **List** (`GET /api/studio/promotions` → `{ promotions, canEdit }`): active, scheduled, paused, then the ones
   that are over. Each says the discount and what it is for, its days, its uses with what they sold, the note and
   its status (`used_up` reads "Limit reached"). Tap to change, hold for Copy code, Pause / Resume and Delete.
-  `canEdit` decides who writes (without it: owner and admin); everyone else reads, with the role sentence.
+  `canEdit` decides who writes (without it: owner and admin); everyone else reads, and is told so.
   A row with a discount or scope this app doesn't know is left out rather than shown wrong.
 - **Form**, a page of its own: code (capitals and digits as you type), internal note, percentage (1–90) or
   amount in the shop's currency, all products / one collection / chosen products (searched and paged), first and
@@ -319,7 +319,8 @@ once per brand and shows the row when it answers; a 404 (an older server) keeps 
 - **What is sent**: everything for a new code (`POST`); only what changed for one that exists (`PATCH`), with
   `endsOn` / `usageLimit` as an explicit `null` when taken away. The server's bodies are strict.
 - **Used codes** (`used > 0`): code, discount and products are shown and never sent. If it was used while the
-  form was open the server says so (409), and the form locks with the rest kept as typed.
+  form was open the server refuses the change (409, an error on every fixed field): the form reads the code again,
+  puts those fields back, locks, and keeps the rest as typed.
 - Server `fields` land on their fields (`productIds.3` → products); others show on top.
 - Tests: `StudioPromoCodesTest` (rules, and the list and form against MockWebServer); `StudioPromoCodesUiTest`
   (from Me to a code, readers, an older server); screenshots `StudioPromoCodesScreenshotTest` (`studio-promos*`).

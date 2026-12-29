@@ -64,7 +64,7 @@ import java.time.Instant
 
 /**
  * Studio › Promo codes (phone, whole page): `build/outputs/roborazzi/studio-promos-<dark|light>.png`
- * (the list), `-readonly`, `-empty`, `-create`, `-create-errors`, `-edit` (all fields), `-used` (locked),
+ * (the list), `-readonly`, `-empty`, `-create`, `-create-errors`, `-edit` (all fields), `-fixed` (an amount), `-used` (locked),
  * `-products`, `-calendar` and `-delete`; `-me-dark` is the row on Me ([StudioPromoCodesUiTest]).
  */
 @OptIn(ExperimentalRoborazziApi::class)
@@ -101,7 +101,7 @@ class StudioPromoCodesScreenshotTest(private val dark: Boolean) {
 
     @Test fun codes() = shoot("") { StudioPromoCodesScreen(list) }
 
-    @Test fun readOnly() = shoot("-readonly") { StudioPromoCodesScreen(StudioPromoPreview.model(canEdit = false, role = "viewer")) }
+    @Test fun readOnly() = shoot("-readonly") { StudioPromoCodesScreen(StudioPromoPreview.model(canEdit = false)) }
 
     @Test fun empty() = shoot("-empty") { StudioPromoCodesScreen(StudioPromoPreview.model(codes = emptyList())) }
 
@@ -117,6 +117,11 @@ class StudioPromoCodesScreenshotTest(private val dark: Boolean) {
     @Test fun edit() {
         val e = editor(StudioPromoPreview.codes[0].copy(used = 0, salesMinor = 0, usageLimit = 200, endsOn = "2027-01-31"))
         shoot("-edit") { StudioPromoCodeEditorScreen(isNew = false, e, list) }
+    }
+
+    @Test fun fixedAmount() {
+        shoot("-fixed") { StudioPromoCodeEditorScreen(isNew = false, editor(StudioPromoPreview.codes[1]), list) }
+        compose.onNodeWithText("Never more than 90% of the pieces it covers.").assertIsDisplayed()
     }
 
     @Test fun used() = shoot("-used") { StudioPromoCodeEditorScreen(isNew = false, editor(StudioPromoPreview.codes[0]), list) }

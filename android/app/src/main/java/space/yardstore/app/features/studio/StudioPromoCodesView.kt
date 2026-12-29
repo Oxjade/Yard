@@ -78,15 +78,12 @@ class StudioPromoCodesModel(
     private val store: StudioStore?,
     preview: List<StudioPromoCode>? = null,
     previewCanEdit: Boolean = true,
-    previewRole: String? = "owner",
     previewCollections: List<StudioCollection>? = null,
 ) : ViewModel() {
     var codes by mutableStateOf(preview)
         private set
     /** The shop's owner and admins; everyone else reads. */
     var canEdit by mutableStateOf(preview != null && previewCanEdit)
-        private set
-    var role by mutableStateOf(previewRole)
         private set
     /** The shop's currency and time zone, once read (writing needs them). */
     var shop by mutableStateOf(if (preview != null) StudioPromoShop("NGN", "Africa/Lagos") else null)
@@ -105,7 +102,6 @@ class StudioPromoCodesModel(
             // Amounts and days belong to the shop: without them nothing can be written.
             if (mayEdit && shop == null) shop = store.dashboard(7).brand.let { StudioPromoShop(it.currency, it.timeZone) }
             canEdit = mayEdit
-            role = store.memberRole
             codes = page.promotions.filter { it.isReadable }
             loadError = null
         } catch (e: CancellationException) {
@@ -172,6 +168,8 @@ internal fun studioPromoCodesModel(): StudioPromoCodesModel {
     return viewModel(key = "studio-promo-codes-${studio.generation}") { StudioPromoCodesModel(studio) }
 }
 
+private const val READ_ONLY = "Your Studio role can view promo codes but cannot manage them."
+
 /**
  * Studio › Me › Promo codes (website: Studio › Promotions): the shop's codes for checkout. Tap one to
  * change it, hold it to copy, pause or delete. The owner and admins write; everyone else reads.
@@ -213,11 +211,11 @@ internal fun StudioPromoCodesScreen(model: StudioPromoCodesModel) {
             codes.isEmpty() && model.canEdit -> EmptyState(
                 "Create your first promo code",
                 Modifier.weight(1f),
-                message = "A discount code for your followers. You fund the discount; it comes off the item price.",
+                message = "A discount code shoppers type at checkout. You fund the discount; it comes off the item price.",
                 icon = YardIcons.Tag,
                 actionTitle = "Create promo code",
             ) { open(null) }
-            codes.isEmpty() -> EmptyState("No promo codes yet", Modifier.weight(1f), message = "The shop's owner and admins can make them.", icon = YardIcons.Tag)
+            codes.isEmpty() -> EmptyState("No promo codes yet", Modifier.weight(1f), message = READ_ONLY, icon = YardIcons.Tag)
             else -> PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = {
@@ -236,7 +234,7 @@ internal fun StudioPromoCodesScreen(model: StudioPromoCodesModel) {
                         item(key = "intro") {
                             Column(Modifier.padding(bottom = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                                 Text("Discount codes shoppers type at checkout. You fund the discount; it comes off the item price.", style = YardFonts.callout, color = Color.yard.ink2)
-                                if (!model.canEdit) ReadOnlyNote(StudioShippingRules.roleCantSentence(model.role, "promo codes") + " You can read them.")
+                                if (!model.canEdit) ReadOnlyNote(READ_ONLY)
                             }
                         }
                         items(StudioPromoCodeRules.sorted(codes), key = { it.id }) { code ->
@@ -413,8 +411,8 @@ internal object StudioPromoPreview {
         StudioPromoCode("pc_4", "OPENING", discountType = "percentage", value = 20, scopeName = "all", startsOn = "2026-09-01", endsOn = "2026-12-15", usageLimit = 50, used = 50, salesMinor = 41_000_000, currency = "NGN", statusName = "used_up"),
     )
 
-    fun model(canEdit: Boolean = true, role: String = "owner", codes: List<StudioPromoCode> = StudioPromoPreview.codes) =
-        StudioPromoCodesModel(null, codes, previewCanEdit = canEdit, previewRole = role, previewCollections = collections)
+    fun model(canEdit: Boolean = true, codes: List<StudioPromoCode> = StudioPromoPreview.codes) =
+        StudioPromoCodesModel(null, codes, previewCanEdit = canEdit, previewCollections = collections)
 }
 
 @Preview(name = "Promo code rows — dark", heightDp = 620)

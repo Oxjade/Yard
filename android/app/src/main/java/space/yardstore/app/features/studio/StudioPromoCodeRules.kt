@@ -266,6 +266,12 @@ object StudioPromoCodeRules {
 
     private val fields = setOf("code", "note", "value", "collectionIds", "productIds", "startsOn", "endsOn", "usageLimit")
 
+    /** What a used code keeps (the server's `FIXED_ONCE_USED`). */
+    private val fixedOnceUsed = setOf("code", "discountType", "value", "scope", "collectionIds", "productIds")
+
+    /** The server's field errors without the ones about what a used code keeps: the form no longer has those fields. */
+    fun withoutFixed(errors: Map<String, String>): Map<String, String> = errors.filterKeys { it.substringBefore('.') !in fixedOnceUsed }
+
     /** The server's field errors: on their fields, and the ones the form has no field for. */
     fun fieldErrors(errors: Map<String, String>): Pair<Map<String, String>, List<String>> {
         val mapped = mutableMapOf<String, String>()
