@@ -15,10 +15,10 @@ import { getCourier } from "./providers"
 
 /**
  * Telling a brand to book a courier order's pickup (docs/SHIPPING.md › Booking a pickup safely ›
- * Telling the brand). When the order is paid (orders/checkout.ts): the new-order push says so and
- * `brand_courier_book` ("paid") goes to the members who fulfil orders. When its ship-by date came and
- * no pickup is booked (checkLate, hourly): one Studio notification, push and `brand_courier_book`
- * ("due"). Each once per order: the email by its dedupe key, the reminder by its notification key.
+ * Telling the brand). When the order is paid, the new-order push (orders/checkout.ts), notification
+ * and email (orders/order-alerts.ts) say so. When its ship-by date came and no pickup is booked
+ * (checkLate, hourly): one Studio notification, push and `brand_courier_book` ("due"). Each once per
+ * order: the email by its dedupe key, the reminder by its notification key.
  */
 
 const NUDGE_KEY = (orderId: string) => `courier-book-due:${orderId}`
@@ -30,39 +30,22 @@ type CourierOrder = Pick<typeof orderRefs.$inferSelect, "id" | "brandId" | "refe
 export const isCourierOrder = (o: Pick<CourierOrder, "quoted">) => !!(o.quoted as { courier?: unknown } | null)?.courier
 
 /** The order's ship-by date as promised when it was placed (its first estimate), yyyy-mm-dd. */
-async function shipByOf(ex: Executor, orderId: string): Promise<string | null> {
+export async function shipByOf(ex: Executor, orderId: string): Promise<string | null> {
   const [first] = await ex.select({ shipBy: deliveryEstimates.shipBy }).from(deliveryEstimates).where(eq(deliveryEstimates.orderRefId, orderId)).orderBy(asc(deliveryEstimates.computedAt)).limit(1)
   return first?.shipBy ?? null
 }
 
 /** Where the rider would collect for the connected courier service, read fresh (not the 30 s cache). */
-async function pickupOf(ex: Executor, brandId: string): Promise<PickupState> {
+export async function pickupOf(ex: Executor, brandId: string): Promise<PickupState> {
   const provider = getCourier()
   const [row] = await ex.select().from(courierSettings).where(eq(courierSettings.brandId, brandId)).limit(1)
   return pickupStateFor(row ?? null, provider?.id ?? "")
 }
 
-/** Queues `brand_courier_book` to the brand's members who fulfil orders (once per order and variant each). */
-export async function emailCourierBook(tx: Tx, order: CourierOrder, variant: "paid" | "due", known: { shipBy?: string | null } = {}): Promise<number> {
-  const shipBy = known.shipBy !== undefined ? known.shipBy : await shipByOf(tx, order.id)
+/** Queues `brand_courier_book` ("due") to the brand's members who fulfil orders (once per order each). */
+async function emailCourierDue(tx: Tx, order: CourierOrder, shipBy: string): Promise<number> {
   const pickup = await pickupOf(tx, order.brandId)
-  return emailBrandMembersWith(tx, order.brandId, "orders.fulfil", "brand_courier_book", { reference: order.reference, url: studioOrder(order.id), variant, pickup, ...(shipBy ? { shipBy: formatDay(shipBy) } : {}) }, `brand_courier_book:${variant}:${order.id}`)
-}
-
-/**
- * markCheckoutPaid's step for the courier orders it just paid: the "book the pickup" email. In a
- * savepoint and never throws: an email problem must not undo a captured payment.
- */
-export async function emailCourierOrdersPaid(tx: Tx, paid: CourierOrder[]): Promise<void> {
-  for (const o of paid.filter(isCourierOrder)) {
-    try {
-      await tx.transaction(async (sp) => {
-        await emailCourierBook(sp as unknown as Tx, o, "paid")
-      })
-    } catch (e) {
-      log.error(`[yard] couriers: "book the pickup" email for order ${o.id} failed (the payment stands)`, e)
-    }
-  }
+  return emailBrandMembersWith(tx, order.brandId, "orders.fulfil", "brand_courier_book", { reference: order.reference, url: studioOrder(order.id), variant: "due", pickup, shipBy: formatDay(shipBy) }, `brand_courier_book:due:${order.id}`)
 }
 
 /** The calendar date furthest ahead anywhere (UTC+14): an order whose ship-by date has come in its brand's time zone is never left out. */
@@ -117,7 +100,7 @@ export async function remindCourierBookings(now = Date.now()): Promise<number> {
       const day = formatDay(shipBy)
       await notify({ kind: "brand", id: o.brandId }, { key: NUDGE_KEY(o.id), template: "delivery.courier_book_due", vars: { reference: o.reference, shipBy: day }, href: studioOrder(o.id) })
       queueStudioPush(o.brandId, "orders", { kind: "studio.order", key: NUDGE_KEY(o.id), title: `Book the courier for order ${o.reference}`, body: `It was due to ship by ${day}. Open the order and tap Book pickup.`, url: studioOrder(o.id), linkId: o.id })
-      await emailCourierBook(tx, o, "due", { shipBy })
+      await emailCourierDue(tx, o, shipBy)
       return true
     }).catch((e) => {
       log.error(`[yard] couriers: book reminder for order ${o.id} failed`, e)

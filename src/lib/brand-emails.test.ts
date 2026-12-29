@@ -16,6 +16,7 @@ import {
   groupDraftNudges,
   listingBackCopy,
   listingHeldCopy,
+  newOrderCopy,
   listingState,
   storefrontNudgeCopy,
   storefrontNudgeEligible,
@@ -179,6 +180,23 @@ describe("brand email copy", () => {
     assert.match(courierBookCopy({ brand: "N", reference: "R", url: "/u", variant: "paid", pickup: "city_point" }).linkParagraphs![0].map((r) => r.text).join(""), /Yard's city pickup point/)
     assert.doesNotMatch(courierBookCopy({ brand: "N", reference: "R", url: "/u", variant: "due" }).preheader, /undefined/)
   })
+  it("new order: what it is worth, who for, by when, and how to send it", () => {
+    const c = newOrderCopy({ brand: "Danfo Studio", reference: "YRD-48213-1", total: "₦25,000", url: "/studio/orders/o_1", customer: "Ada", city: "Lagos", delivery: "Standard delivery", shipBy: "Mon 14 Dec" })
+    assert.equal(c.subject, "New order YRD-48213-1: ₦25,000")
+    assert.equal(c.preheader, "For Ada, Lagos. Ship it by Mon 14 Dec.")
+    assert.deepEqual(c.action, { label: "Open order", url: "/studio/orders/o_1" })
+    assert.deepEqual(c.facts, [{ label: "Customer", value: "Ada, Lagos" }, { label: "Delivery", value: "Standard delivery" }, { label: "Ship by", value: "Mon 14 Dec" }])
+    assert.equal(c.linkParagraphs, undefined)
+    assert.doesNotMatch(c.paragraphs.join(" "), /Book pickup/)
+    assert.equal(c.footerLink?.url, "/studio/settings#emails", "where it is switched off")
+    // A courier order: the same email says to book the rider, and what to fix first.
+    const courier = newOrderCopy({ brand: "Danfo Studio", reference: "YRD-48213-1", total: "₦25,000", url: "/studio/orders/o_1", courier: "missing" })
+    assert.match(courier.paragraphs.join(" "), /tap Book pickup\. Yard books the rider and pays the courier/)
+    assert.equal(courier.linkParagraphs?.[0].find((r) => r.href)?.href, COURIER_PICKUP_PATH)
+    // Nothing known about the buyer, or a promo code with no receipt to carry it.
+    assert.equal(courier.preheader, "It's paid and ready to pack.")
+    assert.deepEqual(newOrderCopy({ brand: "N", reference: "R", total: "₦1", url: "/u", promo: "Promo WELCOME10, −₦2,500" }).facts, [{ label: "Promo code", value: "Promo WELCOME10, −₦2,500" }])
+  })
   it("every email keeps to one emoji, and none is in a rejection", () => {
     const all = [
       draftNudgeCopy({ brand: "N", product: "T" }),
@@ -186,6 +204,7 @@ describe("brand email copy", () => {
       applicationRejectedCopy({ brand: "N", reason: "x" }),
       listingHeldCopy({ brand: "N", product: "T", reason: "x" }),
       listingBackCopy({ brand: "N", product: "T" }),
+      newOrderCopy({ brand: "N", reference: "YRD-1-1", total: "₦1", url: "/studio/orders/o_1", courier: "own" }),
       courierBookCopy({ brand: "N", reference: "YRD-1-1", url: "/studio/orders/o_1", variant: "paid" }),
       courierBookCopy({ brand: "N", reference: "YRD-1-1", url: "/studio/orders/o_1", variant: "due" }),
       ...BRAND_EMAIL_PRESETS.map((p) => brandMessageCopy({ brand: "N", preset: p, subject: brandEmailPresets[p].subject("N"), body: brandEmailPresets[p].body("N") || "Hello there, friend." })),

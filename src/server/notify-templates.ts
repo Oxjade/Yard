@@ -128,6 +128,27 @@ export const templates = {
       return { title: "Order confirmed ✓", body: n > 1 ? `${s(v.total)} from ${n} brands. We'll tell you as each one ships.` : `${s(v.total)} from ${s(v.brand, "the brand")}. We'll tell you when it ships.` }
     },
   },
+  // To the brand (orders/order-alerts.ts): an order of its own was paid. The Studio push says the same (push/studio.ts), so this never pushes.
+  // `customer` and `city`: the buyer's first name and city; `shipBy`: the date, in words; `courier` 1: a rider has to be booked.
+  "order.new": {
+    category: "new_order",
+    build: (v) => ({
+      title: `New order ${s(v.reference)}`,
+      body: `${s(v.total)}${v.customer ? ` from ${s(v.customer)}` : ""}${v.city ? ` in ${s(v.city)}` : ""}.${v.shipBy ? ` Ship it by ${s(v.shipBy)}.` : ""}${v.courier === 1 ? " Book the courier pickup when it's packed." : ""}`,
+    }),
+  },
+  // The money came in after the order had closed; `returned` 1: it went straight back by itself.
+  "order.payment_late": {
+    category: "order_update",
+    build: (v) =>
+      v.returned === 1
+        ? { title: `Your payment of ${s(v.amount)} was sent back`, body: `Order ${s(v.reference)} isn't going ahead. It can take a few business days to show.` }
+        : { title: `Your payment of ${s(v.amount)} is being refunded`, body: `It came in after order ${s(v.reference)} had closed, so nothing will be shipped.` },
+  },
+  "order.payment_review": { category: "order_update", build: (v) => ({ title: "We've got your payment", body: `We're checking it for order ${s(v.reference)}. You don't need to pay again.` }) },
+  // To the finance admins: the money is in, and only they can settle it.
+  "finance.payment_review": { category: "system_alert", build: (v) => ({ title: `Payment to check: order ${s(v.reference)}`, body: `${s(v.amount)} came in but it doesn't match the order. The buyer has been told you're checking it.` }) },
+  "finance.refund_stuck": { category: "system_alert", build: (v) => ({ title: `Refund by hand: order ${s(v.reference)}`, body: `The payment provider refused to send back ${s(v.amount)}. Send it to the buyer yourself.` }) },
   // `reason`: the brand's or Yard's reason, as the cancellation email shows it.
   "order.cancelled": { category: "order_update", build: (v) => ({ title: `Order ${s(v.reference)} was cancelled`, body: reasonLine(v.reason) ?? "Open your order for the details." }) },
   // `method`: where the money goes back ("card", "bank account", "mobile money account"), when the payment says.

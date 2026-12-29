@@ -1,7 +1,7 @@
 import "server-only"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import { log } from "../log"
-import { bachsAmountToMinor, channelFromBachs, isPrivateOrigin, mapBachsChargeStatus, mapBachsRefundStatus, minorToBachsAmount, verifyBachsSignatureV2 } from "./bachs-core"
+import { bachsAmountToMinor, bachsSentBack, channelFromBachs, isPrivateOrigin, mapBachsChargeStatus, mapBachsRefundStatus, minorToBachsAmount, verifyBachsSignatureV2 } from "./bachs-core"
 import { paymentsConfig, type BachsConfig } from "./config"
 import type { ProviderRefund } from "./refund-recovery"
 
@@ -58,6 +58,10 @@ export type ChargeState = {
   raw: unknown
   /** Set when the money arrived but a person must look before the order is fulfilled (Bachs `accepted`: a short or long payment accepted as final). */
   review?: string | null
+  /** While pending: the shopper has paid and the money is on its way (a transfer being confirmed), so the checkout must not end yet. */
+  processing?: boolean
+  /** The money came in and was sent straight back. Applied to a payment Yard never recorded as paid, it is not a sale. */
+  returned?: boolean
 }
 
 /**
@@ -132,6 +136,7 @@ export function chargeStateFromPaystack(d: PaystackTxn): ChargeState {
     channel: d.channel ?? null,
     reason: d.gateway_response ?? null,
     raw: d,
+    processing: ["processing", "pending", "queued"].includes(String(d.status ?? "")),
   }
 }
 
@@ -292,6 +297,9 @@ const str = (v: unknown) => (typeof v === "string" ? v : v === null || v === und
  * A Bachs checkout session (with its charge) as Yard's ChargeState. The charge decides when there
  * is one (mapBachsChargeStatus); a completed session that reports a payment but carries no charge
  * object is a success for the session amount; an open session is pending; an expired one failed.
+ * Two answers aren't the end yet, whatever the page or the charge says on its own: a payment being
+ * `processing` (the money is on its way, even when the page has expired), and a declined one while
+ * the page is still open (the shopper can try again there: "abandoned", nothing charged so far).
  * Amounts are converted from Bachs decimal strings to minor units; one that can't be converted
  * leaves the payment for review instead of guessing.
  */
@@ -303,19 +311,30 @@ export function chargeStateFromBachs(s: BachsCheckoutSession, fallbackReference 
   let status: ChargeState["status"]
   let review: string | null = null
   let providerStatus: string
+  const onItsWay = [charge?.status, charge?.substatus, s.payment_status].some((x) => str(x).toLowerCase() === "processing")
   if (charge && charge.status) {
     const m = mapBachsChargeStatus(charge.status)
     status = m.status
     if (m.review) review = `Bachs accepted the payment as ${str(charge.status).toLowerCase()} (not the exact amount asked for)`
     providerStatus = str(charge.substatus) && m.status !== "success" ? str(charge.substatus).toLowerCase() : str(charge.status).toLowerCase()
+    if (status !== "success" && onItsWay) {
+      status = "pending"
+      providerStatus = "processing"
+    }
     // The session ended without payment while the charge still reads open: it's over.
-    if (status === "pending" && sessionStatus === "expired") {
+    else if (status === "pending" && sessionStatus === "expired") {
       status = "failed"
       providerStatus = "expired"
+    } else if (status === "failed" && sessionStatus === "open") {
+      status = "pending"
+      providerStatus = "abandoned"
     }
   } else if (sessionStatus === "completed" && ["paid", "succeeded"].includes(str(s.payment_status).toLowerCase())) {
     status = "success"
     providerStatus = "succeeded"
+  } else if (onItsWay) {
+    status = "pending"
+    providerStatus = "processing"
   } else if (sessionStatus === "expired") {
     status = "failed"
     providerStatus = "expired"
@@ -343,6 +362,8 @@ export function chargeStateFromBachs(s: BachsCheckoutSession, fallbackReference 
     reason: status === "failed" ? str(charge?.reason) || (providerStatus === "expired" ? "The payment page expired before payment" : `Payment ${providerStatus}`) : null,
     raw: s,
     review,
+    processing: status === "pending" && providerStatus === "processing",
+    returned: status === "success" && bachsSentBack(charge?.status),
   }
 }
 

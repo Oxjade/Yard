@@ -9,18 +9,16 @@ import { LOW_STOCK_THRESHOLD } from "../studio-app/core"
 import { deliveryEstimates, orderGroups, orderRefs } from "../db/schema"
 import type { OrderRefItem } from "../db/schema/orders"
 import { orderLines, orderStates, type OrderShipTo } from "../db/schema/orders-v3"
-import { enqueueEmail } from "../email"
 import { badRequest, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
-import { notify } from "../notify"
 import { newOrderPushBody } from "../shipping/courier-book-core"
-import { emailCourierOrdersPaid, isCourierOrder } from "../shipping/courier-book-remind"
+import { isCourierOrder } from "../shipping/courier-book-remind"
 import { COURIER_PROVIDER_PREFIX, courierShopperPrice, type CourierChoice } from "../shipping/courier-core"
 import { computeEstimate, estimateValues } from "../shipping/orders"
-import { addEvent, announce, assertAmbientTx, brandName, customerEmail, orderPath, orderUrl, setMerchantStatus, updateState } from "./core"
+import { addEvent, announce, assertAmbientTx, setMerchantStatus, updateState } from "./core"
 import { refundCancelledPaidOrder } from "./cancel"
-import { receiptItemsJson } from "./receipt-email"
+import { part, tellOrdersPaid, tellPaymentLate } from "./order-alerts"
 import { money } from "./refunds"
 
 /* ---------- Contract input shapes (as written in the v3 brief) ---------- */
@@ -205,6 +203,8 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
     if (s.paymentStatus !== "pending" && s.paymentStatus !== "failed") continue
     await updateState(tx, s.orderRefId, { paymentStatus: "paid", paymentId: input.paymentId, paidAt: input.paidAt, paymentFailedReason: null })
     if (s.fulfilmentStatus === "cancelled" || order.status === "cancelled") {
+      // An unpaid cancelled order is closed within the hour (jobs.ts completeDue): open again until this money is back with the shopper.
+      if (s.completedAt) await updateState(tx, order.id, { completedAt: null })
       await setMerchantStatus(tx, order.id, "cancelled", true)
       cancelledPaid.push(order.id)
     } else {
@@ -215,36 +215,14 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
     await announce(order, "paid")
   }
 
-  if (newlyPaid.length) await queueNewOrderPushes(tx, newlyPaid)
-  // A courier order: its brand books the rider (Studio › the order › Book pickup), so tell it to.
-  if (newlyPaid.length) await emailCourierOrdersPaid(tx, newlyPaid)
-
+  // Who hears about it (order-alerts.ts): each message on its own, so none of them can undo the payment.
   if (newlyPaid.length) {
-    const total = newlyPaid.reduce((s, o) => s + o.totalMinor, 0)
-    const brands: string[] = []
-    for (const o of newlyPaid) brands.push(await brandName(tx, o.brandId))
-    const who = await customerEmail(tx, newlyPaid[0].customerId)
-    if (who?.email) {
-      await enqueueEmail(tx, {
-        template: "order_confirmation",
-        to: who.email,
-        vars: { name: who.name, url: newlyPaid.length === 1 ? orderUrl(newlyPaid[0].id) : orderUrl(), reference: newlyPaid[0].reference.replace(/-\d+$/, ""), orders: newlyPaid.length, brands: brands.join(", "), total: money(total, newlyPaid[0].currency), totalMinor: total, currency: newlyPaid[0].currency, items: await receiptItemsJson(tx, newlyPaid, states.find((st) => st.orderRefId === newlyPaid[0].id)?.shipTo) },
-        dedupeKey: `order-confirmation:${input.checkoutId}`,
-      })
-    }
-    // The shopper's in-app notification, and so a push to their phones: one per checkout, like the email.
-    await notify(
-      { kind: "shopper", id: newlyPaid[0].customerId },
-      {
-        key: `order-confirmation:${input.checkoutId}`,
-        template: "order.confirmed",
-        vars: { total: money(total, newlyPaid[0].currency), brand: brands[0], brands: new Set(newlyPaid.map((o) => o.brandId)).size },
-        href: newlyPaid.length === 1 ? orderPath(newlyPaid[0].id) : orderPath(),
-      },
-    )
+    await part("the Studio pushes for a paid order", (sp) => queueNewOrderPushes(sp, newlyPaid))
+    await tellOrdersPaid({ checkoutId: input.checkoutId, orders: newlyPaid, shipTo: states.find((st) => st.orderRefId === newlyPaid[0].id)?.shipTo ?? null })
   }
 
   if (cancelledPaid.length) {
+    await tellPaymentLate({ paymentId: input.paymentId, orders: orders.filter((o) => cancelledPaid.includes(o.id)) })
     for (const id of cancelledPaid) {
       afterCommit(async () => {
         await withTx((t) => refundCancelledPaidOrder(t, id)).catch((e) => log.error(`[yard] orders: refund of cancelled order ${id} failed (the sweep job retries)`, e))

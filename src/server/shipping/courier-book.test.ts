@@ -238,14 +238,14 @@ if (!CHILD) {
       assert.deepEqual(r.courierMoney, { neverBooked: true, notShipped: false, bookedThenCancelled: false })
     })
 
-    it("a paid courier order tells the brand to book: push copy and one email per member who fulfils orders", () => {
+    it("a paid courier order: the new-order email to each member who fulfils orders says to book, and no second one", () => {
       assert.equal(r.paid.newlyPaid, 1)
       assert.deepEqual(r.paid.emails.sort(), ["boss.bk@example.test", "pack.bk@example.test"], "owner and fulfilment, not the viewer")
-      assert.equal(r.paid.variant, "paid")
+      assert.equal(r.paid.bookEmails, 0, "brand_courier_book is only the reminder now")
       assert.equal(r.paid.url, `/studio/orders/${r.paid.orderId}`)
       assert.equal(r.paid.pickup, "own")
       assert.equal(r.paid.again, 0, "paid again: nothing more")
-      assert.match(r.paid.subject, /^Order YRD-BK-P-1 is paid: book the courier pickup$/)
+      assert.match(r.paid.subject, /^New order YRD-BK-P-1: /)
       assert.match(r.paid.text, /tap Book pickup/)
     })
 
@@ -282,7 +282,7 @@ type FlowResult = {
   rebook: { cancelled: string; orderAfterCancel: string; studioRefusal: string | null; error: string | null; status: string; sameShipment: boolean; attempts: number; firstProviderOrder: string; newProviderOrder: string; courierBooked: number; bookedMinor: number; firstCost: number; newCost: number; keys: string[]; shipmentId: string; auditRebook: boolean; auditPreviousCost: unknown; claimClearedProviderOrder: boolean; oldWebhookAgain: { matched: boolean; status: string }; byHand: string | null }
   collected: { status: string; refusal: number; books: number }
   courierMoney: { neverBooked: boolean; notShipped: boolean; bookedThenCancelled: boolean }
-  paid: { orderId: string; newlyPaid: number; emails: string[]; variant: string; url: string; pickup: string; again: number; subject: string; text: string }
+  paid: { orderId: string; newlyPaid: number; emails: string[]; bookEmails: number; url: string; pickup: string; again: number; subject: string; text: string }
   nudge: { orderId: string; atNight: number; checkLate: number; notifications: number; title: string; href: string | null; emails: number; again: number; notDue: number; emailPickup: string }
   balanced: boolean
 }
@@ -548,13 +548,13 @@ async function flow(): Promise<FlowResult> {
   const paidId = await order("b_bk_own", await liveChoice("b_bk_own", 10), { ref: "YRD-BK-P-1", status: "pending_payment", paid: false, checkoutId: "co_bk_1" })
   const markPaid = () => withTx((tx) => markCheckoutPaid(tx, { checkoutId: "co_bk_1", paymentId: "pay_bk_1", paidAt: new Date() }))
   const paidOnce = await markPaid()
-  const paidMail = async () => d.select().from(emailOutbox).where(and(eq(emailOutbox.template, "brand_courier_book"), sql`${emailOutbox.dedupeKey} like ${`brand_courier_book:paid:${paidId}:%`}`))
+  const paidMail = async () => d.select().from(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`brand_new_order:${paidId}:%`}`)
   const mail1 = await paidMail()
   await markPaid()
   const mail2 = await paidMail()
   const v1 = (mail1[0]?.vars ?? {}) as Record<string, string>
-  const rendered = renderEmail("brand_courier_book", { brand: "Danfo Studio", ...v1 }, { unsubscribeUrl: null })
-  const paid = { orderId: paidId, newlyPaid: paidOnce.orderIds.length, emails: mail1.map((x) => x.toEmail), variant: v1.variant, url: v1.url, pickup: v1.pickup, again: mail2.length - mail1.length, subject: rendered.subject, text: rendered.text }
+  const rendered = renderEmail("brand_new_order", { brand: "Danfo Studio", ...v1 }, { unsubscribeUrl: null })
+  const paid = { orderId: paidId, newlyPaid: paidOnce.orderIds.length, emails: mail1.map((x) => x.toEmail), bookEmails: (await d.select().from(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`brand_courier_book:%${paidId}:%`}`)).length, url: v1.url, pickup: v1.pickup, again: mail2.length - mail1.length, subject: rendered.subject, text: rendered.text }
 
   // 10. Past its ship-by date with no pickup booked (the brand has no address yet): one reminder.
   const lagosNow = Date.now()

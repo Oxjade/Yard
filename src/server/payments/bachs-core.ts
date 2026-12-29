@@ -104,6 +104,9 @@ export function signBachsPayload(rawBody: string, secret: string, tSec = Math.fl
 
 /* ---------- Statuses ---------- */
 
+/** The money was already sent back (refunded in full): fine for a payment Yard has recorded, but never a reason to call one paid. */
+export const bachsSentBack = (status: unknown) => typeof status === "string" && ["refunded", "auto_refunded"].includes(status.trim().toLowerCase())
+
 /** Yard's view of a Bachs charge: the same three states Paystack's are mapped to. */
 export type YardChargeStatus = "success" | "failed" | "pending"
 

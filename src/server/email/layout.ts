@@ -21,8 +21,9 @@ const keep = (html: string) => (html.trim() ? `<div class="y-gs"><div class="y-g
 export type Fact = { label: string; value: string }
 export type ReceiptLine = { title: string; variant?: string; qty: number; price?: string; image?: string | null }
 export type ReceiptGroup = { brand: string; eta?: string; lines: ReceiptLine[]; more?: number; shipping?: string; subtotal?: string }
-/** `serviceFee` / `vat` (with its "VAT (7.5%)" label): the shopper charges (src/lib/charges.ts), left out when none. */
-export type Receipt = { reference: string; placed?: string; groups: ReceiptGroup[]; subtotal?: string; shipping?: string; serviceFee?: string; vat?: string; vatLabel?: string; total?: string; shipTo?: string }
+/** `serviceFee` / `vat` (with its "VAT (7.5%)" label): the shopper charges (src/lib/charges.ts), left out when none.
+ * `discount` (with its "Promo WELCOME10" label): what promo codes took off; `subtotal` is before it. */
+export type Receipt = { reference: string; placed?: string; groups: ReceiptGroup[]; subtotal?: string; discount?: string; discountLabel?: string; shipping?: string; serviceFee?: string; vat?: string; vatLabel?: string; total?: string; shipTo?: string }
 
 export type EmailContent = {
   /** Inbox preview text (hidden in the body). */
@@ -163,9 +164,9 @@ ${r.total ? `<td valign="top" align="right">${label("Total")}<div style="font-fa
     })
     .join("")
 
-  const totals = [r.subtotal ? ["Subtotal", r.subtotal] : null, r.shipping ? ["Shipping", r.shipping] : null, r.serviceFee ? ["Service fee", r.serviceFee] : null, r.vat ? [r.vatLabel ?? "VAT", r.vat] : null].filter((x): x is [string, string] => !!x)
+  const totals = [r.subtotal ? ["Subtotal", r.subtotal] : null, r.discount ? [r.discountLabel ?? "Promo code", `−${r.discount}`] : null, r.shipping ? ["Shipping", r.shipping] : null, r.serviceFee ? ["Service fee", r.serviceFee] : null, r.vat ? [r.vatLabel ?? "VAT", r.vat] : null].filter((x): x is [string, string] => !!x)
   const sums = `<tr><td style="padding:16px 20px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-${totals.map(([k, val]) => `<tr><td style="padding:3px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.muted}">${k}</td><td align="right" style="padding:3px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.soft};white-space:nowrap">${esc(val)}</td></tr>`).join("")}
+${totals.map(([k, val]) => `<tr><td style="padding:3px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.muted}">${esc(k)}</td><td align="right" style="padding:3px 0;font-family:${BODY};font-size:14px;line-height:20px;color:${C.soft};white-space:nowrap">${esc(val)}</td></tr>`).join("")}
 ${r.total ? `<tr><td style="padding:10px 0 0;font-family:${BODY};font-size:15px;line-height:22px;font-weight:700;color:${C.ink}">Total</td><td align="right" style="padding:10px 0 0;font-family:${DISPLAY};font-size:18px;line-height:22px;font-weight:800;color:${C.ink};white-space:nowrap">${esc(r.total)}</td></tr>` : ""}
 </table></td></tr>`
   const ship = r.shipTo ? `${perforation}<tr><td style="padding:16px 20px 20px">${label("Delivering to")}<div style="font-family:${BODY};font-size:14px;line-height:21px;color:${C.ink};padding-top:6px;word-break:break-word">${esc(r.shipTo)}</div></td></tr>` : ""
@@ -301,6 +302,7 @@ export function layoutText(c: EmailContent): string {
       out.push("")
     }
     if (r.subtotal) out.push(`Subtotal: ${r.subtotal}`)
+    if (r.discount) out.push(`${r.discountLabel ?? "Promo code"}: −${r.discount}`)
     if (r.shipping) out.push(`Shipping: ${r.shipping}`)
     if (r.serviceFee) out.push(`Service fee: ${r.serviceFee}`)
     if (r.vat) out.push(`${r.vatLabel ?? "VAT"}: ${r.vat}`)

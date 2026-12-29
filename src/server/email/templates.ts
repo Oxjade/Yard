@@ -2,7 +2,7 @@ import "server-only"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { getEnv } from "../env"
-import { applicationRejectedCopy, brandMessageCopy, cityDefaultPickupCopy, courierBookCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, payoutNeededCopy, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
+import { applicationRejectedCopy, brandMessageCopy, cityDefaultPickupCopy, courierBookCopy, courierPickupCopy, pickupLinkCopy, draftNudgeCopy, isBrandEmailPreset, LISTING_STATES, listingBackCopy, listingHeldCopy, newOrderCopy, payoutNeededCopy, type CourierBookPickup, shopLiveCopy, storefrontNudgeCopy, websitePiecesCopy, type BrandEmailCopy } from "@/lib/brand-emails"
 import { shopDisplay } from "@/lib/publish-for-brand"
 import { durationWords } from "@/lib/sign-in-help"
 import { newsletterGreeting, newsletterKindMeta, newsletterLink, parseNewsletterBody, type NewsletterBlock } from "@/lib/newsletter"
@@ -89,6 +89,9 @@ const heroOf = (x: Vars, alt: string, imageSize: "full" | "product" = "product")
 /** A brand email's copy (src/lib/brand-emails.ts) as a template's Built. */
 const brandCopy = ({ linkParagraphs, ...c }: BrandEmailCopy): Built => ({ ...c, ...(linkParagraphs?.length ? { blocks: linkParagraphs.map((runs) => ({ kind: "p" as const, runs })) } : {}) })
 
+/** Where the rider would collect (`pickup`): anything unknown reads as the brand's own address. */
+const pickupVar = (x: Vars): CourierBookPickup => (x.pickup === "missing" || x.pickup === "unverified" || x.pickup === "city_point" ? x.pickup : "own")
+
 const WHY: Record<EmailCategory, string> = {
   account: "You're getting this because of activity on your Yard account.",
   orders: "You're getting this because you placed an order on Yard.",
@@ -150,7 +153,7 @@ function returnStage(x: Vars): { stage: "requested" | "approved" | "rejected" | 
 
 /**
  * Parses the optional `items` var: JSON written by ORDERS (orders/receipt-email.ts). Shape:
- * { groups: [{ brand, eta?, shipping?, lines: [{ title, variant?, qty, price?, image? }], more? }], subtotal?, shipping?, total?, shipTo?, placed? }.
+ * { groups: [{ brand, eta?, shipping?, lines: [{ title, variant?, qty, price?, image? }], more? }], subtotal?, discount?, discountLabel?, shipping?, total?, shipTo?, placed? }.
  * Defensive: anything malformed gives null (the email falls back to the plain summary); every
  * string is cut to 300 characters here and escaped by the layout; images are checked in renderEmail.
  */
@@ -189,7 +192,7 @@ function parseReceipt(x: Vars): Receipt | null {
     groups.push({ brand, eta: str(gg.eta), shipping: str(gg.shipping), lines, ...(more ? { more } : {}) })
   }
   if (!groups.length) return null
-  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), shipping: str(r.shipping), serviceFee: str(r.serviceFee), vat: str(r.vat), vatLabel: str(r.vatLabel)?.slice(0, 40), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
+  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), discount: str(r.discount), discountLabel: str(r.discountLabel)?.slice(0, 120), shipping: str(r.shipping), serviceFee: str(r.serviceFee), vat: str(r.vat), vatLabel: str(r.vatLabel)?.slice(0, 40), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
 }
 
 export const templates = {
@@ -467,21 +470,52 @@ export const templates = {
     required: ["brand"],
     build: (x) => brandCopy(courierPickupCopy({ brand: v(x, "brand"), provider: has(x, "provider") ? v(x, "provider") : undefined })),
   },
-  // "Book the courier pickup" (orders/checkout.ts when a courier order is paid, variant "paid"; shipping/late.ts when
-  // its ship-by date came with no pickup booked, "due"): to the members who fulfil orders, once per order each.
+  // "New order" (orders/order-alerts.ts): every order that is paid, to the members who fulfil orders and keep "New
+  // orders by email" on, once per order each. `items`: the receipt (as order_confirmation, never the address);
+  // `customer`: the buyer's first name, with `city`; `delivery`: what they chose; `courier` 1: a rider has to be booked,
+  // with `pickup` as in brand_courier_book; `discount` and `promoCode`: a promo code's line, when `items` has none.
+  brand_new_order: {
+    category: "orders",
+    required: ["brand", "reference", "total", "url"],
+    build: (x) => {
+      const receipt = parseReceipt(x)
+      const discount = has(x, "discount") ? v(x, "discount") : undefined
+      const promo = has(x, "promoCode") ? `Promo ${v(x, "promoCode")}`.slice(0, 120) : undefined
+      if (receipt && discount && !receipt.discount) Object.assign(receipt, { discount, discountLabel: promo })
+      return {
+        ...brandCopy(
+          newOrderCopy({
+            brand: v(x, "brand"),
+            reference: v(x, "reference"),
+            total: v(x, "total"),
+            url: v(x, "url"),
+            customer: v(x, "customer"),
+            city: v(x, "city"),
+            delivery: v(x, "delivery"),
+            shipBy: has(x, "shipBy") ? v(x, "shipBy") : undefined,
+            promo: !receipt && discount ? `${promo ?? "Promo code"}, −${discount}` : undefined,
+            courier: Number(x.courier) === 1 ? pickupVar(x) : undefined,
+          }),
+        ),
+        receipt,
+      }
+    },
+  },
+  // "Book the courier pickup" (shipping/late.ts: a courier order's ship-by date came with no pickup booked, "due"): to
+  // the members who fulfil orders, once per order each. Variant "paid" went out when a courier order was paid, until
+  // brand_new_order took its place; kept for emails queued then.
   // `url`: the order in Studio; `shipBy`: formatted date; `pickup`: own, city_point, unverified or missing. Orders mail.
   brand_courier_book: {
     category: "orders",
     required: ["brand", "reference", "url"],
     build: (x) => {
-      const pickup = String(x.pickup ?? "own")
       return brandCopy(
         courierBookCopy({
           brand: v(x, "brand"),
           reference: v(x, "reference"),
           url: v(x, "url"),
           shipBy: has(x, "shipBy") ? v(x, "shipBy") : undefined,
-          pickup: pickup === "missing" || pickup === "unverified" || pickup === "city_point" ? pickup : "own",
+          pickup: pickupVar(x),
           variant: x.variant === "due" ? "due" : "paid",
         }),
       )
@@ -578,6 +612,49 @@ export const templates = {
         action: { label: "View order", url: v(x, "url") },
       }
     },
+  },
+  // The money came in after the order had closed (the hold ran out, or the order was cancelled): nothing ships and all of
+  // it goes back. `returned` 1: the bank or the payment service already sent it back itself. `refund` follows once sent.
+  payment_late: {
+    category: "orders",
+    required: ["reference", "amount", "url"],
+    build: (x) => {
+      const ref = v(x, "reference")
+      const amount = v(x, "amount")
+      const base = { greeting: hey(x), facts: facts({ label: "Order", value: ref }, { label: "Refund", value: amount }), action: { label: "View order", url: v(x, "url") } }
+      if (Number(x.returned) === 1)
+        return {
+          ...base,
+          subject: `Your payment of ${amount} was sent back`,
+          preheader: `Order ${ref} isn't going ahead, and you weren't charged for it.`,
+          eyebrow: `Order ${ref}`,
+          heading: "Your payment was sent back",
+          paragraphs: [`Your payment of ${amount} for order ${ref} didn't go through in the end, so the order isn't going ahead.`, "The money went straight back to the way you paid. It can take a few business days to show on your statement."],
+        }
+      return {
+        ...base,
+        subject: `Your payment of ${amount} is being refunded`,
+        preheader: `It came in after order ${ref} had closed.`,
+        eyebrow: `Order ${ref}`,
+        heading: "Your payment came in late",
+        paragraphs: [`We got your payment of ${amount} for order ${ref}, but the order had already closed, so nothing will be shipped.`, "We're refunding all of it. You don't need to do anything, and we'll email you when it's sent."],
+      }
+    },
+  },
+  // The payment is held for a person at Yard to look at (payments.status review): order_confirmation follows once it is settled.
+  payment_review: {
+    category: "orders",
+    required: ["reference", "amount", "url"],
+    build: (x) => ({
+      subject: `We've got your payment for order ${v(x, "reference")}`,
+      preheader: "We're checking it now. You don't need to pay again.",
+      eyebrow: `Order ${v(x, "reference")}`,
+      heading: "We're checking your payment",
+      greeting: hey(x),
+      paragraphs: [`We've got your payment for order ${v(x, "reference")} and we're checking it before the order goes ahead.`, "You don't need to pay again. We'll email you as soon as it's confirmed."],
+      facts: facts({ label: "Order", value: v(x, "reference") }, { label: "Order total", value: v(x, "amount") }),
+      action: { label: "View order", url: v(x, "url") },
+    }),
   },
   order_cancelled: {
     category: "orders",

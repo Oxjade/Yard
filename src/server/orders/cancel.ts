@@ -8,6 +8,7 @@ import { conflict, notFound, rule } from "../http/errors"
 import { log } from "../log"
 import { notify } from "../notify"
 import { addEvent, announce, brandName, committedRefunds, deriveFulfilment, emailCustomer, linesOf, lockOrder, orderPath, orderUrl, setMerchantStatus, shipmentEventsFor, SYSTEM, updateState, type OrderActor, type OrderLineRow, type OrderRefRow } from "./core"
+import { tellRefundStuck } from "./order-alerts"
 import { issueRefund, money } from "./refunds"
 
 const CANCELLABLE_MERCHANT = new Set(["pending_payment", "paid", "processing"])
@@ -148,6 +149,7 @@ export async function refundCancelledPaidOrder(tx: Tx, orderRefId: string) {
     const k = await cancellationRefundKey(tx, order.id)
     if (!k) {
       log.warn(`[yard] orders: the cancellation refund for ${order.id} was declined ${CANCEL_REFUND_ATTEMPTS} times; Yard's team must refund it by hand`)
+      await tellRefundStuck(order, remaining)
     } else {
       const r = await issueRefund(tx, { orderRefId: order.id, amountMinor: remaining, reason: "Order was cancelled before the payment arrived", kind: "cancellation", idempotencyKey: k, actor: SYSTEM })
       if (!r.duplicate && r.refund.status !== "failed") refundId = r.refund.id

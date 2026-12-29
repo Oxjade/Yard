@@ -28,8 +28,8 @@ type ChildResult = {
   emailOnly: string[]
   replays: { charge: string | undefined; cancelAgain: boolean; sweep: string | null; goodwillDuplicate: boolean; webhookChanged: boolean; markPaidAgain: number }
   unreadAfterReplays: string[]
-  othersBefore: number
-  othersAfter: number
+  /** What brands and admins got: "recipient key" each. */
+  others: string[]
 }
 
 if (!CHILD) {
@@ -132,8 +132,9 @@ if (!CHILD) {
       assert.deepEqual(r.unreadAfterReplays, [])
     })
 
-    it("brands and admins get nothing new from these events", () => {
-      assert.equal(r.othersAfter, r.othersBefore)
+    it("each brand gets one new-order notification per paid order, and admins nothing", () => {
+      const [a, b] = r.orders.multi
+      assert.deepEqual([...r.others].sort(), [`b_on_a new-order:${r.orders.single}`, `b_on_a new-order:${a}`, `b_on_b new-order:${b}`].sort())
     })
   })
 } else {
@@ -164,7 +165,7 @@ if (!CHILD) {
     await d.insert(adminMembers).values({ userId: "u_on_admin", role: "owner" })
     const brand = (id: string, name: string) => ({ id, handle: id, name, city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["streetwear"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
     await d.insert(brands).values([brand("b_on_a", "Danfo Studio"), brand("b_on_b", "Kemi Knits")])
-    const others = async () => (await d.select({ n: sql<number>`count(*)::int` }).from(notifications).where(sql`${notifications.recipientKind} <> 'shopper'`))[0].n
+    const others = async () => (await d.select({ to: notifications.recipientId, key: notifications.eventKey }).from(notifications).where(sql`${notifications.recipientKind} <> 'shopper'`)).map((n) => `${n.to} ${n.key}`)
     const othersBefore = await others()
 
     let seq = 0
@@ -247,8 +248,7 @@ if (!CHILD) {
       emailOnly: mailKeys.filter((k) => !keys.includes(k)),
       replays: { charge: replayCharge.note, cancelAgain: again.alreadyCancelled, sweep, goodwillDuplicate: goodwillAgain.duplicate, webhookChanged: webhookAgain.changed, markPaidAgain },
       unreadAfterReplays: notes.filter((n) => !n.read).map((n) => n.key),
-      othersBefore,
-      othersAfter: await others(),
+      others: (await others()).filter((x) => !othersBefore.includes(x)),
     }
   }
   run().then(

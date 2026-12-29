@@ -303,25 +303,57 @@ export function cityDefaultPickupCopy(x: { brand: string; city: string; address:
 
 /**
  * "Book the courier pickup" (`brand_courier_book`): a courier order of the brand's needs a rider
- * booked (Studio › Orders › the order › Book pickup; Yard pays the courier). `variant` "paid": the
- * order was just paid (orders/checkout.ts markCheckoutPaid), once per order. "due": its ship-by date
- * came and no pickup is booked (shipping/late.ts checkLate), once per order. `url`: the order in
+ * booked (Studio › Orders › the order › Book pickup; Yard pays the courier). `variant` "due": its
+ * ship-by date came and no pickup is booked (shipping/late.ts checkLate), once per order. "paid": the
+ * order was just paid; `brand_new_order` (newOrderCopy) says that now. `url`: the order in
  * Studio. `shipBy`: the ship-by date, formatted ("Mon 14 Dec"). `pickup`: where the rider would
  * collect (shipping/courier-book-core.ts pickupStateFor): with no verified address of its own the
  * email says what to fix first, and links to it.
  */
 export type CourierBookPickup = "own" | "city_point" | "unverified" | "missing"
 
+/** What the brand does with a packed courier order. */
+const BOOK_PICKUP = "Pack it, then open the order in Studio and tap Book pickup. Yard books the rider and pays the courier, and the shopper gets tracking as soon as there is some."
+
+/** What to sort out before a rider can come (nothing when the brand's own address is verified). */
+const PICKUP_FIX: Record<CourierBookPickup, BrandEmailCopy["linkParagraphs"]> = {
+  own: undefined,
+  city_point: [[{ text: "For now the rider collects from Yard's city pickup point, so take the parcel there first, or " }, { text: "add your own pickup address", href: COURIER_PICKUP_PATH }, { text: " and the rider comes to you." }]],
+  unverified: [[{ text: "The courier hasn't verified your pickup address yet, so no rider can be booked. " }, { text: "Save it again in Studio › Shipping", href: COURIER_PICKUP_PATH, bold: true }, { text: " (or use your current location), then book." }]],
+  missing: [[{ text: "There's no pickup address on your shop yet, so no rider can be booked. " }, { text: "Add it in Studio › Shipping", href: COURIER_PICKUP_PATH, bold: true }, { text: " first: it takes a minute and shoppers never see it." }]],
+}
+
+/** Where a member switches new-order emails off (Studio › Settings › Emails from Yard). */
+const orderEmailsOff = { lead: "Don't want these?", label: "Switch off new orders by email in Studio settings", url: NUDGE_SETTINGS_PATH }
+
+/**
+ * "New order" (`brand_new_order`, orders/order-alerts.ts): a paid order of the brand's, once per
+ * order. The receipt under it lists the pieces. `customer` and `city` are all it says about the
+ * buyer (the address and phone are in Studio); `delivery`: what they chose; `courier`: where the
+ * rider would collect, for an order that needs one booked. `promo`: the promo code's line, only when
+ * there is no receipt to carry it.
+ */
+export function newOrderCopy(x: { brand: string; reference: string; total: string; url: string; customer?: string; city?: string; delivery?: string; shipBy?: string; promo?: string; courier?: CourierBookPickup }): BrandEmailCopy {
+  const shipBy = x.shipBy?.trim()
+  const who = [x.customer?.trim(), x.city?.trim()].filter(Boolean).join(", ")
+  return {
+    subject: `New order ${x.reference}: ${x.total}`,
+    preheader: `${who ? `For ${who}. ` : ""}${shipBy ? `Ship it by ${shipBy}.` : "It's paid and ready to pack."}`,
+    eyebrow: "Yard Studio · Orders",
+    heading: "A new order to ship 🎉",
+    greeting: `Hey ${x.brand},`,
+    paragraphs: [`Order ${x.reference} just got paid.${shipBy ? ` Please ship it by ${shipBy}.` : ""}`, x.courier ? BOOK_PICKUP : "Pack it, then open the order in Studio to mark it shipped. The delivery address is there."],
+    linkParagraphs: x.courier ? PICKUP_FIX[x.courier] : undefined,
+    facts: [...(who ? [{ label: "Customer", value: who }] : []), ...(x.delivery?.trim() ? [{ label: "Delivery", value: x.delivery.trim() }] : []), ...(shipBy ? [{ label: "Ship by", value: shipBy }] : []), ...(x.promo ? [{ label: "Promo code", value: x.promo }] : [])],
+    action: { label: "Open order", url: x.url },
+    why: `You're getting this because you fulfil orders for ${x.brand} on Yard. It comes once per order.`,
+    footerLink: orderEmailsOff,
+  }
+}
+
 export function courierBookCopy(x: { brand: string; reference: string; url: string; shipBy?: string; pickup?: CourierBookPickup; variant: "paid" | "due" }): BrandEmailCopy {
   const shipBy = x.shipBy?.trim()
   const pickup = x.pickup ?? "own"
-  const book = "Pack it, then open the order in Studio and tap Book pickup. Yard books the rider and pays the courier, and the shopper gets tracking as soon as there is some."
-  const fix: Record<CourierBookPickup, BrandEmailCopy["linkParagraphs"]> = {
-    own: undefined,
-    city_point: [[{ text: "For now the rider collects from Yard's city pickup point, so take the parcel there first, or " }, { text: "add your own pickup address", href: COURIER_PICKUP_PATH }, { text: " and the rider comes to you." }]],
-    unverified: [[{ text: "The courier hasn't verified your pickup address yet, so no rider can be booked. " }, { text: "Save it again in Studio › Shipping", href: COURIER_PICKUP_PATH, bold: true }, { text: " (or use your current location), then book." }]],
-    missing: [[{ text: "There's no pickup address on your shop yet, so no rider can be booked. " }, { text: "Add it in Studio › Shipping", href: COURIER_PICKUP_PATH, bold: true }, { text: " first: it takes a minute and shoppers never see it." }]],
-  }
   const facts = [{ label: "Order", value: x.reference }, ...(shipBy ? [{ label: "Ship by", value: shipBy }] : [])]
   const action = { label: "Open the order", url: x.url }
   const why = `You're getting this because you fulfil orders for ${x.brand} on Yard. It comes once per order.`
@@ -332,8 +364,8 @@ export function courierBookCopy(x: { brand: string; reference: string; url: stri
       eyebrow: "Yard Studio · Orders",
       heading: "Time to book the pickup",
       greeting: `Hey ${x.brand},`,
-      paragraphs: [`Order ${x.reference} ${shipBy ? `was due to ship by ${shipBy}` : "is due to ship"}, and no courier pickup is booked for it yet.`, book, "Can't send it yet? Message the shopper from the order so they know what's happening."],
-      linkParagraphs: fix[pickup],
+      paragraphs: [`Order ${x.reference} ${shipBy ? `was due to ship by ${shipBy}` : "is due to ship"}, and no courier pickup is booked for it yet.`, BOOK_PICKUP, "Can't send it yet? Message the shopper from the order so they know what's happening."],
+      linkParagraphs: PICKUP_FIX[pickup],
       facts,
       action,
       why,
@@ -345,8 +377,8 @@ export function courierBookCopy(x: { brand: string; reference: string; url: stri
     eyebrow: "Yard Studio · Orders",
     heading: "A new order to ship 🎉",
     greeting: `Hey ${x.brand},`,
-    paragraphs: [`Order ${x.reference} just got paid, and the shopper chose courier delivery${shipBy ? `. Please ship it by ${shipBy}` : ""}.`, book],
-    linkParagraphs: fix[pickup],
+    paragraphs: [`Order ${x.reference} just got paid, and the shopper chose courier delivery${shipBy ? `. Please ship it by ${shipBy}` : ""}.`, BOOK_PICKUP],
+    linkParagraphs: PICKUP_FIX[pickup],
     facts,
     action,
     why,

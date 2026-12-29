@@ -6,11 +6,14 @@ import { removePurchased } from "../cart"
 import { commitHold, releaseHold } from "../catalog"
 import { db, withTx, type Tx } from "../db"
 import { confirmDropClaims, releaseDropClaims } from "../drops"
+import { orderRefs } from "../db/schema/orders"
+import { orderStates } from "../db/schema/orders-v3"
 import { checkouts, payments, providerEvents, refunds, transfers } from "../db/schema/payments"
 import { newId } from "../ids"
 import { handleTransferEvent, postPaymentCaptured } from "../ledger"
 import { notifyPayoutNeeded } from "../ledger/payout-needed"
 import { log } from "../log"
+import { part, tellPaymentLate, tellPaymentReview } from "../orders/order-alerts"
 import { getOrderForMoney, handleDisputeEvent, handleRefundOutcome, markCheckoutPaid, markCheckoutPaymentFailed } from "../orders"
 import { sha256hex } from "../security/crypto"
 import { chargeStateFromBachs, chargeStateFromPaystack, getProvider, type BachsCheckoutSession, type ChargeState } from "./providers"
@@ -248,9 +251,11 @@ type Charge = ChargeState
 
 /**
  * Applies a final charge outcome to its payment. Success: payment → succeeded, ORDERS
- * markCheckoutPaid, CATALOG commitHold, LEDGER postPaymentCaptured per order, cart cleared,
- * confirmation email, and the "add your payout account" email to a brand that has none. Failure: payment → failed, ORDERS markCheckoutPaymentFailed, hold released.
- * Idempotent, and a payment that succeeded is never turned back into a failure.
+ * markCheckoutPaid (which tells the buyer and the brands), CATALOG commitHold, LEDGER
+ * postPaymentCaptured per order, cart cleared, and the "add your payout account" email to a brand
+ * that has none. Failure: payment → failed, ORDERS markCheckoutPaymentFailed, hold released. Held for
+ * review: the buyer and the finance admins are told. Idempotent, and a payment that succeeded is
+ * never turned back into a failure.
  */
 export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "processed" | "ignored"; note?: string }> {
   if (!charge.reference) return { status: "ignored", note: "no reference" }
@@ -264,7 +269,14 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   const [pay] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).for("update").limit(1)
   if (!pay) return { status: "ignored", note: `unknown reference ${charge.reference}` }
 
-  if (charge.status === "failed") {
+  // Taken and sent straight back, before Yard ever recorded it: no sale. The buyer is told where the money is.
+  const returned = !!charge.returned && pay.status !== "succeeded" && pay.status !== "review"
+  if (returned) {
+    const orders = (await tx.select({ o: orderRefs }).from(orderStates).innerJoin(orderRefs, eq(orderRefs.id, orderStates.orderRefId)).where(eq(orderStates.checkoutId, co.id)).orderBy(asc(orderRefs.reference))).map((r) => r.o)
+    await tellPaymentLate({ paymentId: pay.id, orders, returned: true })
+  }
+  if (charge.status === "failed" || returned) {
+    if (returned) charge = { ...charge, reason: "The payment was sent back to the buyer" }
     if (pay.status === "succeeded" || pay.status === "review") return { status: "ignored", note: `payment already ${pay.status}` }
     if (pay.status === "failed") return { status: "processed", note: "already failed" }
     await tx.update(payments).set({ status: "failed", failureReason: charge.reason?.slice(0, 300) ?? "Payment failed", providerTxnId: charge.providerTxnId, updatedAt: new Date() }).where(eq(payments.id, pay.id))
@@ -288,6 +300,7 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
     await tx.update(checkouts).set({ status: "review", failureReason: "Payment needs review", updatedAt: new Date() }).where(eq(checkouts.id, co.id))
     await writeAudit({ actor: { kind: "system", name: "Yard" }, action: "payment.review", subjectType: "payment", subjectId: pay.id, target: co.id, reason: note })
     log.error(`[yard] ${note} (payment ${pay.id})`)
+    if (pay.status !== "review") await tellPaymentReview({ paymentId: pay.id, checkoutId: co.id })
     return { status: "processed", note }
   }
 
@@ -318,9 +331,9 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   }
   await tx.update(checkouts).set({ status: "paid", paidAt, failureReason: null, orderIds: orderIds.length ? orderIds : co.orderIds, updatedAt: new Date() }).where(eq(checkouts.id, co.id))
   // A brand without a payout account is told to add one (at most once a day); Yard holds its earnings meanwhile.
-  await notifyPayoutNeeded(tx, orderIds)
+  await part("the payout-account email", (sp) => notifyPayoutNeeded(sp, orderIds))
 
-  // The order confirmation email is sent by ORDERS.markCheckoutPaid.
+  // The buyer's and the brands' messages are written by ORDERS.markCheckoutPaid (orders/order-alerts.ts).
   const groups = (co.groups ?? []) as { lines: { variantId: string }[] }[]
   const variantIds = groups.flatMap((g) => g.lines.map((l) => l.variantId))
   await removePurchased(tx, co.customerId, variantIds)

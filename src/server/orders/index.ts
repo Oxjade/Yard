@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm"
 import type { Tx } from "../db"
 import { orderRefs } from "../db/schema"
 import { orderReturns, orderStates } from "../db/schema/orders-v3"
+import { messages } from "./order-alerts"
 import { completeDue, hourly, retryCancelledRefunds, syncFulfilmentDue } from "./jobs"
 import { expireStaleReturns } from "./returns"
 
@@ -50,6 +51,7 @@ export async function eraseCustomerData(tx: Tx, userId: string): Promise<{ anony
 
 /**
  * Scheduler jobs (src/server/schedulers.ts FeatureModule shape). The orchestrator registers
- * `orders: () => import("./orders")` and `every(13 * MIN, HOUR, () => runFeatureJob("orders", "hourly"))`.
+ * `orders: () => import("./orders")` and `every(13 * MIN, HOUR, () => runFeatureJob("orders", "hourly"))`;
+ * `messages` (order-alerts.ts) runs every 5 minutes.
  */
-export const jobs = { hourly, completeDue, syncFulfilmentDue, retryCancelledRefunds, expireStaleReturns }
+export const jobs = { messages: () => messages(), hourly, completeDue, syncFulfilmentDue, retryCancelledRefunds, expireStaleReturns }

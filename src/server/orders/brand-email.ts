@@ -23,26 +23,33 @@ export async function emailBrandOwners(tx: Tx, brandId: string, template: string
   }
 }
 
+/** The dedupe key of a brand email to one address (`key`: the email's own, e.g. brand_new_order:{orderId}). */
+export const brandEmailKey = (key: string, email: string) => `${key}:${email.toLowerCase()}`.slice(0, 200)
+
 /**
- * The same email to every active member whose role holds `permission` (one outbox row each,
- * deduplicated per address). Yard setup (Yard staff in an unclaimed founding brand) is never a
- * recipient. `brand` is filled with the brand's name.
+ * The brand's active members whose role holds `permission`, one per address. Yard setup (Yard staff
+ * in an unclaimed founding brand) is never one of them. `joinedAt`: when they became a member.
  */
-export async function emailBrandMembersWith(tx: Tx, brandId: string, permission: BrandPermission, template: string, vars: Record<string, string | number>, dedupeKey: string) {
+export async function brandMembersWith(ex: Executor, brandId: string, permission: BrandPermission): Promise<{ userId: string; email: string; brandName: string; joinedAt: Date }[]> {
   const roles = (Object.keys(brandRolePermissions) as MemberRole[]).filter((r) => r !== "yard_setup" && brandRolePermissions[r].includes(permission))
-  const rows = await tx
-    .select({ email: users.email, brandName: brands.name })
+  const rows = await ex
+    .select({ userId: users.id, email: users.email, brandName: brands.name, joinedAt: brandMembers.createdAt })
     .from(brandMembers)
     .innerJoin(users, eq(users.id, brandMembers.userId))
     .innerJoin(brands, eq(brands.id, brandMembers.brandId))
     .where(and(eq(brandMembers.brandId, brandId), eq(brandMembers.status, "active"), inArray(brandMembers.role, roles)))
   const seen = new Set<string>()
-  for (const r of rows) {
-    if (!r.email || seen.has(r.email.toLowerCase())) continue
-    seen.add(r.email.toLowerCase())
-    await enqueueEmail(tx, { template, to: r.email, vars: { brand: r.brandName, ...vars }, dedupeKey: `${dedupeKey}:${r.email.toLowerCase()}`.slice(0, 200) })
-  }
-  return seen.size
+  return rows.filter((r) => !!r.email && !seen.has(r.email.toLowerCase()) && (seen.add(r.email.toLowerCase()), true))
+}
+
+/**
+ * The same email to every active member whose role holds `permission` (one outbox row each,
+ * deduplicated per address). `brand` is filled with the brand's name.
+ */
+export async function emailBrandMembersWith(tx: Tx, brandId: string, permission: BrandPermission, template: string, vars: Record<string, string | number>, dedupeKey: string) {
+  const members = await brandMembersWith(tx, brandId, permission)
+  for (const m of members) await enqueueEmail(tx, { template, to: m.email, vars: { brand: m.brandName, ...vars }, dedupeKey: brandEmailKey(dedupeKey, m.email) })
+  return members.length
 }
 
 /** The people who run a brand: its active owners and admins (never Yard setup). */
