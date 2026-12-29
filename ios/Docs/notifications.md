@@ -75,7 +75,7 @@ The token is stored as hex in `UserDefaults` (`yard.push.apnsToken`) and `YardPu
 - on launch and on every return to the app while notifications are allowed, so allowing them in the Settings app, a new token or a failed try is picked up;
 - when the account's Studio access is known (`setStudioCapable`), again with `studio: true` if the token went first. One request at a time, so an earlier one never lands last.
 
-`PushRegistration` remembers what the server has (token, Studio access, account), so nothing is sent twice. `DELETE /api/devices` before sign-out. Tests: `YardTests/NotificationsPrimingTests.swift`, `YardTests/StudioNotificationsTests.swift`.
+`PushRegistration` remembers what the server has (token, Studio access, account), so nothing is sent twice. `DELETE /api/devices` before sign-out (`unregisterDevice()`) is the last thing sent: a registration on its way lands first (cut off after 3 s) and none follows until someone is signed in again. Tests: `YardTests/NotificationsPrimingTests.swift`, `YardTests/StudioNotificationsTests.swift`.
 
 `YardPushCenter.systemStatus` is what the system allows, read on launch, on every return to the app and after the system popup; the Studio banner and card follow it by themselves.
 

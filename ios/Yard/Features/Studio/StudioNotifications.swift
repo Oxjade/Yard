@@ -63,14 +63,20 @@ enum StudioNotificationsRule {
     }
 
     /// `status`: nil until it is read. `getsPushes`: the server sends them at least one kind.
-    /// `askedAt`: the last "Notifications are off", or the system popup refused; 0 when never.
+    /// `askedAt`: the last "Notifications are off", or the last time they said no; 0 when never.
     static func step(
         status: UNAuthorizationStatus?, canOpenStudio: Bool, getsPushes: Bool, inStudio: Bool,
         askedAt: TimeInterval, now: TimeInterval, inTheWay: Bool
     ) -> Step {
         guard canOpenStudio, getsPushes, !inTheWay, !askedLately(askedAt: askedAt, now: now) else { return .nothing }
         if status == .notDetermined { return .systemPopup }
-        return status == .denied && inStudio ? .alert : .nothing
+        return alertHolds(status: status, getsPushes: getsPushes, inStudio: inStudio) ? .alert : .nothing
+    }
+
+    /// What "Notifications are off" says is true. It closes by itself when it stops being: turned on in
+    /// the Settings app, or the session ended, with it on screen.
+    static func alertHolds(status: UNAuthorizationStatus?, getsPushes: Bool, inStudio: Bool) -> Bool {
+        status == .denied && getsPushes && inStudio
     }
 
     /// The system says no, or was never asked. Not while its answer is still being read.
@@ -169,6 +175,9 @@ struct StudioNotificationsHost: ViewModifier {
             .task(id: due) {
                 if due != .nothing { await askOnceQuiet() }
             }
+            .onChange(of: alertHolds) { _, holds in
+                if !holds { showsAlert = false }
+            }
             .alert(StudioNotificationsCopy.alertTitle, isPresented: $showsAlert) {
                 Button(StudioNotificationsCopy.turnOn) {
                     Task { @MainActor in await push.turnOn() }
@@ -184,6 +193,10 @@ struct StudioNotificationsHost: ViewModifier {
     private var due: StudioNotificationsRule.Step {
         guard scenePhase == .active, !push.isAsking, !showsAlert else { return .nothing }
         return step(inTheWay: false)
+    }
+
+    private var alertHolds: Bool {
+        StudioNotificationsRule.alertHolds(status: push.systemStatus, getsPushes: !studio.pushTopics.isEmpty, inStudio: studio.isInStudio)
     }
 
     private func step(inTheWay: Bool) -> StudioNotificationsRule.Step {

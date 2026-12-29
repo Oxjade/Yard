@@ -114,8 +114,8 @@ final class YardPushCenter {
     /// The Offers & picks prompt waits for a follow that leaves the shopper following this many
     /// brands (their second follow), so it never comes with the first session's first tap.
     nonisolated static let offersMinimumFollows: Int = 2
-    /// UserDefaults key: when a seller was last asked on this phone (Studio's "Notifications are off",
-    /// or the system popup refused).
+    /// UserDefaults key: when a seller was last asked on this phone (Studio's "Notifications are off"),
+    /// or last said no (the system popup refused, or switched off in the phone's settings).
     nonisolated static let studioAskedAtDefaultsKey = "yard.push.studioAskedAt"
 
     enum PrimingReason: Equatable {
@@ -159,14 +159,18 @@ final class YardPushCenter {
     private let defaults: UserDefaults
     /// `POST /api/devices`.
     private let send: (YardDeviceBody) async throws -> Void
+    /// `DELETE /api/devices`.
+    private let remove: (YardDeviceTokenBody) async throws -> Void
 
     /// `shared` is the app's; the tests make their own.
     init(
         defaults: UserDefaults = .standard,
-        send: @escaping (YardDeviceBody) async throws -> Void = { body in try await APIClient.shared.send(.post, "/api/devices", body: body) }
+        send: @escaping (YardDeviceBody) async throws -> Void = { body in try await APIClient.shared.send(.post, "/api/devices", body: body) },
+        remove: @escaping (YardDeviceTokenBody) async throws -> Void = { body in try await APIClient.shared.send(.delete, "/api/devices", body: body) }
     ) {
         self.defaults = defaults
         self.send = send
+        self.remove = remove
         deviceToken = defaults.string(forKey: Self.tokenDefaultsKey)
         studioAskedAt = defaults.double(forKey: Self.studioAskedAtDefaultsKey)
     }
@@ -181,12 +185,13 @@ final class YardPushCenter {
     }
 
     func noteStatus(_ status: UNAuthorizationStatus, now: TimeInterval = Date().timeIntervalSince1970) {
-        // "Don't Allow" just now, whoever showed the popup (a drop reminder does too).
-        if systemStatus == .notDetermined && status == .denied { noteStudioAsk(now: now) }
+        // They said no just now: "Don't Allow", whoever showed the popup (a drop reminder does too), or
+        // switched off in the phone's settings. A first read that says no is an old answer.
+        if let before = systemStatus, before != .denied, status == .denied { noteStudioAsk(now: now) }
         if status != systemStatus { systemStatus = status }
     }
 
-    /// Asked now: Studio doesn't bring it up again for 7 days.
+    /// Asked, or told no, now: Studio doesn't bring it up again for 7 days.
     func noteStudioAsk(now: TimeInterval = Date().timeIntervalSince1970) {
         studioAskedAt = now
         defaults.set(now, forKey: Self.studioAskedAtDefaultsKey)
@@ -262,11 +267,21 @@ final class YardPushCenter {
         }
     }
 
-    /// `DELETE /api/devices { token }`: call before signing out (it needs the session).
-    func unregisterDevice() async {
+    /// `DELETE /api/devices { token }`: call before signing out (it needs the session). It is the last
+    /// thing sent: nothing registers from here until `accountChanged` names someone, and a registration
+    /// on its way lands first, or is cut off after `limit` so a dead network doesn't hold up signing out.
+    func unregisterDevice(waitingUpTo limit: Duration = .seconds(3)) async {
+        registration.account(nil)
+        if let running = upload {
+            let cutOff: Task<Void, Never> = Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                running.cancel()
+            }
+            await running.value
+            cutOff.cancel()
+        }
         guard let token = deviceToken, !token.isEmpty else { return }
-        try? await APIClient.shared.send(.delete, "/api/devices", body: YardDeviceTokenBody(token: token))
-        registration.forget()
+        try? await remove(YardDeviceTokenBody(token: token))
     }
 
     // Soft prompt
@@ -447,10 +462,6 @@ struct PushRegistration: Equatable, Sendable {
     mutating func sent(_ entry: Entry) {
         guard entry.accountId == accountId else { return }
         last = entry
-    }
-
-    mutating func forget() {
-        last = nil
     }
 }
 

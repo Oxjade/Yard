@@ -94,8 +94,9 @@ final class PushRegistrationTests: XCTestCase {
         XCTAssertNil(registration.next(token: "aa", studio: false), "the same person")
         XCTAssertNotNil(registration.next(token: "bb", studio: false), "a new token")
         XCTAssertNotNil(registration.next(token: "aa", studio: true), "Studio opened")
-        registration.forget()
-        XCTAssertNotNil(registration.next(token: "aa", studio: false), "taken off the server at sign-out")
+        registration.account(nil)
+        registration.account("shp_1")
+        XCTAssertNotNil(registration.next(token: "aa", studio: false), "taken off the server at sign-out, then back in")
     }
 
     func testAnotherAccountOnTheSamePhone() throws {

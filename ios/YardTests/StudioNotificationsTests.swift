@@ -67,6 +67,14 @@ final class StudioNotificationsRuleTests: XCTestCase {
         XCTAssertEqual(step(.denied, askedAt: now + day), .alert)
     }
 
+    func testTheAlertStaysOnlyWhileItIsTrue() {
+        XCTAssertTrue(StudioNotificationsRule.alertHolds(status: .denied, getsPushes: true, inStudio: true))
+        // Turned on in Settings, then the session ended, with it on screen.
+        XCTAssertFalse(StudioNotificationsRule.alertHolds(status: .authorized, getsPushes: true, inStudio: true))
+        XCTAssertFalse(StudioNotificationsRule.alertHolds(status: .denied, getsPushes: true, inStudio: false))
+        XCTAssertFalse(StudioNotificationsRule.alertHolds(status: .denied, getsPushes: false, inStudio: true))
+    }
+
     // MARK: Banner
 
     func testBannerWhileNotificationsAreOff() {
@@ -162,10 +170,13 @@ final class StudioNotificationsRuleTests: XCTestCase {
 final class StudioPushCenterTests: XCTestCase {
     private let now: TimeInterval = 1_800_000_000
 
-    /// Stands in for `POST /api/devices`: `hold` keeps the next one on its way until `release`.
+    /// Stands in for `/api/devices`: `hold` keeps the next POST on its way until `release`.
     @MainActor
     private final class Server {
+        /// The `studio` of each POST.
         private(set) var studio: [Bool] = []
+        /// POST and DELETE, in the order they landed.
+        private(set) var landed: [String] = []
         var hold = false
         private var waiting: CheckedContinuation<Void, Never>?
 
@@ -175,6 +186,11 @@ final class StudioPushCenterTests: XCTestCase {
                 await withCheckedContinuation { waiting = $0 }
             }
             studio.append(body.studio)
+            landed.append(body.studio ? "POST studio" : "POST")
+        }
+
+        func remove(_ body: YardDeviceTokenBody) async {
+            landed.append("DELETE \(body.token)")
         }
 
         func release() {
@@ -191,7 +207,7 @@ final class StudioPushCenterTests: XCTestCase {
     }
 
     private func makeCenter(_ server: Server) throws -> YardPushCenter {
-        YardPushCenter(defaults: try freshDefaults(), send: { body in await server.take(body) })
+        YardPushCenter(defaults: try freshDefaults(), send: { body in await server.take(body) }, remove: { body in await server.remove(body) })
     }
 
     /// Lets the uploads the center started by itself run.
@@ -217,6 +233,18 @@ final class StudioPushCenterTests: XCTestCase {
         XCTAssertEqual(center.studioAskedAt, 0)
         center.noteStatus(.authorized, now: now)
         XCTAssertEqual(center.systemStatus, .authorized)
+        XCTAssertEqual(center.studioAskedAt, 0)
+    }
+
+    func testSwitchedOffInSettingsStartsTheSevenDays() throws {
+        let center = try makeCenter(Server())
+        center.noteStatus(.authorized, now: now)
+        XCTAssertEqual(center.studioAskedAt, 0)
+        center.noteStatus(.denied, now: now)
+        XCTAssertEqual(center.studioAskedAt, now)
+        // Read again on the next return: still the same no.
+        center.noteStatus(.denied, now: now + 60)
+        XCTAssertEqual(center.studioAskedAt, now)
     }
 
     func testSellersAreAskedByStudioOnly() throws {
@@ -269,6 +297,48 @@ final class StudioPushCenterTests: XCTestCase {
         await settle()
         await center.uploadTokenIfPossible()
         XCTAssertEqual(server.studio, [false, true])
+    }
+
+    func testNothingLandsAfterSigningOut() async throws {
+        let server = Server()
+        let center = try makeCenter(server)
+        await center.accountChanged(to: "shp_1")
+        server.hold = true
+        center.didRegister(deviceToken: Data([0xAB]))
+        await settle()
+        center.setStudioCapable(true, asks: true)
+        await settle()
+        // One on its way, the Studio one behind it.
+        let signOut: Task<Void, Never> = Task { @MainActor in await center.unregisterDevice() }
+        await settle()
+        XCTAssertEqual(server.landed, [], "the one on its way lands first")
+        server.release()
+        await signOut.value
+        await settle()
+        // Back to the app while the rest of the sign-out runs.
+        center.didRegister(deviceToken: Data([0xAB]))
+        await settle()
+        XCTAssertEqual(server.landed, ["POST", "DELETE ab"])
+        // The sign-out didn't reach Yard, or the same person signs in again.
+        await center.accountChanged(to: nil)
+        await center.accountChanged(to: "shp_1")
+        XCTAssertEqual(server.landed, ["POST", "DELETE ab", "POST studio"])
+    }
+
+    func testSigningOutDoesNotWaitForADeadNetwork() async throws {
+        let server = Server()
+        let center = YardPushCenter(
+            defaults: try freshDefaults(),
+            send: { _ in try await Task.sleep(for: .seconds(60)) },
+            remove: { body in await server.remove(body) }
+        )
+        await center.accountChanged(to: "shp_1")
+        center.didRegister(deviceToken: Data([0xAB]))
+        await settle()
+        let started = Date()
+        await center.unregisterDevice(waitingUpTo: .milliseconds(50))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+        XCTAssertEqual(server.landed, ["DELETE ab"])
     }
 }
 

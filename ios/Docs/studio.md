@@ -149,8 +149,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   - Never answered: the **system popup** by itself, in Studio and while shopping, with no sheet of ours. "Not
     now" on the shopper's sheet doesn't hold it back, and that sheet isn't shown to them.
   - Refused before: "Notifications are off" (a system alert) in Studio, at most once in 7 days per phone
-    (`yard.push.studioAskedAt`); "Don't Allow" on the popup starts the 7 days too. "Turn on" opens Yard's own
-    notifications page in the Settings app.
+    (`yard.push.studioAskedAt`); "Don't Allow" on the popup starts the 7 days too, and so does switching them
+    off in the phone's settings. "Turn on" opens Yard's own notifications page in the Settings app. It closes by
+    itself once they are on, or when Studio closes.
   - Both wait for a screen left alone for 1.5 s (`StudioQuietScreen`) with nothing in the way: a sheet, cover,
     alert or web page, sign-in, Welcome, checkout, the keyboard, a system prompt (`StudioNotificationsHost`).
   - The **banner** (`StudioTopBanner`, top of Home and Orders) stays while they're off; X closes it until the app
