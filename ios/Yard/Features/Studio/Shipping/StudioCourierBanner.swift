@@ -43,44 +43,7 @@ struct StudioCourierBannerCard: View {
     var onDismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: Spacing.m) {
-            YardIconView(icon, size: 22)
-                .foregroundStyle(isCityPoint ? Color.yard.ink2 : Color.yard.violet)
-                .frame(width: 40, height: 40)
-                .background(isCityPoint ? Color.yard.surface2 : Color.yard.purple.opacity(0.2), in: Circle())
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(title)
-                    .font(.yardCallout.weight(.semibold))
-                    .foregroundStyle(Color.yard.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.yardCaption)
-                        .foregroundStyle(Color.yard.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                YardButton(cta, style: .secondary, size: .small, fullWidth: false, action: onOpen)
-                    .padding(.top, Spacing.xs)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onDismiss) {
-                YardIconView(.xBold, size: 16)
-                    .foregroundStyle(Color.yard.ink3)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            // The 44pt hit area reaches into the card's padding; the X keeps its place.
-            .padding(-6)
-            .accessibilityLabel(Text("Dismiss for now"))
-        }
-        .padding(Spacing.l)
-        .background(Color.yard.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(isCityPoint ? Color.yard.line : Color.yard.purple, lineWidth: 1)
-        )
-        .accessibilityElement(children: .contain)
+        StudioBannerCard(icon: icon, title: title, detail: detail, cta: cta, quiet: isCityPoint, onOpen: onOpen, onDismiss: onDismiss)
     }
 
     private var isCityPoint: Bool {
