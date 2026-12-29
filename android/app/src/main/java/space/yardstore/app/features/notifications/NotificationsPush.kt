@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -52,6 +53,8 @@ import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,12 +78,14 @@ import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.YardSheet
 import space.yardstore.app.designsystem.yard
+import space.yardstore.app.features.studio.LocalStudioStore
 import space.yardstore.app.features.you.YouOffersAPI
 import space.yardstore.app.features.you.YouOffersSource
 
 // Notifications on the device: permission (Android 13+ POST_NOTIFICATIONS), channels, the soft
 // "Never miss a drop" / "Get delivery updates?" prompt, the one-time "Want offers & picks?" ask,
-// tap routing. Mirrors `NotificationsPush.swift`.
+// tap routing. Mirrors `NotificationsPush.swift`. Sellers aren't asked here: Studio asks them by
+// itself, with the system popup (features/studio/StudioNotifications.kt).
 //
 // Wiring (foundation, read-only for this package — the orchestrator adds these):
 //
@@ -97,14 +102,29 @@ import space.yardstore.app.features.you.YouOffersSource
 /** The notification permission, in iOS `UNAuthorizationStatus` terms. */
 enum class NotificationsAuthorization { NotDetermined, Denied, Authorized }
 
+/** What can still be done about notifications on this phone: [NotificationsAuthorization], with "denied" split by whether the system popup can come up again. */
+enum class NotificationsStanding {
+    /** On. */
+    Allowed,
+    /** Off, and the system popup hasn't been answered (Android 13+). */
+    NeverAsked,
+    /** Off: said no once. Android shows its popup one more time. */
+    CanAskAgain,
+    /** Off, and only the system settings turn them on (said no twice, or Android 12 and lower). */
+    SettingsOnly,
+}
+
 /**
- * Asks for notification permission at good moments (never on launch): after the shopper's first
+ * Asks shoppers for notification permission at good moments (never on launch): after the first
  * follow (automatic, via [YardPushNotifications]), after they set a drop reminder
  * ([didSetDropReminder], for the Drops screen) and after a successful order (`OrderConfirmationView`,
  * [YardPushCenter.PrimingReason.Order]). Once notifications are allowed, the same sheet asks once
  * ever about Offers & picks ([YardPushCenter.PrimingReason.Offers], after a follow that makes two or
  * more). For the You › Notifications screen: [status], [rememberNotificationsPermissionRequest] and
  * [openSystemSettings].
+ *
+ * Sellers get the system popup by itself, soon after the app opens, instead of that sheet
+ * (`StudioNotificationsHost`): [standing] and [rememberNotificationsTurnOn] are theirs.
  */
 object NotificationsPermission {
     /**
@@ -136,7 +156,7 @@ object NotificationsPermission {
      * a rationale), also when a screen other than the soft prompt showed it — those don't record
      * [YardPushCenter.REQUESTED_KEY]. Needs an Activity context; false without one.
      */
-    private fun deniedOnce(context: Context): Boolean {
+    internal fun deniedOnce(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         var current: Context? = context
         while (current is ContextWrapper) {
@@ -146,6 +166,13 @@ object NotificationsPermission {
             current = current.baseContext
         }
         return false
+    }
+
+    /** [status], and for "denied" whether the system popup can still come up. Needs an Activity context, as [deniedOnce]. */
+    fun standing(context: Context): NotificationsStanding = when (status(context)) {
+        NotificationsAuthorization.Authorized -> NotificationsStanding.Allowed
+        NotificationsAuthorization.NotDetermined -> NotificationsStanding.NeverAsked
+        NotificationsAuthorization.Denied -> if (deniedOnce(context)) NotificationsStanding.CanAskAgain else NotificationsStanding.SettingsOnly
     }
 
     /** True while the system prompt has never been shown. */
@@ -201,6 +228,56 @@ fun rememberNotificationsPermissionRequest(onResult: (Boolean) -> Unit = {}): ()
                         currentOnResult(true)
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shows the system popup (Android 13+), whether it is the first time or the second one Android
+ * allows. [onAnswer] gets whether notifications are allowed now, and whether the system said "no" by
+ * itself: it no longer shows its popup (two refusals on screens that don't record them), so nobody saw one.
+ */
+@Composable
+internal fun rememberNotificationsPopup(onAnswer: (allowed: Boolean, silent: Boolean) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val currentOnAnswer by rememberUpdatedState(onAnswer)
+    // Kept while the popup is up, also when the activity is made again under it.
+    var saidNoBefore by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) YardNotificationChannels.create(context)
+        currentOnAnswer(granted, !granted && !saidNoBefore && !NotificationsPermission.deniedOnce(context))
+    }
+    return remember(launcher, context) {
+        {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                saidNoBefore = NotificationsPermission.deniedOnce(context)
+                YardPushCenter.prefs(context).edit { putBoolean(YardPushCenter.REQUESTED_KEY, true) }
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+}
+
+/**
+ * "Turn on": the system popup while Android can still show it, else Yard's notification page in the
+ * system settings (also when the system answered the popup by itself, so the button always does
+ * something). [onAnswer] runs after the popup; back from the settings, read [NotificationsPermission.standing] again.
+ */
+@Composable
+fun rememberNotificationsTurnOn(onAnswer: (allowed: Boolean) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val currentOnAnswer by rememberUpdatedState(onAnswer)
+    val popup = rememberNotificationsPopup { allowed, silent ->
+        currentOnAnswer(allowed)
+        if (silent) NotificationsPermission.openSystemSettings(context)
+    }
+    return remember(popup, context) {
+        {
+            when (NotificationsPermission.standing(context)) {
+                NotificationsStanding.Allowed -> currentOnAnswer(true)
+                NotificationsStanding.NeverAsked, NotificationsStanding.CanAskAgain -> popup()
+                NotificationsStanding.SettingsOnly -> NotificationsPermission.openSystemSettings(context)
             }
         }
     }
@@ -290,6 +367,10 @@ object YardPushCenter {
     internal const val PREFS = "yard.push"
     /** The FCM token. */
     internal const val TOKEN_KEY = "yard.push.token"
+    /** Whether the signed-in account is a brand member ([studioCapable]), for a token that comes while the app is closed. */
+    internal const val STUDIO_KEY = "yard.push.studio"
+    /** When a seller was last asked for notifications: the system popup, or Studio's "Notifications are off" (epoch seconds). */
+    internal const val STUDIO_ASKED_KEY = "yard.push.studioAskedAt"
     /** When the soft prompt was last dismissed with "Not now" (epoch seconds). */
     internal const val DECLINED_AT_KEY = "yard.push.softPromptDeclinedAt"
     /** How long "Not now" keeps the soft prompt away: 7 days, in seconds. */
@@ -378,6 +459,13 @@ object YardPushCenter {
         deviceToken = prefs(context).getString(TOKEN_KEY, null)
     }
 
+    /** Whether the signed-in account is a brand member, kept for the next start ([studioCapable]). */
+    fun setStudioCapable(context: Context, capable: Boolean) {
+        studioCapable = capable
+        val p = prefs(context)
+        if (p.getBoolean(STUDIO_KEY, false) != capable) p.edit { putBoolean(STUDIO_KEY, capable) }
+    }
+
     /**
      * Registers this device for push with the signed-in account (POST /api/devices). Runs on every
      * sign-in and on app start while signed in. Asks Firebase for the token when none is stored;
@@ -386,28 +474,48 @@ object YardPushCenter {
     suspend fun uploadTokenIfPossible(context: Context) {
         val token = deviceToken
             ?: YardFirebase.currentToken(context)?.also { didRegister(context, it) }
-            ?: return
+        if (token == null) {
+            studioUnregistered = studioCapable
+            return
+        }
         upload(token)
     }
 
     /**
      * True while the signed-in account is a brand member: registrations send `studio: true` so this
-     * device also gets Studio pushes (set by the root from `shopper.brands`).
+     * device also gets Studio pushes (set by the root from `shopper.brands`, [setStudioCapable]). Kept
+     * across starts: Firebase can hand over a new token while the app is closed, and a new token
+     * registered without `studio` gets no Studio pushes until the app is opened again.
      */
+    @Volatile
     var studioCapable: Boolean = false
+        internal set
+
+    /** True after a seller's phone couldn't be registered (no token yet, offline): tried again when the app comes back to the front. */
+    @Volatile
+    internal var studioUnregistered: Boolean = false
+        private set
+
+    /** True while the signed-in account is a seller Studio asks with the system popup: no soft prompt then. */
+    var studioAsks: Boolean = false
+        internal set
 
     /** POST /api/devices; failures (signed out → 401, offline) are ignored and retried next time. */
     internal suspend fun upload(token: String) {
+        val studio = studioCapable
         try {
-            PushDevicesAPI.register(token, studio = if (studioCapable) true else null)
+            PushDevicesAPI.register(token, studio = if (studio) true else null)
+            studioUnregistered = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            studioUnregistered = studio
         }
     }
 
     /** DELETE /api/devices { token } — called before sign-out (best effort, never throws). */
     suspend fun unregisterBeforeSignOut() {
+        studioUnregistered = false
         val token = deviceToken ?: return
         try {
             PushDevicesAPI.unregister(token)
@@ -420,6 +528,7 @@ object YardPushCenter {
     /** App start (YardApp): restores the token and unregisters it before every sign-out. */
     fun install(context: Context, session: SessionStore) {
         restoreToken(context)
+        studioCapable = prefs(context).getBoolean(STUDIO_KEY, false)
         hookSignOut(session)
     }
 
@@ -431,9 +540,11 @@ object YardPushCenter {
 
     /**
      * Offers notifications (soft prompt, then the system one) if the system has never asked and the
-     * shopper didn't say "Not now" in the last 7 days.
+     * shopper didn't say "Not now" in the last 7 days. Never to a seller: they get the system popup
+     * by itself ([studioAsks]).
      */
     fun offerPermission(context: Context, reason: PrimingReason) {
+        if (studioAsks) return
         val declinedAt = prefs(context).getLong(DECLINED_AT_KEY, 0L)
         val now = System.currentTimeMillis() / 1000
         if (!shouldOffer(NotificationsPermission.status(context), declinedAt, now)) return
@@ -568,8 +679,9 @@ object YardPushCenter {
 
 /**
  * Notification wiring for the root (iOS `.yardPushNotifications()`): creates the channels, uploads
- * the token on sign-in, offers notifications after the first follow, routes tapped notifications,
- * and hosts the soft prompt. Compose it once, inside `RootView` below the store/router providers.
+ * the token on sign-in (and for a seller again once notifications are turned on, or when that failed),
+ * offers notifications after the first follow, routes tapped notifications, and hosts the soft prompt.
+ * Compose it once, inside `RootView` below the store/router providers.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -591,10 +703,17 @@ fun YardPushNotifications() {
     }
 
     // Re-register when the account changes, and when it becomes a brand member (studio: true).
+    // A seller's phone registers once more when notifications go on: right then, not at the next start.
     val isBrandMember = session.shopper?.brands?.isNotEmpty() == true
-    LaunchedEffect(session.shopper?.id ?: "signed-out", isBrandMember) {
-        center.studioCapable = isBrandMember
+    val turnedOn = LocalStudioStore.current.notifications.turnedOn
+    LaunchedEffect(session.shopper?.id ?: "signed-out", isBrandMember, if (isBrandMember) turnedOn else 0) {
+        // Not before the session is known: "signed out" while connecting would forget the kept answer.
+        if (session.hasLoaded || session.isSignedIn) center.setStudioCapable(context, isBrandMember)
         if (session.isSignedIn) center.uploadTokenIfPossible(context)
+    }
+    // Back in the app after that failed (no network): a seller's phone tries again.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (session.isSignedIn && center.studioUnregistered) hostScope.launch { center.uploadTokenIfPossible(context) }
     }
 
     // A tap on Follow inserts exactly one id after the list has loaded; a load happens while

@@ -88,6 +88,9 @@ class StudioPrefs(private val prefsProvider: () -> SharedPreferences? = { Config
     }
 }
 
+/** The screen in front in Studio, and whether it lies over the tabs (Quick add, the payout account). */
+data class StudioFront(val place: String, val coversTabs: Boolean)
+
 /** Thrown by [StudioStore.call] when the shopper session itself is gone (the switch answered 401). */
 class StudioSignedOut : Exception("Your session ended. Sign in again.")
 
@@ -131,6 +134,11 @@ class StudioStore(
     }
     /** The brand picker sheet is showing. */
     var showsBrandPicker: Boolean by mutableStateOf(false)
+    /** What Studio shows, for the ask that waits for a settled screen ([StudioNotificationsHost]); null while it isn't composed. Kept by [StudioRootView]. */
+    var front: StudioFront? by mutableStateOf(null)
+        internal set
+    /** Notifications on this phone, as Studio's popup, alert, banner and Me see them. */
+    val notifications = StudioNotificationsState()
     /** The open brand's currency (from the dashboard), for prices typed in Quick add. */
     var brandCurrency: String? by mutableStateOf(null)
     /** Bumped on every brand change, so screens reload. */
@@ -185,6 +193,12 @@ class StudioStore(
 
     /** Whether the person's role may open Payouts (by role, not by permission; the server still decides). */
     val seesPayouts: Boolean get() = profile?.seesPayouts ?: BrandMember.seesPayouts(activeBrand?.role)
+
+    /** The pushes this person gets for the open brand: by the brand session once it is open, else by their role. */
+    val pushTopics: Set<StudioPushTopic> get() = StudioPushTopic.of(memberRole, profile?.permissions)
+
+    /** The pushes this person gets for any of their brands (by role: all the app knows while shopping). */
+    val anyPushTopics: Set<StudioPushTopic> get() = studioBrands.flatMapTo(mutableSetOf()) { StudioPushTopic.of(it.role) }
 
     /**
      * Applies the remembered mode once per signed-in account (launch, sign-in). Signed out:

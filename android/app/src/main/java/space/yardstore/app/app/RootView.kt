@@ -148,6 +148,7 @@ import space.yardstore.app.features.sell.SellApplicationView
 import space.yardstore.app.features.studio.LocalStudioStore
 import space.yardstore.app.features.admin.AdminOverlay
 import space.yardstore.app.features.admin.LocalAdminStore
+import space.yardstore.app.features.studio.StudioNotificationsHost
 import space.yardstore.app.features.studio.StudioRootView
 import space.yardstore.app.features.you.YouView
 import kotlin.math.sign
@@ -292,6 +293,15 @@ fun RootView(container: AppContainer) {
             RouteSheetHost(router)
             // Notification channels, the soft "Never miss a drop" prompt and notification-tap routing.
             YardPushNotifications()
+            // Sellers: the system's notifications popup by itself, or "Notifications are off" in Studio.
+            StudioNotificationsHost(
+                covered = {
+                    admin.showing || studio.needsRoleChoice || (studio.showsApplication && session.isSignedIn) || studio.showsBrandPicker || router.sheet != null ||
+                        // Quick add and the payout account; while shopping, checkout and its confirmation.
+                        if (studio.isStudio) studio.front?.coversTabs != false else container.tabTops[router.selectedTab] != null
+                },
+                place = { if (studio.isStudio) studio.front?.place else router.selectedTab to router.depth },
+            )
         }
 
         // Android back on a non-Home tab root goes to Home first (then leaves the app).
