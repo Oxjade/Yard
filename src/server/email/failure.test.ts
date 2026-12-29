@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { afterFailure, KEEP_MS, maskAddresses, maskEmail, postmarkProblem, resendProblem } from "./failure"
+import { afterFailure, KEEP_MS, maskAddresses, maskEmail, postmarkProblem, resendProblem, whyNotSent } from "./failure"
 
 const MIN = 60_000
 
@@ -50,6 +50,22 @@ describe("why an email didn't go out", () => {
     assert.equal(other(5).fail, false)
     assert.equal(other(6).fail, true)
     assert.equal(afterFailure({ problem: "address", transactional: false, attempts: 1, ageMs: 0 }).fail, true)
+  })
+
+  it("the reason in plain words, for older rows too", () => {
+    const why = (over: object) => whyNotSent({ status: "failed", problem: null, lastError: null, ...over })
+    assert.equal(why({ status: "sent" }), null)
+    assert.equal(why({ status: "pending" }), null, "just queued: nothing went wrong")
+    assert.equal(why({ status: "pending", problem: "account", lastError: "resend 401: x" }), "The email service didn't accept Yard's account or key.")
+    assert.equal(why({ status: "stub" }), "No email service is set up on the server.")
+    assert.equal(why({ status: "suppressed", lastError: "address bounced or complained" }), "An earlier email to this address bounced or was reported as spam, so Yard stopped sending to it.")
+    // Written before the problem was kept beside the error.
+    assert.equal(why({ lastError: "resend 401: API key is invalid" }), "The email service didn't accept Yard's account or key.")
+    assert.equal(why({ lastError: "resend 429: You have reached your daily email sending quota." }), "The email service's sending limit is used up.")
+    assert.equal(why({ lastError: "postmark 422: The 'From' address you supplied is not a Sender Signature on your account." }), "The address Yard sends from isn't verified with the email service.")
+    assert.equal(why({ lastError: "resend: TimeoutError" }), "The email service isn't answering.")
+    assert.equal(why({ lastError: "The recipient address isn't valid." }), "The address isn't a valid email address.")
+    assert.equal(why({ lastError: "email template x is missing url" }), "Yard couldn't write this email.")
   })
 
   it("never shows an address in full", () => {

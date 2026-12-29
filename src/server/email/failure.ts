@@ -85,6 +85,25 @@ export const problemReason: Record<SendProblem, string> = {
 }
 export const NO_EMAIL_SERVICE = "No email service is set up on the server."
 
+/** Why an email didn't go out (or is waiting), in plain words. Rows from before `problem` was kept are read from the error text of that time ("resend 403: …"). */
+export function whyNotSent(row: { status: string; problem: string | null; lastError: string | null }): string | null {
+  if (row.status === "sent") return null
+  if (isSendProblem(row.problem)) return problemReason[row.problem]
+  const waiting = row.status === "pending" || row.status === "sending"
+  const e = row.lastError ?? ""
+  if (row.status === "stub" || /^No email provider is configured/i.test(e)) return NO_EMAIL_SERVICE
+  if (row.status === "suppressed") return "An earlier email to this address bounced or was reported as spam, so Yard stopped sending to it."
+  const said = /^(resend|postmark)(?: (\d{3}))?: ([\s\S]*)$/.exec(e)
+  if (said) {
+    const [, provider, status, message] = said
+    if (!status) return problemReason.busy
+    return problemReason[provider === "resend" ? resendProblem(Number(status), { message }) : postmarkProblem(Number(status), { Message: message })]
+  }
+  if (waiting) return null
+  if (/recipient address isn't valid/i.test(e)) return "The address isn't a valid email address."
+  return "Yard couldn't write this email."
+}
+
 /** Addresses in a provider's own words, masked: its errors can quote the account owner's or the recipient's. */
 export const maskAddresses = (s: string) => s.replace(/([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "$1•••@$2")
 

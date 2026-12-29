@@ -1,7 +1,8 @@
 import "server-only"
-import { eq, sql } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import type { Tx } from "../db"
 import { orderRefs } from "../db/schema"
+import { emailOutbox } from "../db/schema/engagement"
 import { orderReturns, orderStates } from "../db/schema/orders-v3"
 import { messages } from "./order-alerts"
 import { completeDue, hourly, retryCancelledRefunds, syncFulfilmentDue } from "./jobs"
@@ -26,11 +27,12 @@ export { cancelOrder } from "./cancel"
 export { markProcessing } from "./fulfilment"
 export { requestReturn, cancelReturn, decideReturn, receiveReturn } from "./returns"
 export { orderDetail, shopperOrders, brandOrders, adminOrders, adminOrderExceptions, checkoutOrders } from "./views"
+export { orderMessages, sendMessageAgain } from "./messages"
 export { RETURN_WINDOW_DAYS } from "./core"
 
 /**
  * For AUTH's account-deletion job: strips the shopper's personal details from their orders
- * (address beyond country, return notes) while keeping the money records the law requires.
+ * (address beyond country, return notes, the name and city in the shop's "New order" emails) while keeping the money records the law requires.
  */
 export async function eraseCustomerOrderPii(tx: Tx, customerId: string): Promise<{ orders: number }> {
   const states = await tx
@@ -40,6 +42,10 @@ export async function eraseCustomerOrderPii(tx: Tx, customerId: string): Promise
     .returning({ id: orderStates.orderRefId })
   await tx.update(orderRefs).set({ shipToCity: null }).where(eq(orderRefs.customerId, customerId))
   await tx.update(orderReturns).set({ note: "" }).where(eq(orderReturns.customerId, customerId))
+  await tx
+    .update(emailOutbox)
+    .set({ vars: sql`${emailOutbox.vars} - 'customer' - 'city'` })
+    .where(and(eq(emailOutbox.template, "brand_new_order"), inArray(sql`${emailOutbox.vars}->>'reference'`, tx.select({ r: orderRefs.reference }).from(orderRefs).where(eq(orderRefs.customerId, customerId)))))
   return { orders: states.length }
 }
 

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { before, describe, it } from "node:test"
+import type { OrderMessageDto } from "@/lib/api/contracts/orders"
 import { fileURLToPath } from "node:url"
 
 /*
@@ -34,6 +35,7 @@ type ChildResult = {
   review: { held: Shot; settled: Shot }
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
   noAddress: Shot
+  messages: { first: OrderMessageDto[]; twice: string; again: OrderMessageDto[]; leftTeam: string; otherOrder: string; row: Mail; audit: string; erased: string[][] }
 }
 
 const mail = (s: Shot, template: string) => s.mails.filter((m) => m.template === template)
@@ -179,6 +181,32 @@ if (!CHILD) {
       one(bell(r.noAddress, "u_oa_noaddr", /^order-confirmation:/), "bell")
       assert.equal(mail(r.noAddress, "order_confirmation").every((m) => m.status === "failed"), true)
     })
+
+    it("Control Center lists an order's emails, masked, with the plain reason, and sends one again", () => {
+      const m = r.messages
+      assert.deepEqual(
+        m.first.map((x) => [x.to, x.what, x.address, x.status, x.reason, x.canSend]).sort(),
+        [
+          ["buyer", "Order confirmed", "p•••@buyer.test", "not_sent", "The address Yard sends from isn't verified with the email service.", true],
+          ["shop", "New order", "o•••@shop-a.test", "sent", null, true],
+          ["shop", "New order", "p•••@shop-a.test", "waiting", "The email service's sending limit is used up.", false],
+        ].sort(),
+      )
+      assert.ok(!JSON.stringify(m.first).includes("paid@"), "no address in full")
+      const confirmations = m.again.filter((x) => x.what === "Order confirmed")
+      assert.deepEqual(confirmations.map((x) => [x.address, x.status, x.canSend]), [["p•••@buyer.test", "not_sent", false], ["n•••@mail.test", "waiting", false]], "the first try stays on record; the new one goes to the buyer's address of today")
+      assert.match(m.row.key, /^order-confirmation:.*:again:1$/)
+      assert.equal(m.row.vars.reference, one(mail(r.paid, "order_confirmation"), "confirmation").vars.reference)
+      assert.equal(m.twice, "This email is already on its way.")
+      assert.equal(m.leftTeam, "That person is no longer in the shop's team.")
+      assert.equal(m.otherOrder, "404")
+      assert.ok(m.audit.includes("n•••@mail.test") && !m.audit.includes("new@mail.test"), m.audit)
+    })
+
+    it("a deleted buyer's name and city leave the shop's new-order emails", () => {
+      assert.equal(r.messages.erased.length, 2)
+      for (const keys of r.messages.erased) assert.ok(!keys.includes("customer") && !keys.includes("city") && keys.includes("total"))
+    })
   })
 } else {
   async function run(): Promise<ChildResult> {
@@ -204,13 +232,15 @@ if (!CHILD) {
     const { checkouts, payments } = await import("../db/schema/payments")
     const { orderRefs } = await import("../db/schema/orders")
     const { orderRefunds, orderStates } = await import("../db/schema/orders-v3")
-    const { notifications } = await import("../db/schema/platform")
     const { emailOutbox, studioPushPreferences } = await import("../db/schema/engagement")
     const { catalogCategories, catalogProducts, catalogVariants, stockHolds } = await import("../db/schema/catalog")
     const { applyCharge, processEvent, recordProviderEvent } = await import("../payments/events")
     const { expireCheckouts, verifyPaymentReference } = await import("../payments/checkout")
     const paymentJobs = (await import("../payments")).jobs as Record<string, ((opts?: { now?: Date }) => Promise<unknown>) | undefined>
-    const orderJobs = (await import("./index")).jobs as Record<string, (() => Promise<unknown>) | undefined>
+    const { eraseCustomerData, jobs: ownJobs, orderMessages, sendMessageAgain } = await import("./index")
+    const { yard } = await import("../state")
+    const { auditLog, notifications } = await import("../db/schema/platform")
+    const orderJobs = ownJobs as Record<string, (() => Promise<unknown>) | undefined>
     const { createOrdersFromCheckout } = await import("./checkout")
     const { completeDue, retryCancelledRefunds } = await import("./jobs")
     const d = await db()
@@ -381,8 +411,33 @@ if (!CHILD) {
     const c10 = await place("noaddr")
     await withTx((tx) => applyCharge(tx, paidCharge(c10)))
 
+    // 11. The first order in Control Center: one email refused as on a server whose sender isn't
+    // verified (a row from before the reason was kept), one sent, one waiting. No delivery run meanwhile.
+    const paidShot = await shot(c1, "paid")
+    ;(yard.slots ??= {}).emailDelivering = true
+    const id = c1.orders[0]
+    const byKey = (key: string) => eq(emailOutbox.dedupeKey, key)
+    await d.update(emailOutbox).set({ status: "failed", problem: null, lastError: "resend 403: The yardstore.space domain is not verified. Please, add and verify your domain" }).where(byKey(`order-confirmation:${c1.checkoutId}`))
+    await d.update(emailOutbox).set({ status: "sent", problem: null, lastError: null, sentAt: new Date() }).where(byKey(`brand_new_order:${id}:owner@shop-a.test`))
+    await d.update(emailOutbox).set({ status: "pending", problem: "quota", lastError: "resend 429: quota" }).where(byKey(`brand_new_order:${id}:packer@shop-a.test`))
+    const first = await orderMessages(id)
+    await d.update(users).set({ email: "new@mail.test" }).where(eq(users.id, "u_oa_paid"))
+    const actor = { kind: "admin" as const, id: "u_oa_finance", name: "Funmi", role: "owner" }
+    const find = (what: string, start: string) => first.find((m) => m.what === what && m.address.startsWith(start))!.id
+    const send = (orderRefId: string, messageId: string) => sendMessageAgain({ orderRefId, messageId, actor }).then(() => "sent", (e) => ((e as { status?: number }).status === 404 ? "404" : (e as Error).message))
+    const messagesAgain = await sendMessageAgain({ orderRefId: id, messageId: find("Order confirmed", "p"), actor })
+    const twice = await send(id, find("Order confirmed", "p"))
+    await d.delete(brandMembers).where(eq(brandMembers.id, "bm_oa_1"))
+    const leftTeam = await send(id, find("New order", "o"))
+    const otherOrder = await send(c2.orders[0], find("New order", "o"))
+    const [sentRow] = await d.select().from(emailOutbox).where(byKey(`order-confirmation:${c1.checkoutId}:again:1`))
+    const audit = JSON.stringify(await d.select().from(auditLog).where(eq(auditLog.action, "order.message_resent")))
+    await withTx((tx) => eraseCustomerData(tx, "u_oa_paid"))
+    const erased = (await d.select({ vars: emailOutbox.vars }).from(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`brand_new_order:${id}:%`}`)).map((x) => Object.keys(x.vars))
+
     return {
-      paid: await shot(c1, "paid"),
+      messages: { first, twice, again: messagesAgain, leftTeam, otherOrder, row: { key: sentRow.dedupeKey, template: sentRow.template, to: sentRow.toEmail, status: sentRow.status, vars: sentRow.vars }, audit, erased },
+      paid: paidShot,
       courier: await shot(c2, "courier"),
       asked: { early, paid: askedPaid, calls, again: again3 },
       processing: { atExpiry, heldFor, tooLate, webhook },

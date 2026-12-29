@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { currencies, type CurrencyCode } from "@/config/markets"
 import { api, ApiError } from "@/lib/api/client"
+import type { OrderMessageDto } from "@/lib/api/contracts/orders"
 import { canAdmin } from "@/lib/permissions"
 import { errorMessage } from "@/lib/api/errors"
 import { useApi } from "@/lib/api/use-api"
@@ -188,9 +189,40 @@ function OrderDetailPanel({ id, data, error, loading, retry, onClose, onChanged 
         <ActionErrorNote error={message} onReload={() => void reload()} className="sm:col-span-2" />
         <div className="flex flex-wrap gap-2 sm:col-span-2"><Button type="submit" loading={busy} disabled={busy || reauth.waiting}>{reauth.required ? "Verify and refund" : parsed !== null && parsed <= data.refundableMinor ? `Refund ${money(parsed, data.currency)}` : "Confirm refund"}</Button><Button type="button" variant="ghost" disabled={busy} onClick={() => setRefunding(false)}>Cancel</Button></div>
       </form> : null}
+      <OrderMessages id={id} />
       <details><summary className="cursor-pointer text-sm text-ink-2">Order timeline</summary><ol className="mt-2 grid gap-2">{data.timeline.map((event) => <li key={event.id} className="text-xs text-ink-2">{showStatus(event.kind)} · {time.format(new Date(event.at))}</li>)}</ol></details>
     </div> : null}
   </Panel>
+}
+
+const messageStatus: Record<OrderMessageDto["status"], { label: string; tone: "success" | "attention" | "danger" }> = { sent: { label: "Sent", tone: "success" }, waiting: { label: "Waiting", tone: "attention" }, not_sent: { label: "Not sent", tone: "danger" } }
+
+/** The emails about the order, to the buyer and the shop: what went out, what didn't and why. */
+function OrderMessages({ id }: { id: string }) {
+  const rights = useOrderRights()
+  const messages = useApi<{ messages: OrderMessageDto[] }>(`admin.orders.messages:${id}`, () => api(`/api/orders/admin/${id}/messages`), { keepPrevious: false })
+  const [sending, setSending] = useState<string | null>(null)
+  const rows = messages.data?.messages ?? []
+  async function sendAgain(message: OrderMessageDto) {
+    if (sending) return
+    setSending(message.id)
+    try {
+      messages.mutate(await api<{ messages: OrderMessageDto[] }>(`/api/orders/admin/${id}/messages/${message.id}`, { method: "POST" }))
+      // It goes out within seconds: look once more, so it doesn't stay on "Waiting".
+      setTimeout(() => void messages.revalidate(), 4000)
+      toast.success("Sending it again", { description: `${message.what}, to ${message.to === "buyer" ? "the buyer" : "the shop"}.` })
+    } catch (cause) { toast.error(errorMessage(cause, "Couldn't send that email again.")); void messages.revalidate() } finally { setSending(null) }
+  }
+  return <div className="min-w-0"><h3 className="text-sm font-medium text-ink">Messages</h3>
+    {messages.error && !messages.data ? <PanelError message={errorMessage(messages.error, "Couldn't load the messages.")} onRetry={() => void messages.revalidate()} /> : messages.isLoading ? <div className="skeleton mt-2 h-10 rounded-md" /> : rows.length ? <ul className="mt-2 grid gap-3">{rows.map((message) => <li key={message.id} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 text-xs text-ink-2">
+      <span className="grid min-w-0 gap-1">
+        <span className="flex flex-wrap items-center gap-2"><span className="text-ink">{message.what}</span><StatusBadge tone={messageStatus[message.status].tone}>{messageStatus[message.status].label}</StatusBadge></span>
+        <span className="break-words">{message.to === "buyer" ? "Buyer" : "The shop"} · {message.address}{message.sentAt ? ` · ${time.format(new Date(message.sentAt))}` : ""}</span>
+        {message.reason ? <span className="text-ink-3">{message.reason}</span> : null}
+      </span>
+      {message.canSend && rights.resolve ? <Button size="xs" type="button" variant="secondary" loading={sending === message.id} disabled={!!sending} onClick={() => void sendAgain(message)}>Send again</Button> : null}
+    </li>)}</ul> : <p className="mt-1 text-xs text-ink-3">No messages yet.</p>}
+  </div>
 }
 
 function DisputesTab() {

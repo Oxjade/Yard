@@ -52,6 +52,13 @@ export type OrderDetailDto = OrderSummaryDto & {
   /** Shipping's delivery view as the viewer reads it (estimate, shipment events, complaint, and for the shopper `tracking`, the distance notice); null when it couldn't be read. */
   delivery?: DeliveryDto | null
 }
+/**
+ * One email about an order, as Control Center shows it (GET /api/orders/admin/{id}/messages): who
+ * it went to (the address masked), what it was, and whether it went out. `canSend`: "Send again" is
+ * offered (it has been sent or won't be; one still on its way isn't doubled).
+ */
+export type OrderMessageDto = { id: string; to: "buyer" | "shop"; address: string; what: string; status: "sent" | "waiting" | "not_sent"; sentAt: string | null; reason: string | null; canSend: boolean }
+
 /** GET /api/studio/overview?days=: the Studio Overview for a real brand (server data only). */
 export type StudioOverviewDto = {
   days: 7 | 30 | 90
