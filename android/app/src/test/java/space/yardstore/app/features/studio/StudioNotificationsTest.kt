@@ -132,6 +132,16 @@ class StudioNotificationsRuleTest {
         assertEquals(Step.Alert, step(off, askedAt = NOW + DAY))
     }
 
+    /** Turned on in the settings, or Studio gone from under it: "Notifications are off" closes. */
+    @Test fun theAlertHoldsOnlyWhileItIsTrue() {
+        for (standing in NotificationsStanding.entries + null) {
+            val off = standing == NotificationsStanding.CanAskAgain || standing == NotificationsStanding.SettingsOnly
+            assertEquals(off, StudioNotificationsRule.alertHolds(standing, getsPushes = true, studioOnScreen = true))
+            assertFalse(StudioNotificationsRule.alertHolds(standing, getsPushes = false, studioOnScreen = true))
+            assertFalse(StudioNotificationsRule.alertHolds(standing, getsPushes = true, studioOnScreen = false))
+        }
+    }
+
     /** How the system popup ended, from what Android tells: allowed or not, its rationale before and after, and the time. */
     @Test fun aClosedPopupIsNotARefusal() {
         fun answer(allowed: Boolean, before: Boolean, now: Boolean, tookMs: Long) = NotificationsPopupAnswer.of(allowed, before, now, tookMs)
@@ -262,6 +272,13 @@ class StudioNotificationsHostTest {
     private fun signedIn(role: String?, id: String = "u_1"): String {
         val brands = if (role == null) "[]" else """[{"id":"b_1","handle":"kachi","name":"Kachi Studio","role":"$role","status":"approved","canOpenStudio":true}]"""
         return """{"shopper":{"id":"$id","name":"Ada","brands":$brands}}"""
+    }
+
+    /** What the server says about the session from now on, as the app reads it on the way back. */
+    private fun sessionBecomes(body: String) {
+        sessionBody = body
+        runBlocking { session.refresh() }
+        change { studio.sessionChanged() }
     }
 
     /** The app as [role] (null: a shopper without a brand), in Studio or shopping. */
@@ -664,6 +681,27 @@ class StudioNotificationsHostTest {
         assertAlert(false)
         systemSaysNoByItself()
         assertTrue(openedSettings())
+    }
+
+    /** The session ended under the dialog: it is gone, not waiting for whoever signs in next. */
+    @Test fun theAlertClosesWhenStudioGoesAwayUnderIt() {
+        refuse(times = 2)
+        open("owner")
+        settle()
+        assertAlert(true)
+        sessionBecomes("""{"shopper":null}""")
+        assertAlert(false)
+
+        sessionBecomes(signedIn("viewer", id = "u_2"))
+        change { studio.enter() }
+        assertAlert(false)
+        // The same phone within the 7 days, so not for an owner either.
+        sessionBecomes(signedIn("owner"))
+        change { studio.enter() }
+        settle()
+        assertTrue(studio.isStudio)
+        assertAlert(false)
+        assertBanner(true)
     }
 
     @Test fun theAlertsTurnOnShowsThePopupWhileAndroidStillCan() {

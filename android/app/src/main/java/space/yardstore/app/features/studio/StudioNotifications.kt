@@ -116,12 +116,16 @@ object StudioNotificationsRule {
         inTheWay: Boolean,
     ): Step {
         if (!canOpenStudio || !getsPushes || inTheWay || askedLately(askedAt, now)) return Step.Nothing
-        return when (standing) {
-            null, NotificationsStanding.Allowed -> Step.Nothing
-            NotificationsStanding.NeverAsked -> Step.SystemPopup
-            NotificationsStanding.CanAskAgain, NotificationsStanding.SettingsOnly -> if (studioOnScreen) Step.Alert else Step.Nothing
-        }
+        if (standing == NotificationsStanding.NeverAsked) return Step.SystemPopup
+        return if (alertHolds(standing, getsPushes, studioOnScreen)) Step.Alert else Step.Nothing
     }
+
+    /**
+     * What "Notifications are off" says is true. It closes by itself when it stops being: turned on in
+     * the settings, or Studio went away under it (the session ended), so it never waits for whoever signs in next.
+     */
+    fun alertHolds(standing: NotificationsStanding?, getsPushes: Boolean, studioOnScreen: Boolean): Boolean =
+        getsPushes && studioOnScreen && (standing == NotificationsStanding.CanAskAgain || standing == NotificationsStanding.SettingsOnly)
 
     /**
      * Notifications first, courier pickup when that one is gone or [closed]. Nothing while the
@@ -307,8 +311,9 @@ fun StudioNotificationsHost(covered: () -> Boolean, place: () -> Any?) {
         }
     }
 
-    LaunchedEffect(state.standing) { if (state.standing == NotificationsStanding.Allowed) showsAlert = false }
-    if (showsAlert && onScreen && !isCovered) {
+    val alertHolds = StudioNotificationsRule.alertHolds(state.standing, topics.isNotEmpty(), onScreen)
+    LaunchedEffect(alertHolds) { if (!alertHolds) showsAlert = false }
+    if (showsAlert && alertHolds && !isCovered) {
         StudioNotificationsAlert(
             topics,
             onTurnOn = {
