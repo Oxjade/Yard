@@ -73,7 +73,8 @@ How the endpoint treats a delivery:
   and applies what the API says, including an exact amount and currency match (a mismatch, or a
   payment Bachs `accepted` on other terms, is held for review instead of fulfilled).
 - If the API doesn't report the checkout as paid yet, Yard answers 500 so Bachs delivers again.
-- Every event shows in Admin › Finance › Orders › **Payment events**, where it can be replayed.
+- Every event shows in Admin › Finance › Orders › **Payment events**, where it can be replayed. A replay
+  asks Bachs what it says now, so an old answer never brings back a payment that was sent back since.
 
 ## How a payment runs
 

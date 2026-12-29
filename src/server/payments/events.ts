@@ -88,7 +88,7 @@ export type ProcessResult = { status: "processed" | "ignored" | "failed" | "skip
 /**
  * Processes one stored event. Already processed or ignored → 'skipped' (unless `force`, used by
  * the admin replay: every handler is idempotent, so a forced replay of a processed event is a
- * no-op for anything already applied).
+ * no-op for anything already applied, and a Bachs answer from before is asked for again).
  */
 export async function processEvent(eventId: string, opts: { force?: boolean } = {}): Promise<ProcessResult> {
   const d = await db()
@@ -97,7 +97,7 @@ export async function processEvent(eventId: string, opts: { force?: boolean } = 
   if (!opts.force && (ev.status === "processed" || ev.status === "ignored")) return { status: "skipped" }
   try {
     // Bachs charge events are checked with Bachs first (network, so outside the transaction).
-    const checked = ev.provider === "bachs" ? await checkBachsEvent(ev) : null
+    const checked = ev.provider === "bachs" ? await checkBachsEvent(ev, !!opts.force) : null
     // Bachs payout events: Yard's courier wallet top-ups (checked with Bachs and applied by SHIPPING, outside the transaction).
     const payout = ev.provider === "bachs" && BACHS_PAYOUT_EVENTS.has(ev.eventType) ? await applyBachsPayoutEvent(ev) : null
     const r = await withTx(async (tx) => {
@@ -179,9 +179,13 @@ type BachsChecked = { state: ChargeState | null; checkoutId: string } | null
  * API doesn't confirm yet throws, so the event is left 'failed' and the route answers 5xx: Bachs
  * delivers it again later (or an admin replays it). A deployment that isn't on Bachs can't check, so
  * it throws too (nothing is applied from an unchecked body).
+ * Yard's own question (`checkout.verified`) carries Bachs' answer, so it isn't asked twice, but a
+ * replay is about what Bachs says now: an old "accepted" must not bring back a payment that was
+ * sent back since.
  */
-async function checkBachsEvent(ev: EventRow): Promise<BachsChecked> {
-  if (ev.source !== "webhook" || !BACHS_CHARGE_EVENTS.has(ev.eventType)) return null
+async function checkBachsEvent(ev: EventRow, replay: boolean): Promise<BachsChecked> {
+  const own = ev.source === "verify" && ev.eventType === "checkout.verified"
+  if (own ? !replay : ev.source !== "webhook" || !BACHS_CHARGE_EVENTS.has(ev.eventType)) return null
   const data = ((ev.payload as Payload).data ?? {}) as Record<string, unknown>
   const checkoutId = str(data.checkout_id)
   if (!checkoutId) return null
@@ -189,7 +193,7 @@ async function checkBachsEvent(ev: EventRow): Promise<BachsChecked> {
   if (provider.kind !== "bachs") throw new Error("Bachs isn't the payment provider on this deployment, so this event can't be checked with Bachs")
   const state = await provider.verify(checkoutId)
   if (!state) throw new Error(`Bachs has no checkout ${checkoutId}`)
-  if (ev.eventType !== "checkout.expired" && state.status === "pending") throw new Error(`Bachs doesn't report checkout ${checkoutId} as paid yet (${state.providerStatus ?? "pending"}); waiting for the next delivery`)
+  if (!own && ev.eventType !== "checkout.expired" && state.status === "pending") throw new Error(`Bachs doesn't report checkout ${checkoutId} as paid yet (${state.providerStatus ?? "pending"}); waiting for the next delivery`)
   return { state: { ...state, reference: state.reference || str(data.reference) }, checkoutId }
 }
 
@@ -198,7 +202,7 @@ async function checkBachsEvent(ev: EventRow): Promise<BachsChecked> {
  *  - checkout.completed / collection.succeeded / checkout.expired → the checked state, through the
  *    same applyCharge as Paystack (paid → orders paid, stock committed, ledger posted; failed or
  *    expired → hold released; a payment after expiry → late capture, refunded by ORDERS).
- *  - checkout.verified → a verify answer Yard asked Bachs for itself (its data IS the API's checkout).
+ *  - checkout.verified → a verify answer Yard asked Bachs for itself (its data IS the API's checkout; a replay asks again).
  *  - collection.failed / collection.underpaid → recorded only: the checkout stays open and the shopper can try again.
  *  - refund.created / refund.paid / refund.failed → the refund paths Paystack's refund events use.
  *  - dispute.* → recorded only; disputes are answered in the Bachs dashboard.
@@ -215,7 +219,7 @@ async function dispatchBachs(tx: Tx, ev: EventRow, checked: BachsChecked): Promi
       return applyBachsCharge(tx, checked.state, checked.checkoutId)
     }
     case "checkout.verified": {
-      const state = chargeStateFromBachs(data as BachsCheckoutSession)
+      const state = checked?.state ?? chargeStateFromBachs(data as BachsCheckoutSession)
       if (state.status === "pending") return { status: "ignored", note: "not final" }
       return applyBachsCharge(tx, state, str(data.checkout_id))
     }
