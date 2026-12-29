@@ -32,13 +32,13 @@ Also needed in `project.yml` for real pushes: the Push Notifications capability 
 
 ## Permission timing
 
-Never on launch. Yard asks at three moments, each with the same soft sheet (`YardPushCenter.PrimingReason` → its title and message) before the system prompt:
+Sellers get the system popup by itself (Docs/studio.md › Asking for notifications). Shoppers are never asked on launch: Yard asks them at three moments, each with the same soft sheet (`YardPushCenter.PrimingReason` → its title and message) before the system prompt:
 
 - **First follow** (`.follow`, "Never miss a drop"): `.yardPushNotifications()` watches `FollowStore.followedIds`; the first time the shopper taps Follow (one id added after the list has loaded).
 - **Drop reminder** (`.dropReminder(name)`, "Get your reminder"): Drops agent calls `NotificationsPermission.didSetDropReminder(dropName:)` (or `didSetDropReminder()`) after a reminder is set.
 - **Successful order** (`.order`, "Get delivery updates?" / "We'll tell you when your order ships, when it's close, and when it arrives."): `OrderConfirmationView` offers it 1.5 s after the screen shows "Order confirmed" (payment through; not while pending or after a failure), so the badge lands first. Leaving the screen before then cancels it.
 
-Same rule for all three (`YardPushCenter.shouldOffer`): only while the system prompt has never been shown (`.notDetermined`; allowed or denied → nothing, no nagging) and not within 7 days of "Not now". "Turn on" shows the system prompt and, when allowed, registers for remote notifications, which uploads the token (`POST /api/devices`) as on every sign-in. You agent: `NotificationsPermission.status()` / `request()` / `openSystemSettings()` are available for the notification-settings screen.
+Same rule for all three (`YardPushCenter.shouldOffer`): not for an account Studio asks by itself (`studioAsks`), only while the system prompt has never been shown (`.notDetermined`; allowed or denied → nothing, no nagging) and not within 7 days of "Not now". "Turn on" shows the system prompt and, when allowed, registers for remote notifications, which uploads the token (`POST /api/devices`) as on every sign-in. You agent: `NotificationsPermission.status()` / `request()` / `openNotificationSettings()` (Yard's own notifications page) are available for the notification-settings screen.
 
 Tests: `YardTests/NotificationsPrimingTests.swift` (the offer rule, each moment's copy).
 
@@ -72,9 +72,12 @@ The token is stored as hex in `UserDefaults` (`yard.push.apnsToken`) and `YardPu
 
 - right after sign-in (`accountChanged(to:)`), also when another account signs in after a session that ended without a sign-out;
 - right after notifications are allowed (`NotificationsPermission.request()` → APNs token → upload);
-- on launch and on every return to the app while notifications are allowed, so allowing them in the Settings app, a new token or a failed try is picked up.
+- on launch and on every return to the app while notifications are allowed, so allowing them in the Settings app, a new token or a failed try is picked up;
+- when the account's Studio access is known (`setStudioCapable`), again with `studio: true` if the token went first. One request at a time, so an earlier one never lands last.
 
-`PushRegistration` remembers what the server has (token, Studio access, account), so nothing is sent twice. `DELETE /api/devices` before sign-out. Tests: `YardTests/NotificationsPrimingTests.swift`.
+`PushRegistration` remembers what the server has (token, Studio access, account), so nothing is sent twice. `DELETE /api/devices` before sign-out. Tests: `YardTests/NotificationsPrimingTests.swift`, `YardTests/StudioNotificationsTests.swift`.
+
+`YardPushCenter.systemStatus` is what the system allows, read on launch, on every return to the app and after the system popup; the Studio banner and card follow it by themselves.
 
 Push payload: `{ "aps": { "alert": { "title", "body" } }, "href": "/you/orders/ord_1", "key": "<event key>" }`. A tap routes `href` (orders/inbox in the You tab, the rest in Home); no `href` → the notifications list.
 

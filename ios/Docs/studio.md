@@ -33,7 +33,7 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   units (`StudioHomeAmount`; VoiceOver reads the exact price). Its bottom edge is 404pt from the top of a
   393x852 phone and the same share (47%, 300 to 440pt) of any other (`StudioHomeScreen`), whether it is
   loading, zero or hidden (`testCardEndsAtOneLevel` accepts 396 to 412; `testCardTakesTheSameShareOfASmallScreen`;
-  `testOnlyThreeThingsDrawOnTheCard`). Under it: the pickup banner, three round quick actions (Share shop, Add
+  `testOnlyThreeThingsDrawOnTheCard`). Under it: a banner (`StudioTopBanner`: notifications off, else courier pickup), three round quick actions (Share shop, Add
   product, Payouts), the one prompt (`StudioHomePromptCard`, "Accept all" is a tap, never a drag), Orders and
   This week (refunds and the week's count are read by VoiceOver, not drawn), then To do and Your shop as plain
   rows. `StudioHomeScroll` turns the pull to refresh spinner white, for that scroll view only.
@@ -120,7 +120,8 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
     errors land on their fields; `notice`, verified/formatted address, blocker, sandbox and Yard's city
     pickup point (`city_default`) show as on the web.
   - `StudioCourierReadyBanner` (Home first under the hero, Orders under the title, Shipping): the website's
-    courier-ready banner for shipping.manage members; dismissed until the app restarts.
+    courier-ready banner for shipping.manage members; dismissed until the app restarts. On Home and Orders
+    it waits while the notifications banner is up (`StudioTopBanner`).
 - **Promo codes** (`PromoCodes/`, website: Studio › Promotions): Me › Settings › Promo codes
   (`StudioRoute.promoCodes`). The row shows once `GET /api/studio/promotions` has answered
   (`StudioPromoCodesSupport`, asked by Me); a 404 (an older server) keeps it hidden.
@@ -140,7 +141,22 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
 - **Notifications** (`StudioNotificationSettingsView`): the four push switches, and under New orders
   "New orders by email" (`ordersEmail`), shown only when `GET /api/studio/settings/notifications` carries it.
   `StudioPushPrefsEnvelope` reads the field inside `push` or next to it and sends it back in the same place; a
-  server without it never receives it (its body is strict).
+  server without it never receives it (its body is strict). While notifications are off for the app a card
+  on top says so; its "Turn on" does what the banner's does.
+- **Asking for notifications** (`StudioNotifications.swift`; the rule is `StudioNotificationsRule`, pure). Only
+  members the brand sends at least one push to (`StudioPushTopic`, the server's TOPIC_ROLES; a viewer isn't
+  asked), and in the words for what they get: orders, else messages and payouts.
+  - Never answered: the **system popup** by itself, in Studio and while shopping, with no sheet of ours. "Not
+    now" on the shopper's sheet doesn't hold it back, and that sheet isn't shown to them.
+  - Refused before: "Notifications are off" (a system alert) in Studio, at most once in 7 days per phone
+    (`yard.push.studioAskedAt`); "Don't Allow" on the popup starts the 7 days too. "Turn on" opens Yard's own
+    notifications page in the Settings app.
+  - Both wait for a screen left alone for 1.5 s (`StudioQuietScreen`) with nothing in the way: a sheet, cover,
+    alert or web page, sign-in, Welcome, checkout, the keyboard, a system prompt (`StudioNotificationsHost`).
+  - The **banner** (`StudioTopBanner`, top of Home and Orders) stays while they're off; X closes it until the app
+    restarts. "Turn on" (`YardPushCenter.turnOn`) shows the system popup while it still can, else that Settings page.
+  - Back from Settings with them on, the banner and the card in Me go by themselves and the phone registers.
+  - Tests: `YardTests/StudioNotificationsTests.swift`; the banner on Home in `StudioHomeSnapshotTests` (`studio-home-notifications`).
 - **Push**: `POST /api/devices { platform: "ios", token, appVersion, studio }` on sign-in / new token /
   Studio access change; `DELETE /api/devices` before sign-out. Taps with `scope: "studio"` open
   `link` (or `url`) via `StudioLink`, switching brand (`brandId`) and mode. `yard://studio/…` URLs too.
