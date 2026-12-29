@@ -12,7 +12,7 @@ import { brands } from "../db/schema/brands"
 import { catalogCollections, catalogProducts } from "../db/schema/catalog"
 import { orderRefs } from "../db/schema/orders"
 import { promoCodes, promoUses } from "../db/schema/promo-codes"
-import { badRequest, conflict, forbidden, HttpError, notFound, rule } from "../http/errors"
+import { badRequest, forbidden, HttpError, notFound, rule } from "../http/errors"
 import { newId } from "../ids"
 
 /**

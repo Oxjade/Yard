@@ -166,6 +166,110 @@ delivery needs them: the courier quote (`courier_quotes.receiver_lat/lng`) and t
 choice for the shopper; `courier_settings.pickup_lat/lng` for a brand's pickup point. The order's
 stored delivery address doesn't include them.
 
+## Promo codes
+
+A shop makes a code in Studio › Promotions and **pays for the discount itself**: it comes off the
+shop's pieces, so the shop's sale, Yard's commission and the shop's earnings are all on the lower
+price. Yard pays nothing. Delivery is never discounted, and a free-delivery limit is judged on the
+price before the code. Yard's service fee is worked out on the pieces after it.
+
+**The money rule.** `subtotalMinor` is always the pieces **after** the code, `discountMinor` is what
+came off them, and `unitMinor` stays the full price. So
+`totalMinor = subtotalMinor + shippingMinor + serviceFeeMinor + vatMinor` is still true, and for the
+lines of an order `sum(qty × unitMinor − line.discountMinor) = subtotalMinor`. On screen: "Subtotal" is
+`subtotalMinor + discountMinor`, and under it, only when `discountMinor > 0`, "Promo WELCOME10 −₦2,500".
+
+- A code is 3 to 20 letters and numbers. Case and spaces don't matter when a shopper types it.
+- **Percentage** (1–90): per line, rounded half up. **Fixed amount**: in the shop's currency (converted
+  to the checkout's), at most 90% of the lines it covers, shared over them. It covers all the shop's
+  products, one collection, or chosen products.
+- **One code per shop** in a checkout: with two for the same shop, the one that saves more counts. A
+  bag from several shops can use one from each (10 codes at most).
+
+### `POST /api/checkout/promo` (shopper session)
+
+What codes take off the shopper's bag (the server's copy of it, so save the bag first, as for a
+delivery quote). Nothing is taken or stored. 20 a minute and 100 a day per person, then 429: ask when
+the shopper taps Apply, when the bag changed and once before paying, not on every key.
+
+```json
+{ "currency": "NGN", "codes": ["WELCOME10"] }
+→ 200 { "applied": [ { "brandId": "b_…", "brandName": "Danfo Studio", "code": "WELCOME10", "label": "10% off",
+                      "discountMinor": 250000, "lines": [ { "variantId": "v_…", "discountMinor": 250000 } ] } ],
+        "refused": [ { "code": "SAVE5", "message": "Only one code per shop. WELCOME10 saves you more." } ],
+        "discountMinor": 250000 }
+```
+
+- `code` comes back in capitals without spaces: keep that. `discountMinor` is all the codes together;
+  take it off the items subtotal **before** working out the service fee (and VAT).
+- `refused[].message` is a finished sentence to show under the field: "That code doesn't work for the
+  shops in your cart." (unknown, another shop's, paused or deleted) · "This code starts on 4 January." ·
+  "This code has ended." · "This code has been used up." · "You've already used this code." · "This code
+  isn't for the pieces in your cart." · "Only one code per shop. SAVE20 saves you more."
+- A server without promo codes answers 404: hide the field.
+
+### Placing the order
+
+`POST /api/checkout` takes an optional `promoCodes: string[]`. Leave it out, or send `[]`, for none:
+an app that doesn't know codes changes nothing. `expectedTotalMinor` is the total with the discount.
+The codes are part of what `idempotencyKey` stands for: use a new key after adding or removing one.
+
+If a code can't be used any more, the answer is 409 `conflict` with the sentence above in `message` and
+in `fields.promoCodes`, and nothing is created, held or charged: take the code off, show the sentence
+and the new total. (A code that a stronger one of the same shop beats is only left out.) 409 with
+`fields.promoCodes` "A promo code changed since you last looked. Check the new total and try again."
+means the shop changed it that very moment: ask for the preview again.
+
+The checkout in the answer (and in `GET /api/checkout/{id}`) has `discountMinor` and `promoCodes: string[]`.
+Every order, in lists and in detail, for the shopper, Studio and Control Center, has `discountMinor`
+(0 without a code) and `promoCode: string | null`; its `lines[]` have `discountMinor`. Decode all of
+them as optional.
+
+### When a use counts
+
+A use is taken when the checkout starts, so two people can't both take the last one. It is kept when
+the payment lands, and given back when the checkout fails, expires or is replaced by a newer one, or
+when the whole order is cancelled. Returns don't give it back.
+
+A return gives back what was paid for those pieces: the line's discount is shared over its pieces, so
+all the returns together give back exactly what was paid. A cancelled order gives back its whole total.
+
+### Studio: `/api/studio/promotions` (brand session)
+
+| Method | Path | Role | Body | Success |
+|---|---|---|---|---|
+| GET | `/api/studio/promotions` | any | – | 200 `{ promotions: PromotionDto[], canEdit: boolean }`, newest first |
+| POST | `/api/studio/promotions` | owner, admin | `PromotionCreateRequest` | 201 `{ promotion }` |
+| PATCH | `/api/studio/promotions/{id}` | owner, admin | only what changes; `{ "paused": true }` pauses | 200 `{ promotion }` |
+| DELETE | `/api/studio/promotions/{id}` | owner, admin | – | 200 `{ "ok": true }` |
+
+```json
+// PromotionCreateRequest: code, discountType, value and startsOn are needed, the rest have these defaults
+{ "code": "WELCOME10", "discountType": "percentage" | "fixed", "value": 10, "startsOn": "2027-01-04",
+  "note": "", "scope": "all" | "collection" | "products", "collectionIds": [], "productIds": [],
+  "endsOn": null, "usageLimit": null, "oncePerCustomer": false, "paused": false }
+// PromotionDto = the same fields and
+{ "id": "pc_…", "used": 12, "savedMinor": 300000, "salesMinor": 2700000, "currency": "NGN",
+  "status": "scheduled" | "active" | "ended" | "used_up" | "paused", "createdAt": "2027-01-02T09:00:00.000Z" }
+```
+
+- `value`: a whole percentage from 1 to 90, or minor units of the shop's currency. `startsOn` and `endsOn`
+  are days where the shop is, both included. `scope: "collection"` takes exactly one of the shop's
+  collections, `"products"` at least one of its products (500 at most).
+- `used`: paid orders and the ones being paid right now. `savedMinor` (what it took off) and `salesMinor`
+  (what those pieces sold for after it): paid orders only, before refunds.
+- 400 `validation` with the sentence per field (`fields.code`, `fields.value`, `fields["endsOn"]` …). 409
+  `fields.code` "You already have a promotion with this code." (another shop may have the same word, and
+  a deleted code's word is free again).
+- **Once a code has been used**, `code`, `discountType`, `value`, `scope`, `collectionIds` and `productIds`
+  can't change (409 with the field; sending the same value is fine), and `usageLimit` can't go below
+  `used`. The note, the dates, the limits and pausing can. Deleting keeps past orders as they are.
+- Every change is in the audit log (`promotion.created`, `.updated`, `.paused`, `.resumed`, `.deleted`).
+
+Code: `src/lib/promos.ts` (the rules, shared with the website), `src/server/promo-codes` (`uses.ts`,
+`preview.ts`, `studio.ts`), `src/lib/api/contracts/promotions.ts` (the types and field sentences), tables
+`promo_codes` and `promo_uses`. `src/server/promos` is something else: Yard's own promotional pushes.
+
 ## Google / Apple / Auth0 sign-in (Custom Tab hand-off)
 
 Google refuses OAuth inside embedded WebViews, so the app signs in through a Custom Tab, whose
@@ -1789,9 +1893,10 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
   **Cancelled** `fulfilment=cancelled`; **Returns** `returns=open`. Also `payment=pending|paid|failed|partially_refunded|refunded`
   and `q` (order reference contains). Page with `before=<nextCursor>`; `limit` 1–100 (30).
 - `OrderSummaryDto`: `{ id, reference, groupReference, checkoutId, brand: { id, name, handle }, customerName,
-  shipToPreview: { city, country }, placedAt, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, refundedMinor,
+  shipToPreview: { city, country }, placedAt, currency, subtotalMinor, discountMinor, promoCode, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, refundedMinor,
   itemCount, previewItems: [{ productId, variantId, name, qty, unitMinor }], states: { merchant, payment, fulfilment, return, dispute }, service }`.
-  Order money: `totalMinor = subtotalMinor + shippingMinor + serviceFeeMinor + vatMinor`. `serviceFeeMinor` is
+  Order money: `totalMinor = subtotalMinor + shippingMinor + serviceFeeMinor + vatMinor`. `subtotalMinor` is the pieces
+  after a promo code; `discountMinor` (0 without one) is what `promoCode` took off them, paid by the shop (Promo codes, above). `serviceFeeMinor` is
   this order's share of Yard's buyer service fee and `vatMinor` its share of the VAT (`vatRateBps` 750 = 7.5%;
   only orders delivered in Nigeria and charged in NGN; 0 on orders placed before these charges). Both are paid by
   the shopper and kept by Yard: **never part of the brand's earnings**. Show them in Studio as "Service fee" and
@@ -1799,7 +1904,7 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
   as lines above the total. The rates come from `GET /api/checkout/options` → `charges: { vatRateBps, buyerFeeBps,
   buyerFeeMinMinor, buyerFeeMaxMinor }` (min/max in NGN kobo); docs/DEPLOY.md › Checkout charges has the rules.
   `states.merchant` is the one status to show: `pending_payment | paid | processing | shipped | delivered | cancelled | refund_requested | refunded`.
-- `OrderDetailDto` = the summary plus `{ lines: [{ id, variantId, productId, title, qty, unitMinor, returnedQty, restockedQty,
+- `OrderDetailDto` = the summary plus `{ lines: [{ id, variantId, productId, title, qty, unitMinor, discountMinor, returnedQty, restockedQty,
   variantLabel, image: { src, alt, width, height } }], shipTo (full address object), paidAt, cancelledAt, cancelReason,
   deliveredAt, completedAt, refundableMinor, returns[], refunds[], disputes[], timeline[], actions: { canCancel, canRequestReturn, returnWindowEndsAt }, delivery }`
   (exact types: `src/lib/api/contracts/orders.ts`). `variantLabel` is the variant's option values
@@ -2045,6 +2150,11 @@ block in `globals.css`. When you build for these pages:
   (`while-shown.tsx`), never `data-shop-colours`: Next keeps the pages you came from in the document,
   hidden, and only those two marks come off while they are.
 - Both the editor and onboarding pick colours with `studio/storefront-editor/colour-picker.tsx`.
+
+#### Promotions
+
+`GET` / `POST /api/studio/promotions`, `PATCH` / `DELETE /api/studio/promotions/{id}`: the shop's promo codes. Any
+member may read them; owners and admins change them (`canEdit`). See Promo codes, above.
 
 #### Settings: notifications
 

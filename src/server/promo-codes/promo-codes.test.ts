@@ -87,7 +87,7 @@ async function run(): Promise<Record<string, string | null>> {
   const { cartLines, carts, checkouts, payments } = await import("../db/schema/payments")
   const { users } = await import("../db/schema/people")
   const { auditLog } = await import("../db/schema/platform")
-  const { promoCodes, promoUses } = await import("../db/schema/promo-codes")
+  const { promoUses } = await import("../db/schema/promo-codes")
   const { shippingMethods, shippingProfiles, shippingRates, shippingZones } = await import("../db/schema/shipping")
   const { promotionCreateBody, promotionUpdateBody } = await import("@/lib/api/contracts/promotions")
   const { dateIn, shiftDate } = await import("@/lib/data/zones")
@@ -453,28 +453,33 @@ async function run(): Promise<Record<string, string | null>> {
     },
 
     "two buyers, one use left: one gets it, the other is told, nothing is held for them": async () => {
-      await code(A, { code: "LAST", usageLimit: 1 })
-      for (let round = 0; round < 3; round++) {
-        const buyers = await Promise.all([other({ tee: 1 }), other({ tee: 1 })])
+      const last = await code(A, { code: "LAST", usageLimit: 1 })
+      // Two for the last use, twice over; then eight for three.
+      for (const [limit, count] of [[1, 2], [1, 2], [3, 8]]) {
+        if (limit > 1) await updatePromotion(member(A), last.id, { usageLimit: limit }, null)
+        const buyers = await Promise.all(Array.from({ length: count }, () => other({ tee: 1 })))
         const settled = await Promise.allSettled(buyers.map((b) => start(b, [A], ["LAST"])))
-        const won = settled.findIndex((s) => s.status === "fulfilled")
-        assert.equal(settled.filter((s) => s.status === "fulfilled").length, 1, "exactly one checkout")
-        const lost = settled[1 - won] as PromiseRejectedResult
-        assert.ok(lost.reason instanceof HttpError, String(lost.reason))
-        assert.deepEqual([lost.reason.status, lost.reason.message, lost.reason.fields], [409, "This code has been used up.", { promoCodes: "This code has been used up." }])
-        assert.equal((await d.select().from(checkouts).where(eq(checkouts.customerId, buyers[1 - won].userId))).length, 0)
-        assert.equal((await d.select().from(orderRefs).where(eq(orderRefs.customerId, buyers[1 - won].userId))).length, 0)
-        const [row] = await d.select({ id: promoCodes.id }).from(promoCodes).where(eq(promoCodes.code, "LAST"))
-        const taken = await d.select().from(promoUses).where(and(eq(promoUses.promoId, row.id), inArray(promoUses.status, ["pending", "confirmed"])))
-        assert.equal(taken.length, 1, "one use taken, never two")
-        // Free it again for the next round.
-        await simulateStubExpiry(buyers[won], (settled[won] as PromiseFulfilledResult<{ id: string }>).value.id)
+        assert.equal(settled.filter((s) => s.status === "fulfilled").length, limit, "one checkout per use left")
+        for (const [i, s] of settled.entries()) {
+          if (s.status === "fulfilled") continue
+          assert.ok(s.reason instanceof HttpError, String(s.reason))
+          assert.deepEqual([s.reason.status, s.reason.message, s.reason.fields], [409, "This code has been used up.", { promoCodes: "This code has been used up." }])
+          assert.equal((await d.select().from(checkouts).where(eq(checkouts.customerId, buyers[i].userId))).length, 0)
+          assert.equal((await d.select().from(orderRefs).where(eq(orderRefs.customerId, buyers[i].userId))).length, 0)
+        }
+        const taken = await d.select().from(promoUses).where(and(eq(promoUses.promoId, last.id), inArray(promoUses.status, ["pending", "confirmed"])))
+        assert.equal(taken.length, limit, "never one use more")
+        // Free them again for the next round.
+        for (const [i, s] of settled.entries()) if (s.status === "fulfilled") await simulateStubExpiry(buyers[i], s.value.id)
       }
     },
 
     "once per customer": async () => {
       await code(A, { code: "FIRST", oncePerCustomer: true })
       const who = await other({ tee: 1 })
+      // Two tabs at once: the later checkout replaces the earlier, and only one use is taken.
+      const tabs = await Promise.all([start(who, [A], ["FIRST"]), start(who, [A], ["FIRST"])])
+      assert.deepEqual((await Promise.all(tabs.map((t) => statuses(t.id)))).flat().sort(), ["pending", "released"])
       const view = await start(who, [A], ["FIRST"])
       await pay(who, view.id)
       await bag(who, { cap: 1 })

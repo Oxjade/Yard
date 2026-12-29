@@ -273,6 +273,12 @@ function requestHash(body: StartCheckoutBody) {
   return sha256hex(JSON.stringify(norm))
 }
 
+/** A code that can't be used any more stops the checkout with its own words (one that a stronger code beats is only left out). */
+function assertPromoCodesWork(p: PromoPricing) {
+  const refused = p.refused.find((r) => r.reason !== "weaker")
+  if (refused) throw new HttpError(409, "conflict", refused.message, { promoCodes: refused.message })
+}
+
 /**
  * Starts (or resumes) a checkout for the shopper's server cart. Idempotent per
  * (shopper, idempotencyKey): a retry returns the same checkout, and re-tries the provider
@@ -280,12 +286,6 @@ function requestHash(body: StartCheckoutBody) {
  * shipping per brand → [tx: checkout row, drop limits, stock hold, ORDERS.createOrdersFromCheckout,
  * payment row] → provider initialise outside the transaction.
  */
-/** A code that can't be used any more stops the checkout with its own words (one that a stronger code beats is only left out). */
-function assertPromoCodesWork(p: PromoPricing) {
-  const refused = p.refused.find((r) => r.reason !== "weaker")
-  if (refused) throw new HttpError(409, "conflict", refused.message, { promoCodes: refused.message })
-}
-
 /** Legacy-app checkouts priced in this process (logged, so we can see when the old apps stop). */
 let legacyAppCheckouts = 0
 

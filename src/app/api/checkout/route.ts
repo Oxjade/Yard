@@ -7,7 +7,8 @@ import { startCheckout, startCheckoutBody } from "@/server/payments/checkout"
  * CATALOG, delivery quoted per brand, stock held, orders created (pending payment) and a Paystack
  * transaction initialised. Idempotent per (shopper, idempotencyKey): a retry returns the same
  * checkout (200) and re-tries the provider when it wasn't reached. 409 with field errors when
- * stock, prices (expectedTotalMinor) or delivery changed. The response's `payment` carries the
+ * stock, prices (expectedTotalMinor), delivery or a promo code (`promoCodes`, optional: field
+ * `promoCodes` says why it can't be used) changed. The response's `payment` carries the
  * Paystack authorizationUrl / accessCode, or `stub: true` with a message when payments aren't
  * connected (nothing is charged). The shipped apps (X-Yard-Client: 1) are priced without the
  * service fee and VAT (src/server/http/client-protocol.ts).
