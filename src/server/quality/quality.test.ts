@@ -189,7 +189,11 @@ if (!CHILD) {
       assert.deepEqual(all.map((p) => [p.kind, p.screen, p.code, p.api, p.message, p.frames]).sort(), [["crash", "product", "type_error", null, "No price for … of … call …", "src/lib/cart.ts:41"], ["failed", "product", "http_500", "GET /api/orders/[id]", null, null]])
       const people = await d.select().from(PP)
       assert.equal(new Set(people.map((p) => p.person)).size, 1)
-      const stored = JSON.stringify([sums, all, people, await d.select().from(PD)])
+      // Only where words could be kept: a time ("…:09.912Z") or a hash can hold any of these by chance.
+      const MADE_HERE = { id: /^qp_[\w-]+$/, problemId: /^qp_[\w-]+$/, groupKey: /^[0-9a-f]{32}$/, person: /^[0-9a-f]{20}$/ } as Record<string, RegExp>
+      const wordsOf = (row: object) => Object.entries(row).filter(([column, v]) => !(v instanceof Date) && !MADE_HERE[column]?.test(String(v)))
+      const stored = JSON.stringify([sums, all, people, await d.select().from(PD)].map((rows) => rows.map(wordsOf)))
+      assert.ok(stored.includes("No price for … of … call …") && stored.includes("GET /api/orders/[id]"), "what is kept is in what is searched")
       for (const never of ["ada", "boxy", "loom", "0803", "anon_", "198.51", "ord_9x2", "9.9"]) assert.ok(!stored.includes(never), never)
     })
 
