@@ -116,11 +116,11 @@ async function ensureState(tx: Tx, orderRefId: string) {
     const merged = new Map<string, OrderRefItem>()
     for (const i of items) {
       const prev = merged.get(i.variantId)
-      merged.set(i.variantId, prev ? { ...prev, qty: prev.qty + i.qty } : { ...i })
+      merged.set(i.variantId, prev ? { ...prev, qty: prev.qty + i.qty, discountMinor: (prev.discountMinor ?? 0) + (i.discountMinor ?? 0) } : { ...i })
     }
     await tx
       .insert(orderLines)
-      .values([...merged.values()].map((i, n) => ({ id: newId("ol"), orderRefId: o.id, variantId: i.variantId, productId: i.productId, title: i.name, qty: Math.max(1, i.qty), unitMinor: Math.max(0, i.unitMinor), currency: o.currency, position: n })))
+      .values([...merged.values()].map((i, n) => ({ id: newId("ol"), orderRefId: o.id, variantId: i.variantId, productId: i.productId, title: i.name, qty: Math.max(1, i.qty), unitMinor: Math.max(0, i.unitMinor), discountMinor: Math.min(Math.max(0, i.discountMinor ?? 0), Math.max(1, i.qty) * Math.max(0, i.unitMinor)), currency: o.currency, position: n })))
       .onConflictDoNothing()
   }
   return o

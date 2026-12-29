@@ -36,7 +36,7 @@ export function shipToLine(s: OrderShipTo | null | undefined) {
 /**
  * The order confirmation's `items` var (ENGAGEMENT templates.ts parseReceipt): per-brand groups
  * with line items (title, variant, qty, price, first product photo as a Yard path), each brand's
- * shipping and estimated arrival, the totals and the delivery address, as compact JSON. Best
+ * shipping and estimated arrival, the totals (Subtotal before any promo code, then the discount) and the delivery address, as compact JSON. Best
  * effort: a lookup that fails leaves that detail out, and any error returns "" so the email falls
  * back to the plain summary instead of blocking payment.
  */
@@ -92,7 +92,10 @@ export async function receiptItemsJson(tx: Tx, orders: OrderRefRow[], shipTo: Or
     const vat = orders.reduce((s, o) => s + o.vatMinor, 0)
     const vatRateBps = orders.find((o) => o.vatMinor > 0)?.vatRateBps ?? 0
     const placed = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(orders[0].placedAt ?? new Date())
-    const json = JSON.stringify({ placed, groups, subtotal: money(subtotal, currency), shipping: shipping > 0 ? money(shipping, currency) : "Free", ...(serviceFee > 0 ? { serviceFee: money(serviceFee, currency) } : {}), ...(vat > 0 ? { vat: money(vat, currency), vatLabel: vatLabel(vatRateBps) } : {}), total: money(total, currency), shipTo: shipToLine(shipTo) || undefined })
+    // Promo codes: Subtotal is shown before them (the lines above are full prices), then what they took off.
+    const discount = orders.reduce((s, o) => s + o.discountMinor, 0)
+    const codes = [...new Set(orders.map((o) => o.promoCode).filter(Boolean))].join(", ")
+    const json = JSON.stringify({ placed, groups, subtotal: money(subtotal + discount, currency), ...(discount > 0 ? { discount: money(discount, currency), discountLabel: `Promo ${codes}`.slice(0, 120) } : {}), shipping: shipping > 0 ? money(shipping, currency) : "Free", ...(serviceFee > 0 ? { serviceFee: money(serviceFee, currency) } : {}), ...(vat > 0 ? { vat: money(vat, currency), vatLabel: vatLabel(vatRateBps) } : {}), total: money(total, currency), shipTo: shipToLine(shipTo) || undefined })
     return json.length <= 12_000 ? json : ""
   } catch {
     return ""

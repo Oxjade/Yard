@@ -14,6 +14,7 @@ import { badRequest, rule } from "../http/errors"
 import { newId } from "../ids"
 import { log } from "../log"
 import { notify } from "../notify"
+import { confirmPromoUse, releaseCheckoutPromoUses } from "../promo-codes/uses"
 import { newOrderPushBody } from "../shipping/courier-book-core"
 import { emailCourierOrdersPaid, isCourierOrder } from "../shipping/courier-book-remind"
 import { COURIER_PROVIDER_PREFIX, courierShopperPrice, type CourierChoice } from "../shipping/courier-core"
@@ -25,13 +26,18 @@ import { money } from "./refunds"
 
 /* ---------- Contract input shapes (as written in the v3 brief) ---------- */
 
-export type CheckoutLineInput = { variantId: string; productId: string; title: string; qty: number; unitMinor: number }
+/** `unitMinor`: the full price. `discountMinor`: what the shop's promo code took off the whole line (absent = 0). */
+export type CheckoutLineInput = { variantId: string; productId: string; title: string; qty: number; unitMinor: number; discountMinor?: number }
 export type CheckoutGroupInput = {
   brandId: string
   lines: CheckoutLineInput[]
   shippingMinor: number
   shippingService: string
+  /** The pieces after the promo code: Σ (qty × unit − line discount). */
   subtotalMinor: number
+  /** What the shop's promo code took off (Σ line discounts) and the code. Both or neither. */
+  discountMinor?: number
+  promoCode?: string
   /**
    * This order's share of the checkout's shopper charges (src/lib/charges.ts): VAT (rate in bps)
    * and Yard's buyer service fee. Yard's money, never the brand's. Absent = 0.
@@ -77,7 +83,7 @@ const isMinor = (n: unknown) => typeof n === "number" && Number.isInteger(n) && 
  * ORDERS contract: one order_ref (+ order_states, order_lines, first delivery estimate) per brand
  * group, all under one order group and reference. Idempotent per checkout: a second call for the
  * same checkoutId returns the orders the first one made. Totals are checked, never trusted:
- * subtotal = Σ qty × unit, total = subtotal + shipping + VAT + service fee.
+ * subtotal = Σ (qty × unit − the line's promo discount), total = subtotal + shipping + VAT + service fee.
  */
 export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput): Promise<{ orderIds: string[]; reference: string }> {
   assertAmbientTx("createOrdersFromCheckout")
@@ -103,9 +109,12 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
     for (const l of g.lines) {
       if (!Number.isInteger(l.qty) || l.qty < 1 || !isMinor(l.unitMinor)) throw rule(`Checkout group ${i + 1} has a line with an invalid quantity or price.`)
       if (variants.has(l.variantId)) throw rule(`Checkout group ${i + 1} lists a variant twice.`)
+      if (!isMinor(l.discountMinor ?? 0) || (l.discountMinor ?? 0) > l.qty * l.unitMinor) throw rule(`Checkout group ${i + 1} has a line with an invalid discount.`)
       variants.add(l.variantId)
     }
-    const subtotal = g.lines.reduce((s, l) => s + l.qty * l.unitMinor, 0)
+    const discount = g.lines.reduce((s, l) => s + (l.discountMinor ?? 0), 0)
+    if (discount !== (g.discountMinor ?? 0) || (discount > 0) !== !!g.promoCode) throw rule(`Checkout group ${i + 1}'s promo code doesn't add up.`)
+    const subtotal = g.lines.reduce((s, l) => s + l.qty * l.unitMinor, 0) - discount
     const vat = g.vatMinor ?? 0
     const fee = g.serviceFeeMinor ?? 0
     if (!isMinor(vat) || !isMinor(fee) || !isMinor(g.vatRateBps ?? 0) || (vat > 0 && !g.vatRateBps)) throw rule(`Checkout group ${i + 1} has an invalid VAT or service fee.`)
@@ -121,7 +130,7 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
   const orderIds: string[] = []
   for (const [n, g] of input.groups.entries()) {
     const orderId = newId("or")
-    const items: OrderRefItem[] = g.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, qty: l.qty, unitMinor: l.unitMinor }))
+    const items: OrderRefItem[] = g.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, qty: l.qty, unitMinor: l.unitMinor, ...(l.discountMinor ? { discountMinor: l.discountMinor } : {}) }))
     const [order] = await tx
       .insert(orderRefs)
       .values({
@@ -135,6 +144,8 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
         paid: false,
         currency: input.currency,
         subtotalMinor: g.subtotalMinor,
+        discountMinor: g.discountMinor ?? 0,
+        promoCode: g.promoCode ?? null,
         shippingMinor: g.shippingMinor,
         vatMinor: g.vatMinor ?? 0,
         vatRateBps: g.vatMinor ? (g.vatRateBps ?? 0) : 0,
@@ -171,7 +182,7 @@ export async function createOrdersFromCheckout(tx: Tx, input: CreateOrdersInput)
       shipTo,
       createdAt: now,
     })
-    await tx.insert(orderLines).values(g.lines.map((l, i) => ({ id: newId("ol"), orderRefId: orderId, variantId: l.variantId, productId: l.productId, title: l.title.slice(0, 200), qty: l.qty, unitMinor: l.unitMinor, currency: input.currency, position: i })))
+    await tx.insert(orderLines).values(g.lines.map((l, i) => ({ id: newId("ol"), orderRefId: orderId, variantId: l.variantId, productId: l.productId, title: l.title.slice(0, 200), qty: l.qty, unitMinor: l.unitMinor, discountMinor: l.discountMinor ?? 0, currency: input.currency, position: i })))
     try {
       const { estimate, providerId } = await computeEstimate(order, [], now.getTime())
       await tx.insert(deliveryEstimates).values(estimateValues(order.id, estimate, providerId, "placed", newId("de"), now))
@@ -209,6 +220,7 @@ export async function markCheckoutPaid(tx: Tx, input: { checkoutId: string; paym
       cancelledPaid.push(order.id)
     } else {
       await setMerchantStatus(tx, order.id, "paid", true)
+      if (order.promoCode) await confirmPromoUse(tx, order.id)
       newlyPaid.push(order)
     }
     await addEvent(tx, order.id, "payment.captured", { kind: "provider", id: null }, { paymentId: input.paymentId, totalMinor: s.totalMinor, currency: s.currency })
@@ -318,6 +330,7 @@ export async function markCheckoutPaymentFailed(tx: Tx, input: { checkoutId: str
     .where(and(eq(orderStates.checkoutId, input.checkoutId), eq(orderStates.paymentStatus, "pending")))
     .for("update")
   if (!states.length) return
+  await releaseCheckoutPromoUses(tx, input.checkoutId)
   const orders = await tx.select().from(orderRefs).where(inArray(orderRefs.id, states.map((s) => s.orderRefId)))
   const now = new Date()
   const reason = input.reason.slice(0, 200)

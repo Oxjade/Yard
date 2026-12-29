@@ -3,7 +3,7 @@ import { site } from "@/config/site"
 import type { CurrencyCode } from "@/config/markets"
 import { formatMoney } from "@/lib/money"
 import { payoutAmountIn, type Payout } from "@/lib/data/admin"
-import type { MerchantOrder } from "@/lib/data/types"
+import type { MerchantOrder, OrderLine } from "@/lib/data/types"
 
 /**
  * A brand's payout balances, derived from its orders and payout records. The single source
@@ -42,6 +42,9 @@ export function payoutBlockedReason(input: {
 
 /* ---------- Refunds ---------- */
 
+/** What was paid for a line's pieces: the full price less its share of a promo code. */
+const linePaid = (l: OrderLine) => l.unitPrice * l.quantity - (l.discount ?? 0)
+
 /**
  * What approving a return gives back: the returned lines (every line when none are named), and
  * the refund in the order currency. Returning everything refunds what was paid, shipping
@@ -51,7 +54,7 @@ export function returnRefund(o: Pick<MerchantOrder, "lines" | "total" | "commiss
   const named = variantIds?.length ? o.lines.filter((l) => variantIds.includes(l.variantId)) : []
   const lines = named.length ? named : o.lines
   const partial = lines.length < o.lines.length
-  const itemsSubtotal = lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+  const itemsSubtotal = lines.reduce((s, l) => s + linePaid(l), 0)
   const commission = o.commission || Math.round(o.subtotal * COMMISSION_RATE)
   return {
     lines,
@@ -76,7 +79,7 @@ export function partialRefund(o: Pick<MerchantOrder, "lines" | "paymentStatus" |
   if (!ids || o.paymentStatus !== "partially_refunded") return null
   const lines = o.lines.filter((l) => ids.includes(l.variantId))
   if (!lines.length || lines.length === o.lines.length) return null
-  const subtotal = lines.reduce((s, l) => s + l.unitPrice * l.quantity, 0)
+  const subtotal = lines.reduce((s, l) => s + linePaid(l), 0)
   return { lines, subtotal, amount: o.refund?.amount ?? subtotal, commissionBack: Math.round(subtotal * COMMISSION_RATE) }
 }
 

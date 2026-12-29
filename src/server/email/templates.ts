@@ -150,7 +150,7 @@ function returnStage(x: Vars): { stage: "requested" | "approved" | "rejected" | 
 
 /**
  * Parses the optional `items` var: JSON written by ORDERS (orders/receipt-email.ts). Shape:
- * { groups: [{ brand, eta?, shipping?, lines: [{ title, variant?, qty, price?, image? }], more? }], subtotal?, shipping?, total?, shipTo?, placed? }.
+ * { groups: [{ brand, eta?, shipping?, lines: [{ title, variant?, qty, price?, image? }], more? }], subtotal?, discount?, discountLabel?, shipping?, total?, shipTo?, placed? }.
  * Defensive: anything malformed gives null (the email falls back to the plain summary); every
  * string is cut to 300 characters here and escaped by the layout; images are checked in renderEmail.
  */
@@ -189,7 +189,7 @@ function parseReceipt(x: Vars): Receipt | null {
     groups.push({ brand, eta: str(gg.eta), shipping: str(gg.shipping), lines, ...(more ? { more } : {}) })
   }
   if (!groups.length) return null
-  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), shipping: str(r.shipping), serviceFee: str(r.serviceFee), vat: str(r.vat), vatLabel: str(r.vatLabel)?.slice(0, 40), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
+  return { reference: v(x, "reference"), placed: str(r.placed), groups, subtotal: str(r.subtotal), discount: str(r.discount), discountLabel: str(r.discountLabel)?.slice(0, 120), shipping: str(r.shipping), serviceFee: str(r.serviceFee), vat: str(r.vat), vatLabel: str(r.vatLabel)?.slice(0, 40), total: str(r.total) ?? (has(x, "total") ? v(x, "total") : undefined), shipTo: str(r.shipTo) }
 }
 
 export const templates = {

@@ -61,6 +61,8 @@ function summaryOf(r: Row, states: OrderStatesDto): OrderSummaryDto {
     placedAt: r.order.placedAt.toISOString(),
     currency: r.order.currency,
     subtotalMinor: r.order.subtotalMinor,
+    discountMinor: r.order.discountMinor,
+    promoCode: r.order.promoCode,
     shippingMinor: r.order.shippingMinor,
     vatMinor: r.order.vatMinor,
     vatRateBps: r.order.vatRateBps,
@@ -349,8 +351,8 @@ export async function orderDetail(viewer: Viewer, orderRefId: string, scope: { c
   const lineRows = await d.select().from(orderLines).where(eq(orderLines.orderRefId, r.order.id)).orderBy(asc(orderLines.position))
   type RawOrderLine = Omit<OrderLineDto, "variantLabel" | "image">
   const rawLines: RawOrderLine[] = lineRows.length
-    ? lineRows.map((l) => ({ id: l.id, variantId: l.variantId, productId: l.productId, title: l.title, qty: l.qty, unitMinor: l.unitMinor, returnedQty: l.returnedQty, restockedQty: l.restockedQty }))
-    : ((r.order.items ?? []) as OrderRefItem[]).map((i, n) => ({ id: `item-${n}`, variantId: i.variantId, productId: i.productId, title: i.name, qty: i.qty, unitMinor: i.unitMinor, returnedQty: 0, restockedQty: 0 }))
+    ? lineRows.map((l) => ({ id: l.id, variantId: l.variantId, productId: l.productId, title: l.title, qty: l.qty, unitMinor: l.unitMinor, discountMinor: l.discountMinor, returnedQty: l.returnedQty, restockedQty: l.restockedQty }))
+    : ((r.order.items ?? []) as OrderRefItem[]).map((i, n) => ({ id: `item-${n}`, variantId: i.variantId, productId: i.productId, title: i.name, qty: i.qty, unitMinor: i.unitMinor, discountMinor: i.discountMinor ?? 0, returnedQty: 0, restockedQty: 0 }))
   const productIds = [...new Set(rawLines.map((line) => line.productId))]
   const variantIds = [...new Set(rawLines.map((line) => line.variantId))]
   const [images, variants] = await Promise.all([

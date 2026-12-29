@@ -310,7 +310,10 @@ export type OrderLine = {
   variantLabel: string
   image: ImageAsset
   quantity: number
+  /** The full price of one piece. */
   unitPrice: number
+  /** What the order's promo code took off this whole line; absent = nothing. */
+  discount?: number
 }
 
 export type MerchantOrder = {
@@ -325,7 +328,11 @@ export type MerchantOrder = {
   paymentStatus: PaymentStatus
   currency: CurrencyCode
   lines: OrderLine[]
+  /** The pieces after any promo code. */
   subtotal: number
+  /** What the shop's promo code took off the pieces (already out of `subtotal`), and the code. Absent = none. */
+  discount?: number
+  promoCode?: string
   shipping: number
   tax: number
   /**

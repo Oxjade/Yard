@@ -7,6 +7,7 @@ import { orderEvents, orderLines, orderRefunds } from "../db/schema/orders-v3"
 import { conflict, notFound, rule } from "../http/errors"
 import { log } from "../log"
 import { notify } from "../notify"
+import { releaseOrderPromoUse } from "../promo-codes/uses"
 import { addEvent, announce, brandName, committedRefunds, deriveFulfilment, emailCustomer, linesOf, lockOrder, orderPath, orderUrl, setMerchantStatus, shipmentEventsFor, SYSTEM, updateState, type OrderActor, type OrderLineRow, type OrderRefRow } from "./core"
 import { issueRefund, money } from "./refunds"
 
@@ -71,6 +72,8 @@ export async function cancelOrder(tx: Tx, input: CancelInput) {
   const by = input.actor.kind === "provider" ? "system" : input.actor.kind
   await updateState(tx, order.id, { fulfilmentStatus: "cancelled", cancelledAt: now, cancelledBy: by, cancelReason: input.reason.slice(0, 200) })
   await setMerchantStatus(tx, order.id, "cancelled")
+  // The whole order is off: its promo code's use is free again.
+  if (order.promoCode) await releaseOrderPromoUse(tx, order.id)
   // `paid` + `restock` record the stock decision made here, so the refund sweep never overrides it.
   await addEvent(tx, order.id, "order.cancelled", input.actor, { by, paid: CAPTURED.has(state.paymentStatus), restock: input.restock })
 

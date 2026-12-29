@@ -170,8 +170,10 @@ export async function loadServerCheckout(checkoutId: string, opts: { verify?: bo
       status: merchantStatus(d.states.merchant),
       paymentStatus: paymentStatus(d.states.payment),
       currency: d.currency as CurrencyCode,
-      lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor })),
+      lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor, discount: l.discountMinor || undefined })),
       subtotal: d.subtotalMinor,
+      discount: d.discountMinor || undefined,
+      promoCode: d.promoCode ?? undefined,
       shipping: d.shippingMinor,
       tax: 0,
       serviceFee: d.serviceFeeMinor ?? 0,
@@ -330,6 +332,8 @@ export const useOrders = create<OrdersState>()(
             currency: summary.currency as CurrencyCode,
             lines: g.lines.map((l) => ({ productId: l.product.id, variantId: l.variant.id, name: l.product.name, variantLabel: variantLabel(l.variant.options), image: l.product.images[0], quantity: l.line.quantity, unitPrice: l.unit })),
             subtotal: summary.subtotalMinor,
+            discount: summary.discountMinor || undefined,
+            promoCode: summary.promoCode ?? undefined,
             shipping: summary.shippingMinor,
             tax: 0,
             serviceFee: summary.serviceFeeMinor ?? 0,
@@ -388,7 +392,7 @@ export const useOrders = create<OrdersState>()(
         const orders = current.orders.map((order) => {
           const summary = updates.get(order.id)
           if (!summary) return order
-          return { ...order, status: merchantStatus(summary.states.merchant), paymentStatus: paymentStatus(summary.states.payment), subtotal: summary.subtotalMinor, shipping: summary.shippingMinor, total: summary.totalMinor }
+          return { ...order, status: merchantStatus(summary.states.merchant), paymentStatus: paymentStatus(summary.states.payment), subtotal: summary.subtotalMinor, discount: summary.discountMinor || undefined, promoCode: summary.promoCode ?? undefined, shipping: summary.shippingMinor, total: summary.totalMinor }
         })
         const groups = current.groups.map((group) => group.id === checkout.id ? {
           ...group,

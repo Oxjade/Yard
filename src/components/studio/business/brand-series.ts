@@ -63,7 +63,7 @@ export function salesByProduct(orders: MerchantOrder[]) {
     for (const l of o.lines) {
       const row = m.get(l.productId) ?? { id: l.productId, name: l.name, image: l.image, units: 0, revenue: 0 }
       row.units += l.quantity
-      row.revenue += l.unitPrice * l.quantity
+      row.revenue += l.unitPrice * l.quantity - (l.discount ?? 0)
       m.set(l.productId, row)
     }
   }

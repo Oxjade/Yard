@@ -111,8 +111,10 @@ function toMerchantOrder(d: StudioOrderDto, origin: CountryCode | null): Merchan
     status: statusOf(d.states.merchant),
     paymentStatus: PAYMENT[d.states.payment] ?? "pending",
     currency: d.currency as CurrencyCode,
-    lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor })),
+    lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor, discount: l.discountMinor || undefined })),
     subtotal: d.subtotalMinor,
+    discount: d.discountMinor || undefined,
+    promoCode: d.promoCode ?? undefined,
     shipping: d.shippingMinor,
     tax: 0,
     // Paid by the customer to Yard (src/lib/charges.ts), never the brand's earnings: shown as such.
