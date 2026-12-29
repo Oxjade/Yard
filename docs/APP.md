@@ -221,6 +221,10 @@ and the new total. (A code that a stronger one of the same shop beats is only le
 `fields.promoCodes` "A promo code changed since you last looked. Check the new total and try again."
 means the shop changed it that very moment: ask for the preview again.
 
+A shopper whose last payment is still on its way (docs/BACHS.md) can't start another checkout: 409
+`conflict` "Your earlier payment is still being confirmed, so there's no need to pay again. You'll find it
+in Your orders.", without `fields`. Show it as it is.
+
 The checkout in the answer (and in `GET /api/checkout/{id}`) has `discountMinor` and `promoCodes: string[]`.
 Every order, in lists and in detail, for the shopper, Studio and Control Center, has `discountMinor`
 (0 without a code) and `promoCode: string | null`; its `lines[]` have `discountMinor`. Decode all of
@@ -257,8 +261,9 @@ all the returns together give back exactly what was paid. A cancelled order give
 - `value`: a whole percentage from 1 to 90, or minor units of the shop's currency. `startsOn` and `endsOn`
   are days where the shop is, both included. `scope: "collection"` takes exactly one of the shop's
   collections, `"products"` at least one of its products (500 at most).
-- `used`: paid orders and the ones being paid right now. `savedMinor` (what it took off) and `salesMinor`
-  (what those pieces sold for after it): paid orders only, before refunds.
+- `used`: paid orders, the ones being paid right now and those whose payment is being checked.
+  `savedMinor` (what it took off) and `salesMinor` (what those pieces sold for after it): paid orders
+  only, before refunds.
 - 400 `validation` with the sentence per field (`fields.code`, `fields.value`, `fields["endsOn"]` …). 409
   `fields.code` "You already have a promotion with this code." (another shop may have the same word, and
   a deleted code's word is free again).
