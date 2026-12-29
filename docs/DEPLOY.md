@@ -131,15 +131,15 @@ It lists every problem at once and exits 1, or prints `configuration OK: product
 imports TypeScript sources through the `@/` alias, which a release can't load without the dev
 tooling). A release built before the tools were bundled has no `tools/`; deploy a newer build first.
 
-## Checkout charges: VAT and the service fee
+## Checkout charges: the service fee (VAT is off)
 
-On top of the pieces and their delivery, every checkout charges the shopper Yard's **service fee**
-and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (whole numbers; blank
-= the default; a bad value is listed by the checker and stops a production boot):
+On top of the pieces and their delivery, every checkout charges the shopper Yard's **service fee**.
+**No VAT is charged** unless `YARD_VAT_BPS` is set. Both are set in `/etc/yard.env` (whole numbers;
+blank = the default; a bad value is listed by the checker and stops a production boot):
 
 | Variable | Default | |
 |---|---|---|
-| `YARD_VAT_RATE_BPS` | `750` | VAT in basis points (7.5%, Nigeria's standard rate). `0` = no VAT. |
+| `YARD_VAT_BPS` | `0` | VAT in basis points. Blank or `0` = no VAT and no mention of it anywhere. `750` = 7.5%, Nigeria's standard rate. |
 | `YARD_BUYER_FEE_BPS` | `200` | Service fee, basis points of the items subtotal (2%). `0` = no fee. |
 | `YARD_BUYER_FEE_MIN_MINOR` | `10000` | Smallest fee, NGN kobo (₦100). |
 | `YARD_BUYER_FEE_MAX_MINOR` | `250000` | Largest fee, NGN kobo (₦2,500). |
@@ -147,11 +147,16 @@ and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (
 - **Service fee**: one per checkout (not per brand), the bps of the items subtotal after discounts,
   clamped to the min/max. A checkout in another currency converts the min/max from NGN with the
   site's exchange rates.
-- **VAT**: only when the delivery country is Nigeria (NG) **and** the checkout charges in NGN. The
-  VAT base is the items subtotal **plus the service fee**; delivery (a brand's rates, a courier's
-  price, or ₦0 for store pickup) is a pass-through charge and is not in the base.
+- **VAT** (only with `YARD_VAT_BPS` set): only when the delivery country is Nigeria (NG) **and** the
+  checkout charges in NGN. The VAT base is the items subtotal **plus the service fee**; delivery (a
+  brand's rates, a courier's price, or ₦0 for store pickup) is a pass-through charge and is not in the
+  base.
+- **The old name `YARD_VAT_RATE_BPS` isn't read any more.** A server that still has
+  `YARD_VAT_RATE_BPS=750` charges no VAT and says so in one line at boot; delete the line when you can.
+- **Orders placed while VAT was on** keep it: their receipts and pages show it, refunds return it and
+  the ledger books it exactly as before.
 - Each line is rounded half up once, in integer minor units. The provider (Paystack or Bachs) is
-  asked for exactly items + delivery + service fee + VAT; the server re-prices at checkout and
+  asked for exactly items + delivery + service fee (+ VAT when on); the server re-prices at checkout and
   refuses a total the browser didn't show. The fee and VAT are split across the checkout's brand
   orders by items subtotal (largest remainder, so the parts add up to the kobo).
 - **Not brand earnings.** The ledger books VAT to `vat_payable` (a liability Yard remits) and the
@@ -159,20 +164,19 @@ and, for orders delivered in Nigeria, **VAT**. Both are set in `/etc/yard.env` (
   on the brand's part of the order only, as before. Admin › Finance shows both balances.
 - **Refunds**: a full refund or a cancellation returns the VAT and the fee too. A partial refund (a
   return of some pieces) returns the pieces plus the VAT on them; the service fee is kept.
-- Worked example, Lagos, NGN: ₦25,000 piece + ₦3,000 delivery → service fee ₦500 (2%), VAT
-  ₦1,912.50 (7.5% of ₦25,500), total ₦30,412.50.
+- Worked example, Lagos, NGN: ₦25,000 piece + ₦3,000 delivery → service fee ₦500 (2%), total
+  ₦28,500. (With `YARD_VAT_BPS=750`: VAT ₦1,912.50, 7.5% of ₦25,500, total ₦30,412.50.)
 
 The values reach the bag and checkout through `GET /api/checkout/options` (`charges`), so a change
 applies after a restart with no new build. Orders placed before the change keep what they charged.
 
-**Old app builds.** The shipped apps send `X-Yard-Client: 1` and can't show the fee or VAT
-(docs/APP.md). Nothing proves a request comes from the app, so any script can send that header.
+**Old app builds.** The first apps send `X-Yard-Client: 1` and can't show the fee (docs/APP.md). Nothing proves a request comes from the app, so any script can send that header.
 `YARD_LEGACY_APP_CHECKOUT` decides what such a checkout gets:
 
 | Value | |
 |---|---|
-| `refuse` (default) | Refused with 409 "Yard now adds a service fee and VAT at checkout. Update the Yard app to place your order." Every checkout pays the fee and VAT. |
-| `waive` | Priced without the fee and VAT, as the old app shows. A stopgap until updated apps (`X-Yard-Client: 2`) are in the stores: a script sending `1` skips them too. |
+| `refuse` (default) | Refused with 409 "Yard now adds a service fee at checkout. Update the Yard app to place your order." Every checkout pays the fee. |
+| `waive` | Priced without the fee, as the old app shows. A stopgap until updated apps (`X-Yard-Client: 2`) are in the stores: a script sending `1` skips it too. |
 
 Any other value is listed by the checker and stops a production boot. The log counts both
 (`[yard] checkout: legacy app …`), so you can see when the old builds stop.

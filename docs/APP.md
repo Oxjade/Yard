@@ -5,15 +5,16 @@ use the same endpoints with `client=ios`. Every write sends `Origin: <site origi
 `X-Yard-Client: 1` and `Content-Type: application/json` (src/server/http/csrf.ts).
 
 **Client protocol (`X-Yard-Client`).** The header's value is the client's protocol version
-(src/server/http/client-protocol.ts). `1` is what the shipped apps send: they predate Yard's buyer
-service fee and VAT. By default (`YARD_LEGACY_APP_CHECKOUT=refuse`, docs/DEPLOY.md) a native
-`POST /api/checkout` with `1` is refused with 409 "Yard now adds a service fee and VAT at checkout.
+(src/server/http/client-protocol.ts). `1` is what the first apps sent: they predate Yard's buyer
+service fee. By default (`YARD_LEGACY_APP_CHECKOUT=refuse`, docs/DEPLOY.md) a native
+`POST /api/checkout` with `1` is refused with 409 "Yard now adds a service fee at checkout.
 Update the Yard app to place your order." While the owner sets `waive`, it is priced **without**
-them instead (items + delivery, and `GET /api/checkout/options` answers `charges` all 0). Choosing
+it instead (items + delivery, and `GET /api/checkout/options` answers `charges` all 0). Choosing
 `standard`/`express` for a brand that delivers by courier is refused with 409 "This brand now
 prices delivery by courier — update the Yard app to order from it." An app build that shows the
-service fee and VAT (and sends them in `expectedTotalMinor`) and picks courier options by `option`
-key sends **`X-Yard-Client: 2`** on every request. The website sends `2`.
+service fee, sends it in `expectedTotalMinor` and picks courier options by `option` key sends
+**`X-Yard-Client: 2`** on every request. The website sends `2`. VAT is off: `charges.vatRateBps` is 0,
+and a client shows a VAT line only when it is above 0.
 
 ## Delivery area: Nigeria only for now
 
@@ -1793,9 +1794,9 @@ id is 404). "Role" lists who may call it (others get 403 `forbidden`).
   itemCount, previewItems: [{ productId, variantId, name, qty, unitMinor }], states: { merchant, payment, fulfilment, return, dispute }, service }`.
   Order money: `totalMinor = subtotalMinor + shippingMinor + serviceFeeMinor + vatMinor`. `serviceFeeMinor` is
   this order's share of Yard's buyer service fee and `vatMinor` its share of the VAT (`vatRateBps` 750 = 7.5%;
-  only orders delivered in Nigeria and charged in NGN; 0 on orders placed before these charges). Both are paid by
+  Yard charges no VAT any more, so it is 0 on new orders and only orders placed while it was on carry it). Both are paid by
   the shopper and kept by Yard: **never part of the brand's earnings**. Show them in Studio as "Service fee" and
-  "VAT (7.5%)", "paid by the customer to Yard, not part of your earnings", or leave them out; the shopper sees them
+  "VAT (7.5%)" (only when `vatMinor` is above 0), "paid by the customer to Yard, not part of your earnings", or leave them out; the shopper sees them
   as lines above the total. The rates come from `GET /api/checkout/options` → `charges: { vatRateBps, buyerFeeBps,
   buyerFeeMinMinor, buyerFeeMaxMinor }` (min/max in NGN kobo); docs/DEPLOY.md › Checkout charges has the rules.
   `states.merchant` is the one status to show: `pending_payment | paid | processing | shipped | delivered | cancelled | refund_requested | refunded`.

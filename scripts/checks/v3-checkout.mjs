@@ -45,13 +45,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /**
  * Yard's shopper charges with the default config (src/lib/charges.ts, docs/DEPLOY.md › Checkout
- * charges): a 2% service fee on the items (₦100–₦2,500) and, delivered in Nigeria in NGN, 7.5% VAT
- * on items + fee. Delivery is not in the VAT base. Half up, integer kobo.
+ * charges): a 2% service fee on the items (₦100–₦2,500), and no VAT. Half up, integer kobo.
  */
 const halfUp = (amount, bps) => Math.floor((amount * bps + 5000) / 10_000)
 const ngCharges = (items) => {
   const fee = items > 0 ? Math.min(250_000, Math.max(10_000, halfUp(items, 200))) : 0
-  return { fee, vat: halfUp(items + fee, 750) }
+  return { fee, vat: 0 }
 }
 const chargedTotal = (items, delivery) => {
   const c = ngCharges(items)
@@ -473,7 +472,7 @@ async function main() {
     check("checkout: start → 201 pending_payment", r1.status === 201 && r1.body?.status === "pending_payment" && r1.body.totalMinor === S1total, brief(r1))
     if (r1.status !== 201) throw new Error("checkout start failed; later checks depend on it")
     const co = r1.body
-    check("checkout: totals add up (subtotal + shipping + service fee + VAT = total)", co.subtotalMinor + co.shippingMinor + co.serviceFeeMinor + co.vatMinor === co.totalMinor && co.subtotalMinor === 3 * 21_000 + 25_000 && co.serviceFeeMinor === ngCharges(co.subtotalMinor).fee && co.vatMinor === ngCharges(co.subtotalMinor).vat && co.vatRateBps === 750, JSON.stringify(co).slice(0, 300))
+    check("checkout: totals add up (subtotal + shipping + service fee = total, no VAT)", co.subtotalMinor + co.shippingMinor + co.serviceFeeMinor + co.vatMinor === co.totalMinor && co.subtotalMinor === 3 * 21_000 + 25_000 && co.serviceFeeMinor === ngCharges(co.subtotalMinor).fee && co.vatMinor === ngCharges(co.subtotalMinor).vat && co.vatRateBps === 0, JSON.stringify(co).slice(0, 300))
     check("checkout: one order per brand, with a reference", co.orderIds.length === 1 && typeof co.reference === "string" && co.reference.length > 0, JSON.stringify(co).slice(0, 300))
     check("checkout: payment row is the stub, initialized, same amount", co.payment?.provider === "stub" && co.payment.status === "initialized" && co.payment.stub === true)
     const vS1 = await studioVariant("S")

@@ -7,10 +7,10 @@ import { convert } from "@/lib/money"
  *  - Service fee: Yard's buyer fee, YARD_BUYER_FEE_BPS of the items subtotal (after discounts),
  *    clamped to [YARD_BUYER_FEE_MIN_MINOR, YARD_BUYER_FEE_MAX_MINOR]. The min/max are NGN minor
  *    units, converted to the checkout currency when it isn't NGN. One fee per checkout.
- *  - VAT: Nigeria's standard rate (YARD_VAT_RATE_BPS, 7.5% = 750), only when the order is
- *    delivered in Nigeria (NG) and charged in NGN. The VAT base is the items subtotal plus the
- *    service fee. Delivery (the brand's rates or a courier's price, store pickup = 0) is a
- *    pass-through charge and is NOT in the VAT base.
+ *  - VAT: OFF unless YARD_VAT_BPS is set (7.5% = 750). When it's on: only orders delivered in
+ *    Nigeria (NG) and charged in NGN. The VAT base is the items subtotal plus the service fee.
+ *    Delivery (the brand's rates or a courier's price, store pickup = 0) is a pass-through charge and
+ *    is NOT in the VAT base. Orders placed while it was on keep, show and refund the VAT they paid.
  *
  * Neither is a brand's earning: the ledger books VAT as vat_payable (a liability Yard remits) and
  * the fee as platform_service_fees (Yard's revenue). Commission stays on the items only.
@@ -31,7 +31,7 @@ export type ChargesConfig = {
   buyerFeeMaxMinor: number
 }
 
-export const DEFAULT_CHARGES: ChargesConfig = { vatRateBps: 750, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000 }
+export const DEFAULT_CHARGES: ChargesConfig = { vatRateBps: 0, buyerFeeBps: 200, buyerFeeMinMinor: 10_000, buyerFeeMaxMinor: 250_000 }
 
 /** VAT is charged only on orders delivered here, in this currency. */
 export const VAT_COUNTRY = "NG"
@@ -40,11 +40,21 @@ export const VAT_CURRENCY = "NGN"
 export const FEE_BASE_CURRENCY = "NGN"
 
 const ENV_KEYS = {
-  vatRateBps: "YARD_VAT_RATE_BPS",
+  vatRateBps: "YARD_VAT_BPS",
   buyerFeeBps: "YARD_BUYER_FEE_BPS",
   buyerFeeMinMinor: "YARD_BUYER_FEE_MIN_MINOR",
   buyerFeeMaxMinor: "YARD_BUYER_FEE_MAX_MINOR",
 } as const satisfies Record<keyof ChargesConfig, string>
+
+/** The old name of YARD_VAT_BPS. Not read any more: live servers still carry 750 in it, and VAT is off. */
+export const RETIRED_VAT_KEY = "YARD_VAT_RATE_BPS"
+
+/** The boot line for a server that still sets the retired name to a rate (env.ts logs it once); null otherwise. */
+export function retiredVatLine(env: Record<string, string | undefined>): string | null {
+  const raw = env[RETIRED_VAT_KEY]?.trim()
+  if (!raw || /^0+$/.test(raw)) return null
+  return `[yard] ${RETIRED_VAT_KEY} isn't read any more: no VAT is charged. Delete the line, or set ${ENV_KEYS.vatRateBps} to charge VAT.`
+}
 
 /**
  * Reads the four YARD_* settings (unset or blank = the default). Each must be a whole number: the

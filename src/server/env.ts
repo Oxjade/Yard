@@ -6,7 +6,7 @@ import path from "node:path"
 import { z } from "zod"
 import { googleVerificationFile, indexNowKey, siteVerificationWarnings, verificationTokens } from "../lib/seo/site-verification"
 import { yardSocials, yardSocialWarnings, type YardSocial } from "../lib/socials"
-import { chargesConfigFrom, type ChargesConfig } from "../lib/charges"
+import { chargesConfigFrom, retiredVatLine, type ChargesConfig } from "../lib/charges"
 import { parseLegacyAppCheckout, type LegacyAppCheckout } from "./http/client-protocol"
 import { parseDeliveryCountries } from "../lib/delivery-area"
 import { parseResetLinkMinutes } from "../lib/sign-in-help"
@@ -64,7 +64,7 @@ export type Env = {
   payments: "off" | "stub" | "paystack" | "bachs"
   /**
    * What the shopper pays on top of items and delivery (src/lib/charges.ts, docs/APP.md):
-   * YARD_VAT_RATE_BPS (default 750 = 7.5%, Nigeria-delivered NGN orders only; 0 = off),
+   * YARD_VAT_BPS (default 0 = no VAT; 750 = 7.5% on Nigeria-delivered NGN orders only),
    * YARD_BUYER_FEE_BPS (default 200 = 2% of the items; 0 = off), YARD_BUYER_FEE_MIN_MINOR /
    * YARD_BUYER_FEE_MAX_MINOR (NGN minor units, default 10000 = ₦100 / 250000 = ₦2,500).
    */
@@ -114,6 +114,8 @@ const raw = z.object({
   YARD_RESET_LINK_MINUTES: z.string().optional(),
   YARD_ENV_NAME: z.string().optional(),
   YARD_PAYMENTS: z.string().optional(),
+  YARD_VAT_BPS: z.string().optional(),
+  /** Retired name of YARD_VAT_BPS: not read, only named in one boot line (retiredVatLine). */
   YARD_VAT_RATE_BPS: z.string().optional(),
   YARD_BUYER_FEE_BPS: z.string().optional(),
   YARD_LEGACY_APP_CHECKOUT: z.string().optional(),
@@ -322,6 +324,8 @@ function parse(): Env {
   // payment keys (it changes what shoppers are charged); elsewhere the default is used.
   const charges = chargesConfigFrom(e)
   problems.push(...charges.problems)
+  const retiredVat = retiredVatLine(e)
+  if (retiredVat && !building) log.once("env:vat-retired", "info", retiredVat)
   const legacyAppCheckout = parseLegacyAppCheckout(e.YARD_LEGACY_APP_CHECKOUT)
   if (legacyAppCheckout.problem) problems.push(legacyAppCheckout.problem)
 

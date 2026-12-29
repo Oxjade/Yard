@@ -22,6 +22,7 @@ describe("client protocol (X-Yard-Client)", () => {
   it("refuse (the default): a legacy app's checkout is refused, and it is told the real charges", () => {
     assert.equal(parseLegacyAppCheckout(undefined).mode, "refuse")
     assert.equal(legacyAppCheckoutRefusal(clientProtocolOf(app("1")), "refuse"), LEGACY_APP_CHECKOUT_REFUSAL)
+    assert.doesNotMatch(LEGACY_APP_CHECKOUT_REFUSAL, /VAT/)
     assert.equal(chargesConfigForClient(DEFAULT_CHARGES, clientProtocolOf(app("1")), "refuse"), DEFAULT_CHARGES)
     assert.equal(priced(app("1"), "refuse").serviceFeeMinor, 20_000)
     for (const h of [app(), app("2"), browser("1"), browser("2")]) assert.equal(legacyAppCheckoutRefusal(clientProtocolOf(h), "refuse"), null, JSON.stringify([...h]))
@@ -39,8 +40,8 @@ describe("client protocol (X-Yard-Client)", () => {
       assert.equal(clientProtocolOf(h).legacyApp, false, JSON.stringify([...h]))
       const c = priced(h)
       assert.equal(c.serviceFeeMinor, 20_000) // 2% of ₦10,000
-      assert.equal(c.vatMinor, 76_500) // 7.5% of ₦10,200
-      assert.equal(c.totalMinor, 1_150_000 + 20_000 + 76_500)
+      assert.equal(c.vatMinor, 0) // VAT is off (YARD_VAT_BPS turns it on)
+      assert.equal(c.totalMinor, 1_150_000 + 20_000)
       assert.equal(chargesConfigForClient(DEFAULT_CHARGES, clientProtocolOf(h), "waive"), DEFAULT_CHARGES)
     }
   })

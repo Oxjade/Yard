@@ -150,7 +150,7 @@ export function paymentsStartupLine(): string {
 }
 
 /**
- * VAT and the buyer service fee (src/lib/charges.ts, YARD_VAT_RATE_BPS / YARD_BUYER_FEE_*): the
+ * VAT and the buyer service fee (src/lib/charges.ts, YARD_VAT_BPS / YARD_BUYER_FEE_*): the
  * server charges with it, and GET /api/checkout/options hands it to the bag and checkout so they
  * show (and expect) the same numbers.
  */

@@ -6,8 +6,8 @@ import { fromWebBrowser } from "./human-check-core"
  * Which client protocol a request speaks, from its `X-Yard-Client` header (also the CSRF header,
  * csrf.ts). No server-only import, so `tsx --test` can load it.
  *
- *  - "1": the protocol the shipped iOS/Android apps speak. They predate Yard's buyer service fee and
- *    VAT (src/lib/charges.ts): they show, and send as `expectedTotalMinor`, items + delivery only.
+ *  - "1": the protocol the first iOS/Android apps speak. They predate Yard's own checkout charges
+ *    (src/lib/charges.ts): they show, and send as `expectedTotalMinor`, items + delivery only.
  *  - "2" or higher: a client that knows the charges (the website, and app builds that price them).
  *
  * A **legacy app** request is a native client (no `Sec-Fetch-*` headers, see human-check-core)
@@ -16,8 +16,8 @@ import { fromWebBrowser } from "./human-check-core"
  * apps don't attest checkout), so anyone can send those headers: what a legacy-app checkout gets is
  * the owner's switch, YARD_LEGACY_APP_CHECKOUT (docs/DEPLOY.md › Checkout charges):
  *  - "refuse" (default): refused with LEGACY_APP_CHECKOUT_REFUSAL, "update the app"; every
- *    checkout pays the service fee and VAT, so a script can't skip them.
- *  - "waive": priced without the service fee and VAT, so the server never charges more than the
+ *    checkout pays the charges, so a script can't skip them.
+ *  - "waive": priced without them, so the server never charges more than the
  *    old app showed. A stopgap only: a script sending "1" skips them too.
  */
 
@@ -28,7 +28,7 @@ export const CURRENT_CLIENT_PROTOCOL = 2
 export type ClientProtocol = {
   /** The header's version, or null when it's missing or malformed. */
   version: number | null
-  /** The shipped apps' protocol: no service fee or VAT is charged on their checkouts. */
+  /** The first apps' protocol: their checkouts are refused, or priced without Yard's charges. */
   legacyApp: boolean
 }
 
@@ -62,7 +62,7 @@ export function chargesConfigForClient(config: ChargesConfig, client: ClientProt
 }
 
 /** What a legacy app is told when its checkout is refused (YARD_LEGACY_APP_CHECKOUT=refuse). */
-export const LEGACY_APP_CHECKOUT_REFUSAL = "Yard now adds a service fee and VAT at checkout. Update the Yard app to place your order."
+export const LEGACY_APP_CHECKOUT_REFUSAL = "Yard now adds a service fee at checkout. Update the Yard app to place your order."
 
 /** Null: the checkout may go ahead. Otherwise the words to refuse a legacy app's checkout with. */
 export function legacyAppCheckoutRefusal(client: ClientProtocol, legacy: LegacyAppCheckout): string | null {

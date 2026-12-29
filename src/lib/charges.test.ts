@@ -1,12 +1,23 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { convert } from "./money"
-import { bpsHalfUp, chargesConfigFrom, computeCharges, DEFAULT_CHARGES, serviceFeeFor, splitProRata, vatApplies, vatForPartialRefund, vatLabel } from "./charges"
+import { bpsHalfUp, chargesConfigFrom, computeCharges, DEFAULT_CHARGES, retiredVatLine, serviceFeeFor, splitProRata, vatApplies, vatForPartialRefund, vatLabel, vatNote } from "./charges"
 
-const cfg = DEFAULT_CHARGES
+/** VAT switched on (YARD_VAT_BPS=750), as it was for orders placed before it was turned off. */
+const cfg = { ...DEFAULT_CHARGES, vatRateBps: 750 }
 
 describe("checkout charges: VAT and the buyer service fee", () => {
-  it("prices the worked example: ₦25,000 item + ₦3,000 delivery to Lagos", () => {
+  it("charges no VAT by default: ₦25,000 item + ₦3,000 delivery to Lagos is items, delivery and the fee", () => {
+    const c = computeCharges({ itemsMinor: 2_500_000, deliveryMinor: 300_000, currency: "NGN", country: "NG", config: DEFAULT_CHARGES })
+    assert.equal(DEFAULT_CHARGES.vatRateBps, 0)
+    assert.equal(c.vatMinor, 0)
+    assert.equal(c.vatRateBps, 0)
+    assert.equal(c.totalMinor, 2_850_000)
+    // And the bag and checkout have nothing to say about it.
+    for (const applies of [true, false]) assert.equal(vatNote(applies, DEFAULT_CHARGES.vatRateBps), null)
+  })
+
+  it("prices the worked example with VAT on: ₦25,000 item + ₦3,000 delivery to Lagos", () => {
     const c = computeCharges({ itemsMinor: 2_500_000, deliveryMinor: 300_000, currency: "NGN", country: "NG", config: cfg })
     assert.equal(c.serviceFeeMinor, 50_000) // 2% = ₦500
     assert.equal(c.vatRateBps, 750)
@@ -106,14 +117,22 @@ describe("checkout charges: VAT and the buyer service fee", () => {
 
   it("reads and validates the environment", () => {
     assert.deepEqual(chargesConfigFrom({}), { config: DEFAULT_CHARGES, problems: [] })
-    const ok = chargesConfigFrom({ YARD_VAT_RATE_BPS: "0", YARD_BUYER_FEE_BPS: " 150 ", YARD_BUYER_FEE_MIN_MINOR: "5000", YARD_BUYER_FEE_MAX_MINOR: "" })
+    const ok = chargesConfigFrom({ YARD_VAT_BPS: "0", YARD_BUYER_FEE_BPS: " 150 ", YARD_BUYER_FEE_MIN_MINOR: "5000", YARD_BUYER_FEE_MAX_MINOR: "" })
     assert.deepEqual(ok.config, { vatRateBps: 0, buyerFeeBps: 150, buyerFeeMinMinor: 5_000, buyerFeeMaxMinor: 250_000 })
     assert.deepEqual(ok.problems, [])
-    for (const bad of [{ YARD_VAT_RATE_BPS: "7.5" }, { YARD_VAT_RATE_BPS: "-1" }, { YARD_VAT_RATE_BPS: "6000" }, { YARD_BUYER_FEE_BPS: "2%" }, { YARD_BUYER_FEE_MIN_MINOR: "300000" }]) {
+    for (const bad of [{ YARD_VAT_BPS: "7.5" }, { YARD_VAT_BPS: "-1" }, { YARD_VAT_BPS: "6000" }, { YARD_BUYER_FEE_BPS: "2%" }, { YARD_BUYER_FEE_MIN_MINOR: "300000" }]) {
       const r = chargesConfigFrom(bad)
       assert.equal(r.problems.length, 1, JSON.stringify(bad))
       assert.deepEqual(r.config, DEFAULT_CHARGES)
     }
+  })
+
+  it("VAT: only YARD_VAT_BPS turns it on; the live server's old YARD_VAT_RATE_BPS=750 is ignored, with one boot line", () => {
+    assert.deepEqual(chargesConfigFrom({ YARD_VAT_BPS: "750" }).config, cfg)
+    assert.deepEqual(chargesConfigFrom({ YARD_VAT_BPS: "  " }).config, DEFAULT_CHARGES)
+    for (const old of ["750", "0", "", "7.5%"]) assert.deepEqual(chargesConfigFrom({ YARD_VAT_RATE_BPS: old }), { config: DEFAULT_CHARGES, problems: [] })
+    assert.match(retiredVatLine({ YARD_VAT_RATE_BPS: "750" }) ?? "", /YARD_VAT_RATE_BPS isn't read any more: no VAT is charged/)
+    for (const quiet of [{}, { YARD_VAT_RATE_BPS: "" }, { YARD_VAT_RATE_BPS: "0" }]) assert.equal(retiredVatLine(quiet), null)
   })
 
   it("labels the VAT line", () => {
