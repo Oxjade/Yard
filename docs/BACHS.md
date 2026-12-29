@@ -94,8 +94,35 @@ How the endpoint treats a delivery:
 3. Bachs sends the shopper back to `/checkout/confirmation?group={id}&paid=1` (success and cancel),
    which asks Bachs for the checkout's state while it waits for the webhook. (On a local machine
    these return URLs are left out, because Bachs refuses `localhost`.)
-4. The webhook confirms the payment as above. The 5-minute expiry job also asks Bachs before it
-   releases an unpaid checkout.
+4. The webhook confirms the payment as above. When it doesn't come, Yard asks (next section).
+
+## When a payment is confirmed
+
+The webhook, the shopper's return to the confirmation page and Yard's own questions all go through
+the same event store and the same `applyCharge`: whoever is first records the payment, the others
+change nothing. So a wrong webhook secret, or a shopper who closes the page, no longer loses an order.
+
+- **Yard asks about open payment pages** (`payments.settlePending`, every minute;
+  `src/server/payments/settle.ts`): from 60 seconds after the page opened, every minute for the first
+  15 minutes, then every 5. At most 40 payments a run, 4 at once, never two runs at once. A provider
+  that doesn't answer is asked again next time.
+- **Money on its way** (Bachs `processing`): when the stock hold runs out, the checkout and its pieces
+  are kept up to 2 more hours. After that it ends like any unpaid checkout.
+- **A declined try on a page that is still open** doesn't end the order: the shopper can try again
+  there. It ends when the page does.
+- **A checkout that ended unpaid** is asked about once an hour for 24 hours. A payment found there is
+  a late capture: the orders stay cancelled, the money is refunded, and the buyer gets an email and a
+  notification saying so (`payment_late`). When Bachs refuses the refund (it can't return Nigerian
+  bank transfers), the finance roles get a notification after 5 tries: send it back by hand.
+- **Held for review** (Bachs `accepted`: not the exact amount or currency): the buyer hears that Yard
+  has the payment and not to pay again (`payment_review`), the finance roles get a notification that
+  opens the order. Yard asks again once an hour for 72 hours; when Bachs settles it the order is
+  confirmed as usual.
+- **Sent straight back** (Bachs `auto_refunded`, `refunded`): never taken as paid. The buyer is told
+  the money went back.
+- The messages are written beside the payment, each on its own: one that can't be written never stops
+  the payment, and `orders.messages` (every 5 minutes) writes what is missing for orders paid in the
+  last 48 hours (never for orders paid before migration 0058). docs/APP.md › Orders.
 
 ## Refunds — one per payment
 

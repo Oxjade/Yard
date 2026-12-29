@@ -232,6 +232,37 @@ once, for **2 hours** by default; a newer link voids the older one. `YARD_RESET_
 |---|---|---|
 | `YARD_RESET_LINK_MINUTES` | `120` | Whole minutes from `15` to `1440` (a day). Anything else fails the boot check ("YARD_RESET_LINK_MINUTES must be a whole number of minutes from 15 to 1440"). The reset email, the `/auth/reset` page and Admin's "expires in …" all say the configured time. Links already sent keep the expiry they were sent with. |
 
+## Email
+
+`EMAIL_PROVIDER` (`resend` or `postmark`), `EMAIL_API_KEY` and `EMAIL_FROM` send every email. The
+address in `EMAIL_FROM` must be on a domain **verified with the provider** (its SPF and DKIM records
+at the domain's DNS); until then the provider refuses every email to anyone but the account's owner.
+Without the three settings nothing is sent.
+
+What happens when an email isn't taken (`src/server/email/failure.ts`):
+
+- **Our account** (the key is wrong or stopped, the sender isn't verified, the day's or month's
+  sending limit is used up) or no answer: order, payout and account emails are kept and tried again,
+  after 1, 5, 15, 30 and then every 60 minutes, for up to 72 hours. They go out by themselves once it
+  works again. Links that expire sooner (password reset) aren't sent late.
+- **The address** (it doesn't exist, or bounced before): it fails at once.
+- Orders go before newsletters. When the sending limit is used up, newsletters and other optional
+  email wait so orders get what is left.
+- Everyone in Control Center who can read the audit log gets one notification a day, "Emails aren't
+  going out", with the reason.
+- An email that got no answer is repeated as the same request, so an outage doesn't send it twice.
+
+**One order's emails**: Control Center › Orders › the order › **Messages** shows each one, to the
+buyer and the shop (addresses masked): Sent, Waiting or Not sent, with the reason. **Send again**
+(Owner, Support) sends it once more, to the buyer's address as it is now. Audited
+`order.message_resent`. API: `GET /api/orders/admin/{id}/messages`,
+`POST /api/orders/admin/{id}/messages/{messageId}`.
+
+**Sign in with Apple**: a buyer who hides their address has one at `privaterelay.appleid.com`. Apple
+only passes on mail from senders registered at developer.apple.com › Certificates, Identifiers &
+Profiles › Services › **Sign in with Apple for Email Communication**. Add the domain and the address
+in `EMAIL_FROM` there; otherwise those buyers' order emails bounce.
+
 ## Bot protection: Cloudflare Turnstile (optional)
 
 Sign-up, password reset, magic-link requests and brand applications always use a honeypot, a minimum

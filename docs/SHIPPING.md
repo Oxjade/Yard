@@ -479,10 +479,10 @@ strands an order, and never changes who pays.
   brand_available). Never when Yard paid a courier for the order (any courier_booked posting).
 - **Telling the brand to book**:
   - When a courier order is paid, its "New order" Studio push ends "Book the courier pickup when
-    it's packed." and opens the order, and `brand_courier_book` ("paid") goes to the members who
-    fulfil orders (Owner, Admin, Fulfilment; never Yard setup), once per order each (dedupe key
-    `brand_courier_book:paid:{orderId}:{email}`). In a savepoint: an email problem never undoes the
-    payment. The email says what to fix first when the brand has no verified address of its own.
+    it's packed." and opens the order, and the "New order" email (`brand_new_order`, docs/BRAND-EMAILS.md)
+    says the same, with what to fix first when the brand has no verified address of its own. It goes
+    to the members who fulfil orders (Owner, Admin, Fulfilment; never Yard setup), once per order
+    each, and there is no second email about the courier.
   - The hourly late check reminds the brand once per order when a paid courier order still isn't
     shipped and has no live courier pickup (none, or one that failed) on or after its ship-by date
     (the order's first estimate), between 08:00 and 21:00 in the brand's time zone: a Studio
@@ -492,7 +492,7 @@ strands an order, and never changes who pays.
     notification exists) and orders whose ship-by day hasn't come anywhere yet, newest first, at most
     500 a run, so old unbooked orders can't hold back new ones.
 - Cost: no new Shipbubble calls beyond today's (a re-quote is the one rates call a stale token
-  already needed); one email per fulfilling member per courier order, and at most one reminder per
+  already needed); one email per fulfilling member per order, and at most one reminder per
   order.
 
 ## Courier readiness

@@ -10,7 +10,8 @@ development, prints each email to the server log.
 - Copy and rules: `src/lib/brand-emails.ts` (pure, unit-tested in `src/lib/brand-emails.test.ts`).
 - Templates: `src/server/email/templates.ts` (`brand_draft_nudge`, `brand_storefront_nudge`,
   `brand_rejected`, `listing_held`, `listing_back`, `brand_message`, `brand_shop_live`,
-  `brand_website_pieces`, `brand_payout_needed`, `brand_courier_pickup`, `brand_courier_book`).
+  `brand_website_pieces`, `brand_payout_needed`, `brand_courier_pickup`, `brand_courier_book`,
+  `brand_new_order`).
 - Recipients: the brand's active **owners and admins** (`brandLeads` in
   `src/server/orders/brand-email.ts`); Yard setup is never a recipient. An application email goes to
   the applicant.
@@ -25,11 +26,20 @@ Admin › Delivery › Courier readiness (`brands.email`), at most once per bran
 Studio notification. Operational (category `account`), so it doesn't follow Emails from Yard. Audited
 `shipping.courier_pickup_reminded` with `meta.emailed`. docs/SHIPPING.md › Courier readiness.
 
+**New order** (`brand_new_order`): "New order {ref}: ₦25,000", for every order when it is paid, once
+per order to each member who fulfils orders (Owner, Admin, Fulfilment). The pieces with photo,
+options, quantity and price, a promo code's line, the delivery choice, the ship-by date when known,
+and the buyer's first name and city; never their phone, street or email (those are in Studio).
+For an order paid with a courier rate it also says to book the pickup once it's packed, and what to
+fix first without a verified pickup address. Button **Open order**. Each member can switch it off
+for a brand: Studio › Settings › Emails from Yard › **New orders by email** (on by default). Order
+mail (category `orders`, transactional). Code: `src/server/orders/order-alerts.ts`.
+
 **Book the courier pickup** (`brand_courier_book`): an order paid with a courier rate needs a rider
-booked from Studio › Orders › the order › **Book pickup** (Yard pays the courier). Variant `paid`:
-sent when the order is paid ("Order {ref} is paid: book the courier pickup"); variant `due`: sent
+booked from Studio › Orders › the order › **Book pickup** (Yard pays the courier). Variant `due`: sent
 by the hourly late check when its ship-by date came with no pickup booked ("Order {ref} is due to
-ship: book the courier pickup"), with a Studio notification and push. Each once per order, to the
+ship: book the courier pickup"), with a Studio notification and push. (Variant `paid` is only for
+emails queued before `brand_new_order` took its place.) Once per order, to the
 members who fulfil orders (Owner, Admin, Fulfilment; `emailBrandMembersWith` with `orders.fulfil`),
 button **Open the order**. Without a verified pickup address of its own the email says what to fix
 first and links to Studio › Shipping › Courier pickup. Order mail (category `orders`, transactional),

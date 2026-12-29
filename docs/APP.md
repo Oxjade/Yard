@@ -487,9 +487,9 @@ next launch). With APNs not configured, iOS pushes are a silent no-op (one boot 
 docs/DEPLOY.md › iOS pushes: APNs. Code: `src/server/push/apns-core.ts` (`buildAlertPayload`,
 `sendAlerts`), `apns.ts`, `apns-shared.ts`, `index.ts`.
 
-### Orders: confirmed, cancelled, refund sent
+### Orders: confirmed, being checked, came late, cancelled, refund sent
 
-Beside the order emails, the shopper gets an in-app notification, and so a push, for these order
+Order emails always go out, whatever the notification settings say. Beside them, the shopper gets an in-app notification, and so a push, for these order
 events. `category` and push `kind`: **`order_update`** (new). They are transactional like the order
 emails: not in notification preferences, always pushed. One per event: the `key` is the order
 email's dedupe key, so a replayed payment webhook, a second cancel or the refund sweep never
@@ -498,6 +498,8 @@ notifies twice (and a repeat would only replace the earlier notification: same `
 | Event | `key` | Title | Body | `href` / `data.url` |
 |---|---|---|---|---|
 | Payment captured (one per checkout) | `order-confirmation:<checkoutId>` | "Order confirmed ✓" | "₦25,000 from Danfo Studio. We'll tell you when it ships." Several brands: "₦48,000 from 2 brands. We'll tell you as each one ships." | `/you/orders/{orderId}`; several brands: `/you/orders` |
+| Payment held for review (docs/BACHS.md) | `payment-review:<paymentId>` | "We've got your payment" | "We're checking it for order YRD-…. You don't need to pay again." | `/you/orders/{orderId}`; several brands: `/you/orders` |
+| Payment came in after the order closed, or was sent back by the bank | `payment-late:<paymentId>` | "Your payment of ₦25,000 is being refunded"; sent back: "Your payment of ₦25,000 was sent back" | "It came in after order YRD-… had closed, so nothing will be shipped."; sent back: "Order YRD-… isn't going ahead. It can take a few business days to show." | `/you/orders/{orderId}`; several brands: `/you/orders` |
 | Cancelled by the brand, Yard or the system (not the shopper's own cancel) | `order-cancelled:<orderId>` | "Order YRD-…-1 was cancelled" | "Reason: Out of stock in your size." (the reason the email shows, cut at a word to 80 characters); none: "Open your order for the details." | `/you/orders/{orderId}` |
 | Refund sent (the provider settled it; one per refund, so a cancelled paid order also gets this) | `order-refund:<refundId>` | "Refund sent: ₦25,000" | "It's on its way back to your card." (`bank account`, `mobile money account` from how they paid, else `payment method`); a lost payment dispute: "Your bank returned it to you through your payment dispute." | `/you/orders/{orderId}` |
 
@@ -505,8 +507,8 @@ Both apps already open `/you/orders/{orderId}` on the order screen and `/you/ord
 list, and both group `order_update` with the order kinds (`ShopperNotificationKind` in
 `NotificationsModels.swift` / `NotificationsModels.kt`; builds before mobileYard 36cb6c8 show it as a
 general "Yard" item with the bell icon). Code:
-`src/server/orders/checkout.ts` › `markCheckoutPaid`, `cancel.ts` › `cancelOrder`, `refunds.ts` ›
-`settleRefund`; templates `order.*` in `src/server/notify-templates.ts`.
+`src/server/orders/order-alerts.ts` (called by `checkout.ts` › `markCheckoutPaid`), `cancel.ts` ›
+`cancelOrder`, `refunds.ts` › `settleRefund`; templates `order.*` in `src/server/notify-templates.ts`.
 
 ## Offers & picks (promotional pushes)
 
@@ -2051,12 +2053,16 @@ block in `globals.css`. When you build for these pages:
 
 | Method | Path | Role | Body | Success |
 |---|---|---|---|---|
-| GET | `/api/studio/settings/notifications` | any | – | 200 `{ push: { orders, messages, lowStock, payouts } }` |
-| PUT | `/api/studio/settings/notifications` | any (their own) | `{ push: { orders?, messages?, lowStock?, payouts? } }` | 200 the saved `{ push }` |
+| GET | `/api/studio/settings/notifications` | any | – | 200 `{ push: { orders, messages, lowStock, payouts, ordersEmail } }` |
+| PUT | `/api/studio/settings/notifications` | any (their own) | `{ push: { orders?, messages?, lowStock?, payouts?, ordersEmail? } }` | 200 the saved `{ push }` |
 | GET / PUT | `/api/studio/settings/emails` | any / owner+admin | `{ nudges: boolean }` | 200 `{ nudges, canEdit }` (Yard's reminder emails to the brand) |
 | POST | `/api/studio/push/test` | any | – | 200 `{ devices: int, delivered: boolean }` |
 
-Push choices are per person and per brand (everything on until switched off). `push/test` sends
+Push choices are per person and per brand (everything on until switched off). What a PUT leaves out
+stays as it is. **`ordersEmail`** is "New orders by email": whether this person gets the "New order"
+email for this brand (docs/BRAND-EMAILS.md). It sits with the push choices but is about email, and
+only members whose role fulfils orders (owner, admin, fulfilment) are ever sent it, so show the
+switch to them only. A server from before it leaves the field out: hide the switch then. `push/test` sends
 "Studio notifications are on" to the caller's own Studio devices (`devices: 0` means this phone
 hasn't registered with `studio: true`; `delivered: false` with devices means the server has no push
 sender configured).
