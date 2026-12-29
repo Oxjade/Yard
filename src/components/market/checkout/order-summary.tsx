@@ -12,16 +12,21 @@ import { variantLabel } from "@/lib/data/products"
 import { vatLabel, vatNote } from "@/lib/charges"
 import { cn } from "@/lib/utils"
 import type { BrandGroup } from "@/lib/cart"
+import { promoRowLabel } from "@/lib/promos"
 import { ArrivalChip, ShippingAmount, type QuoteState } from "@/components/market/delivery/delivery-bits"
 import { Bone } from "@/components/feedback/skeletons"
+import { PromoLine } from "./promo-line"
+import { promosByCode } from "./promo-state"
 import { chosenOption, shippingMethodLabel, type ShippingChoice } from "./shipping"
+import type { PromoCodes } from "./use-promo-codes"
 
 /**
  * Shipping and total are null until every brand has a quote (§6.5): never a number of our own.
  * The service fee and VAT (src/lib/charges.ts) don't depend on delivery, so they are always known;
- * `vatRateBps` is 0 when no VAT applies to this delivery country and currency.
+ * `vatRateBps` is 0 when no VAT applies to this delivery country and currency. `subtotal` is before
+ * promo codes and `discount` what they take off; `beforeShipping` is everything but delivery.
  */
-export type CheckoutTotals = { subtotal: number; shipping: number | null; serviceFee: number; vat: number; vatRateBps: number; vatConfiguredBps: number; total: number | null; count: number }
+export type CheckoutTotals = { subtotal: number; discount: number; beforeShipping: number; shipping: number | null; serviceFee: number; vat: number; vatRateBps: number; vatConfiguredBps: number; total: number | null; count: number }
 
 type SummaryProps = {
   groups: BrandGroup[]
@@ -30,7 +35,14 @@ type SummaryProps = {
   shipTo: CountryCode
   methodFor: (brandId: string) => ShippingChoice
   quote: QuoteState
+  promo: PromoCodes
 }
+
+/**
+ * The summary's main figure. Until shipping is known: the pieces alone, or with a promo code, whose
+ * discount a "Subtotal" doesn't have in it, everything that is known.
+ */
+export const mainFigure = (t: CheckoutTotals) => (t.total !== null ? { label: "Total", amount: t.total } : t.discount > 0 ? { label: "Total before shipping", amount: t.beforeShipping } : { label: "Subtotal", amount: t.subtotal })
 
 const money = (amount: number, currency: CurrencyCode, className?: string) =>
   amount === 0 ? <span className={cn("text-sm", className)}>Free</span> : <Price amount={amount} currency={currency} className={className} />
@@ -96,8 +108,9 @@ function SummaryLines({ groups, currency, methodFor, quote }: Pick<SummaryProps,
   )
 }
 
-/** Subtotal, shipping, taxes and the total: always visible, never inside a scroll area. */
-function SummaryTotals({ groups, totals, currency, shipTo, quote }: Pick<SummaryProps, "groups" | "totals" | "currency" | "shipTo" | "quote">) {
+/** Subtotal, promo codes, shipping, taxes and the total: always visible, never inside a scroll area. */
+function SummaryTotals({ groups, totals, currency, shipTo, quote, promo }: Pick<SummaryProps, "groups" | "totals" | "currency" | "shipTo" | "quote" | "promo">) {
+  const main = mainFigure(totals)
   const crossBorder = groups.some((g) => shippingZone(g.brand.shipsFrom, shipTo) !== "domestic")
   return (
     <div>
@@ -108,6 +121,14 @@ function SummaryTotals({ groups, totals, currency, shipTo, quote }: Pick<Summary
             <Price amount={totals.subtotal} currency={currency} />
           </dd>
         </div>
+        {promosByCode(promo.applied).map((p) => (
+          <div key={p.code} className="flex min-h-5 items-center justify-between gap-4">
+            <dt className="text-ink-2">{promoRowLabel(p.code)}</dt>
+            <dd className="text-sm">
+              {promo.pending ? <Bone className="h-3.5 w-16" /> : <>−<Price amount={p.discountMinor} currency={currency} /></>}
+            </dd>
+          </div>
+        ))}
         <div className="flex min-h-5 items-center justify-between gap-4">
           <dt className="text-ink-2">
             Shipping, {groups.length} {groups.length === 1 ? "brand" : "brands"}
@@ -134,8 +155,8 @@ function SummaryTotals({ groups, totals, currency, shipTo, quote }: Pick<Summary
         ) : null}
       </dl>
       <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-line-soft pt-4">
-        <span className="text-base text-ink">{totals.total === null ? "Subtotal" : "Total"}</span>
-        <Price amount={totals.total ?? totals.subtotal} currency={currency} size="lg" />
+        <span className="text-base text-ink">{main.label}</span>
+        <Price amount={main.amount} currency={currency} size="lg" />
       </div>
       <p className="mt-3 text-xs leading-relaxed text-ink-3">
         {vatNote(totals.vatRateBps > 0, totals.vatConfiguredBps) ? `${vatNote(totals.vatRateBps > 0, totals.vatConfiguredBps)} ` : ""}
@@ -164,6 +185,7 @@ export function OrderSummaryAside(props: SummaryProps) {
           <SummaryLines {...props} />
         </ScrollArea>
         <div className="shrink-0 border-t border-line px-5 pt-4 pb-5 xl:px-6 xl:pb-6">
+          <PromoLine promo={props.promo} currency={props.currency} shops={props.groups.length} className="mb-4" />
           <SummaryTotals {...props} />
         </div>
       </div>
@@ -212,7 +234,7 @@ function ScrollArea({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** Phone: collapsed above the step, total always visible. */
+/** Phone: collapsed above the step; the total and the promo code line are always visible. */
 export function OrderSummaryDisclosure(props: SummaryProps) {
   const [open, setOpen] = useState(false)
   return (
@@ -229,7 +251,7 @@ export function OrderSummaryDisclosure(props: SummaryProps) {
           {open ? "Hide order summary" : "Show order summary"}
         </span>
         <span className="flex items-center gap-2">
-          <Price amount={props.totals.total ?? props.totals.subtotal} currency={props.currency} />
+          <Price amount={mainFigure(props.totals).amount} currency={props.currency} />
           <ChevronDown className={cn("size-4 text-ink-2 transition-transform duration-200 ease-out-quint", open && "rotate-180")} />
         </span>
       </button>
@@ -251,6 +273,7 @@ export function OrderSummaryDisclosure(props: SummaryProps) {
           </motion.div>
         ) : null}
       </AnimatePresence>
+      <PromoLine promo={props.promo} currency={props.currency} shops={props.groups.length} className="border-t border-line-soft px-4 py-2" />
     </section>
   )
 }

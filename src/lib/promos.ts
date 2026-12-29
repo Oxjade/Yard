@@ -78,6 +78,9 @@ export function promoLabel(rule: Pick<PromoRule, "discountType" | "value" | "cur
   return rule.discountType === "percentage" ? `${rule.value}% off` : `${formatMoney(convert(rule.value, rule.currency, currency), currency)} off`
 }
 
+/** The discount's own row under Subtotal: "Promo WELCOME10". Its amount shows with a minus. */
+export const promoRowLabel = (code?: string | null): string => (code ? `Promo ${code}` : "Promo code")
+
 /* ---------- Partial returns ---------- */
 
 /** What was paid for a line's pieces: `returnedQty` = pieces already given back. */

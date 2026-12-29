@@ -1,4 +1,5 @@
 import type { AddressDraft, ContactDraft, PaymentDraft } from "./rules"
+import type { SavedPromos } from "./promo-state"
 import type { ShippingChoice } from "./shipping"
 
 /*
@@ -20,6 +21,8 @@ export type CheckoutDraft = {
   address: AddressDraft
   shipping: Record<string, ShippingChoice>
   payment: PaymentDraft
+  /** The promo codes in use and what they took off; checked again before they count (use-promo-codes.ts). */
+  promo?: SavedPromos
   /**
    * The checkout attempt's idempotency key (§6.5): a retry after a reload, when the first answer
    * was lost, registers nothing new and returns the same server group.

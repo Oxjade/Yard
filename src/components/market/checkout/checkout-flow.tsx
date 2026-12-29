@@ -26,7 +26,9 @@ import { useSession } from "@/lib/stores/session"
 import { WarningCircleIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 import { Notice } from "./fields"
-import { OrderSummaryAside, OrderSummaryDisclosure, type CheckoutTotals } from "./order-summary"
+import { mainFigure, OrderSummaryAside, OrderSummaryDisclosure, type CheckoutTotals } from "./order-summary"
+import { lineDiscounts } from "./promo-state"
+import { usePromoCodes } from "./use-promo-codes"
 import {
   brandGapMessage,
   chargeCurrencyFor,
@@ -236,8 +238,11 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   )
   const quote = useShippingQuote(lines, country, quoteCity, currency, { address: quoteAddress })
   const methodFor = (brandId: string): ShippingChoice => shipping[brandId] ?? "standard"
-  const bag = useMemo(() => priceCart(lines, country, currency, quote.quotes, (b) => shipping[b], charges), [lines, country, currency, quote.quotes, shipping, charges])
-  const totals: CheckoutTotals = { subtotal: bag.subtotal, shipping: bag.shipping, serviceFee: bag.serviceFee, vat: bag.vat, vatRateBps: bag.vatRateBps, vatConfiguredBps: bag.vatConfiguredBps, total: bag.total, count: bagCount(lines) }
+  // Codes are part of what the attempt key stands for (the server hashes them): others, a fresh key.
+  const promo = usePromoCodes({ lines, currency, saved: saved?.promo, onCodesChange: () => setAttemptKey(null) })
+  const discounts = useMemo(() => (promo.pending ? {} : lineDiscounts(promo.applied)), [promo.pending, promo.applied])
+  const bag = useMemo(() => priceCart(lines, country, currency, quote.quotes, (b) => shipping[b], charges, discounts), [lines, country, currency, quote.quotes, shipping, charges, discounts])
+  const totals: CheckoutTotals = { subtotal: bag.subtotal, discount: bag.discount, beforeShipping: bag.totalBeforeShipping, shipping: bag.shipping, serviceFee: bag.serviceFee, vat: bag.vat, vatRateBps: bag.vatRateBps, vatConfiguredBps: bag.vatConfiguredBps, total: promo.pending ? null : bag.total, count: bagCount(lines) }
   const quoteFailed = !quote.isLoading && !!quote.error && !quote.quotes
   const shippingBlock = bag.notForSaleBlock
     ? bag.notForSaleBlock
@@ -254,6 +259,8 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
         : bag.shipping === null
           ? "Shipping isn't ready for every brand yet."
           : null
+  // Placing the order waits for what the codes take off: its total is what the shopper agrees to.
+  const placeBlock = shippingBlock ?? (promo.pending && promo.failure ? "Your promo code couldn't be checked. Try again, or remove it." : promo.pending || promo.applying ? "Your promo code is being checked." : null)
 
   const methods = paymentMethodsFor(country, currency, payProvider)
   const method: PaymentMethod = methods.includes(payment.method) ? payment.method : methods[0]
@@ -263,16 +270,18 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   const shownErrors = attempted[step] ? stepErrors[step] : Object.fromEntries(Object.entries(stepErrors[step]).filter(([id]) => touched[id]))
 
   // The review shows what the server will charge for: reload the bag from the server cart first
-  // (another device or an account merge may have changed it since the checkout opened).
+  // (another device or an account merge may have changed it since the checkout opened), then ask
+  // once more what the promo codes take off it.
+  const recheckPromos = promo.recheck
   useEffect(() => {
-    if (step === REVIEW) void syncCart()
-  }, [step, syncCart])
+    if (step === REVIEW) void syncCart().then(recheckPromos)
+  }, [step, syncCart, recheckPromos])
 
   const doneRef = useRef(false)
   useEffect(() => {
     if (doneRef.current) return
-    writeCheckoutDraft({ owner: userEmail, step, furthest, contact, address, shipping, payment: { method: payment.method }, idempotencyKey: attemptKey ?? undefined })
-  }, [userEmail, step, furthest, contact, address, shipping, payment, attemptKey])
+    writeCheckoutDraft({ owner: userEmail, step, furthest, contact, address, shipping, payment: { method: payment.method }, promo: promo.applied.length ? { applied: promo.applied, pricedFor: promo.pricedFor } : undefined, idempotencyKey: attemptKey ?? undefined })
+  }, [userEmail, step, furthest, contact, address, shipping, payment, promo.applied, promo.pricedFor, attemptKey])
 
   function onFieldBlur(e: React.FocusEvent<HTMLFormElement>) {
     const t = e.target
@@ -373,6 +382,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
         shipping: Object.fromEntries(bag.groups.map((g) => [g.brand.id, g.option ? (g.option.key ?? g.option.service) : methodFor(g.brand.id)])),
         quotes: quote.quotes ?? {},
         charges,
+        promo: { codes: promo.codes, discounts },
         paymentMethod: method,
         payment: { label: paymentSummary(method, country), holder: contact.name.trim() },
       })
@@ -382,9 +392,15 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
       onError: (e) => {
         const message = e instanceof CheckoutError ? e.message : "Your order wasn't placed. Nothing was charged. Try again."
         setPlaceError(message)
-        // The server's cart differs from this bag: reload the bag, then the delivery quote for it,
-        // so the next Place order sends the total the server will charge.
-        if (e instanceof CheckoutError && e.kind === "changed") void syncCart().then(() => quote.retry())
+        // The server's cart differs from this bag, or a promo code can't be used any more: reload the
+        // bag, then the delivery quote and the codes for it, so the next Place order sends the total
+        // the server will charge.
+        if (e instanceof CheckoutError && e.kind === "changed") {
+          void syncCart().then(() => {
+            quote.retry()
+            promo.recheck()
+          })
+        }
         if (e instanceof CheckoutError && e.kind === "signin") {
           toast.error(message)
           useSession.setState({ authPrompt: { intent: "checkout" } })
@@ -401,7 +417,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   useCheckoutFunnel({ step: checkoutSteps[step].id, quoteLoading: quote.isLoading, quoteFailed, placeError })
 
   function placeOrder() {
-    if (submitting || shippingBlock || !optionsReady || paymentsClosed) return
+    if (submitting || placeBlock || !optionsReady || paymentsClosed) return
     const firstInvalid = stepErrors.findIndex((e) => Object.keys(e).length > 0)
     if (firstInvalid !== -1) {
       showErrors(firstInvalid)
@@ -413,7 +429,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
   }
 
   const current = checkoutSteps[step]
-  const summaryProps = { groups: bag.groups, totals, currency, shipTo: country, methodFor, quote }
+  const summaryProps = { groups: bag.groups, totals, currency, shipTo: country, methodFor, quote, promo }
 
   return (
     <PriceCurrencyContext.Provider value={currency}>
@@ -508,10 +524,10 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
                     </Notice>
                     <div className="flex items-baseline justify-between gap-4 border-t border-line-soft pt-4">
                       <span className="text-base text-ink">
-                        {totals.total === null ? "Subtotal" : "Total to pay"}
+                        {totals.total === null ? mainFigure(totals).label : "Total to pay"}
                         <span className="block text-xs text-ink-3">Charged in {currency}</span>
                       </span>
-                      <Price amount={totals.total ?? totals.subtotal} currency={currency} size="lg" />
+                      <Price amount={mainFigure(totals).amount} currency={currency} size="lg" />
                     </div>
                   </div>
                 ) : null}
@@ -521,9 +537,9 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
                     {PAYMENTS_OPEN_SOON}
                   </p>
                 ) : null}
-                {(step === 2 || step === REVIEW) && shippingBlock ? (
+                {(step === 2 && shippingBlock) || (step === REVIEW && placeBlock) ? (
                   <p id="ship-block-reason" role="status" className="mt-5 text-sm text-ink-2">
-                    {shippingBlock}
+                    {step === REVIEW ? placeBlock : shippingBlock}
                   </p>
                 ) : null}
                 {/* Phones: the step's actions stay within reach at the foot of the screen. */}
@@ -541,7 +557,7 @@ function CheckoutSteps({ userName, userEmail, onPlaced }: { userName: string; us
                     </Button>
                   )}
                   {step === REVIEW ? (
-                    <Button type="submit" variant="primary" size="xl" loading={submitting} disabled={(!!shippingBlock || !optionsReady || paymentsClosed) && !submitting} aria-describedby={[paymentsClosed ? "payments-closed-reason" : null, shippingBlock ? "ship-block-reason" : null].filter(Boolean).join(" ") || undefined} className="h-12 flex-1 sm:h-14 sm:min-w-64 sm:flex-none">
+                    <Button type="submit" variant="primary" size="xl" loading={submitting} disabled={(!!placeBlock || !optionsReady || paymentsClosed) && !submitting} aria-describedby={[paymentsClosed ? "payments-closed-reason" : null, placeBlock ? "ship-block-reason" : null].filter(Boolean).join(" ") || undefined} className="h-12 flex-1 sm:h-14 sm:min-w-64 sm:flex-none">
                       Place order
                     </Button>
                   ) : (
