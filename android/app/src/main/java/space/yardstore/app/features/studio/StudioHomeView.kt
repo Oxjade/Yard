@@ -185,7 +185,7 @@ internal fun StudioHomeScreen(model: StudioHomeModel) {
             )
         },
     ) {
-        StudioCourierReadyBanner(Modifier.padding(bottom = HomeGroupGap)) { nav.push(StudioRoute.CourierPickup, StudioTab.Me) }
+        StudioHomeBanner(Modifier.padding(bottom = HomeGroupGap)) { nav.push(StudioRoute.CourierPickup, StudioTab.Me) }
         HomeQuickActions(
             listOfNotNull(
                 HomeAction("Share shop", YardIcons.Export, onClick = onShare).takeIf { handle.isNotBlank() },
