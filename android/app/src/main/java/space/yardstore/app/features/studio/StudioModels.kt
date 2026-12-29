@@ -695,11 +695,28 @@ val InboxMessage.photos: List<InboxAttachment> get() = attachments.filter { it.u
 // region Settings and push
 
 @Serializable
-data class StudioPushChoices(val orders: Boolean = true, val messages: Boolean = true, val lowStock: Boolean = true, val payouts: Boolean = true)
+data class StudioPushChoices(
+    val orders: Boolean = true,
+    val messages: Boolean = true,
+    val lowStock: Boolean = true,
+    val payouts: Boolean = true,
+    /** "New orders by email". Null on a server that doesn't have it: no switch, and never sent. */
+    val ordersEmail: Boolean? = null,
+)
 
-/** GET / PUT /api/studio/settings/notifications. */
+/** GET / PUT /api/studio/settings/notifications: this member's choices for this shop. */
 @Serializable
-data class StudioNotificationSettings(val push: StudioPushChoices = StudioPushChoices())
+data class StudioNotificationSettings(
+    val push: StudioPushChoices = StudioPushChoices(),
+    /** Read beside `push` too, and sent back where it came from (the PUT is strict about its fields). */
+    val ordersEmail: Boolean? = null,
+) {
+    /** "New orders by email", or null when this server doesn't have it. */
+    val newOrderEmails: Boolean? get() = push.ordersEmail ?: ordersEmail
+
+    fun withNewOrderEmails(on: Boolean): StudioNotificationSettings =
+        if (push.ordersEmail == null && ordersEmail != null) copy(ordersEmail = on) else copy(push = push.copy(ordersEmail = on))
+}
 
 /** POST /api/studio/push/test. */
 @Serializable

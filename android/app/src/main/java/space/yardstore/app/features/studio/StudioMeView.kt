@@ -82,14 +82,14 @@ import space.yardstore.app.features.inbox.InboxMessage
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
-class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayouts? = null, previewUnread: Int = 0, previewSettings: StudioPushChoices? = null) : ViewModel() {
+class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayouts? = null, previewUnread: Int = 0, previewSettings: StudioNotificationSettings? = null) : ViewModel() {
     var payouts by mutableStateOf(previewPayouts)
         private set
     var payoutsHidden by mutableStateOf(false)
         private set
     var unread by mutableStateOf(previewUnread)
         private set
-    var push by mutableStateOf(previewSettings)
+    var settings by mutableStateOf(previewSettings)
         private set
     var testing by mutableStateOf(false)
         private set
@@ -126,7 +126,7 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
             payoutsHidden = true
         }
         if (store.can("inbox.read")) runCatching { unread = store.inboxUnread() }
-        runCatching { push = store.notificationSettings().push }
+        runCatching { settings = store.notificationSettings() }
         loadCourier()
     }
 
@@ -157,17 +157,17 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
         reloadPayouts()
     }
 
-    suspend fun set(choices: StudioPushChoices): String? {
+    suspend fun set(choices: StudioNotificationSettings): String? {
         val store = store ?: return null
-        val before = push
-        push = choices
+        val before = settings
+        settings = choices
         return try {
-            push = store.saveNotificationSettings(choices).push
+            settings = store.saveNotificationSettings(choices)
             null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            push = before
+            settings = before
             APIError.messageFor(if (e is APIError) e else APIError.network(e))
         }
     }
@@ -287,18 +287,20 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         }
 
         StudioGroup("Notifications") {
-            val p = model.push
-            if (p == null) {
+            val s = model.settings
+            if (s == null) {
                 Box(Modifier.fillMaxWidth().padding(Spacing.l)) { Skeleton(Modifier.fillMaxWidth().height(20.dp)) }
             } else {
-                fun toggle(next: StudioPushChoices) {
+                val p = s.push
+                fun toggle(next: StudioNotificationSettings) {
                     haptics.tick()
                     scope.launch { model.set(next)?.let { haptics.reject(); toast.show(it, Toast.Style.Error) } }
                 }
-                PushRow("New orders", p.orders) { toggle(p.copy(orders = it)) }
-                PushRow("Messages", p.messages) { toggle(p.copy(messages = it)) }
-                PushRow("Low stock", p.lowStock) { toggle(p.copy(lowStock = it)) }
-                PushRow("Payouts", p.payouts) { toggle(p.copy(payouts = it)) }
+                PushRow("New orders", p.orders) { toggle(s.copy(push = p.copy(orders = it))) }
+                s.newOrderEmails?.let { on -> PushRow("New orders by email", on) { toggle(s.withNewOrderEmails(it)) } }
+                PushRow("Messages", p.messages) { toggle(s.copy(push = p.copy(messages = it))) }
+                PushRow("Low stock", p.lowStock) { toggle(s.copy(push = p.copy(lowStock = it))) }
+                PushRow("Payouts", p.payouts) { toggle(s.copy(push = p.copy(payouts = it))) }
             }
             StudioRow(
                 "Send a test notification",

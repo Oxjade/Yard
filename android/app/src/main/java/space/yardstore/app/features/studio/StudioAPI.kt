@@ -228,8 +228,8 @@ suspend fun StudioStore.shopCover(): String? {
 suspend fun StudioStore.notificationSettings(): StudioNotificationSettings =
     call { it.get(p("/api/studio/settings/notifications")) }
 
-suspend fun StudioStore.saveNotificationSettings(push: StudioPushChoices): StudioNotificationSettings =
-    call { it.put(p("/api/studio/settings/notifications"), StudioNotificationSettings(push)) }
+suspend fun StudioStore.saveNotificationSettings(settings: StudioNotificationSettings): StudioNotificationSettings =
+    call { it.put(p("/api/studio/settings/notifications"), settings) }
 
 suspend fun StudioStore.testPush(): StudioPushTest = call { it.post(p("/api/studio/push/test")) }
 

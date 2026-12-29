@@ -301,6 +301,30 @@ class StudioDashboardParsingTest {
         assertEquals(3, StudioOrderStage.reached("delivered"))
     }
 
+    @Test fun anOlderServerHasNoEmailSwitchAndNeverGetsOne() {
+        val s = YardJson.decodeFromString(StudioNotificationSettings.serializer(), """{"push":{"orders":true,"messages":false,"lowStock":true,"payouts":true}}""")
+        assertNull(s.newOrderEmails)
+        assertFalse(s.push.messages)
+        // Its body is strict: only what it knows goes back.
+        val sent = YardJson.encodeToString(StudioNotificationSettings.serializer(), s.copy(push = s.push.copy(orders = false)))
+        assertEquals("""{"push":{"orders":false,"messages":false,"lowStock":true,"payouts":true}}""", sent)
+    }
+
+    @Test fun theEmailSwitchGoesBackWhereItCameFrom() {
+        val inside = YardJson.decodeFromString(StudioNotificationSettings.serializer(), """{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true,"ordersEmail":false}}""")
+        assertEquals(false, inside.newOrderEmails)
+        assertEquals(
+            """{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true,"ordersEmail":true}}""",
+            YardJson.encodeToString(StudioNotificationSettings.serializer(), inside.withNewOrderEmails(true)),
+        )
+        val beside = YardJson.decodeFromString(StudioNotificationSettings.serializer(), """{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true},"ordersEmail":true}""")
+        assertEquals(true, beside.newOrderEmails)
+        assertEquals(
+            """{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true},"ordersEmail":false}""",
+            YardJson.encodeToString(StudioNotificationSettings.serializer(), beside.withNewOrderEmails(false)),
+        )
+    }
+
     @Test fun ordersPagesMergeNewestFirst() {
         val a = StudioOrdersPage(listOf(StudioOrderSummary("o1", placedAt = "2026-11-20T10:00:00Z"), StudioOrderSummary("o3", placedAt = "2026-11-18T10:00:00Z")), "c1")
         val b = StudioOrdersPage(listOf(StudioOrderSummary("o2", placedAt = "2026-11-19T10:00:00Z")), null)

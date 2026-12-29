@@ -241,7 +241,8 @@ Balance card (available with the eye button, pending, on its way, hold reason), 
 Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
 (`/api/studio/support/…`), then Send feedback (a sheet, `POST /api/feedback?as=brand`, [activity.md](activity.md)). View shop (Custom Tab), **Shop colours** (only with `content.publish`) and Share shop. Notification switches
-(`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error) and "Send a test
+(`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error; "New orders by email" (`ordersEmail`)
+under New orders only when the server sends the field, read inside `push` or beside it and sent back in the same place) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.
 
