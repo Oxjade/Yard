@@ -39,6 +39,7 @@ const TITLES = [
   "a retry with the same key is the same checkout and one use; other codes are refused",
   "two buyers, one use left: one gets it, the other is told, nothing is held for them",
   "once per customer",
+  "a payment being checked keeps its code: the last use, and once per customer",
   "two shops with a code each in one checkout",
   "cancelling one shop's order before payment gives only its use back",
   "a code for a collection and one for a product",
@@ -488,6 +489,36 @@ async function run(): Promise<Record<string, string | null>> {
       assert.equal((await start(await other({ cap: 1 }), [A], ["FIRST"])).discountMinor, 50_001, "someone else can")
       await withTx((tx) => cancelOrder(tx, { orderRefId: view.orderIds[0], customerId: who.userId, actor: { kind: "shopper", id: who.userId, name: "Ada" }, reason: "Changed my mind", restock: true, idempotencyKey: "cancel-first" }))
       assert.equal((await start(who, [A], ["FIRST"])).discountMinor, 50_001, "their cancelled order gave it back")
+    },
+
+    "a payment being checked keeps its code: the last use, and once per customer": async () => {
+      const who = await shopper()
+      const charge = async (checkoutId: string, over: { review?: string; returned?: boolean } = {}) => {
+        const [p] = await d.select().from(payments).where(eq(payments.checkoutId, checkoutId))
+        await withTx((tx) => applyCharge(tx, { reference: p.reference, status: "success", providerStatus: "success", amountMinor: p.amountMinor, currency: "NGN", providerTxnId: `txn_${p.id}`, paidAt: new Date(), channel: "card", reason: null, raw: {}, ...over }))
+        return (await d.select({ s: checkouts.status }).from(checkouts).where(eq(checkouts.id, checkoutId)))[0].s
+      }
+      for (const [word, rule, message] of [["CHECKED1", { usageLimit: 1 }, "This code has been used up."], ["CHECKED2", { oncePerCustomer: true }, "You've already used this code."]] as const) {
+        await code(A, { code: word, ...rule })
+        await bag(who, { tee: 1 })
+        const first = await start(who, [A], [word])
+        assert.equal(await charge(first.id, { review: "accepted" }), "review")
+        assert.deepEqual(await statuses(first.id), ["pending"])
+        assert.deepEqual((await previewPromoCodes(who, { currency: "NGN", codes: [word] })).refused, [{ code: word, message }])
+        assert.deepEqual(await refusal(start(who, [A], [word])), { status: 409, message, fields: { promoCodes: message } })
+        const plain = await start(who, [A])
+        assert.deepEqual(await statuses(first.id), ["pending"], "a new order without the code leaves the one being checked alone")
+        assert.equal(await charge(first.id), "paid")
+        assert.deepEqual([await statuses(first.id), await uses(plain.id)], [["confirmed"], []])
+      }
+      // The money went back instead: the use is free again.
+      await code(A, { code: "CHECKED3", usageLimit: 1, oncePerCustomer: true })
+      await bag(who, { tee: 1 })
+      const sent = await start(who, [A], ["CHECKED3"])
+      await charge(sent.id, { review: "accepted" })
+      assert.equal(await charge(sent.id, { returned: true }), "failed")
+      assert.deepEqual(await statuses(sent.id), ["released"])
+      assert.equal((await start(who, [A], ["CHECKED3"])).discountMinor, 100_003)
     },
 
     "two shops with a code each in one checkout": async () => {

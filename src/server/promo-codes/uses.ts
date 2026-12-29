@@ -6,6 +6,7 @@ import { choosePromos, PROMO_CODE_PATTERN, type AppliedPromo, type PromoCandidat
 import { inTransaction, type Executor, type Tx } from "../db"
 import { brands } from "../db/schema/brands"
 import { catalogCollectionProducts } from "../db/schema/catalog"
+import { checkouts } from "../db/schema/payments"
 import { promoCodes, promoUses } from "../db/schema/promo-codes"
 import { newId } from "../ids"
 
@@ -21,8 +22,8 @@ export type PromoPricing = { applied: AppliedPromo[]; refused: RefusedPromo[]; d
 /**
  * Prices the codes on the bag. `lock` (inside the checkout's transaction) locks the codes' rows
  * first, in id order, so the counts read after it are final: the last use can't be taken twice.
- * The shopper's own uses that are still being paid don't count against them: starting a checkout
- * replaces the earlier one and gives its uses back.
+ * The shopper's own use in a checkout they haven't paid yet doesn't count against them: starting a
+ * new one replaces it and gives the use back. One whose payment is in (held for review) stays, so it counts.
  */
 export async function pricePromoCodes(d: Executor, input: { customerId: string; codes: readonly string[]; currency: CurrencyCode; lines: readonly PromoBagLine[]; at?: number; lock?: boolean }): Promise<PromoPricing> {
   if (!input.codes.length) return { applied: [], refused: [], discountMinor: 0 }
@@ -40,13 +41,15 @@ export async function pricePromoCodes(d: Executor, input: { customerId: string; 
       .orderBy(asc(promoCodes.id))
     const rows = input.lock ? await query.for("update") : await query
     if (rows.length) {
+      const stays = sql`(${promoUses.status} = 'confirmed' or ${checkouts.status} <> 'pending_payment')`
       const uses = await d
         .select({
           promoId: promoUses.promoId,
-          used: sql<number>`count(*) filter (where ${promoUses.status} = 'confirmed' or ${promoUses.userId} <> ${input.customerId})::int`,
-          mine: sql<number>`count(*) filter (where ${promoUses.status} = 'confirmed' and ${promoUses.userId} = ${input.customerId})::int`,
+          used: sql<number>`count(*) filter (where ${stays} or ${promoUses.userId} <> ${input.customerId})::int`,
+          mine: sql<number>`count(*) filter (where ${stays} and ${promoUses.userId} = ${input.customerId})::int`,
         })
         .from(promoUses)
+        .leftJoin(checkouts, eq(checkouts.id, promoUses.checkoutId))
         .where(and(inArray(promoUses.promoId, rows.map((r) => r.id)), inArray(promoUses.status, ["pending", "confirmed"])))
         .groupBy(promoUses.promoId)
       const zones = new Map((await d.select({ id: brands.id, timeZone: brands.timeZone }).from(brands).where(inArray(brands.id, [...new Set(rows.map((r) => r.brandId))]))).map((b) => [b.id, b.timeZone]))
