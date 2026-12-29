@@ -54,6 +54,26 @@ final class CheckoutModel {
     /// The shopper's display currency (CartStore.currency); the checkout may charge in another.
     var displayCurrency: String = "USD"
 
+    // MARK: Promo codes (PromoCodes.swift)
+
+    /// The server takes promo codes: the "Add promo code" line shows.
+    private(set) var takesPromos: Bool
+    /// The codes on this checkout. What each one saves is in `promoAnswer`.
+    private(set) var promoCodes: [String]
+    /// What the codes take off, as the server last said, and the currency it said it in.
+    private(set) var promoAnswer: [AppliedPromo] = []
+    private var promoCurrency: String?
+    /// The field is open, and what is typed in it.
+    private(set) var promoOpen: Bool = false
+    private(set) var promoDraft: String = ""
+    /// Why a code doesn't work (or the answer couldn't be read), under the field.
+    private(set) var promoMessage: String?
+    private(set) var promoChecking: Bool = false
+    /// The code being tried, until the server answers.
+    private var promoTyped: String?
+    /// Only the answer to the last question counts.
+    private var promoAsk: Int = 0
+
     // MARK: Payment state
 
     enum Phase: Equatable {
@@ -90,6 +110,8 @@ final class CheckoutModel {
     init(quotes: BagQuoteLoader? = nil) {
         self.quotes = quotes ?? BagQuoteLoader()
         self.country = BagMarkets.shipTo
+        self.takesPromos = CheckoutPromoSupport.isKnownThere
+        self.promoCodes = CheckoutPromoSupport.keptCodes
         if let draft = CheckoutDraft.load() {
             name = draft.name
             phone = draft.phone
@@ -242,15 +264,34 @@ final class CheckoutModel {
         return sum
     }
 
-    /// Items, delivery (0 until known: it's pass-through, outside the VAT base), the service fee
-    /// and VAT for the delivery country, priced like the server (src/lib/charges.ts).
-    var charges: ChargeBreakdown? {
-        guard let cart else { return nil }
-        return Charges.compute(itemsMinor: cart.subtotalMinor, deliveryMinor: shippingMinor ?? 0, currency: cart.currency, country: country, config: chargesConfig)
+    /// The codes that take something off this cart, in the currency it is priced in.
+    var promos: [AppliedPromo] {
+        guard let cart, promoCurrency == cart.currency else { return [] }
+        return promoAnswer
     }
 
-    /// Items + delivery + service fee + VAT: the `expectedTotalMinor` Pay sends. Nil until
-    /// shipping is known for every brand.
+    /// What the codes take off the pieces (0 without one).
+    var promoDiscountMinor: Int {
+        guard let cart else { return 0 }
+        return PromoCodes.discount(promos, subtotalMinor: cart.subtotalMinor)
+    }
+
+    /// The pieces after the codes: what the service fee is worked out on, as the server does.
+    var itemsMinor: Int {
+        guard let cart else { return 0 }
+        return cart.subtotalMinor - promoDiscountMinor
+    }
+
+    /// Items after any promo codes, delivery (0 until known: it's pass-through and never
+    /// discounted), the service fee on the items and any VAT, priced like the server
+    /// (src/lib/charges.ts).
+    var charges: ChargeBreakdown? {
+        guard let cart else { return nil }
+        return Charges.compute(itemsMinor: itemsMinor, deliveryMinor: shippingMinor ?? 0, currency: cart.currency, country: country, config: chargesConfig)
+    }
+
+    /// Items after codes + delivery + service fee (+ any VAT): the `expectedTotalMinor` Pay sends.
+    /// Nil until shipping is known for every brand.
     var totalMinor: Int? {
         guard shippingMinor != nil, let charges else { return nil }
         return charges.totalMinor
@@ -571,6 +612,176 @@ final class CheckoutModel {
         Funnel.shared.checkout(.shippingQuoteSlow, detail: detail)
     }
 
+    // MARK: Promo codes
+
+    /// Asks once whether the server takes promo codes; until it says so the line isn't shown.
+    func checkPromoSupport() async {
+        guard !takesPromos else { return }
+        let status: Int
+        do {
+            _ = try await APIClient.shared.data(.get, "/api/checkout/promo")
+            status = 200
+        } catch let e as APIError {
+            status = e.status
+        } catch {
+            return
+        }
+        promoSupportAnswered(status: status)
+    }
+
+    /// The answer to that question (`CheckoutPromoSupport.isThere`).
+    func promoSupportAnswered(status: Int) {
+        guard CheckoutPromoSupport.isThere(getStatus: status) == true else { return }
+        takesPromos = true
+        CheckoutPromoSupport.isKnownThere = true
+    }
+
+    /// "Add promo code" shows: a code works for one shop's pieces, so there is room for one per shop.
+    var canAddPromo: Bool {
+        guard takesPromos, let cart else { return false }
+        return promos.count < min(PromoCodes.maxPerCheckout, max(1, cart.groups.count))
+    }
+
+    func openPromo() {
+        promoOpen = true
+        promoMessage = nil
+    }
+
+    func typePromo(_ text: String) {
+        guard text != promoDraft else { return }
+        promoDraft = text
+        promoMessage = nil
+    }
+
+    /// What the codes are priced for: another currency, piece or quantity asks again.
+    var promoKey: String {
+        guard let cart else { return "" }
+        let lines = cart.lines.map { "\($0.variantId):\($0.lineMinor)" }.joined(separator: ",")
+        return "\(cart.currency)|\(lines)"
+    }
+
+    /// Apply: tries the typed code together with the ones already on.
+    func applyPromo() async {
+        let code = PromoCodes.clean(promoDraft)
+        guard !isBusy, !code.isEmpty else { return }
+        await tryPromo(code)
+    }
+
+    private func tryPromo(_ code: String) async {
+        if promos.contains(where: { $0.code == code }) {
+            closePromo()
+            return
+        }
+        guard PromoCodes.isCode(code) else {
+            promoMessage = PromoCodes.unknownCode
+            return
+        }
+        guard promoCodes.count < PromoCodes.maxPerCheckout else {
+            promoMessage = PromoCodes.tooMany
+            return
+        }
+        promoTyped = code
+        await askPromos()
+    }
+
+    /// The codes again: the cart changed, or the person is about to pay.
+    func recheckPromos() async {
+        guard !promoCodes.isEmpty || promoTyped != nil else { return }
+        await askPromos()
+    }
+
+    func removePromo(_ code: String) {
+        guard !isBusy else { return }
+        // An answer still on its way would put it back.
+        promoAsk += 1
+        promoChecking = false
+        promoTyped = nil
+        keepPromos(promoCodes.filter { $0 != code })
+        promoAnswer.removeAll { $0.code == code }
+        promoMessage = nil
+    }
+
+    private func askPromos() async {
+        guard let cart else { return }
+        var codes = promoCodes
+        if let typed = promoTyped, !codes.contains(typed) { codes.append(typed) }
+        promoAsk += 1
+        let ask = promoAsk
+        promoChecking = true
+        defer { if ask == promoAsk { promoChecking = false } }
+        do {
+            let body = CheckoutPromoBody(currency: cart.currency, codes: codes)
+            let answer: CheckoutPromoAnswer = try await APIClient.shared.post("/api/checkout/promo", body: body, as: CheckoutPromoAnswer.self)
+            guard ask == promoAsk else { return }
+            takePromos(answer, currency: cart.currency)
+        } catch let e as APIError {
+            guard ask == promoAsk, !e.isCancelled else { return }
+            promosFailed(e)
+        } catch {
+            guard ask == promoAsk, !(error is CancellationError) else { return }
+            promosFailed(APIError.network(error))
+        }
+    }
+
+    /// The server's answer: the codes that work stay on; one that doesn't goes back into the field
+    /// with the reason under it. A typed code that beat another of the same shop just takes its place.
+    func takePromos(_ answer: CheckoutPromoAnswer, currency: String) {
+        let typed = promoTyped
+        promoTyped = nil
+        promoAnswer = answer.applied
+        promoCurrency = currency
+        keepPromos(answer.applied.map { $0.code })
+        if let typed, answer.applied.contains(where: { $0.code == typed }) {
+            closePromo()
+            promoMessage = answer.refusedMessage(naming: true)
+        } else if let refused = answer.refused.first(where: { $0.code == typed }) ?? answer.refused.first {
+            let draft = PromoCodes.clean(promoDraft)
+            let holdsIt = draft.isEmpty || draft == refused.code
+            if holdsIt {
+                promoOpen = true
+                promoDraft = refused.code
+            }
+            // They are typing another code: theirs stays, and the message says which one it means.
+            promoMessage = answer.refusedMessage(naming: !holdsIt)
+        } else if typed != nil {
+            promoMessage = PromoCodes.unknownCode
+        } else if !promoOpen {
+            promoMessage = nil
+        }
+    }
+
+    /// The codes couldn't be checked. What was on stays on: the server checks them again when the
+    /// order is placed. A server without the call: the line goes, and any code with it.
+    func promosFailed(_ e: APIError) {
+        let wasTyped = promoTyped != nil
+        promoTyped = nil
+        if CheckoutPromoSupport.isMissing(postStatus: e.status) {
+            takesPromos = false
+            CheckoutPromoSupport.isKnownThere = false
+            keepPromos([])
+            promoAnswer = []
+            closePromo()
+            return
+        }
+        if e.isUnauthorized {
+            // Asked in the background, it says nothing: Pay asks them to sign in.
+            if wasTyped { needsSignIn = true }
+            return
+        }
+        promoMessage = e.message
+    }
+
+    private func closePromo() {
+        promoOpen = false
+        promoDraft = ""
+        promoMessage = nil
+    }
+
+    private func keepPromos(_ codes: [String]) {
+        promoCodes = codes
+        CheckoutPromoSupport.keptCodes = codes
+    }
+
     // MARK: Pay
 
     /// Pay's checks, in order: what to show when a payment can't start yet, or nil.
@@ -612,6 +823,23 @@ final class CheckoutModel {
             placeError = problem
             return
         }
+        // A code left in the field without Apply is tried now; the ones that are on are checked
+        // once more. A total that isn't the one on the slider is never charged: it shows first.
+        let left = promoOpen && promoMessage == nil ? PromoCodes.clean(promoDraft) : ""
+        if !left.isEmpty || !promoCodes.isEmpty {
+            let shown = totalMinor
+            phase = .starting
+            if left.isEmpty { await recheckPromos() } else { await tryPromo(left) }
+            phase = .idle
+            if !left.isEmpty, let message = promoMessage {
+                placeError = message
+                return
+            }
+            guard totalMinor == shown else {
+                placeError = promoMessage ?? "Your total changed. Check it, then slide to pay."
+                return
+            }
+        }
         guard let cart, let total = totalMinor else {
             placeError = "Shipping isn't ready for every brand yet."
             return
@@ -625,7 +853,7 @@ final class CheckoutModel {
             guard let o = option(for: g.brandId) else { continue }
             shipping.append(BagStartCheckoutBody.Choice(brandId: g.brandId, option: o))
         }
-        var body = BagStartCheckoutBody(idempotencyKey: "", currency: chargeCurrency, shipTo: shipTo, shipping: shipping, expectedTotalMinor: nil, paymentMethod: nil)
+        var body = BagStartCheckoutBody(idempotencyKey: "", currency: chargeCurrency, shipTo: shipTo, shipping: shipping, expectedTotalMinor: nil, paymentMethod: nil, promoCodes: promos.isEmpty ? nil : promos.map { $0.code })
 
         // One key per attempt: the same details (and method) reuse it, so a retry returns the same
         // checkout; anything else that changed gets a fresh key (the server would refuse the old one).
@@ -692,10 +920,12 @@ final class CheckoutModel {
         }
     }
 
-    /// The cart's quotes, then the courier's for the address (after a "prices changed" answer).
+    /// The cart's quotes, then the courier's for the address, then the promo codes (after a "prices
+    /// changed" or "This code has ended." answer).
     func reloadAllQuotes() async {
         await loadQuotes()
         await loadCourierQuotes()
+        await recheckPromos()
     }
 
     private func handleStarted(_ checkout: BagCheckout) {
@@ -810,6 +1040,7 @@ final class CheckoutModel {
         pollTask = nil
         idempotencyKey = nil
         phase = .done
+        CheckoutPromoSupport.keptCodes = []
         Funnel.shared.checkoutFinished()
         completedCheckoutId = checkoutId
     }

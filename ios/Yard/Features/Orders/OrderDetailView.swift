@@ -374,7 +374,10 @@ struct OrderDetailView: View {
             // Summary + payment
             section("Summary") {
                 VStack(spacing: Spacing.s) {
-                    summaryRow("Subtotal", Formatters.price(minor: order.summary.subtotalMinor, currency: currency))
+                    summaryRow("Subtotal", Formatters.price(minor: order.summary.subtotalBeforeDiscountMinor, currency: currency))
+                    if order.summary.discountMinor > 0 {
+                        summaryRow(PromoCodes.rowTitle(order.summary.promoCode), PromoCodes.amountText(order.summary.discountMinor, currency: currency))
+                    }
                     summaryRow("Shipping", order.summary.shippingMinor > 0 ? Formatters.price(minor: order.summary.shippingMinor, currency: currency) : "Free")
                     if order.summary.serviceFeeMinor > 0 {
                         summaryRow("Service fee", Formatters.price(minor: order.summary.serviceFeeMinor, currency: currency))

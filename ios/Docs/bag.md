@@ -19,7 +19,7 @@ Steps and errors for Yard's funnel report (`bag` to `review`, codes only): activ
   postcode — rules ported from `src/components/market/checkout/rules.ts`), Shipping per brand
   (options from the quote, with price and arrival; "doesn't ship here" → remove that brand's pieces),
   Payment method (card / bank transfer / USSD / mobile money, by country + charge currency + provider),
-  Order summary (rows + Subtotal / Shipping / Service fee / Total) and a bottom **Slide to pay**
+  Order summary (rows, promo code line, Subtotal / Promo CODE / Shipping / Service fee / Total) and a bottom **Slide to pay**
   bar (below).
   Courier brands: "ships by courier, priced once your address is in" until contact + address pass
   the local rules; then POST /api/shipping/quote with the address (debounced, refreshed every 20 min)
@@ -85,6 +85,8 @@ Steps and errors for Yard's funnel report (`bag` to `review`, codes only): activ
 - `POST /api/checkout` (idempotencyKey, currency, shipTo, shipping[] = { brandId, service, option? }
   with `option` = the courier option key "c:{courier}:{service}", expectedTotalMinor = items +
   shipping + service fee (+ any VAT), paymentMethod)
+- `POST /api/checkout/promo` { currency, codes } → { applied, refused, discountMinor } (Promo codes, below);
+  `POST /api/checkout` then takes `promoCodes` (left out when no code is on)
 - `GET /api/checkout/{id}`, `POST /api/checkout/{id}/verify`
 
 ## Charges (buyer service fee; no VAT)
@@ -101,9 +103,31 @@ server's `charges.vatRateBps` is above 0, bag and checkout show a "VAT (7.5%)" r
 (delivery in NG charged in NGN, on items + fee, never on delivery). An older order that paid VAT
 keeps its VAT row. With no rate and no VAT on the order, the word VAT is on no screen.
 
+## Promo codes
+
+`PromoCodes.swift` (rules + answers), `CheckoutModel` (state), `CheckoutPromoLine` / `CheckoutPromoRow` in
+`CheckoutView.swift`. Tests: `YardTests/PromoCodeTests.swift`. Checkout only, never in the bag.
+
+- The shop pays: the discount comes off its pieces, never off delivery. The service fee is worked out on
+  the pieces **after** the discount (`CheckoutModel.itemsMinor`), as the server does, so the slider's amount and
+  `expectedTotalMinor` are the server's total. The Subtotal row is the pieces before it, then "Promo CODE  −₦x".
+- "Add promo code" opens the field with Apply. A code that works closes it and gets its row with a remove
+  button; one that doesn't keeps the field open with the server's sentence under it. One code per shop, codes
+  of several shops in one checkout (at most 10): the line goes once every shop in the bag has one.
+- A code is cleaned before it is sent (capitals, no spaces). What can't be a code (3–20 letters and digits) gets
+  "That code doesn't work for the shops in your cart." without asking: guesses are limited (20 a minute).
+- Asked again when the pieces, quantities or currency change (`promoKey`), after a 409, and before paying. If the
+  total is then not the one on the slider, nothing is sent: the new total and the reason show first. A code left
+  in the field without Apply is tried when they slide.
+- The codes are kept in memory while the person goes back to the bag, and let go once the order is placed.
+- Which servers have it: `GET /api/checkout/promo` once per app start. 405 = it is there (only POST is taken),
+  404 = an older server (it looks for a checkout called "promo"): no line. POST on an older server is 405 too.
+- In every DTO `subtotalMinor` is the pieces **after** the discount and `discountMinor` what came off; both
+  new fields (`discountMinor`, `promoCode` / `promoCodes`) are optional.
+
 ## Files
 
-`BagView.swift`, `CheckoutView.swift`, `CheckoutModel.swift` (form, validation, pay + polling),
+`PromoCodes.swift`, `BagView.swift`, `CheckoutView.swift`, `CheckoutModel.swift` (form, validation, pay + polling),
 `BagAPI.swift` (quote/checkout models, `BagQuoteLoader`), `DeliveryPlan.swift` (order-level delivery + Your parcels), `BagMarkets.swift` (countries, phone /
 postcode rules, charge currency, payment methods, arrival formatting, persisted ship-to),
 `BagPaymentSafariView.swift`. Private helpers are prefixed `Bag…` / `Checkout…`.

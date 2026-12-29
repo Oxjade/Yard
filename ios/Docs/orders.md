@@ -36,7 +36,7 @@ Owner: orders agent. References: `06-order-confirmed-ticket.jpg`, `07-order-stat
     / none when out for delivery; hidden when tracking is null or missing and once delivered,
     cancelled or refunded; refreshed with the order on load and pull to refresh; the Live Activity
     is unchanged), carrier updates (shipment events), and the full order history (event labels from the website) in a disclosure.
-  - Details: items, summary (subtotal, shipping/Free, refunded, total, payment sentence), ship-to
+  - Details: items, summary (subtotal before any discount, "Promo CODE −₦x" when `discountMinor` > 0, shipping/Free, refunded, total, payment sentence), ship-to
     address + service, tracking number with Copy + "Track with {carrier}" (carrier URL rules from
     the site), returns (open return status / **Request a return** sheet / outcome / window note),
     help (Get help from Yard → `.support(orderId:orderReference:)`, the Yard Support thread with this

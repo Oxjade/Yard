@@ -339,7 +339,11 @@ struct StudioOrderSummary: Decodable, Hashable, Sendable, Identifiable {
     let shipCountry: String
     let placedAt: String
     let currency: String
+    /// The pieces after any promo code (what was paid for them).
     let subtotalMinor: Int
+    /// What the shop's promo code took off (0 without one, or from an older server), and the code.
+    let discountMinor: Int
+    let promoCode: String?
     let shippingMinor: Int
     let totalMinor: Int
     let refundedMinor: Int
@@ -353,6 +357,8 @@ struct StudioOrderSummary: Decodable, Hashable, Sendable, Identifiable {
 
     var placedDate: Date? { YardDate.parse(placedAt) }
     var total: String { Formatters.price(minor: totalMinor, currency: currency) }
+    /// The pieces at their full price: the "Items" row, with the promo code's row under it.
+    var itemsBeforeDiscountMinor: Int { subtotalMinor + discountMinor }
 
     private struct ShipToPreview: Decodable { let city: String?; let country: String? }
     private struct States: Decodable {
@@ -367,7 +373,7 @@ struct StudioOrderSummary: Decodable, Hashable, Sendable, Identifiable {
         }
     }
 
-    enum CodingKeys: String, CodingKey { case id, reference, customerName, shipToPreview, placedAt, currency, subtotalMinor, shippingMinor, totalMinor, refundedMinor, itemCount, previewItems, states }
+    enum CodingKeys: String, CodingKey { case id, reference, customerName, shipToPreview, placedAt, currency, subtotalMinor, discountMinor, promoCode, shippingMinor, totalMinor, refundedMinor, itemCount, previewItems, states }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -379,6 +385,8 @@ struct StudioOrderSummary: Decodable, Hashable, Sendable, Identifiable {
         placedAt = c.lenient(.placedAt, "")
         currency = c.lenient(.currency, "")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
+        discountMinor = max(0, c.lenient(.discountMinor, 0))
+        promoCode = c.lenientOptional(.promoCode, as: String.self)
         shippingMinor = c.lenient(.shippingMinor, 0)
         totalMinor = c.lenient(.totalMinor, 0)
         refundedMinor = c.lenient(.refundedMinor, 0)

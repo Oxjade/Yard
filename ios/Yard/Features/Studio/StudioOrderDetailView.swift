@@ -316,7 +316,10 @@ struct StudioOrderDetailView: View {
         let s = order.summary
         return StudioGroup("Total") {
             VStack(spacing: Spacing.s) {
-                totalRow("Items", Formatters.price(minor: s.subtotalMinor, currency: s.currency))
+                totalRow("Items", Formatters.price(minor: s.itemsBeforeDiscountMinor, currency: s.currency))
+                if s.discountMinor > 0 {
+                    totalRow(PromoCodes.rowTitle(s.promoCode), PromoCodes.amountText(s.discountMinor, currency: s.currency))
+                }
                 totalRow("Shipping", Formatters.price(minor: s.shippingMinor, currency: s.currency))
                 if s.refundedMinor > 0 {
                     totalRow("Refunded", "−" + Formatters.price(minor: s.refundedMinor, currency: s.currency))

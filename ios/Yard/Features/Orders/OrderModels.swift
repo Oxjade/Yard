@@ -126,7 +126,11 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     let shipToPreview: OrderShipToPreview
     let placedAt: String
     let currency: String
+    /// The pieces after any promo code (what was paid for them).
     let subtotalMinor: Int
+    /// What a promo code took off the pieces (0 without one, or from an older server), and the code.
+    let discountMinor: Int
+    let promoCode: String?
     let shippingMinor: Int
     /// The shopper's VAT and Yard's buyer service fee on this order (0 on older orders). Paid by
     /// the shopper and kept by Yard: never part of the brand's earnings.
@@ -141,7 +145,7 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     let states: OrderStates
     let service: String
 
-    init(id: String, reference: String, groupReference: String, checkoutId: String?, brand: OrderBrandRef, shipToPreview: OrderShipToPreview, placedAt: String, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, refundedMinor: Int = 0, itemCount: Int, previewItems: [OrderPreviewItem], states: OrderStates, service: String = "standard", vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0) {
+    init(id: String, reference: String, groupReference: String, checkoutId: String?, brand: OrderBrandRef, shipToPreview: OrderShipToPreview, placedAt: String, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, refundedMinor: Int = 0, itemCount: Int, previewItems: [OrderPreviewItem], states: OrderStates, service: String = "standard", vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0, discountMinor: Int = 0, promoCode: String? = nil) {
         self.id = id
         self.reference = reference
         self.groupReference = groupReference
@@ -151,6 +155,8 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
         self.placedAt = placedAt
         self.currency = currency
         self.subtotalMinor = subtotalMinor
+        self.discountMinor = discountMinor
+        self.promoCode = promoCode
         self.shippingMinor = shippingMinor
         self.vatMinor = vatMinor
         self.vatRateBps = vatRateBps
@@ -166,7 +172,7 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, reference, groupReference, checkoutId, brand, shipToPreview, placedAt, currency
         case subtotalMinor, shippingMinor, totalMinor, refundedMinor, itemCount, previewItems, states, service
-        case vatMinor, vatRateBps, serviceFeeMinor
+        case vatMinor, vatRateBps, serviceFeeMinor, discountMinor, promoCode
     }
 
     init(from decoder: Decoder) throws {
@@ -180,6 +186,8 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
         placedAt = c.lenient(.placedAt, "")
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
+        discountMinor = max(0, c.lenient(.discountMinor, 0))
+        promoCode = c.lenientOptional(.promoCode, as: String.self)
         shippingMinor = c.lenient(.shippingMinor, 0)
         vatMinor = c.lenient(.vatMinor, 0)
         vatRateBps = c.lenient(.vatRateBps, 0)
@@ -195,6 +203,8 @@ struct OrderSummary: Decodable, Identifiable, Hashable, Sendable {
     var status: OrderStatus { states.status }
     var placedDate: Date? { YardDate.parse(placedAt) }
     var groupKey: String { checkoutId ?? groupReference }
+    /// The pieces at their full price: the "Subtotal" row, with the promo code's row under it.
+    var subtotalBeforeDiscountMinor: Int { subtotalMinor + discountMinor }
 
     /// "Boxy tee and 2 more" (the website's wording), else "3 items".
     var itemsTitle: String {
@@ -812,7 +822,11 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
     let status: String
     let reference: String?
     let currency: String
+    /// The pieces after any promo codes.
     let subtotalMinor: Int
+    /// What the promo codes took off (0 without one, or from an older server), and the codes.
+    let discountMinor: Int
+    let promoCodes: [String]
     let shippingMinor: Int
     /// VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts).
     let vatMinor: Int
@@ -825,12 +839,14 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
     let failureReason: String?
     let payment: OrderCheckoutPayment?
 
-    init(id: String, status: String, reference: String?, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, orderIds: [String], createdAt: String, paidAt: String?, failureReason: String? = nil, payment: OrderCheckoutPayment?, vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0) {
+    init(id: String, status: String, reference: String?, currency: String, subtotalMinor: Int, shippingMinor: Int, totalMinor: Int, orderIds: [String], createdAt: String, paidAt: String?, failureReason: String? = nil, payment: OrderCheckoutPayment?, vatMinor: Int = 0, vatRateBps: Int = 0, serviceFeeMinor: Int = 0, discountMinor: Int = 0, promoCodes: [String] = []) {
         self.id = id
         self.status = status
         self.reference = reference
         self.currency = currency
         self.subtotalMinor = subtotalMinor
+        self.discountMinor = discountMinor
+        self.promoCodes = promoCodes
         self.shippingMinor = shippingMinor
         self.vatMinor = vatMinor
         self.vatRateBps = vatRateBps
@@ -843,7 +859,7 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
         self.payment = payment
     }
 
-    enum CodingKeys: String, CodingKey { case id, status, reference, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, createdAt, paidAt, failureReason, payment }
+    enum CodingKeys: String, CodingKey { case id, status, reference, currency, subtotalMinor, discountMinor, promoCodes, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, createdAt, paidAt, failureReason, payment }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -852,6 +868,8 @@ struct OrderCheckout: Decodable, Hashable, Sendable {
         reference = c.lenientOptional(.reference, as: String.self)
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
+        discountMinor = max(0, c.lenient(.discountMinor, 0))
+        promoCodes = c.lenientOptional(.promoCodes, as: PromoCodeList.self)?.codes ?? []
         shippingMinor = c.lenient(.shippingMinor, 0)
         vatMinor = c.lenient(.vatMinor, 0)
         vatRateBps = c.lenient(.vatRateBps, 0)

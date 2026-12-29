@@ -18,7 +18,7 @@ struct CheckoutView: View {
     @FocusState private var focused: Field?
 
     enum Field: Hashable {
-        case name, phone, line1, line2, city, region, postcode
+        case name, phone, line1, line2, city, region, postcode, promo
     }
 
     /// Previews and snapshots: the location line in a fixed state.
@@ -52,6 +52,9 @@ struct CheckoutView: View {
                 if Task.isCancelled { return }
                 await model.loadQuotes()
             }
+            .task { await model.checkPromoSupport() }
+            // The codes are priced again whenever the pieces they take something off change.
+            .task(id: model.promoKey) { await model.recheckPromos() }
             .task(id: model.courierKey ?? "") {
                 // Live courier prices once the address is complete (debounced like the city), and
                 // again every 20 minutes: the server holds a quote for 30.
@@ -469,8 +472,32 @@ struct CheckoutView: View {
                 }
             }
             Divider().overlay(Color.yard.line)
+            if model.promoOpen || model.canAddPromo {
+                CheckoutPromoLine(
+                    isOpen: model.promoOpen,
+                    text: Binding(get: { model.promoDraft }, set: { model.typePromo($0) }),
+                    message: model.promoMessage,
+                    isChecking: model.promoChecking,
+                    focused: $focused,
+                    onOpen: {
+                        model.openPromo()
+                        // The field is there from the next turn on.
+                        Task { @MainActor in focused = .promo }
+                    },
+                    onApply: { applyPromo() }
+                )
+                .disabled(model.isBusy)
+            } else if let message = model.promoMessage {
+                CheckoutFieldMessage(error: nil, hint: message)
+            }
             CheckoutSummaryRow(title: "Subtotal") {
                 PriceText(minor: cart.subtotalMinor, currency: cart.currency, font: .yardBodyEmphasis)
+            }
+            ForEach(model.promos) { promo in
+                CheckoutPromoRow(code: promo.code, amount: PromoCodes.amountText(promo.discountMinor, currency: cart.currency)) {
+                    model.removePromo(promo.code)
+                }
+                .disabled(model.isBusy)
             }
             CheckoutSummaryRow(title: cart.groups.count == 1 ? "Shipping" : "Shipping, \(cart.groups.count) brands") {
                 if let s = model.shippingMinor {
@@ -507,9 +534,13 @@ struct CheckoutView: View {
             }
             Divider().overlay(Color.yard.line)
             CheckoutSummaryRow(title: model.totalMinor == nil ? "Subtotal" : "Total", emphasized: true) {
-                PriceText(minor: model.totalMinor ?? cart.subtotalMinor, currency: cart.currency, font: .yardNumber(22))
+                // Before delivery is priced: the pieces, after any promo code.
+                PriceText(minor: model.totalMinor ?? model.itemsMinor, currency: cart.currency, font: .yardNumber(22))
             }
         }
+        // The promo code field and its row come and go.
+        .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: model.promoOpen)
+        .animation(Motion.resolved(Motion.snappy, reduceMotion: reduceMotion), value: model.promos)
     }
 
     // MARK: Pay bar
@@ -639,6 +670,24 @@ struct CheckoutView: View {
     }
 
     // MARK: Actions
+
+    /// Applies the typed promo code. What happened is felt and read out: what it saves, or why it
+    /// doesn't work.
+    private func applyPromo() {
+        let code = PromoCodes.clean(model.promoDraft)
+        Task { @MainActor in
+            await model.applyPromo()
+            if let promo = model.promos.first(where: { $0.code == code }), !model.promoOpen {
+                focused = nil
+                Haptics.success()
+                let saved = Formatters.price(minor: promo.discountMinor, currency: model.cart?.currency ?? model.chargeCurrency)
+                UIAccessibility.post(notification: .announcement, argument: "\(code) saves you \(saved).")
+            } else if let message = model.promoMessage {
+                Haptics.warning()
+                UIAccessibility.post(notification: .announcement, argument: message)
+            }
+        }
+    }
 
     private func removeBrand(_ group: CartGroup, in cart: Cart) {
         let ids = cart.lines(in: group).map { $0.variantId }
@@ -887,6 +936,95 @@ struct CheckoutFixedField: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text("\(label), \(value)"))
             CheckoutFieldMessage(error: nil, hint: hint)
+        }
+    }
+}
+
+/// The order summary's promo code line: "Add promo code", or the field with Apply once it is open.
+/// What a code saves is `CheckoutPromoRow`, under the subtotal.
+struct CheckoutPromoLine: View {
+    let isOpen: Bool
+    @Binding var text: String
+    /// Why the code doesn't work, or a note about another one while the field is closed.
+    let message: String?
+    let isChecking: Bool
+    var focused: FocusState<CheckoutView.Field?>.Binding
+    let onOpen: () -> Void
+    let onApply: () -> Void
+
+    var body: some View {
+        if isOpen {
+            VStack(alignment: .leading, spacing: Spacing.xs) {
+                CheckoutFieldLabel(label: "Promo code", optional: false)
+                HStack(spacing: Spacing.s) {
+                    TextField("", text: $text)
+                        .font(.yardBody)
+                        .foregroundStyle(Color.yard.ink)
+                        .keyboardType(.asciiCapable)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled(true)
+                        .submitLabel(.done)
+                        .onSubmit(onApply)
+                        .focused(focused, equals: .promo)
+                        .padding(.horizontal, Spacing.m)
+                        .frame(minHeight: 48)
+                        .background(Color.yard.surface2, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+                                .strokeBorder(message == nil ? Color.clear : Color.yard.danger, lineWidth: 1)
+                        )
+                        .accessibilityLabel(Text("Promo code"))
+                    YardButton("Apply", style: .secondary, size: .medium, isLoading: isChecking, fullWidth: false, action: onApply)
+                        .disabled(PromoCodes.clean(text).isEmpty)
+                }
+                CheckoutFieldMessage(error: message, hint: nil)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: onOpen) {
+                    HStack(spacing: Spacing.xs) {
+                        Text("Add promo code")
+                            .font(.yardCallout.weight(.semibold))
+                            .foregroundStyle(Color.yard.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                CheckoutFieldMessage(error: nil, hint: message)
+            }
+        }
+    }
+}
+
+/// "Promo WELCOME10   −₦2,500" with a button that takes the code off.
+struct CheckoutPromoRow: View {
+    let code: String
+    let amount: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Text(PromoCodes.rowTitle(code))
+                .font(.yardCallout)
+                .foregroundStyle(Color.yard.ink2)
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.yard.ink3)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Remove promo code \(code)"))
+            // The tap area is 44 points; the row stays as tall as its neighbours.
+            .padding(.vertical, -12)
+            Spacer(minLength: Spacing.s)
+            Text(amount)
+                .font(.yardBodyEmphasis.monospacedDigit())
+                .foregroundStyle(Color.yard.ink)
+                .fixedSize()
         }
     }
 }
@@ -1375,5 +1513,36 @@ private func checkoutPreviewModel() -> CheckoutModel {
 #Preview("CheckoutView — light") {
     NavigationStack { CheckoutView(previewModel: checkoutPreviewModel()) }
         .yardPreviewEnvironment()
+        .preferredColorScheme(.light)
+}
+
+/// The promo code line in each state (previews only).
+private struct CheckoutPromoPreview: View {
+    @FocusState private var focused: CheckoutView.Field?
+
+    var body: some View {
+        CheckoutSection(title: "Order summary", subtitle: nil) {
+            line(isOpen: false)
+            line(isOpen: true, text: "WELCOME10", isChecking: true)
+            line(isOpen: true, text: "SAVE20", message: "This code has ended.")
+            CheckoutPromoRow(code: "WELCOME10", amount: PromoCodes.amountText(250_000, currency: "NGN")) {}
+        }
+        .padding(Spacing.gutter)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .yardScreenBackground()
+    }
+
+    private func line(isOpen: Bool, text: String = "", message: String? = nil, isChecking: Bool = false) -> some View {
+        CheckoutPromoLine(isOpen: isOpen, text: .constant(text), message: message, isChecking: isChecking, focused: $focused, onOpen: {}, onApply: {})
+    }
+}
+
+#Preview("Promo code — dark") {
+    CheckoutPromoPreview()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Promo code — light") {
+    CheckoutPromoPreview()
         .preferredColorScheme(.light)
 }

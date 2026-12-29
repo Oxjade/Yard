@@ -6,6 +6,7 @@ import Observation
 //   GET  /api/cart?currency=&to=&city=     → the cart, with per-brand shipping quotes (+ arrival estimates)
 //   GET  /api/checkout/options             → { mode: off|stub|test|live, provider, currencies, charges }
 //   POST /api/shipping/quote               → per-brand quotes; with `address` (signed in) live courier rates
+//   POST /api/checkout/promo               → what promo codes take off this cart (PromoCodes.swift)
 //   POST /api/checkout                     → BagCheckout (201 new / 200 same idempotency key)
 //   GET  /api/checkout/{id}                → BagCheckout
 //   POST /api/checkout/{id}/verify         → BagCheckout (asks the provider; payment.providerStatus while pending)
@@ -470,7 +471,11 @@ struct BagCheckout: Decodable, Sendable {
     /// "pending_payment" | "paid" | "failed" | "expired" | "review".
     let status: String
     let currency: String
+    /// The pieces after any promo codes.
     let subtotalMinor: Int
+    /// What the codes took off (0 without one, or from an older server), and the codes.
+    let discountMinor: Int
+    let promoCodes: [String]
     let shippingMinor: Int
     /// VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers).
     let vatMinor: Int
@@ -481,13 +486,15 @@ struct BagCheckout: Decodable, Sendable {
     let failureReason: String?
     let payment: Payment?
 
-    enum CodingKeys: String, CodingKey { case id, status, currency, subtotalMinor, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, failureReason, payment }
+    enum CodingKeys: String, CodingKey { case id, status, currency, subtotalMinor, discountMinor, promoCodes, shippingMinor, vatMinor, vatRateBps, serviceFeeMinor, totalMinor, orderIds, failureReason, payment }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         status = c.lenient(.status, "pending_payment")
         currency = c.lenient(.currency, "USD")
         subtotalMinor = c.lenient(.subtotalMinor, 0)
+        discountMinor = max(0, c.lenient(.discountMinor, 0))
+        promoCodes = c.lenientOptional(.promoCodes, as: PromoCodeList.self)?.codes ?? []
         shippingMinor = c.lenient(.shippingMinor, 0)
         vatMinor = c.lenient(.vatMinor, 0)
         vatRateBps = c.lenient(.vatRateBps, 0)
@@ -547,4 +554,6 @@ struct BagStartCheckoutBody: Encodable, Sendable {
     let shipping: [Choice]
     var expectedTotalMinor: Int?
     var paymentMethod: String?
+    /// The codes that take something off (left out without one: an older server knows no such field).
+    var promoCodes: [String]? = nil
 }
