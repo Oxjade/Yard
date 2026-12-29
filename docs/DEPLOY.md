@@ -253,13 +253,17 @@ What happens when an email isn't taken (`src/server/email/failure.ts`):
 - Orders go before newsletters. When the sending limit is used up, newsletters and other optional
   email wait so orders get what is left.
 - Everyone in Control Center who can read the audit log gets one notification a day, "Emails aren't
-  going out", with the reason.
+  going out", with the reason. One email that is refused for what is in it, or gets no answer while
+  others go out, isn't one.
 - An email that got no answer is repeated as the same request until it is taken, whatever comes in
-  between, so an outage doesn't send it twice (with Resend for 24 hours, as long as it remembers one).
+  between, so an outage doesn't send it twice (with Resend for 24 hours, as long as it remembers one;
+  Postmark is asked first whether it has it, and while it can't say, nothing is sent).
 
 **One order's emails**: Control Center › Orders › the order › **Messages** shows each one, to the
 buyer and the shop (addresses masked): Sent, Waiting or Not sent, with the reason. **Send again**
-(Owner, Support) sends it once more, to the buyer's address as it is now. Audited
+(Owner, Support) sends it once more, to the buyer's address as it is now. An email that is waiting,
+or was written while no email service was set up (it goes out by itself within 3 days of being
+written, once there is one), can't be sent again meanwhile. Audited
 `order.message_resent`. API: `GET /api/orders/admin/{id}/messages`,
 `POST /api/orders/admin/{id}/messages/{messageId}`.
 

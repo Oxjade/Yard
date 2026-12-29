@@ -27,7 +27,8 @@ type ChildResult = {
   refusedKeys: string[]
   crashed: Call[]
   lost: { arrived: string[]; keys: string[]; row: Row }
-  lostPostmark: { arrived: string[]; row: Row }
+  lostPostmark: { arrived: string[]; unsure: Row; posted: number; row: Row }
+  alert: { oneRefused: string | null; oneSilent: string | null; allSilent: string | null }
   seenBefore: Row
   tooOld: Row
   deadLink: Row
@@ -101,6 +102,11 @@ if (!CHILD) {
       assert.equal(r.lost.row.status, "sent")
       assert.deepEqual(r.lostPostmark.arrived, ["lost-pm@buyer.test"])
       assert.equal(r.lostPostmark.row.status, "sent")
+      assert.deepEqual([r.lostPostmark.unsure.status, r.lostPostmark.unsure.problem, r.lostPostmark.posted], ["pending", "busy", 0], "while Postmark can't say whether it has it, it isn't sent")
+    })
+
+    it("one email the service won't take is no outage while the others go out", () => {
+      assert.deepEqual(r.alert, { oneRefused: null, oneSilent: null, allSilent: "The email service isn't answering." })
     })
 
     it("after 72 hours it is given up, and a dead sign-in link isn't sent", () => {
@@ -292,9 +298,18 @@ if (!CHILD) {
     await deliver()
     postmark = () => says(401, { ErrorCode: 10, Message: "The Server Token you provided was not valid." })
     await again3("lost-pm")
+    // Asked for the email by name, Postmark is out of order, while it would take a new one.
+    let posted = 0
+    postmark = (method, key, to) => {
+      if (method === "GET") return says(503, { ErrorCode: 100, Message: "Maintenance" })
+      posted++
+      return works(method, key, to)
+    }
+    await again3("lost-pm")
+    const unsure = await row("lost-pm")
     postmark = works
     await again3("lost-pm")
-    const lostPostmark = { arrived, row: await row("lost-pm") }
+    const lostPostmark = { arrived, unsure, posted, row: await row("lost-pm") }
     process.env.EMAIL_PROVIDER = "resend"
 
     // 4. Too old, and a dead link.
@@ -336,7 +351,27 @@ if (!CHILD) {
     await deliver()
     const jumped = to(took())
 
+    // 7. What the admins are told about.
+    const { outageReason } = await import("./outage")
+    await d.delete(emailOutbox)
+    const waited = (key: string, hours: number) => d.update(emailOutbox).set({ createdAt: new Date(Date.now() - hours * 3600_000) }).where(eq(emailOutbox.dedupeKey, key))
+    answer = (x) => (x === "odd@buyer.test" ? { status: 422, body: { statusCode: 422, name: "validation_error", message: "Something in this email isn't allowed." } } : accepted)
+    await queue("odd", "odd@buyer.test")
+    await deliver()
+    await waited("odd", 3)
+    const oneRefused = await outageReason()
+    await d.delete(emailOutbox)
+    answer = (x) => (x === "silent@buyer.test" ? "timeout" : accepted)
+    await queue("silent", "silent@buyer.test")
+    await queue("fine", "fine@buyer.test")
+    await deliver()
+    await waited("silent", 3)
+    const oneSilent = await outageReason()
+    await d.update(emailOutbox).set({ sentAt: new Date(Date.now() - 2 * 3600_000) }).where(eq(emailOutbox.dedupeKey, "fine"))
+    const alert = { oneRefused, oneSilent, allSilent: await outageReason() }
+
     return {
+      alert,
       unverified: u1,
       bells: { first: b1.map((b) => b.recipientId).sort(), again, title: b1[0]?.title ?? "", body: b1[0]?.body ?? "", href: b1[0]?.href ?? null },
       fixed,

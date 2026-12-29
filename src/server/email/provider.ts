@@ -9,7 +9,7 @@ import { maskAddresses, postmarkProblem, resendProblem, type SendProblem } from 
  * The same email is never delivered twice, even when an answer got lost (a timeout, a restart):
  * `sendKey` names the request. Resend keeps it for 24 hours (Idempotency-Key) and answers a repeat
  * with the first email. Postmark has no such key, so a repeat (`repeat`) first asks Postmark whether
- * it already has the email under that name.
+ * it already has the email under that name, and waits when Postmark can't say.
  */
 export type OutgoingEmail = { to: string; from: string; subject: string; text: string; html: string; headers: Record<string, string>; sendKey?: string; repeat?: boolean }
 export type SendResult = { ok: true; messageId: string | null } | { ok: false; problem: SendProblem; error: string }
@@ -74,8 +74,10 @@ function postmark(apiKey: string): EmailProvider {
       try {
         if (m.repeat && m.sendKey) {
           const had = await call("GET", `https://api.postmarkapp.com/messages/outbound?count=1&offset=0&metadata_yard=${encodeURIComponent(m.sendKey)}`, auth)
-          const first = (had.json?.Messages as { MessageID?: unknown }[] | undefined)?.[0]
-          if (ok(had.status) && typeof first?.MessageID === "string") return { ok: true, messageId: first.MessageID }
+          const found = had.json?.Messages
+          if (!ok(had.status) || !Array.isArray(found)) return { ok: false, problem: postmarkProblem(had.status, had.json), error: clip(`postmark ${had.status}: ${String(had.json?.Message ?? "couldn't look the email up")}`) }
+          const first = (found as { MessageID?: unknown }[])[0]
+          if (first) return { ok: true, messageId: typeof first.MessageID === "string" ? first.MessageID : null }
         }
         const r = await call("POST", "https://api.postmarkapp.com/email", auth, {
           From: m.from,
