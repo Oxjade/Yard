@@ -253,9 +253,9 @@ type Charge = ChargeState
  * Applies a final charge outcome to its payment. Success: payment → succeeded, ORDERS
  * markCheckoutPaid (which tells the buyer and the brands), CATALOG commitHold, LEDGER
  * postPaymentCaptured per order, cart cleared, and the "add your payout account" email to a brand
- * that has none. Failure: payment → failed, ORDERS markCheckoutPaymentFailed, hold released. Held for
- * review: the buyer and the finance admins are told. Idempotent, and a payment that succeeded is
- * never turned back into a failure.
+ * that has none. Failure, or money the provider sent back: payment → failed, ORDERS
+ * markCheckoutPaymentFailed, hold released. Held for review: the buyer and the finance admins are
+ * told. Idempotent, and a payment that succeeded is never turned back into a failure.
  */
 export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "processed" | "ignored"; note?: string }> {
   if (!charge.reference) return { status: "ignored", note: "no reference" }
@@ -269,18 +269,20 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   const [pay] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).for("update").limit(1)
   if (!pay) return { status: "ignored", note: `unknown reference ${charge.reference}` }
 
-  // Taken and sent straight back, before Yard ever recorded it: no sale. The buyer is told where the money is.
-  const returned = !!charge.returned && pay.status !== "succeeded" && pay.status !== "review"
+  // Sent back before Yard recorded a sale, straight away or while it was held for review: no sale. The buyer is told where the money is.
+  const returned = !!charge.returned && pay.status !== "succeeded"
   if (returned) {
     const orders = (await tx.select({ o: orderRefs }).from(orderStates).innerJoin(orderRefs, eq(orderRefs.id, orderStates.orderRefId)).where(eq(orderStates.checkoutId, co.id)).orderBy(asc(orderRefs.reference))).map((r) => r.o)
-    await tellPaymentLate({ paymentId: pay.id, orders, returned: true })
+    await tellPaymentLate({ paymentId: pay.id, orders, returned: { amountMinor: charge.amountMinor, currency: charge.currency } })
   }
   if (charge.status === "failed" || returned) {
     if (returned) charge = { ...charge, reason: "The payment was sent back to the buyer" }
-    if (pay.status === "succeeded" || pay.status === "review") return { status: "ignored", note: `payment already ${pay.status}` }
+    // Money that is in and held for review is only over once it went back: a failed try says nothing about it.
+    if (pay.status === "succeeded" || (pay.status === "review" && !returned)) return { status: "ignored", note: `payment already ${pay.status}` }
     if (pay.status === "failed") return { status: "processed", note: "already failed" }
     await tx.update(payments).set({ status: "failed", failureReason: charge.reason?.slice(0, 300) ?? "Payment failed", providerTxnId: charge.providerTxnId, updatedAt: new Date() }).where(eq(payments.id, pay.id))
-    if (co.status === "pending_payment") {
+    if (pay.status === "review") await writeAudit({ actor: { kind: "system", name: "Yard" }, action: "payment.returned", subjectType: "payment", subjectId: pay.id, target: co.id, reason: `${charge.reason} while it was held for review` })
+    if (co.status === "pending_payment" || co.status === "review") {
       await tx.update(checkouts).set({ status: "failed", failureReason: charge.reason?.slice(0, 300) ?? "Payment failed", updatedAt: new Date() }).where(eq(checkouts.id, co.id))
       await releaseHold(tx, co.holdKey)
       await releaseDropClaims(tx, co.id)
@@ -310,8 +312,9 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   // A payment that lands after the checkout expired or failed: the stock hold was released and
   // ORDERS cancelled the orders. markCheckoutPaid records the capture and ORDERS refunds the
   // cancelled-but-paid orders itself; the captured money still goes through the ledger (the
-  // refund posts against it). No stock is committed and the cart is left as it is.
-  const late = co.status === "expired" || co.status === "failed"
+  // refund posts against it). No stock is committed and the cart is left as it is. A checkout that
+  // had ended and then had its money held for review is `review` by now: its orders say it had ended.
+  const late = co.status === "expired" || co.status === "failed" || (co.status === "review" && (await endedUnpaid(tx, co.id)))
   const { orderIds } = await markCheckoutPaid(tx, { checkoutId: co.id, paymentId: pay.id, paidAt })
   if (!late) {
     await commitHold(tx, co.holdKey)
@@ -324,7 +327,7 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   }
   if (late) {
     const note = "Paid after the checkout ended; the orders were cancelled and are refunded automatically."
-    await tx.update(checkouts).set({ paidAt, failureReason: note, updatedAt: new Date() }).where(eq(checkouts.id, co.id))
+    await tx.update(checkouts).set({ status: co.status === "review" ? "expired" : co.status, paidAt, failureReason: note, updatedAt: new Date() }).where(eq(checkouts.id, co.id))
     await writeAudit({ actor: { kind: "system", name: "Yard" }, action: "payment.late_capture", subjectType: "payment", subjectId: pay.id, target: co.id, reason: note })
     log.warn(`[yard] late capture on ${co.status} checkout ${co.id} (payment ${pay.id}); ORDERS refunds it`)
     return { status: "processed", note: "late capture" }
@@ -339,6 +342,16 @@ export async function applyCharge(tx: Tx, charge: Charge): Promise<{ status: "pr
   await removePurchased(tx, co.customerId, variantIds)
   notePurchase(co.customerId, variantIds)
   return { status: "processed" }
+}
+
+/** Whether ORDERS closed this checkout's orders because no payment came (markCheckoutPaymentFailed): their stock and codes went back then. */
+async function endedUnpaid(tx: Tx, checkoutId: string): Promise<boolean> {
+  const [closed] = await tx
+    .select({ id: orderStates.orderRefId })
+    .from(orderStates)
+    .where(and(eq(orderStates.checkoutId, checkoutId), eq(orderStates.paymentStatus, "failed")))
+    .limit(1)
+  return !!closed
 }
 
 /* ---------- Refunds ---------- */

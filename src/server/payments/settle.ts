@@ -1,5 +1,5 @@
 import "server-only"
-import { and, asc, eq, gt, inArray, isNotNull, lte, or } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm"
 import { db } from "../db"
 import { checkouts, payments } from "../db/schema/payments"
 import { log } from "../log"
@@ -37,8 +37,13 @@ export async function settlePending(opts: { now?: Date } = {}): Promise<{ asked:
   try {
     const now = opts.now ?? new Date()
     const asked = askedAt()
-    // Longest unasked first, so a busy minute never leaves the same payment out twice.
-    const due = (await candidates(provider, now)).filter((c) => askDue(c.asking, asked.get(c.paymentId) ?? null, now.getTime())).sort((a, b) => (asked.get(a.paymentId) ?? 0) - (asked.get(b.paymentId) ?? 0)).slice(0, PER_RUN)
+    // Buyers waiting for their order first (after a restart everything that ended today is due at once);
+    // of those, the longest unasked, so a busy minute never leaves the same payment out twice.
+    const last = (c: Due) => asked.get(c.paymentId) ?? null
+    const due = (await candidates(provider, now))
+      .filter((c) => askDue(c.asking, last(c), now.getTime()))
+      .sort((a, b) => Number(b.asking.kind === "open") - Number(a.asking.kind === "open") || (last(a) ?? 0) - (last(b) ?? 0))
+      .slice(0, PER_RUN)
     let paid = 0
     const queue = [...due]
     await Promise.all(
@@ -87,7 +92,7 @@ async function candidates(provider: string, now: Date): Promise<Due[]> {
         ),
       ),
     )
-    .orderBy(asc(payments.updatedAt))
+    .orderBy(sql`${checkouts.status} <> 'pending_payment'`, asc(payments.updatedAt))
     .limit(1000)
   return rows.map(({ co, pay }) => {
     const asking: Asking = co.status === "pending_payment" ? { kind: "open", since: pay.updatedAt.getTime() } : co.status === "review" ? { kind: "review", since: pay.updatedAt.getTime() } : { kind: "closed", since: co.updatedAt.getTime() }

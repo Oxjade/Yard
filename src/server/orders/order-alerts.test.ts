@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url"
  * (docs/BACHS.md › When a payment is confirmed; docs/APP.md › Push notifications › Orders):
  *  - nobody tells Yard about the payment (no webhook, the buyer never comes back): Yard asks;
  *  - the money is still on its way when the hold runs out, or a declined card is tried again;
- *  - it lands after the order closed, or is held for a person to look at;
+ *  - it lands after the order closed, or is held for a person to look at, or goes back while it is;
  *  - writing a message fails while the payment is being recorded: it is written later, once.
  * Through the real "server-only" modules with the Bachs client on (its API answered here, no
  * network), in a child under the react-server condition on a throwaway database.
@@ -23,7 +23,8 @@ const CHILD = process.env.ORDER_ALERTS_CHILD
 
 type Mail = { key: string; template: string; to: string; status: string; vars: Record<string, string | number> }
 type Bell = { key: string; to: string; category: string; title: string; body: string; href: string | null }
-type Shot = { checkout: string; payment: string; orders: string[]; refs: string[]; stock: string; mails: Mail[]; bells: Bell[] }
+/** `order`: the first order's "payment/fulfilment". `left`: its variant's [on hand, held] (5 and 1 when it is placed). */
+type Shot = { checkout: string; reason: string | null; payment: string; orders: string[]; refs: string[]; order: string; stock: string; left: number[]; mails: Mail[]; bells: Bell[] }
 type ChildResult = {
   paid: Shot
   courier: Shot
@@ -33,6 +34,11 @@ type ChildResult = {
   late: { before: Shot; paid: Shot; refunded: string; adminAfterRefusals: Bell[] }
   returned: Shot
   review: { held: Shot; settled: Shot }
+  sentBack: { what: string; amount: string; held: Shot; back: Shot; use: string }[]
+  endedReview: { held: Shot; settled: Shot }
+  onTheWay: { refused: string; first: Shot; paid: Shot; tooLong: { first: string; second: string } }
+  moved: { before: number; after: number }
+  restart: { asked: number; checkout: string }
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
   noAddress: Shot
   promo: { paid: Shot; repaired: Shot; texts: string[]; use: string }
@@ -163,6 +169,42 @@ if (!CHILD) {
       assert.equal(r.review.settled.checkout, "paid")
       one(mail(r.review.settled, "order_confirmation"), "confirmation once it is settled")
       one(mail(r.review.settled, "payment_review"), "review email, still one")
+      assert.deepEqual(r.review.settled.left, [4, 0], "its hold had run out meanwhile: the piece is sold all the same")
+    })
+
+    it("held for review, then sent back by Bachs: the order closes, the pieces and the code are free again, and the buyer is told", () => {
+      assert.deepEqual(r.sentBack.map((x) => [x.what, x.amount]), [["refunded", "25000.00"], ["auto_refunded", "25000.00"], ["refunded", "24900.00"], ["auto_refunded", "24900.00"]])
+      for (const x of r.sentBack) {
+        const what = `${x.what} ${x.amount}`
+        assert.equal(x.held.checkout, "review", what)
+        assert.deepEqual([x.back.checkout, x.back.payment, x.back.order, x.back.stock, x.back.left, x.use], ["failed", "failed", "failed/cancelled", "released", [5, 0], "released"], what)
+        assert.deepEqual(x.back.mails.map((m) => m.template).sort(), ["payment_late", "payment_review"], `${what}: nobody is told it is confirmed, or to pack it`)
+        const m = one(mail(x.back, "payment_late"), "email that it went back")
+        assert.deepEqual([m.vars.returned, m.vars.amount], [1, x.amount === "25000.00" ? "₦25,000" : "₦24,900"], "what the buyer had paid")
+        one(x.back.bells.filter((b) => b.to.startsWith("u_oa_back") && /was sent back$/.test(b.title)), "bell that it went back")
+      }
+    })
+
+    it("closed, then held for review, then settled: still a late payment, so no piece is taken and the money goes back", () => {
+      assert.deepEqual([r.endedReview.held.checkout, r.endedReview.held.order, r.endedReview.held.left], ["review", "failed/cancelled", [5, 0]])
+      const s = r.endedReview.settled
+      assert.deepEqual([s.checkout, s.payment, s.order, s.stock, s.left], ["expired", "succeeded", "paid/cancelled", "released", [5, 0]])
+      assert.match(s.reason ?? "", /^Paid after the checkout ended/)
+      assert.equal(one(mail(s, "payment_late"), "late-payment email").vars.returned, 0)
+      assert.equal(mail(s, "order_confirmation").length + mail(s, "brand_new_order").length, 0)
+    })
+
+    it("a new checkout while an earlier payment is on its way is refused, and the earlier one is confirmed; after 2 hours it is replaced as before", () => {
+      assert.equal(r.onTheWay.refused, "409 Your earlier payment is still being confirmed, so there's no need to pay again. You'll find it in Your orders.")
+      assert.deepEqual([r.onTheWay.first.checkout, r.onTheWay.first.payment, r.onTheWay.first.stock], ["pending_payment", "initialized", "active"])
+      assert.equal(r.onTheWay.paid.checkout, "paid")
+      one(mail(r.onTheWay.paid, "order_confirmation"), "confirmation email")
+      assert.equal(mail(r.onTheWay.paid, "payment_late").length, 0)
+      assert.deepEqual(r.onTheWay.tooLong, { first: "expired", second: "pending_payment" })
+    })
+
+    it("after a restart the buyer who has just paid is asked about before the checkouts that ended", () => {
+      assert.deepEqual(r.restart, { asked: 40, checkout: "paid" })
     })
 
     it("a message that can't be written never stops the payment, nor the other messages; it is written later, once", () => {
@@ -175,6 +217,11 @@ if (!CHILD) {
       assert.equal(r.broken.again.mails.length, r.broken.repaired.mails.length, "running it again adds nothing")
       assert.equal(r.broken.old.mails.length, 0, "an order paid before this shipped is left alone")
       assert.equal(r.broken.old.bells.length, 0)
+    })
+
+    it("a shop whose people change their addresses isn't sent its last orders again", () => {
+      assert.ok(r.moved.before > 0)
+      assert.equal(r.moved.after, r.moved.before)
     })
 
     it("a promo code: the buyer's and the shop's emails say what it took off, also when the safety job writes them, and no VAT", () => {
@@ -233,6 +280,7 @@ if (!CHILD) {
     /* Bachs' API, answered here: checkout sessions by id, and refunds refused as for a Nigerian bank transfer. */
     const sessions = new Map<string, unknown>()
     const asked = new Map<string, number>()
+    let pages = 0
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       const u = new URL(String(url instanceof Request ? url.url : url))
       const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -241,6 +289,7 @@ if (!CHILD) {
         asked.set(id, (asked.get(id) ?? 0) + 1)
         return sessions.has(id) ? reply(200, sessions.get(id)) : reply(404, { error: "not found" })
       }
+      if (u.pathname.endsWith("/v1/checkout-sessions")) return reply(200, { checkout_id: `cs_new_${++pages}`, checkout_url: `https://checkout.bachs.test/new-${pages}` })
       if (u.pathname.includes("/refunds")) return reply(422, { error_code: "REFUND_NOT_SUPPORTED", detail: "Refunds are not supported for this charge." })
       return reply(503, { error: `no answer for ${u.pathname}` })
     }) as typeof fetch
@@ -249,13 +298,16 @@ if (!CHILD) {
     const { db, withTx } = await import("../db")
     const { brandMembers, brands } = await import("../db/schema/brands")
     const { adminMembers, appMeta, users } = await import("../db/schema/people")
-    const { checkouts, payments } = await import("../db/schema/payments")
+    const { cartLines, carts, checkouts, payments } = await import("../db/schema/payments")
+    const { shippingMethods, shippingProfiles, shippingRates, shippingZones } = await import("../db/schema/shipping")
+    const { sweepExpiredHolds } = await import("../catalog/stock")
     const { orderRefs } = await import("../db/schema/orders")
     const { orderRefunds, orderStates } = await import("../db/schema/orders-v3")
     const { emailOutbox, studioPushPreferences } = await import("../db/schema/engagement")
     const { catalogCategories, catalogProducts, catalogVariants, stockHolds } = await import("../db/schema/catalog")
     const { applyCharge, processEvent, recordProviderEvent } = await import("../payments/events")
-    const { expireCheckouts, verifyPaymentReference } = await import("../payments/checkout")
+    const { expireCheckouts, startCheckout, startCheckoutBody, verifyPaymentReference } = await import("../payments/checkout")
+    const { minorToBachsAmount } = await import("../payments/bachs-core")
     const paymentJobs = (await import("../payments")).jobs as Record<string, ((opts?: { now?: Date }) => Promise<unknown>) | undefined>
     const { eraseCustomerData, jobs: ownJobs, orderMessages, sendMessageAgain } = await import("./index")
     const { yard } = await import("../state")
@@ -268,7 +320,7 @@ if (!CHILD) {
     const { completeDue, retryCancelledRefunds } = await import("./jobs")
     const d = await db()
 
-    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo"]
+    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo", "back1", "back2", "back3", "back4", "ended", "ontheway", "ended40", "restart"]
     await d.insert(users).values([
       ...buyers.map((b) => ({ id: `u_oa_${b}`, kind: "shopper", name: "Ada Obi", email: b === "noaddr" ? "no address" : `${b}@buyer.test`, demo: false })),
       { id: "u_oa_owner", kind: "brand_staff", name: "Tobi", email: "owner@shop-a.test", demo: false },
@@ -332,10 +384,12 @@ if (!CHILD) {
       const [pay] = await d.select().from(payments).where(eq(payments.reference, c.ref))
       const [hold] = await d.select().from(stockHolds).where(eq(stockHolds.holdKey, `hold_${c.key}`))
       const refs = await d.select({ id: orderRefs.id, reference: orderRefs.reference }).from(orderRefs)
+      const [state] = await d.select().from(orderStates).where(eq(orderStates.orderRefId, c.orders[0]))
+      const [variant] = await d.select({ onHand: catalogVariants.onHand, held: catalogVariants.held }).from(catalogVariants).where(eq(catalogVariants.id, hold?.variantId ?? ""))
       const mine = (key: string) => key.includes(c.checkoutId) || key.includes(`pay_${c.key}`) || c.orders.some((o) => key.includes(o))
       const mails = (await d.select().from(emailOutbox)).filter((m) => mine(m.dedupeKey) || m.toEmail === `${buyer}@buyer.test`).map((m) => ({ key: m.dedupeKey, template: m.template, to: m.toEmail, status: m.status, vars: m.vars as Record<string, string | number> }))
       const bells = (await d.select().from(notifications)).filter((b) => mine(b.eventKey) || b.recipientId === `u_oa_${buyer}`).map((b) => ({ key: b.eventKey, to: b.recipientId, category: b.category, title: b.title, body: b.body, href: b.href }))
-      return { checkout: co.status, payment: pay.status, orders: c.orders, refs: c.orders.map((o) => refs.find((x) => x.id === o)!.reference), stock: hold?.status ?? "none", mails, bells }
+      return { checkout: co.status, reason: co.failureReason, payment: pay.status, orders: c.orders, refs: c.orders.map((o) => refs.find((x) => x.id === o)!.reference), order: `${state.paymentStatus}/${state.fulfilmentStatus}`, stock: hold?.status ?? "none", left: variant ? [variant.onHand, variant.held] : [], mails, bells }
     }
     const settle = async (now = new Date()) => paymentJobs.settlePending?.({ now })
     const statusOf = async (c: Placed) => (await d.select({ s: checkouts.status }).from(checkouts).where(eq(checkouts.id, c.checkoutId)))[0].s
@@ -408,6 +462,9 @@ if (!CHILD) {
     bachsSays(c8, "completed", { status: "accepted" })
     await verifyPaymentReference(c8.ref)
     const held = await shot(c8, "review")
+    // It takes longer than the stock hold lasts.
+    await d.update(stockHolds).set({ expiresAt: new Date(Date.now() - min) }).where(eq(stockHolds.holdKey, `hold_${c8.key}`))
+    await sweepExpiredHolds()
     await withTx((tx) => applyCharge(tx, paidCharge(c8)))
     const settled = await shot(c8, "review")
 
@@ -449,6 +506,87 @@ if (!CHILD) {
     const promoTexts = promoRepaired.mails.map((m) => renderEmail(m.template as never, m.vars).text)
     const [promoUse] = await d.select({ s: promoUses.status }).from(promoUses).where(eq(promoUses.checkoutId, c12.checkoutId))
 
+    // 10c. Held for review, and an hour later Bachs says the money went back: the same amount or another, asked for or by itself.
+    const sentBack: ChildResult["sentBack"] = []
+    for (const [i, [what, amount]] of [["refunded", "25000.00"], ["auto_refunded", "25000.00"], ["refunded", "24900.00"], ["auto_refunded", "24900.00"]].entries()) {
+      const buyer = `back${i + 1}`
+      const c = await place(buyer, { openedMinAgo: 3, promoId: "pc_oa" })
+      bachsSays(c, "completed", { status: "accepted", amount })
+      await verifyPaymentReference(c.ref)
+      const inReview = await shot(c, buyer)
+      bachsSays(c, "completed", { status: what, amount })
+      await settle(new Date(Date.now() + 61 * min))
+      const [use] = await d.select({ s: promoUses.status }).from(promoUses).where(eq(promoUses.checkoutId, c.checkoutId))
+      sentBack.push({ what, amount, held: inReview, back: await shot(c, buyer), use: use.s })
+    }
+
+    // 10d. Ended unpaid, the money lands on other terms, and Bachs settles it later.
+    const c13 = await place("ended", { openedMinAgo: 31, holdEndsInMin: -1 })
+    bachsSays(c13, "expired")
+    await expireCheckouts()
+    bachsSays(c13, "completed", { status: "accepted" })
+    await settle(new Date(Date.now() + 70 * min))
+    const endedHeld = await shot(c13, "ended")
+    bachsSays(c13, "completed", { status: "succeeded" })
+    await settle(new Date(Date.now() + 140 * min))
+    const endedReview = { held: endedHeld, settled: await shot(c13, "ended") }
+
+    // 10e. The bank says the transfer is on its way, and the buyer places the order again.
+    await d.insert(shippingProfiles).values({ brandId: "b_oa_a", originCountry: "NG", originCity: "Lagos", timeZone: "Africa/Lagos", handlingMin: 1, handlingMax: 2, currency: "NGN" })
+    await d.insert(shippingZones).values({ id: "sz_oa", brandId: "b_oa_a", name: "Domestic", kind: "domestic", countries: ["NG"] })
+    await d.insert(shippingMethods).values({ id: "sm_oa", zoneId: "sz_oa", brandId: "b_oa_a", service: "standard", label: "Standard", transitMin: 1, transitMax: 3 })
+    await d.insert(shippingRates).values({ id: "sr_oa", methodId: "sm_oa", minSubtotalMinor: 0, amountMinor: 200_000, currency: "NGN" })
+    await d.insert(catalogVariants).values({ id: "v_oa_again", productId: "p_oa", brandId: "b_oa_a", sku: "sku-again", options: { Size: "M" }, onHand: 5 })
+    const again10 = { kind: "shopper" as const, sessionId: "s_oa", userId: "u_oa_ontheway", name: "Ada Obi", email: "ontheway@buyer.test", status: "active", createdAt: new Date(), demo: false } as Parameters<typeof startCheckout>[0]
+    let tries = 0
+    const order = async () => {
+      await d.delete(carts).where(eq(carts.customerId, again10.userId))
+      await d.insert(carts).values({ id: `cart_oa_${++tries}`, customerId: again10.userId })
+      await d.insert(cartLines).values({ id: `cl_oa_${tries}`, cartId: `cart_oa_${tries}`, variantId: "v_oa_again", qty: 1 })
+      const body = startCheckoutBody.parse({ idempotencyKey: `idem-oa-${tries}`, currency: "NGN", shipTo: { name: "Ada Obi", line1: "12 Admiralty Way", city: "Lagos", country: "NG", phone: "+2348030000000" }, shipping: [{ brandId: "b_oa_a", service: "standard" }] })
+      const { view } = await startCheckout(again10, body, { version: 2, legacyApp: false } as Parameters<typeof startCheckout>[2])
+      const p = view.payment!
+      const says = (session: string, status: string) => sessions.set(p.accessCode!, { checkout_id: p.accessCode, status: session, payment_status: null, amount: minorToBachsAmount(view.totalMinor, "NGN"), currency: "NGN", reference: p.reference, charge: { id: `chg_new_${tries}`, amount: minorToBachsAmount(view.totalMinor, "NGN"), currency: "NGN", payment_method: "bank_transfer", status, succeeded_at: null } })
+      const look = async (): Promise<Shot> => {
+        const [hold] = await d.select().from(stockHolds).where(eq(stockHolds.holdKey, view.id))
+        const s = await shot({ key: "none", checkoutId: view.id, ref: p.reference, session: p.accessCode!, orders: view.orderIds }, "ontheway")
+        return { ...s, stock: hold.status }
+      }
+      return { id: view.id, says, look }
+    }
+    const w1 = await order()
+    w1.says("open", "processing")
+    const refused = await order().then(() => "a second checkout", (e) => `${(e as { status?: number }).status} ${(e as Error).message}`)
+    const w1First = await w1.look()
+    w1.says("completed", "succeeded")
+    await settle(new Date(Date.now() + 2 * min))
+    const w1Paid = await w1.look()
+    const w2 = await order()
+    w2.says("expired", "processing")
+    await d.update(checkouts).set({ expiresAt: new Date(Date.now() - 121 * min) }).where(eq(checkouts.id, w2.id))
+    const w3 = await order()
+    const onTheWay = { refused, first: w1First, paid: w1Paid, tooLong: { first: (await w2.look()).checkout, second: (await w3.look()).checkout } }
+
+    // 10f. Everyone at the shop who gets these emails changes their address.
+    const newOrderMails = async () => (await d.select({ k: emailOutbox.dedupeKey }).from(emailOutbox).where(eq(emailOutbox.template, "brand_new_order"))).length
+    await orderJobs.messages?.()
+    const before = await newOrderMails()
+    await d.update(users).set({ email: sql`'new-' || ${users.email}` }).where(sql`${users.id} in ('u_oa_owner', 'u_oa_packer')`)
+    await orderJobs.messages?.()
+    const moved = { before, after: await newOrderMails() }
+    await d.update(users).set({ email: sql`substr(${users.email}, 5)` }).where(sql`${users.id} in ('u_oa_owner', 'u_oa_packer')`)
+
+    // 10g. A restart: nothing is known to have been asked, and 60 checkouts that ended today wait with a buyer who paid 2 minutes ago.
+    const ago = (m: number) => new Date(Date.now() - m * min)
+    const ended = Array.from({ length: 60 }, (_, i) => `co_oa_ended_${i}`)
+    await d.insert(checkouts).values(ended.map((id) => ({ id, customerId: "u_oa_ended40", idempotencyKey: id, requestHash: "h", status: "expired", currency: "NGN", subtotalMinor: TOTAL, shippingMinor: 0, totalMinor: TOTAL, holdKey: id, groups: [], shipTo: {}, createdAt: ago(200), updatedAt: ago(150), expiresAt: ago(150) })))
+    await d.insert(payments).values(ended.map((id) => ({ id: `pay_${id}`, checkoutId: id, customerId: "u_oa_ended40", provider: "bachs", reference: `ref_${id}`, status: "abandoned", amountMinor: TOTAL, currency: "NGN", accessCode: `cs_${id}`, createdAt: ago(200), updatedAt: ago(150) })))
+    const c14 = await place("restart", { openedMinAgo: 2 })
+    bachsSays(c14, "completed", { status: "succeeded" })
+    ;(yard.slots ??= {}).paymentsAsked = undefined
+    const firstRun = (await settle()) as { asked: number }
+    const restart = { asked: firstRun.asked, checkout: await statusOf(c14) }
+
     // 11. The first order in Control Center: one email refused as on a server whose sender isn't
     // verified (a row from before the reason was kept), one sent, one waiting. No delivery run meanwhile.
     const paidShot = await shot(c1, "paid")
@@ -483,6 +621,11 @@ if (!CHILD) {
       late: { before: lateBefore, paid: latePaid, refunded: refund6?.s ?? "none", adminAfterRefusals },
       returned,
       review: { held, settled },
+      sentBack,
+      endedReview,
+      onTheWay,
+      moved,
+      restart,
       broken: { charge, during, repaired, again, old: oldShot },
       noAddress: await shot(c10, "noaddr"),
       promo: { paid: promoPaid, repaired: promoRepaired, texts: promoTexts, use: promoUse.s },

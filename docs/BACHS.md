@@ -104,10 +104,12 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
 
 - **Yard asks about open payment pages** (`payments.settlePending`, every minute;
   `src/server/payments/settle.ts`): from 60 seconds after the page opened, every minute for the first
-  15 minutes, then every 5. At most 40 payments a run, 4 at once, never two runs at once. A provider
-  that doesn't answer is asked again next time.
+  15 minutes, then every 5. At most 40 payments a run, 4 at once, never two runs at once, buyers with
+  an open page before the ones below. A provider that doesn't answer is asked again next time.
 - **Money on its way** (Bachs `processing`): when the stock hold runs out, the checkout and its pieces
-  are kept up to 2 more hours. After that it ends like any unpaid checkout.
+  are kept up to 2 more hours. After that it ends like any unpaid checkout. Until then the buyer can't
+  start another checkout (409 "Your earlier payment is still being confirmed, so there's no need to pay
+  again. You'll find it in Your orders."): it would replace this one, and the money would have to go back.
 - **A declined try on a page that is still open** doesn't end the order: the shopper can try again
   there. It ends when the page does.
 - **A checkout that ended unpaid** is asked about once an hour for 24 hours. A payment found there is
@@ -117,9 +119,11 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
 - **Held for review** (Bachs `accepted`: not the exact amount or currency): the buyer hears that Yard
   has the payment and not to pay again (`payment_review`), the finance roles get a notification that
   opens the order. Yard asks again once an hour for 72 hours; when Bachs settles it the order is
-  confirmed as usual.
-- **Sent straight back** (Bachs `auto_refunded`, `refunded`): never taken as paid. The buyer is told
-  the money went back.
+  confirmed as usual. If the checkout had already ended, it is a late capture as above. A promo code
+  used in it stays used meanwhile.
+- **Sent back** (Bachs `auto_refunded`, `refunded`), straight away or while it was held for review: never
+  taken as paid. The order closes, its pieces and promo code are free again, and the buyer is told the
+  money went back (`payment_late`). Audited `payment.returned` when it was held for review.
 - The messages are written beside the payment, each on its own: one that can't be written never stops
   the payment, and `orders.messages` (every 5 minutes) writes what is missing for orders paid in the
   last 48 hours (never for orders paid before migration 0058). docs/APP.md › Orders.

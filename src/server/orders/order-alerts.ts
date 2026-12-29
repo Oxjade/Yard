@@ -1,5 +1,5 @@
 import "server-only"
-import { and, asc, eq, gt, inArray, ne } from "drizzle-orm"
+import { and, asc, eq, gt, inArray, ne, sql } from "drizzle-orm"
 import { ADMIN_FINANCE_ROLES } from "@/lib/permissions"
 import { formatDay } from "@/lib/shipping/format"
 import { db, inSavepoint, withTx, type Executor, type Tx } from "../db"
@@ -182,13 +182,13 @@ export async function tellOrdersPaid(input: { checkoutId: string; orders: OrderR
 
 /**
  * The money came in for orders that had already closed (ORDERS refunds them by itself, and the
- * `refund` email follows when it is sent), or (`returned`) it went straight back on its own. The
- * buyer hears it now, once per payment. Never throws.
+ * `refund` email follows when it is sent), or (`returned`: what the provider had taken) it went back
+ * on its own. The buyer hears it now, once per payment. Never throws.
  */
-export async function tellPaymentLate(input: { paymentId: string; orders: OrderRefRow[]; returned?: boolean }): Promise<void> {
+export async function tellPaymentLate(input: { paymentId: string; orders: OrderRefRow[]; returned?: { amountMinor: number; currency: string } }): Promise<void> {
   const { paymentId, orders } = input
   if (!orders.length) return
-  const amount = money(sum(orders), orders[0].currency)
+  const amount = input.returned?.amountMinor ? money(input.returned.amountMinor, input.returned.currency) : money(sum(orders), orders[0].currency)
   const reference = orders.length === 1 ? orders[0].reference : groupReference(orders[0])
   const returned = input.returned ? 1 : 0
   await part(`the late-payment notification for ${paymentId}`, (tx) => notifyOnce(tx, { kind: "shopper", id: orders[0].customerId }, { key: lateKey(paymentId), template: "order.payment_late", vars: { amount, reference, returned }, href: buyerPath(orders) }))
@@ -265,6 +265,10 @@ export async function messages(now = new Date()): Promise<{ checked: number; wri
   }
   const bellKeys = [...new Set(wants.flatMap((w) => [confirmationKey(w.checkoutId), newOrderKey(w.order.id)]))]
   const mails = new Set((await inChunks([...mailKeys], (keys) => d.select({ key: emailOutbox.dedupeKey }).from(emailOutbox).where(inArray(emailOutbox.dedupeKey, keys)))).map((x) => x.key))
+  // The shop's keys carry the readers' addresses of today. One that isn't there may have been written to an address they have changed since: look by the order alone.
+  const unwritten = wants.filter((w) => w.shop.length && !w.shop.some((k) => mails.has(k))).map((w) => w.order.id)
+  const orderOf = sql<string>`split_part(${emailOutbox.dedupeKey}, ':', 2)`
+  const told = new Set((await inChunks(unwritten, (ids) => d.select({ id: orderOf }).from(emailOutbox).where(and(eq(emailOutbox.template, "brand_new_order"), inArray(orderOf, ids))))).map((x) => x.id))
   const bells = new Set((await inChunks(bellKeys, (keys) => d.select({ key: notifications.eventKey, kind: notifications.recipientKind }).from(notifications).where(and(inArray(notifications.recipientId, [...new Set(wants.flatMap((w) => [w.order.customerId, w.order.brandId]))]), inArray(notifications.eventKey, keys))))).map((x) => x.key))
 
   let written = 0
@@ -275,7 +279,7 @@ export async function messages(now = new Date()): Promise<{ checked: number; wri
     const o = w.order
     if (!bells.has(newOrderKey(o.id))) await write(`the new-order notification for ${o.id}`, (tx) => notifyNewOrder(tx, o, w.shipTo))
     // One reader has it: it was written. A reader added since isn't owed an order from before.
-    if (w.shop.length && !w.shop.some((k) => mails.has(k))) await write(`the new-order email for ${o.id}`, (tx) => emailNewOrder(tx, o, w.shipTo, w.paidAt))
+    if (unwritten.includes(o.id) && !told.has(o.id)) await write(`the new-order email for ${o.id}`, (tx) => emailNewOrder(tx, o, w.shipTo, w.paidAt))
   }
   for (const checkoutId of new Set(wants.map((w) => w.checkoutId))) {
     const mine = wants.filter((w) => w.checkoutId === checkoutId)

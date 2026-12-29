@@ -518,14 +518,24 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
 }
 
 const REPLACED = "Replaced by a newer checkout before payment"
+const EARLIER_ON_ITS_WAY = "Your earlier payment is still being confirmed, so there's no need to pay again. You'll find it in Your orders."
 
-/** Verifies the shopper's pending checkouts that have a live payment page (outside a transaction). */
+/**
+ * Verifies the shopper's pending checkouts that have a live payment page (outside a transaction). One
+ * whose money is on its way is never replaced, or that money would come in for a closed order and
+ * have to go back: the new checkout is refused, for as long as expireCheckouts keeps the earlier one.
+ */
 async function settleLivePendingCheckouts(customerId: string) {
   const d = await db()
-  const pending = await d.select({ id: checkouts.id }).from(checkouts).where(and(eq(checkouts.customerId, customerId), eq(checkouts.status, "pending_payment")))
+  const pending = await d.select().from(checkouts).where(and(eq(checkouts.customerId, customerId), eq(checkouts.status, "pending_payment")))
   for (const c of pending) {
     const p = await latestPayment(d, c.id)
-    if (isLivePayment(p)) await verifyPaymentReference(p.reference) // busy (503) when Paystack can't answer
+    if (!isLivePayment(p)) continue
+    const r = await verifyPayment(p.reference) // busy (503) when the provider can't answer
+    if (r.processing && moneyCanStillCome(c, new Date())) {
+      await keepForMoney(c)
+      throw conflict(EARLIER_ON_ITS_WAY)
+    }
   }
 }
 
@@ -730,6 +740,9 @@ export async function simulateStubExpiry(actor: ShopperActor, checkoutId: string
 
 /* ---------- Expiry job ---------- */
 
+/** Whether a checkout still waits for money the provider says is on its way: up to 2 hours past its hold. */
+const moneyCanStillCome = (c: Pick<CheckoutRow, "expiresAt">, now: Date) => now.getTime() < c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS
+
 /**
  * The shopper has paid and the money is on its way: the pieces (and drop claims) stay theirs until
  * the checkout gives up waiting, a little longer than expireCheckouts keeps it open.
@@ -770,7 +783,7 @@ export async function expireCheckouts(now = new Date(), opts: { checkoutId?: str
           continue
         }
         if (r.status === "failed") continue // applied as a failure already
-        if (r.processing && now.getTime() < c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS) {
+        if (r.processing && moneyCanStillCome(c, now)) {
           await keepForMoney(c)
           continue
         }
