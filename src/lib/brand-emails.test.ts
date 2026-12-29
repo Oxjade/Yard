@@ -162,6 +162,10 @@ describe("brand email copy", () => {
     assert.ok(held.paragraphs.some((p) => p.startsWith("Why: “Photos")))
     assert.equal(listingBackCopy({ brand: "Narcisista", product: "Thorn Tee", productId: "p_1" }).subject, "Thorn Tee is back on Yard 🎉")
   })
+  it("a new order's heading keeps its emoji on the line of the last word", () => {
+    const x = { brand: "N", reference: "R", url: "/u" }
+    for (const c of [newOrderCopy({ ...x, total: "₦1" }), courierBookCopy({ ...x, variant: "paid" })]) assert.equal(c.heading, "A new order to ship\u00a0🎉")
+  })
   it("book the courier pickup: names the order, opens it in Studio, and says what to fix first", () => {
     const paid = courierBookCopy({ brand: "Danfo Studio", reference: "YRD-48213-1", url: "/studio/orders/o_1", shipBy: "Mon 14 Dec", variant: "paid" })
     assert.equal(paid.subject, "Order YRD-48213-1 is paid: book the courier pickup")

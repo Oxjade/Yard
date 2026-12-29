@@ -312,6 +312,9 @@ export function cityDefaultPickupCopy(x: { brand: string; city: string; address:
  */
 export type CourierBookPickup = "own" | "city_point" | "unverified" | "missing"
 
+/** The no-break space keeps the emoji beside the last word: it never drops alone onto its own line. */
+const NEW_ORDER = "A new order to ship\u00a0🎉"
+
 /** What the brand does with a packed courier order. */
 const BOOK_PICKUP = "Pack it, then open the order in Studio and tap Book pickup. Yard books the rider and pays the courier, and the shopper gets tracking as soon as there is some."
 
@@ -340,7 +343,7 @@ export function newOrderCopy(x: { brand: string; reference: string; total: strin
     subject: `New order ${x.reference}: ${x.total}`,
     preheader: `${who ? `For ${who}. ` : ""}${shipBy ? `Ship it by ${shipBy}.` : "It's paid and ready to pack."}`,
     eyebrow: "Yard Studio · Orders",
-    heading: "A new order to ship 🎉",
+    heading: NEW_ORDER,
     greeting: `Hey ${x.brand},`,
     paragraphs: [`Order ${x.reference} just got paid.${shipBy ? ` Please ship it by ${shipBy}.` : ""}`, x.courier ? BOOK_PICKUP : "Pack it, then open the order in Studio to mark it shipped. The delivery address is there."],
     linkParagraphs: x.courier ? PICKUP_FIX[x.courier] : undefined,
@@ -375,7 +378,7 @@ export function courierBookCopy(x: { brand: string; reference: string; url: stri
     subject: `Order ${x.reference} is paid: book the courier pickup`,
     preheader: "Pack it, then tap Book pickup on the order. Yard pays the courier.",
     eyebrow: "Yard Studio · Orders",
-    heading: "A new order to ship 🎉",
+    heading: NEW_ORDER,
     greeting: `Hey ${x.brand},`,
     paragraphs: [`Order ${x.reference} just got paid, and the shopper chose courier delivery${shipBy ? `. Please ship it by ${shipBy}` : ""}.`, BOOK_PICKUP],
     linkParagraphs: PICKUP_FIX[pickup],
