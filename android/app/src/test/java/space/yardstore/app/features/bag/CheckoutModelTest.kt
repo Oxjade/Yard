@@ -147,12 +147,12 @@ class CheckoutModelTest {
         assertEquals("NG", req.requestUrl?.queryParameter("to"))
         assertEquals(2_280_000, m.cart?.subtotalMinor)
         assertEquals(450_000, m.shippingMinor)
-        // Items + delivery + 2% service fee (₦456) + 7.5% VAT on items + fee (₦1,744.20).
+        // Items + delivery + 2% service fee (₦456). No VAT: the server sends no rate.
         assertEquals(45_600L, m.charges?.serviceFeeMinor)
-        assertEquals(174_420L, m.charges?.vatMinor)
-        assertEquals(2_280_000 + 450_000 + 45_600 + 174_420, m.totalMinor)
+        assertEquals(0L, m.charges?.vatMinor)
+        assertEquals(2_280_000 + 450_000 + 45_600, m.totalMinor)
         m.choose("brd_acme", "express")
-        assertEquals(2_280_000 + 900_000 + 45_600 + 174_420, m.totalMinor)
+        assertEquals(2_280_000 + 900_000 + 45_600, m.totalMinor)
         assertNull(m.shippingBlock)
         assertEquals(listOf(BagPaymentMethod.Card, BagPaymentMethod.BankTransfer, BagPaymentMethod.Ussd), m.methods)
     }
@@ -194,7 +194,7 @@ class CheckoutModelTest {
         assertTrue(body, body.contains("\"city\":\"Ikeja, Lagos\""))
         assertTrue(body, body.contains("\"phone\":\"+234 8031234567\""))
         assertTrue(body, body.contains("\"shipping\":[{\"brandId\":\"brd_acme\",\"service\":\"standard\"}]"))
-        assertTrue(body, body.contains("\"expectedTotalMinor\":2950020"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":2775600"))
         assertTrue(body, body.contains("\"paymentMethod\":\"bank_transfer\""))
         assertFalse(body, body.contains("postalCode"))
 
@@ -343,9 +343,8 @@ class CheckoutModelTest {
         assertTrue(m.shippingAfterAddress)
         assertEquals("Acme Studio ships by courier, priced once your address is in.", m.shippingBlock)
         assertNull(m.courierRequest)
-        // Fee and VAT are known before delivery is.
+        // The fee is known before delivery is.
         assertEquals(45_600L, m.charges?.serviceFeeMinor)
-        assertEquals(174_420L, m.charges?.vatMinor)
 
         m.fillNigeria()
         assertEquals(BagCourierState.Loading, m.courierState("brd_acme"))
@@ -368,16 +367,16 @@ class CheckoutModelTest {
         assertEquals(listOf("via GIG Logistics", "via DHL", null), q.options.map { it.viaText })
         assertEquals("c:gig:standard", m.option("brd_acme")?.optionKey)
         assertEquals(310_000, m.shippingMinor)
-        assertEquals(2_280_000 + 310_000 + 45_600 + 174_420, m.totalMinor)
+        assertEquals(2_280_000 + 310_000 + 45_600, m.totalMinor)
         assertNull(m.shippingBlock)
 
         m.choose("brd_acme", "c:dhl:express")
-        assertEquals(2_280_000 + 520_000 + 45_600 + 174_420, m.totalMinor)
+        assertEquals(2_280_000 + 520_000 + 45_600, m.totalMinor)
         m.pay()
         waitFor { bodiesFor("/api/checkout").size == 1 }
         val body = bodiesFor("/api/checkout").single()
         assertTrue(body, body.contains("\"shipping\":[{\"brandId\":\"brd_acme\",\"service\":\"express\",\"option\":\"c:dhl:express\"}]"))
-        assertTrue(body, body.contains("\"expectedTotalMinor\":${2_280_000 + 520_000 + 45_600 + 174_420}"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":${2_280_000 + 520_000 + 45_600}"))
     }
 
     @Test fun addressChangeDropsTheOldCourierAnswer() = runTest(dispatcher) {
@@ -399,7 +398,7 @@ class CheckoutModelTest {
         assertEquals("pickup", m.option("brd_acme")?.service)
         assertEquals(BagFixtures.COURIER_UNPRICED, m.quote("brd_acme")?.reason)
         assertEquals(0, m.shippingMinor)
-        assertEquals(2_280_000 + 45_600 + 174_420, m.totalMinor)
+        assertEquals(2_280_000 + 45_600, m.totalMinor)
         assertNull(m.shippingBlock)
     }
 

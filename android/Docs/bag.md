@@ -36,10 +36,12 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 ## Charges and courier delivery (as iOS, see `ios/Docs/bag.md`)
 
 - `core/models/Charges.kt` ports `src/lib/charges.ts` (tests: `app/src/test/.../core/ChargesTest.kt`, mirroring
-  `src/lib/charges.test.ts`): 2% service fee clamped ₦100–₦2,500, VAT 7.5% on items + fee only for NG + NGN,
-  delivery outside the VAT base. Config from `GET /api/checkout/options` `charges` (defaults when absent).
-- Bag: Summary card (Subtotal, Shipping, Service fee, VAT (7.5%)) on phones, the same rows in the tablet panel;
-  "Before delivery" total (items + fee + VAT) until every brand is priced; courier brands read
+  `src/lib/charges.test.ts`): 2% service fee clamped ₦100–₦2,500. Config from `GET /api/checkout/options`
+  `charges` (defaults when absent). `vatRateBps` is 0 until the server sends a rate; the calculation stays (on
+  items + fee, only for NG + NGN, never on delivery). VAT rows and the VAT note show only with a rate, or on an
+  older order that paid VAT; otherwise the word is on no screen.
+- Bag: Summary card (Subtotal, Shipping, Service fee) on phones, the same rows in the tablet panel;
+  "Before delivery" total (items + fee) until every brand is priced; courier brands read
   "Courier, priced at checkout" / "At checkout".
 - Checkout: `CheckoutModel.loadCourierQuotes()` asks `POST /api/shipping/quote` with the address once contact +
   address pass the rules (debounced 600 ms, refreshed every 20 min); Yard's courier picks replace the
@@ -47,8 +49,8 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
   price; "via {courier}" small with its 16 dp logo, left out if it fails to load — `CourierVia`), store pickup
   stays; Pay sends `{ brandId, service, option: key }` and a 409 "A delivery option changed. Choose again." shows
   the message and re-quotes, a stale key falling back so the shopper chooses again; no price → pickup with the reason + Retry, or blocked with the reason +
-  Retry; request failure → Retry. `expectedTotalMinor` = items + shipping + fee + VAT. Order detail and the
-  confirmation ticket show Service fee / VAT lines. Every request sends `X-Yard-Client: 2` (`APIClient.CLIENT_VERSION`).
+  Retry; request failure → Retry. `expectedTotalMinor` = items + shipping + fee (+ any VAT). Order detail and the
+  confirmation ticket show the Service fee line. Every request sends `X-Yard-Client: 2` (`APIClient.CLIENT_VERSION`).
 - Tests: `CheckoutModelTest` courier cases (waiting for address, the request body, courier options and keys sent at
   Pay, address change, no price → pickup, blocked, request failure → retry, no courier brand never asks, delivery
   option changed → re-quote), `CourierOptionMappingTest` (titles, via line, ETA fallback, the placed choice).

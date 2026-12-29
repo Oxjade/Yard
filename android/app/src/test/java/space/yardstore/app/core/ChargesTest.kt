@@ -16,7 +16,21 @@ import kotlin.math.abs
 
 /** The port of src/lib/charges.ts (core/models/Charges.kt), mirroring src/lib/charges.test.ts. */
 class ChargesTest {
-    private val cfg = ChargesConfig.DEFAULTS
+    /** A server that charges VAT: the code stays able to, though Yard has no rate now. */
+    private val cfg = ChargesConfig.DEFAULTS.copy(vatRateBps = 750)
+
+    @Test fun withoutTheServersRateThereIsNoVat() {
+        assertEquals(0, ChargesConfig.DEFAULTS.vatRateBps)
+        assertFalse(Charges.vatApplies("NG", "NGN", ChargesConfig.DEFAULTS))
+        val c = Charges.compute(2_500_000, 300_000, "NGN", "NG", ChargesConfig.DEFAULTS)
+        assertEquals(0L, c.vatMinor)
+        assertEquals(0, c.vatRateBps)
+        assertEquals(50_000L, c.serviceFeeMinor)
+        assertEquals(2_500_000L + 300_000 + 50_000, c.totalMinor)
+        // An answer that names the fee but no VAT rate has none either.
+        val opts = YardJson.decodeFromString(BagCheckoutOptions.serializer(), """{"mode":"live","charges":{"buyerFeeBps":200,"buyerFeeMinMinor":10000,"buyerFeeMaxMinor":250000}}""")
+        assertEquals(0, opts.charges.vatRateBps)
+    }
 
     @Test fun pricesTheWorkedExample() {
         // ₦25,000 item + ₦3,000 delivery to Lagos
