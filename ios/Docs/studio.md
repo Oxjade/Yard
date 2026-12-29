@@ -126,6 +126,10 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   `link` (or `url`) via `StudioLink`, switching brand (`brandId`) and mode. `yard://studio/…` URLs too.
 
 ## Gaps
+- **Notifications** (`StudioNotificationSettingsView`): the four push switches, and under New orders
+  "New orders by email" (`ordersEmail`), shown only when `GET /api/studio/settings/notifications` carries it.
+  `StudioPushPrefsEnvelope` reads the field inside `push` or next to it and sends it back in the same place; a
+  server without it never receives it (its body is strict).
 - Push: the app registers its **APNs** device token and the server sends iOS notifications straight to
   APNs (no Firebase on iOS). Needs the server's `APNS_*` settings (docs/DEPLOY.md › iOS pushes) and the
   Push Notifications capability (`aps-environment` entitlement, already in Entitlements/).

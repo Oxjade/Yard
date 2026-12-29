@@ -233,12 +233,12 @@ enum StudioAPI {
 
     // MARK: Settings
 
-    static func pushPrefs() async throws -> StudioPushPrefs {
-        try await api.get("/api/studio/settings/notifications", as: StudioPushPrefsEnvelope.self).push
+    static func pushPrefs() async throws -> StudioPushPrefsEnvelope {
+        try await api.get("/api/studio/settings/notifications", as: StudioPushPrefsEnvelope.self)
     }
 
-    static func savePushPrefs(_ prefs: StudioPushPrefs) async throws -> StudioPushPrefs {
-        try await api.put("/api/studio/settings/notifications", body: StudioPushPrefsEnvelope(push: prefs), as: StudioPushPrefsEnvelope.self).push
+    static func savePushPrefs(_ prefs: StudioPushPrefsEnvelope) async throws -> StudioPushPrefsEnvelope {
+        try await api.put("/api/studio/settings/notifications", body: prefs, as: StudioPushPrefsEnvelope.self)
     }
 
     static func testPush() async throws -> StudioPushTestResult {

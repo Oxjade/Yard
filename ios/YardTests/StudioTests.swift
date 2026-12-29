@@ -815,3 +815,40 @@ final class StudioBatchTests: XCTestCase {
         XCTAssertEqual(StudioBatchCopy.result("Declined", StudioBatchResult(accepted: ["a"], skipped: [])), "Declined 1.")
     }
 }
+
+// MARK: - Notification switches
+
+final class StudioNotificationPrefsTests: XCTestCase {
+    private func sent(_ prefs: StudioPushPrefsEnvelope) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as? [String: Any])
+    }
+
+    func testAnOlderServerHasNoEmailSwitch() throws {
+        var prefs = try decode(StudioPushPrefsEnvelope.self, #"{"push":{"orders":true,"messages":false,"lowStock":true,"payouts":true}}"#)
+        XCTAssertNil(prefs.push.ordersEmail)
+        prefs.push.orders = false
+        let json = try sent(prefs)
+        XCTAssertEqual(Set(json.keys), ["push"])
+        let push = try XCTUnwrap(json["push"] as? [String: Bool])
+        XCTAssertEqual(push, ["orders": false, "messages": false, "lowStock": true, "payouts": true], "its body is strict: nothing it doesn't know")
+    }
+
+    func testTheEmailSwitchInsidePush() throws {
+        var prefs = try decode(StudioPushPrefsEnvelope.self, #"{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true,"ordersEmail":false}}"#)
+        XCTAssertEqual(prefs.push.ordersEmail, false)
+        XCTAssertFalse(prefs.push.emailsOrders)
+        prefs.push.emailsOrders = true
+        let json = try sent(prefs)
+        XCTAssertEqual(Set(json.keys), ["push"])
+        XCTAssertEqual((json["push"] as? [String: Bool])?["ordersEmail"], true)
+    }
+
+    func testTheEmailSwitchNextToPush() throws {
+        var prefs = try decode(StudioPushPrefsEnvelope.self, #"{"push":{"orders":true,"messages":true,"lowStock":true,"payouts":true},"ordersEmail":true}"#)
+        XCTAssertEqual(prefs.push.ordersEmail, true)
+        prefs.push.emailsOrders = false
+        let json = try sent(prefs)
+        XCTAssertEqual(json["ordersEmail"] as? Bool, false, "it goes back to where it came from")
+        XCTAssertNil((json["push"] as? [String: Bool])?["ordersEmail"])
+    }
+}

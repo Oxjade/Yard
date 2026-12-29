@@ -666,13 +666,14 @@ struct StudioPayoutsBalanceCard: View {
 
 // MARK: - Notification settings
 
-/// Studio › Notifications: the four push switches (per person and brand) and a test push.
+/// Studio › Notifications: the four push switches and "New orders by email" (per person and brand),
+/// and a test push.
 @MainActor
 struct StudioNotificationSettingsView: View {
     @Environment(StudioStore.self) private var studio
     @Environment(ToastCenter.self) private var toast
 
-    @State private var prefs: StudioPushPrefs?
+    @State private var prefs: StudioPushPrefsEnvelope?
     @State private var error: String?
     @State private var testing = false
     @State private var systemAllowed = true
@@ -699,9 +700,15 @@ struct StudioNotificationSettingsView: View {
                     .yardCard()
                 }
                 if let prefs {
-                    StudioGroup("Push notifications") {
+                    // The email switch only from a server that has it.
+                    let hasEmail = prefs.push.ordersEmail != nil
+                    StudioGroup(hasEmail ? "Notifications" : "Push notifications") {
                         toggle("New orders", .package, \.orders, prefs)
                         divider
+                        if hasEmail {
+                            toggle("New orders by email", .envelopeSimple, \.emailsOrders, prefs)
+                            divider
+                        }
                         toggle("Messages", .chatCircleDots, \.messages, prefs)
                         divider
                         toggle("Low stock", .warning, \.lowStock, prefs)
@@ -739,10 +746,10 @@ struct StudioNotificationSettingsView: View {
         Divider().overlay(Color.yard.line).padding(.leading, 60)
     }
 
-    private func toggle(_ title: String, _ icon: YardIcon, _ key: WritableKeyPath<StudioPushPrefs, Bool>, _ current: StudioPushPrefs) -> some View {
+    private func toggle(_ title: String, _ icon: YardIcon, _ key: WritableKeyPath<StudioPushPrefs, Bool>, _ current: StudioPushPrefsEnvelope) -> some View {
         SettingsRow(title, icon: icon) {
             Toggle("", isOn: Binding(
-                get: { (prefs ?? current)[keyPath: key] },
+                get: { (prefs ?? current).push[keyPath: key] },
                 set: { value in save(key, value) }
             ))
             .labelsHidden()
@@ -764,7 +771,7 @@ struct StudioNotificationSettingsView: View {
     private func save(_ key: WritableKeyPath<StudioPushPrefs, Bool>, _ value: Bool) {
         guard var next = prefs else { return }
         let previous = next
-        next[keyPath: key] = value
+        next.push[keyPath: key] = value
         prefs = next
         Haptics.selection()
         Task { @MainActor in
