@@ -80,7 +80,7 @@ struct StudioHomeView: View {
                 amountsHidden: $amountsHidden,
                 onAction: perform,
                 onRetry: { await studio.home.load(studio: studio) },
-                pickupBanner: AnyView(StudioCourierReadyBanner())
+                banner: AnyView(StudioTopBanner())
             )
         }
         .refreshable {
@@ -181,8 +181,8 @@ struct StudioHomeContent: View {
     var onRetry: () async -> Void
     /// Snapshot tests pass false: no light sweep, bars at full height.
     var animated: Bool = true
-    /// The courier readiness banner (Shipping), first under the card.
-    var pickupBanner: AnyView? = nil
+    /// Notifications off or courier pickup (`StudioTopBanner`), first under the card.
+    var banner: AnyView? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -192,7 +192,7 @@ struct StudioHomeContent: View {
         showsPayouts: Bool, shareURL: URL?,
         dismissedCard: Binding<String>, amountsHidden: Binding<Bool> = .constant(false),
         onAction: @escaping (StudioHomeAction) -> Void, onRetry: @escaping () async -> Void, animated: Bool = true,
-        pickupBanner: AnyView? = nil
+        banner: AnyView? = nil
     ) {
         self.brandName = brandName
         self.initials = initials
@@ -209,7 +209,7 @@ struct StudioHomeContent: View {
         self.onAction = onAction
         self.onRetry = onRetry
         self.animated = animated
-        self.pickupBanner = pickupBanner
+        self.banner = banner
     }
 
     private var card: StudioHomeCard? {
@@ -221,8 +221,8 @@ struct StudioHomeContent: View {
         VStack(spacing: StudioHomeSpacing.section) {
             hero
             VStack(spacing: StudioHomeSpacing.section) {
-                if let pickupBanner {
-                    pickupBanner
+                if let banner {
+                    banner
                 }
                 quickActions
                 if let card {

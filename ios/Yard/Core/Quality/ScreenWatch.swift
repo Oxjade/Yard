@@ -118,6 +118,9 @@ final class ScreenWatch {
         update()
     }
 
+    /// The site path of the screen in front, nil under something that isn't a screen.
+    var frontPath: String? { front?.screen.path }
+
     private var front: ScreenSlot? {
         guard let place = stage.place else { return nil }
         if place.level < ScreenPlace.cover.level, let cover = top(in: .cover, depth: 1) { return cover }

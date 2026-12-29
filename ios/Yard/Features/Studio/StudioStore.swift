@@ -278,6 +278,9 @@ final class StudioStore {
     /// session-only dismissal).
     var dismissedCourierBanners: Set<String> = []
 
+    /// The notifications banner was closed (until the app restarts, like the courier one).
+    var notificationsBannerClosed: Bool = false
+
     /// Set when a Studio call finds the shopper session gone; the root presents sign-in.
     var needsSignIn: Bool = false
 
@@ -312,6 +315,19 @@ final class StudioStore {
         return profile.can(permission)
     }
 
+    /// The pushes the open brand sends this member (`StudioPushTopic`): by the brand session's
+    /// permissions once it is open, by their role until then.
+    var pushTopics: Set<StudioPushTopic> {
+        guard let brand = activeBrand else { return [] }
+        let session: StudioBrandProfile? = profile?.brand.id == brand.id ? profile : nil
+        return StudioPushTopic.of(role: brand.role, permissions: session?.permissions)
+    }
+
+    /// The pushes any of their brands sends them, by role: all the app knows while shopping.
+    var anyPushTopics: Set<StudioPushTopic> {
+        studioBrands.reduce(into: []) { $0.formUnion(StudioPushTopic.of(role: $1.role)) }
+    }
+
     // MARK: Session sync
 
     /// Call when who is signed in changes (and after each session refresh): picks the mode and
@@ -334,7 +350,7 @@ final class StudioStore {
         brands = shopper.brands
         isDemo = shopper.demo
         recordedRole = preferences.role(for: shopper.id)
-        YardPushCenter.shared.setStudioCapable(canOpenStudio)
+        YardPushCenter.shared.setStudioCapable(canOpenStudio, asks: !anyPushTopics.isEmpty)
 
         let remembered = preferences.brandId(for: shopper.id)
         let pick = StudioModeChoice.brand(in: brands, remembered: activeBrandId ?? remembered)

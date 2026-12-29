@@ -676,7 +676,8 @@ struct StudioPayoutsBalanceCard: View {
 // MARK: - Notification settings
 
 /// Studio › Notifications: the four push switches and "New orders by email" (per person and brand),
-/// and a test push.
+/// and a test push. While they are off for the app a card says so; "Turn on" does what Home's banner
+/// does (`YardPushCenter.turnOn`), and the card goes by itself once they are on.
 @MainActor
 struct StudioNotificationSettingsView: View {
     @Environment(StudioStore.self) private var studio
@@ -685,24 +686,19 @@ struct StudioNotificationSettingsView: View {
     @State private var prefs: StudioPushPrefsEnvelope?
     @State private var error: String?
     @State private var testing = false
-    @State private var systemAllowed = true
+
+    private let push = YardPushCenter.shared
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
-                if !systemAllowed {
+                if StudioNotificationsRule.isOff(push.systemStatus) {
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         Text("Notifications are off for Yard on this iPhone.")
                             .font(.yardBodyEmphasis)
                             .foregroundStyle(Color.yard.ink)
                         YardButton("Turn on", icon: .bellRinging, style: .primary, size: .medium) {
-                            Task { @MainActor in
-                                if await NotificationsPermission.status() == .denied {
-                                    NotificationsPermission.openSystemSettings()
-                                } else {
-                                    systemAllowed = await NotificationsPermission.request()
-                                }
-                            }
+                            Task { @MainActor in await push.turnOn() }
                         }
                     }
                     .padding(Spacing.l)
@@ -744,11 +740,7 @@ struct StudioNotificationSettingsView: View {
         .navigationTitle("Notifications")
         .navigationBarTitleDisplayMode(.inline)
         .yardTopChrome()
-        .task {
-            let status = await NotificationsPermission.status()
-            systemAllowed = status == .authorized || status == .provisional || status == .ephemeral
-            await load()
-        }
+        .task { await load() }
     }
 
     private var divider: some View {
@@ -801,7 +793,7 @@ struct StudioNotificationSettingsView: View {
             defer { testing = false }
             // Make sure this iPhone is registered as a Studio device first.
             if await NotificationsPermission.request() {
-                await YardPushCenter.shared.uploadTokenIfPossible()
+                await push.uploadTokenIfPossible()
             }
             do {
                 let result = try await studio.call { try await StudioAPI.testPush() }

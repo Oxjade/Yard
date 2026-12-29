@@ -37,6 +37,11 @@ final class NotificationsPrimingTests: XCTestCase {
         XCTAssertEqual(YardPushCenter.notNowCooldown, 7 * day)
     }
 
+    /// A seller gets the system popup by itself (StudioNotificationsTests), never this sheet.
+    func testSellersAreNotOfferedTheSheet() {
+        XCTAssertFalse(YardPushCenter.shouldOffer(status: .notDetermined, declinedAt: 0, now: now, studioAsks: true))
+    }
+
     // MARK: Copy
 
     func testOrderCopy() {

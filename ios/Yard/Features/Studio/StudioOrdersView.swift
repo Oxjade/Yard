@@ -129,7 +129,7 @@ struct StudioOrdersView: View {
                 Text("Orders")
                     .yardDisplay(40)
                     .foregroundStyle(Color.yard.ink)
-                StudioCourierReadyBanner()
+                StudioTopBanner()
                 tabs
                 searchField
                 content

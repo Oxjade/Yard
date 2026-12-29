@@ -4,9 +4,9 @@ import SwiftUI
 
 /// Renders Studio Home (the wallet look) with fixtures to PNGs: a selling shop, the loading state and
 /// a brand-new shop in review, each in dark and light, with the tab bar on top; then in a real window,
-/// with amounts shown, hidden and loading, checking where the violet card ends and what draws on it. CI
-/// publishes the frames (`TEST_RUNNER_SNAPSHOT_DIR`); locally they go to the temporary directory. Also
-/// checks the copy rules.
+/// with amounts shown, hidden and loading and with the notifications banner, checking where the violet
+/// card ends and what draws on it. CI publishes the frames (`TEST_RUNNER_SNAPSHOT_DIR`); locally they go
+/// to the temporary directory. Also checks the copy rules.
 @MainActor
 final class StudioHomeSnapshotTests: XCTestCase {
     private func outputDirectory() throws -> URL {
@@ -54,13 +54,13 @@ final class StudioHomeSnapshotTests: XCTestCase {
         return try JSONDecoder().decode(StudioDashboard.self, from: Data(json.utf8))
     }
 
-    private func content(_ d: StudioDashboard?, name: String, initials: String, status: StudioHomeBrandStatus, suggestions: Int, hidden: Bool = false) -> StudioHomeContent {
+    private func content(_ d: StudioDashboard?, name: String, initials: String, status: StudioHomeBrandStatus, suggestions: Int, hidden: Bool = false, banner: AnyView? = nil) -> StudioHomeContent {
         StudioHomeContent(
             brandName: name, initials: initials, logoURL: nil, status: status,
             dashboard: d, error: nil, suggestions: suggestions, suggestionsAllNew: true,
             showsPayouts: true, shareURL: URL(string: "https://yardstore.space/brands/kachi-studio"),
             dismissedCard: .constant(""), amountsHidden: .constant(hidden),
-            onAction: { _ in }, onRetry: {}, animated: false
+            onAction: { _ in }, onRetry: {}, animated: false, banner: banner
         )
     }
 
@@ -121,6 +121,12 @@ final class StudioHomeSnapshotTests: XCTestCase {
                 let view = window(content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0, hidden: hidden))
                 try WindowSnapshot.frame(view, scheme: scheme).write("studio-home-\(hidden ? "hidden" : "window")-\(suffix)", to: dir)
             }
+        }
+        // Notifications are off: the banner first under the card.
+        let banner = AnyView(StudioNotificationsBannerCard(topics: StudioPushTopic.of(role: "owner"), onOpen: {}, onDismiss: {}))
+        for scheme in [ColorScheme.dark, .light] {
+            let view = window(content(selling, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0, banner: banner))
+            try WindowSnapshot.frame(view, scheme: scheme).write("studio-home-notifications-\(scheme == .dark ? "dark" : "light")", to: dir)
         }
         let loading = window(content(nil, name: "Kachi Studio", initials: "KS", status: .live, suggestions: 0))
         try WindowSnapshot.frame(loading, scheme: .dark).write("studio-home-window-loading-dark", to: dir)

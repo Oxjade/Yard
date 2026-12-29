@@ -22,12 +22,15 @@ import Observation
 
 // MARK: - Permission
 
-/// Asks for notification permission at good moments (never on launch):
-/// after the shopper's first follow (automatic, via `.yardPushNotifications()`), after they
+/// Asks shoppers for notification permission at good moments (never on launch):
+/// after the first follow (automatic, via `.yardPushNotifications()`), after they
 /// set a drop reminder (`NotificationsPermission.didSetDropReminder()`, for the Drops screen), and
 /// after a successful order (`OrderConfirmationView`, `YardPushCenter.PrimingReason.order`).
 /// Once notifications are allowed, the same sheet asks once ever about Offers & picks
 /// (`YardPushCenter.PrimingReason.offers`, after a follow that makes two or more).
+///
+/// Sellers get the system popup by itself instead, soon after the app opens, and hear in Studio when
+/// notifications are off (`StudioNotificationsHost`, Features/Studio/StudioNotifications.swift).
 @MainActor
 enum NotificationsPermission {
     /// The current system authorization status.
@@ -45,8 +48,8 @@ enum NotificationsPermission {
     /// remote notifications when allowed. Returns whether notifications are allowed.
     @discardableResult
     static func request() async -> Bool {
-        let center = UNUserNotificationCenter.current()
-        let current = await status()
+        let push = YardPushCenter.shared
+        let current = await push.refreshStatus()
         switch current {
         case .authorized, .provisional, .ephemeral:
             UIApplication.shared.registerForRemoteNotifications()
@@ -58,15 +61,17 @@ enum NotificationsPermission {
         @unknown default:
             break
         }
-        do {
-            let granted = try await center.requestAuthorization(options: [.alert, .badge, .sound])
-            if granted {
-                UIApplication.shared.registerForRemoteNotifications()
-            }
-            return granted
-        } catch {
-            return false
+        push.isAsking = true
+        defer { push.isAsking = false }
+        let answer: Bool? = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
+        let granted: Bool = answer ?? false
+        if granted {
+            UIApplication.shared.registerForRemoteNotifications()
+        } else {
+            push.noteStudioAsk()
         }
+        await push.refreshStatus()
+        return granted
     }
 
     /// Call after the shopper turns on a drop reminder: offers notifications if never asked.
@@ -79,9 +84,10 @@ enum NotificationsPermission {
         YardPushCenter.shared.offerPermission(reason: .dropReminder(dropName))
     }
 
-    /// Opens the app's page in the Settings app (for a "Turn on in Settings" link when denied).
-    static func openSystemSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
+    /// Opens Yard's notifications page in the Settings app: once refused, only that switch turns
+    /// them on.
+    static func openNotificationSettings() {
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
             UIApplication.shared.open(url)
         }
     }
@@ -108,6 +114,9 @@ final class YardPushCenter {
     /// The Offers & picks prompt waits for a follow that leaves the shopper following this many
     /// brands (their second follow), so it never comes with the first session's first tap.
     nonisolated static let offersMinimumFollows: Int = 2
+    /// UserDefaults key: when a seller was last asked on this phone (Studio's "Notifications are off",
+    /// or the system popup refused).
+    nonisolated static let studioAskedAtDefaultsKey = "yard.push.studioAskedAt"
 
     enum PrimingReason: Equatable {
         case follow
@@ -129,15 +138,68 @@ final class YardPushCenter {
     var pendingStudio: StudioPushTap?
     /// Whether this account can open Studio (sent as `studio` when registering the device).
     private(set) var studioCapable: Bool = false
+    /// Studio asks this account by itself (`StudioNotificationsHost`), so the soft prompt doesn't.
+    @ObservationIgnored private(set) var studioAsks: Bool = false
     /// What was last registered, so it isn't re-sent on every foreground.
     @ObservationIgnored private var registration = PushRegistration()
+    /// The registration on its way; the next one waits for it.
+    @ObservationIgnored private var upload: Task<Void, Never>?
+    /// What the system allows, nil until it is read: on launch, on every return to the app and after
+    /// the system popup. What Studio shows about it changes by itself.
+    private(set) var systemStatus: UNAuthorizationStatus?
+    /// The system popup is up.
+    fileprivate(set) var isAsking: Bool = false
+    /// Seconds since 1970 (`studioAskedAtDefaultsKey`), 0 when never.
+    private(set) var studioAskedAt: TimeInterval = 0
     /// The soft prompt ("Get drop alerts?") shown before the system prompt, or the Offers & picks ask.
     var primingReason: PrimingReason?
     /// The last reason shown: the sheet keeps its copy and height while it slides away.
     private(set) var presentedReason: PrimingReason = .follow
 
-    private init() {
-        deviceToken = UserDefaults.standard.string(forKey: Self.tokenDefaultsKey)
+    private let defaults: UserDefaults
+    /// `POST /api/devices`.
+    private let send: (YardDeviceBody) async throws -> Void
+
+    /// `shared` is the app's; the tests make their own.
+    init(
+        defaults: UserDefaults = .standard,
+        send: @escaping (YardDeviceBody) async throws -> Void = { body in try await APIClient.shared.send(.post, "/api/devices", body: body) }
+    ) {
+        self.defaults = defaults
+        self.send = send
+        deviceToken = defaults.string(forKey: Self.tokenDefaultsKey)
+        studioAskedAt = defaults.double(forKey: Self.studioAskedAtDefaultsKey)
+    }
+
+    // What the system allows
+
+    @discardableResult
+    func refreshStatus() async -> UNAuthorizationStatus {
+        let status: UNAuthorizationStatus = await NotificationsPermission.status()
+        noteStatus(status)
+        return status
+    }
+
+    func noteStatus(_ status: UNAuthorizationStatus, now: TimeInterval = Date().timeIntervalSince1970) {
+        // "Don't Allow" just now, whoever showed the popup (a drop reminder does too).
+        if systemStatus == .notDetermined && status == .denied { noteStudioAsk(now: now) }
+        if status != systemStatus { systemStatus = status }
+    }
+
+    /// Asked now: Studio doesn't bring it up again for 7 days.
+    func noteStudioAsk(now: TimeInterval = Date().timeIntervalSince1970) {
+        studioAskedAt = now
+        defaults.set(now, forKey: Self.studioAskedAtDefaultsKey)
+    }
+
+    /// "Turn on" in Studio (the banner, the alert, Me): the system popup while it can still come up,
+    /// else Yard's notifications page in the Settings app.
+    func turnOn() async {
+        if await refreshStatus() == .denied {
+            NotificationsPermission.openNotificationSettings()
+        } else {
+            await NotificationsPermission.request()
+        }
     }
 
     // Tokens
@@ -147,7 +209,7 @@ final class YardPushCenter {
         registrationError = nil
         if hex != deviceToken {
             deviceToken = hex
-            UserDefaults.standard.set(hex, forKey: Self.tokenDefaultsKey)
+            defaults.set(hex, forKey: Self.tokenDefaultsKey)
         }
         Task { @MainActor in await self.uploadTokenIfPossible() }
     }
@@ -157,14 +219,24 @@ final class YardPushCenter {
     }
 
     /// Sends the device token to Yard (`POST /api/devices`, needs the shopper session: nothing is
-    /// sent while signed out). Called on sign-in, on a new token and when Studio access changes.
+    /// sent while signed out). Called on sign-in, on a new token and when Studio access changes. One
+    /// at a time, so one sent before Studio access was known never lands after the one with it.
     func uploadTokenIfPossible() async {
+        while let running = upload { await running.value }
         guard let token = deviceToken, !token.isEmpty else { return }
         guard let entry = registration.next(token: token, studio: studioCapable) else { return }
+        let task: Task<Void, Never> = Task { @MainActor in
+            await self.register(entry)
+            self.upload = nil
+        }
+        upload = task
+        await task.value
+    }
+
+    private func register(_ entry: PushRegistration.Entry) async {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        let body = YardDeviceBody(platform: "ios", token: entry.token, appVersion: version, studio: entry.studio)
         do {
-            try await APIClient.shared.send(.post, "/api/devices", body: body)
+            try await send(YardDeviceBody(platform: "ios", token: entry.token, appVersion: version, studio: entry.studio))
             registration.sent(entry)
         } catch {
             // Offline, or the session has ended: tried again on the next foreground or sign-in.
@@ -179,8 +251,10 @@ final class YardPushCenter {
         await uploadTokenIfPossible()
     }
 
-    /// Studio access changed for the signed-in account: re-register with `studio`.
-    func setStudioCapable(_ capable: Bool) {
+    /// Studio access changed for the signed-in account: re-register with `studio`. `asks`: Studio
+    /// sends this account pushes, so it is asked for notifications there and not by the soft prompt.
+    func setStudioCapable(_ capable: Bool, asks: Bool = false) {
+        studioAsks = capable && asks
         guard capable != studioCapable else { return }
         studioCapable = capable
         if capable {
@@ -198,13 +272,14 @@ final class YardPushCenter {
     // Soft prompt
 
     /// Offers notifications (soft prompt, then the system one) if the system has never asked and
-    /// the shopper didn't say "Not now" in the last 7 days.
+    /// the shopper didn't say "Not now" in the last 7 days. Never to a seller: they get the system
+    /// popup by itself (`studioAsks`).
     func offerPermission(reason: PrimingReason) {
         Task { @MainActor in
             let status: UNAuthorizationStatus = await NotificationsPermission.status()
-            let declinedAt: TimeInterval = UserDefaults.standard.double(forKey: Self.declinedAtDefaultsKey)
+            let declinedAt: TimeInterval = self.defaults.double(forKey: Self.declinedAtDefaultsKey)
             let now: TimeInterval = Date().timeIntervalSince1970
-            guard Self.shouldOffer(status: status, declinedAt: declinedAt, now: now) else { return }
+            guard Self.shouldOffer(status: status, declinedAt: declinedAt, now: now, studioAsks: self.studioAsks) else { return }
             self.present(reason)
         }
     }
@@ -215,10 +290,11 @@ final class YardPushCenter {
     }
 
     /// The soft prompt's rule, for every reason: only while the system prompt has never been shown
-    /// (allowed, denied or provisional → never), and not within 7 days of "Not now".
+    /// (allowed, denied or provisional → never), not within 7 days of "Not now", and never when
+    /// Studio asks (`studioAsks`).
     /// `declinedAt` and `now` are seconds since 1970; `declinedAt` is 0 when never declined.
-    nonisolated static func shouldOffer(status: UNAuthorizationStatus, declinedAt: TimeInterval, now: TimeInterval) -> Bool {
-        guard status == .notDetermined else { return false }
+    nonisolated static func shouldOffer(status: UNAuthorizationStatus, declinedAt: TimeInterval, now: TimeInterval, studioAsks: Bool = false) -> Bool {
+        guard status == .notDetermined, !studioAsks else { return false }
         if declinedAt > 0 && now - declinedAt < Self.notNowCooldown { return false }
         return true
     }
@@ -244,10 +320,10 @@ final class YardPushCenter {
         primingReason = nil
         let now: TimeInterval = Date().timeIntervalSince1970
         if reason == .offers {
-            UserDefaults.standard.set(now, forKey: Self.offersDeclinedDefaultsKey)
+            defaults.set(now, forKey: Self.offersDeclinedDefaultsKey)
             return
         }
-        UserDefaults.standard.set(now, forKey: Self.declinedAtDefaultsKey)
+        defaults.set(now, forKey: Self.declinedAtDefaultsKey)
     }
 
     // Offers & picks prompt
@@ -270,14 +346,14 @@ final class YardPushCenter {
             }
             let offersOn: Bool = prefs.inApp.offers ?? false
             if offersOn {
-                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
+                self.defaults.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
                 return
             }
             // Re-checked after the request: another follow may have asked in the meantime.
             guard self.primingReason == nil,
                   Self.shouldOfferOffers(status: status, followedCount: followedCount, alreadyAsked: self.offersAsked, offersOn: offersOn)
             else { return }
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
+            self.defaults.set(Date().timeIntervalSince1970, forKey: Self.offersAskedDefaultsKey)
             self.present(.offers)
         }
     }
@@ -301,8 +377,7 @@ final class YardPushCenter {
 
     /// True once this phone has shown the Offers & picks prompt (or recorded a "Not now").
     private var offersAsked: Bool {
-        let defaults = UserDefaults.standard
-        return defaults.double(forKey: Self.offersAskedDefaultsKey) > 0 || defaults.double(forKey: Self.offersDeclinedDefaultsKey) > 0
+        defaults.double(forKey: Self.offersAskedDefaultsKey) > 0 || defaults.double(forKey: Self.offersDeclinedDefaultsKey) > 0
     }
 
     /// "Yes" on Offers & picks: `PATCH { inApp: { offers: true }, offersSource: "prompt" }`.
@@ -443,7 +518,8 @@ final class YardPushAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifica
 
 extension View {
     /// Push wiring for the root: re-registers when already allowed, offers notifications after
-    /// the first follow, routes tapped pushes, and hosts the soft prompt. Attach once, in YardApp.
+    /// the first follow, routes tapped pushes, and hosts the soft prompt and what sellers are asked
+    /// (`StudioNotificationsHost`). Attach once, in YardApp.
     @MainActor
     func yardPushNotifications() -> some View {
         modifier(YardPushNotificationsModifier())
@@ -469,7 +545,7 @@ private struct YardPushNotificationsModifier: ViewModifier {
                 // last try didn't reach Yard. The answer uploads the token only when it has to.
                 guard phase == .active else { return }
                 Task { @MainActor in
-                    let status = await NotificationsPermission.status()
+                    let status = await center.refreshStatus()
                     if status == .authorized || status == .provisional || status == .ephemeral {
                         UIApplication.shared.registerForRemoteNotifications()
                     }
@@ -516,6 +592,7 @@ private struct YardPushNotificationsModifier: ViewModifier {
                 )
                 .yardSheet(detents: reason.sheetDetents, showsGrabber: true)
             }
+            .modifier(StudioNotificationsHost())
     }
 
     private var primingBinding: Binding<Bool> {
@@ -613,9 +690,10 @@ extension YardPushCenter.PrimingReason {
     }
 }
 
-/// "Never miss a drop" / "Get delivery updates?" — shown right after the first follow, a drop
-/// reminder or a successful order, before the system prompt, so the one-time system dialog
-/// appears when it makes sense. Also the one-time "Want offers & picks?" ask (`.offers`).
+/// "Never miss a drop" / "Get delivery updates?" — shown to shoppers right after the first follow, a
+/// drop reminder or a successful order, before the system prompt, so the one-time system dialog
+/// appears when it makes sense (sellers get that dialog by itself). Also the one-time "Want offers &
+/// picks?" ask (`.offers`).
 private struct NotificationsPrimingSheet: View {
     let reason: YardPushCenter.PrimingReason
     let onAccept: () -> Void
