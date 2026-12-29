@@ -58,7 +58,6 @@ import space.yardstore.app.designsystem.components.TagStyle
 import space.yardstore.app.designsystem.components.Toast
 import space.yardstore.app.designsystem.components.YardButton
 import space.yardstore.app.designsystem.components.YardTopBar
-import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.features.bag.GeoFix
 import space.yardstore.app.features.bag.LocateFill
 import space.yardstore.app.features.bag.UseMyLocation
@@ -383,46 +382,10 @@ fun StudioCourierReadyBanner(modifier: Modifier = Modifier, onOpen: () -> Unit) 
 /** The banner's card (stateless: screenshots use it directly). */
 @Composable
 fun StudioCourierBannerCard(banner: CourierBanner, modifier: Modifier = Modifier, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val haptics = rememberYardHaptics()
     val (title, detail, action) = when (banner) {
         is CourierBanner.CityPoint -> Triple(banner.title, banner.detail, banner.action)
         is CourierBanner.NeedsPickup -> Triple(banner.title, banner.detail, banner.action)
     }
     val city = banner is CourierBanner.CityPoint
-    Box(
-        modifier
-            .fillMaxWidth()
-            .background(Color.yard.surface, YardShapes.card)
-            .border(1.dp, if (city) Color.yard.line else Color.yard.purple, YardShapes.card)
-            .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Column(Modifier.padding(Spacing.l).padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier.size(40.dp).background(if (city) Color.yard.surface2 else Color.yard.purple.copy(alpha = 0.2f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (city) YardIcons.MapPin else YardIcons.Truck, contentDescription = null, tint = if (city) Color.yard.ink2 else Color.yard.violet, modifier = Modifier.size(20.dp))
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(title, style = YardFonts.bodyEmphasis, color = Color.yard.ink)
-                    if (detail.isNotBlank()) Text(detail, style = YardFonts.caption, color = Color.yard.ink2)
-                }
-            }
-            YardButton(action, style = space.yardstore.app.designsystem.components.YardButtonStyle.Secondary, size = space.yardstore.app.designsystem.components.YardButtonSize.Small, fullWidth = false) {
-                haptics.click()
-                onOpen()
-            }
-        }
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(Spacing.xs)
-                .size(40.dp)
-                .pressableClick(onClickLabel = "Dismiss for now") { haptics.tick(); onDismiss() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(YardIcons.XBold, contentDescription = "Dismiss for now", tint = Color.yard.ink3, modifier = Modifier.size(18.dp))
-        }
-    }
+    StudioBannerCard(if (city) YardIcons.MapPin else YardIcons.Truck, title, action, modifier, detail = detail, quiet = city, onOpen = onOpen, onDismiss = onDismiss)
 }

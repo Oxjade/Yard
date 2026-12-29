@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -269,6 +270,11 @@ fun StudioRootView(nav: StudioNav = remember { StudioNav() }) {
     }
 
     val flow = nav.flow
+    val front = StudioFront((flow ?: nav.place(nav.tab, studio.generation)).key, coversTabs = flow != null)
+    DisposableEffect(front) {
+        studio.front = front
+        onDispose { if (studio.front == front) studio.front = null }
+    }
     QualityFront(QualityLayer.Studio, rememberQualityScreen(nav.place(nav.tab, studio.generation)))
     QualityFront(QualityLayer.StudioFlow, if (flow != null) rememberQualityScreen(flow) else null)
 

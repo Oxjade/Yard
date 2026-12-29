@@ -59,7 +59,9 @@ Code: `features/notifications/NotificationsRemotePush.kt` (+ `YardPushCenter` in
   ```
   `studio: true` is sent while the account is a brand member (`shopper.brands` non-empty), so the
   device also gets Studio pushes; the app re-registers when that changes. Omitted otherwise (the
-  server keeps the stored value).
+  server keeps the stored value; a new token without it is a shopper's). The answer is kept across starts.
+  A seller's phone registers again when notifications are turned on, and when it comes back to the
+  front after a registration that failed.
   `YardMessagingService.onNewToken` stores the token and posts it too (a 401 while signed out is ignored).
 - **Unregister**, before sign-out, while the session still works (`SessionStore.addBeforeSignOutListener`,
   max 3 s, failures ignored, never blocks sign-out):
@@ -82,8 +84,9 @@ Code: `features/notifications/NotificationsRemotePush.kt` (+ `YardPushCenter` in
   carries FCM's `scope`/`link`/`brandId`. `MainActivity` hands either to `StudioStore.openLink`,
   which switches the brand session when the push names another brand, enters Studio and opens the
   screen (Docs/studio.md › Push and deep links). Only `yard://studio…` links are kept from the payload.
-- Permission (Android 13+): the soft prompt after the first follow, a drop reminder or a successful
-  order (the order confirmation's "Get delivery updates?"), and You › Notifications (Docs/notifications.md).
+- Permission (Android 13+): shoppers get the soft prompt after the first follow, a drop reminder or a
+  successful order (the order confirmation's "Get delivery updates?"), and You › Notifications; sellers
+  get the system popup by itself soon after the app opens (Docs/notifications.md › Sellers).
 
 Payload the website sends (FCM HTTP v1):
 ```json

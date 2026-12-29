@@ -190,6 +190,7 @@ internal fun StudioOrdersScreen(model: StudioOrdersModel) {
     var refreshing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Color.yard.bg).statusBarsPadding()) {
         YardDisplayText("Orders", size = 40.sp, modifier = Modifier.padding(horizontal = Spacing.gutter, vertical = Spacing.m))
+        StudioNotificationsBanner(Modifier.padding(horizontal = Spacing.gutter).padding(bottom = Spacing.m))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.gutter, vertical = Spacing.xs),
             horizontalArrangement = Arrangement.spacedBy(Spacing.s),

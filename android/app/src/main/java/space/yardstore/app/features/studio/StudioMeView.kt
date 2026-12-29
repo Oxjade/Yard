@@ -309,6 +309,7 @@ internal fun StudioMeScreen(model: StudioMeModel) {
         }
 
         StudioGroup("Notifications") {
+            StudioNotificationsOffCard()
             val s = model.settings
             if (s == null) {
                 Box(Modifier.fillMaxWidth().padding(Spacing.l)) { Skeleton(Modifier.fillMaxWidth().height(20.dp)) }

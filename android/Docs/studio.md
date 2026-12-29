@@ -242,9 +242,29 @@ Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
 (`/api/studio/support/…`), then Send feedback (a sheet, `POST /api/feedback?as=brand`, [activity.md](activity.md)). View shop (Custom Tab), **Shop colours** (only with `content.publish`), **Promo codes** (once the server has answered that it has them) and Share shop. Notification switches
 (`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error; "New orders by email" (`ordersEmail`)
-under New orders only when the server sends the field, read inside `push` or beside it and sent back in the same place) and "Send a test
+under New orders only when the server sends the field, read inside `push` or beside it and sent back in the same place; above
+them "Notifications are off for Yard on this phone." with **Turn on** while they are) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.
+
+### Notifications: the ask (`StudioNotifications.kt`)
+
+Sellers don't look for a setting: the system popup comes by itself (also while shopping), and in Studio
+someone who said no before gets "Notifications are off" at most once in 7 days (notifications.md › Sellers).
+**Turn on** goes to the system settings only when Android no longer shows its popup.
+
+- **Banner** on Home (the courier banner's slot and card, `StudioBannerCard`) and Orders (under the
+  title): "Turn on notifications so you never miss an order." with **Turn on**; × hides it until the app
+  starts again. One at a time: this one first, courier pickup once it is gone or closed. Nothing shows
+  while the phone's answer is being read or the popup is about to come up.
+- The words follow what the member gets (`StudioNotificationsCopy`): orders, else messages and payouts
+  ("so you never miss a message or payout"). `StudioStore.pushTopics` is the open brand (the session's
+  permissions once Studio is open, its role until then), `anyPushTopics` every brand, for shopping.
+  A viewer gets none of it.
+- `StudioStore.front` (kept by `StudioRootView`) tells the host which Studio screen is in front and
+  whether quick add or the payout account covers the tabs.
+- Tests: `StudioNotificationsTest`; screenshots `StudioNotificationsScreenshotTest`
+  (`studio-notifications-home|orders|me|banners|alert`).
 
 ### Shop colours (`StudioShopColoursView`, `StudioShopColoursModel`, `StudioColourPicker`)
 
@@ -329,7 +349,7 @@ once per brand and shows the row when it answers; a 404 (an older server) keeps 
 
 Website reference: `src/components/studio/shipping/*`, contracts `shipping.ts`, docs/SHIPPING.md. Reached
 from **Me › Shipping** (rows "Shipping & delivery" and "Courier pickup" with its status, under the
-payout account), the readiness banner (Home, top of Shipping) and the links `/studio/shipping`
+payout account), the readiness banner (Home, after the notifications banner; top of Shipping) and the links `/studio/shipping`
 (`#courier-pickup` or `yard://studio/shipping/courier` → the pickup form on top of Shipping).
 
 - **Courier pickup** (`GET/PUT /api/studio/shipping/courier`): contact name (PICKUP_NAME_RE, Unicode
