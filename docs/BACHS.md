@@ -106,10 +106,13 @@ change nothing. So a wrong webhook secret, or a shopper who closes the page, no 
   `src/server/payments/settle.ts`): from 60 seconds after the page opened, every minute for the first
   15 minutes, then every 5. At most 40 payments a run, 4 at once, never two runs at once, buyers with
   an open page before the ones below. A provider that doesn't answer is asked again next time.
-- **Money on its way** (Bachs `processing`): when the stock hold runs out, the checkout and its pieces
-  are kept up to 2 more hours. After that it ends like any unpaid checkout. Until then the buyer can't
-  start another checkout (409 "Your earlier payment is still being confirmed, so there's no need to pay
-  again. You'll find it in Your orders."): it would replace this one, and the money would have to go back.
+- **Money on its way** (the charge's `status` is `processing`): when the stock hold runs out, the checkout
+  and its pieces are kept up to 2 more hours. After that it ends like any unpaid checkout. Until then the
+  buyer can't start another checkout (409 "Your earlier payment is still being confirmed, so there's no
+  need to pay again. You'll find it in Your orders."): it would replace this one, and the money would have
+  to go back. An order the buyer cancelled waits for nothing. Only the charge's `status` counts: the
+  session's `payment_status` is `processing` as soon as the bank transfer page is open, and a charge that
+  is `open` (`awaiting_payment`, `awaiting_approval`) has no money in it either.
 - **Paid, and Yard only finds out at the next checkout**: the new one is refused when it has a piece
   that was just paid for (409 "Your earlier payment just went through, so there's no need to pay again.
   You'll find it in Your orders."). With other pieces it goes on, with the cart read and priced after that.

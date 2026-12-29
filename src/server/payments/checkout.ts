@@ -15,6 +15,7 @@ import { asCountry, asCurrency, groupByBrand, priceLines, quoteGroup } from "../
 import { extendHold, holdStock, releaseHold } from "../catalog"
 import { notForSaleMessage } from "../catalog/sellable"
 import { db, withTx, type Executor, type Tx } from "../db"
+import { orderStates } from "../db/schema/orders-v3"
 import { checkouts, payments } from "../db/schema/payments"
 import { users } from "../db/schema/people"
 import { HttpError, badRequest, busy, conflict, notConfigured, notFound, rule } from "../http/errors"
@@ -561,7 +562,7 @@ async function paidForOtherPieces(d: Executor, earlier: CheckoutRow[], lines: { 
  * Verifies those of the shopper's waiting checkouts that have a live payment page (outside a
  * transaction). One whose money is on its way is never replaced, or that money would come in for a
  * closed order and have to go back: the new checkout is refused, for as long as expireCheckouts
- * keeps the earlier one.
+ * keeps the earlier one, unless the shopper cancelled it.
  */
 async function settleLivePendingCheckouts(earlier: CheckoutRow[]) {
   const d = await db()
@@ -569,10 +570,7 @@ async function settleLivePendingCheckouts(earlier: CheckoutRow[]) {
     const p = await latestPayment(d, c.id)
     if (!isLivePayment(p)) continue
     const r = await verifyPayment(p.reference) // busy (503) when the provider can't answer
-    if (r.processing && moneyCanStillCome(c, new Date())) {
-      await keepForMoney(c)
-      throw conflict(EARLIER_ON_ITS_WAY)
-    }
+    if (r.processing && (await keepForMoney(c))) throw conflict(EARLIER_ON_ITS_WAY)
   }
 }
 
@@ -777,20 +775,23 @@ export async function simulateStubExpiry(actor: ShopperActor, checkoutId: string
 
 /* ---------- Expiry job ---------- */
 
-/** Whether a checkout still waits for money the provider says is on its way: up to 2 hours past its hold. */
-const moneyCanStillCome = (c: Pick<CheckoutRow, "expiresAt">, now: Date) => now.getTime() < c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS
-
 /**
  * The shopper has paid and the money is on its way: the pieces (and drop claims) stay theirs until
- * the checkout gives up waiting, a little longer than expireCheckouts keeps it open.
+ * the checkout gives up waiting, 2 hours past its hold (their own time ends a little later, so
+ * expireCheckouts is the one to free them). False when it doesn't wait: the time is up, it isn't
+ * waiting for payment any more, or the shopper cancelled all of it (the money goes back when it comes).
  */
-export async function keepForMoney(c: Pick<CheckoutRow, "id" | "holdKey" | "expiresAt">): Promise<void> {
+export async function keepForMoney(c: Pick<CheckoutRow, "id" | "holdKey" | "expiresAt">, now = new Date()): Promise<boolean> {
+  if (now.getTime() >= c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS) return false
   const until = new Date(c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS + 5 * 60_000)
-  await withTx(async (tx) => {
+  return withTx(async (tx) => {
     const [cur] = await tx.select({ status: checkouts.status }).from(checkouts).where(eq(checkouts.id, c.id)).for("update").limit(1)
-    if (cur?.status !== "pending_payment") return
+    if (cur?.status !== "pending_payment") return false
+    const [wanted] = await tx.select({ id: orderStates.orderRefId }).from(orderStates).where(and(eq(orderStates.checkoutId, c.id), ne(orderStates.fulfilmentStatus, "cancelled"))).limit(1)
+    if (!wanted) return false
     await extendHold(tx, c.holdKey, until)
     await extendDropClaims(tx, c.id, until)
+    return true
   })
 }
 
@@ -798,7 +799,7 @@ export async function keepForMoney(c: Pick<CheckoutRow, "id" | "holdKey" | "expi
  * Job (every 5 minutes): pending checkouts past their hold. Live payments are verified first (a
  * shopper who paid at the last second is never expired); anything not paid is expired, its stock
  * hold released and ORDERS told the payment failed. A payment the provider is still confirming (the
- * money is on its way) keeps its checkout and its pieces for up to 2 hours more.
+ * money is on its way) keeps its checkout and its pieces for up to 2 hours more (keepForMoney).
  */
 export async function expireCheckouts(now = new Date(), opts: { checkoutId?: string } = {}) {
   const d = await db()
@@ -820,10 +821,7 @@ export async function expireCheckouts(now = new Date(), opts: { checkoutId?: str
           continue
         }
         if (r.status === "failed") continue // applied as a failure already
-        if (r.processing && moneyCanStillCome(c, now)) {
-          await keepForMoney(c)
-          continue
-        }
+        if (r.processing && (await keepForMoney(c, now))) continue
       } catch {
         continue // provider unreachable: try again next run rather than expire a maybe-paid checkout
       }

@@ -297,9 +297,12 @@ const str = (v: unknown) => (typeof v === "string" ? v : v === null || v === und
  * A Bachs checkout session (with its charge) as Yard's ChargeState. The charge decides when there
  * is one (mapBachsChargeStatus); a completed session that reports a payment but carries no charge
  * object is a success for the session amount; an open session is pending; an expired one failed.
- * Two answers aren't the end yet, whatever the page or the charge says on its own: a payment being
- * `processing` (the money is on its way, even when the page has expired), and a declined one while
- * the page is still open (the shopper can try again there: "abandoned", nothing charged so far).
+ * Two answers aren't the end yet, whatever the page says: a charge being `processing` (the money is
+ * in and Bachs is confirming it, even when the page has expired), and a declined one while the page
+ * is still open (the shopper can try again there: "abandoned", nothing charged so far).
+ * Only the charge says that money is on its way. The session's `payment_status` is `processing` as
+ * soon as the shopper opens the bank transfer page, and a charge that is `open` (`awaiting_payment`,
+ * `awaiting_approval`) is still waiting for them: neither has any money in it.
  * Amounts are converted from Bachs decimal strings to minor units; one that can't be converted
  * leaves the payment for review instead of guessing.
  */
@@ -311,16 +314,13 @@ export function chargeStateFromBachs(s: BachsCheckoutSession, fallbackReference 
   let status: ChargeState["status"]
   let review: string | null = null
   let providerStatus: string
-  const onItsWay = [charge?.status, charge?.substatus, s.payment_status].some((x) => str(x).toLowerCase() === "processing")
+  const onItsWay = str(charge?.status).toLowerCase() === "processing"
   if (charge && charge.status) {
     const m = mapBachsChargeStatus(charge.status)
     status = m.status
     if (m.review) review = `Bachs accepted the payment as ${str(charge.status).toLowerCase()} (not the exact amount asked for)`
     providerStatus = str(charge.substatus) && m.status !== "success" ? str(charge.substatus).toLowerCase() : str(charge.status).toLowerCase()
-    if (status !== "success" && onItsWay) {
-      status = "pending"
-      providerStatus = "processing"
-    }
+    if (onItsWay) providerStatus = "processing"
     // The session ended without payment while the charge still reads open: it's over.
     else if (status === "pending" && sessionStatus === "expired") {
       status = "failed"
@@ -332,9 +332,6 @@ export function chargeStateFromBachs(s: BachsCheckoutSession, fallbackReference 
   } else if (sessionStatus === "completed" && ["paid", "succeeded"].includes(str(s.payment_status).toLowerCase())) {
     status = "success"
     providerStatus = "succeeded"
-  } else if (onItsWay) {
-    status = "pending"
-    providerStatus = "processing"
   } else if (sessionStatus === "expired") {
     status = "failed"
     providerStatus = "expired"
@@ -362,7 +359,7 @@ export function chargeStateFromBachs(s: BachsCheckoutSession, fallbackReference 
     reason: status === "failed" ? str(charge?.reason) || (providerStatus === "expired" ? "The payment page expired before payment" : `Payment ${providerStatus}`) : null,
     raw: s,
     review,
-    processing: status === "pending" && providerStatus === "processing",
+    processing: onItsWay,
     returned: status === "success" && bachsSentBack(charge?.status),
   }
 }

@@ -63,6 +63,10 @@ if (!process.env.ORDER_EMAILS_CHILD) {
       assert.deepEqual(r.states.processingExpired, { status: "pending", providerStatus: "processing", processing: true, returned: false })
       assert.deepEqual(r.states.processingOpen, { status: "pending", providerStatus: "processing", processing: true, returned: false })
     })
+    it("a bank transfer page the buyer only opened is not money on its way, and is over when the page is", () => {
+      for (const k of ["transferOpened", "approvalAsked", "transferOpenedNoCharge"]) assert.deepEqual([r.states[k].status, r.states[k].processing], ["pending", false], k)
+      for (const k of ["transferExpired", "transferExpiredNoCharge"]) assert.deepEqual([r.states[k].status, r.states[k].processing], ["failed", false], k)
+    })
     it("a declined try only ends the payment once the page is closed", () => {
       assert.deepEqual(r.states.declinedOpen, { status: "pending", providerStatus: "abandoned", processing: false, returned: false })
       assert.equal(r.states.declinedExpired.status, "failed")
@@ -91,18 +95,24 @@ if (!process.env.ORDER_EMAILS_CHILD) {
       returned: renderEmail("payment_late", { ...buyer, returned: 1 }),
       review: renderEmail("payment_review", buyer),
     }
-    const state = (session: string, charge?: string) => {
-      const s = chargeStateFromBachs({ checkout_id: "cs_1", status: session, amount: "25000.00", currency: "NGN", reference: "ref_1", charge: charge ? { id: "chg_1", amount: "25000.00", currency: "NGN", status: charge } : null } as never)
+    // `payment_status` and `substatus` as Bachs documents them (docs.bachs.io: the checkout session object, Payment statuses).
+    const state = (session: string, charge?: string, paymentStatus: string | null = null, substatus: string | null = null) => {
+      const s = chargeStateFromBachs({ checkout_id: "cs_1", status: session, payment_status: paymentStatus, amount: "25000.00", currency: "NGN", reference: "ref_1", charge: charge ? { id: "chg_1", amount: "25000.00", currency: "NGN", status: charge, substatus } : null })
       return { status: s.status, providerStatus: s.providerStatus, processing: !!s.processing, returned: !!s.returned }
     }
     const states = {
-      processingExpired: state("expired", "processing"),
-      processingOpen: state("open", "processing"),
-      declinedOpen: state("open", "failed"),
-      declinedExpired: state("expired", "failed"),
-      nothingExpired: state("expired"),
-      autoRefunded: state("completed", "auto_refunded"),
-      paid: state("completed", "succeeded"),
+      processingExpired: state("expired", "processing", "processing"),
+      processingOpen: state("open", "processing", "processing"),
+      transferOpened: state("open", "open", "processing", "awaiting_payment"),
+      approvalAsked: state("open", "open", "requires_action", "awaiting_approval"),
+      transferOpenedNoCharge: state("open", undefined, "processing"),
+      transferExpired: state("expired", "open", "processing", "awaiting_payment"),
+      transferExpiredNoCharge: state("expired", undefined, "processing"),
+      declinedOpen: state("open", "failed", "failed", "declined"),
+      declinedExpired: state("expired", "failed", "failed", "declined"),
+      nothingExpired: state("expired", undefined, "requires_payment_method"),
+      autoRefunded: state("completed", "auto_refunded", "succeeded"),
+      paid: state("completed", "succeeded", "succeeded"),
     }
     await new Promise<void>((done) => process.stdout.write(`${JSON.stringify({ mails, states })}\n`, () => done()))
   }
