@@ -2,6 +2,7 @@ import "server-only"
 import { purgeStaleCarts } from "../cart"
 import { expireCheckouts } from "./checkout"
 import { reconcileTransfers, retryRefunds } from "./money"
+import { settlePending } from "./settle"
 
 /**
  * PAYMENTS contract (v3, CHECKOUT area). Cart, checkout, Paystack payments, refunds, transfers and
@@ -22,12 +23,14 @@ export { paymentsConfig } from "./config"
 
 /**
  * Scheduled jobs (the orchestrator registers them in src/server/schedulers.ts):
+ *  - payments.settlePending     every minute (settle.ts: asks the provider about payments nobody has confirmed)
  *  - payments.expireCheckouts   every 5 min
  *  - payments.retryRefunds      every 15 min
  *  - payments.reconcileTransfers every 30 min
  *  - payments.purgeStaleCarts   daily
  */
 export const jobs = {
+  settlePending: (opts?: { now?: Date }) => settlePending(opts),
   expireCheckouts: () => expireCheckouts(),
   retryRefunds,
   reconcileTransfers,

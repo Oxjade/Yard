@@ -200,6 +200,11 @@ export async function releaseHold(tx: Tx, holdKey: string): Promise<void> {
   catalogChanged({ variants: active.map((h) => h.variantId) })
 }
 
+/** Keeps a key's active holds at least until `until` (CHECKOUT, when the money for them is on its way). Never shortens one. */
+export async function extendHold(tx: Tx, holdKey: string, until: Date): Promise<void> {
+  await tx.update(stockHolds).set({ expiresAt: until }).where(and(eq(stockHolds.holdKey, holdKey), eq(stockHolds.status, "active"), lt(stockHolds.expiresAt, until)))
+}
+
 /** Puts stock back (returns received, cancellations). `reason` is a free note, e.g. "return ret_123". */
 export async function restock(tx: Tx, input: { variantId: string; qty: number; reason: string }): Promise<void> {
   if (!Number.isInteger(input.qty) || input.qty <= 0) throw rule("Restock needs a whole quantity above zero.")

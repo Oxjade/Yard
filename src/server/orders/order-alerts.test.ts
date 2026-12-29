@@ -1,0 +1,407 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { before, describe, it } from "node:test"
+import { fileURLToPath } from "node:url"
+
+/*
+ * Every paid order is heard about, by the buyer and by the shop, whatever goes wrong on the way
+ * (docs/BACHS.md › When a payment is confirmed; docs/APP.md › Push notifications › Orders):
+ *  - nobody tells Yard about the payment (no webhook, the buyer never comes back): Yard asks;
+ *  - the money is still on its way when the hold runs out, or a declined card is tried again;
+ *  - it lands after the order closed, or is held for a person to look at;
+ *  - writing a message fails while the payment is being recorded: it is written later, once.
+ * Through the real "server-only" modules with the Bachs client on (its API answered here, no
+ * network), in a child under the react-server condition on a throwaway database.
+ */
+
+const SELF = fileURLToPath(import.meta.url)
+const CHILD = process.env.ORDER_ALERTS_CHILD
+
+type Mail = { key: string; template: string; to: string; status: string; vars: Record<string, string | number> }
+type Bell = { key: string; to: string; category: string; title: string; body: string; href: string | null }
+type Shot = { checkout: string; payment: string; orders: string[]; refs: string[]; stock: string; mails: Mail[]; bells: Bell[] }
+type ChildResult = {
+  paid: Shot
+  courier: Shot
+  asked: { early: string; paid: Shot; calls: number[]; again: number }
+  processing: { atExpiry: Shot; heldFor: number; tooLate: Shot; webhook: string }
+  declined: { still: Shot; paid: Shot }
+  late: { before: Shot; paid: Shot; refunded: string; adminAfterRefusals: Bell[] }
+  returned: Shot
+  review: { held: Shot; settled: Shot }
+  broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
+  noAddress: Shot
+}
+
+const mail = (s: Shot, template: string) => s.mails.filter((m) => m.template === template)
+const bell = (s: Shot, to: string, key: RegExp) => s.bells.filter((b) => b.to === to && key.test(b.key))
+const one = <T>(rows: T[], what: string): T => {
+  assert.equal(rows.length, 1, `exactly one ${what} (got ${rows.length})`)
+  return rows[0]
+}
+
+if (!CHILD) {
+  describe("order alerts: the buyer and the shop hear about every paid order (real server modules)", () => {
+    let r: ChildResult
+
+    before(() => {
+      const dir = mkdtempSync(path.join(tmpdir(), "yard-order-alerts-"))
+      try {
+        const out = execFileSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF], {
+          env: {
+            ...process.env,
+            ORDER_ALERTS_CHILD: "run",
+            NODE_ENV: "test",
+            NODE_TEST_CONTEXT: "",
+            YARD_DATA_DIR: dir,
+            DATABASE_URL: "",
+            YARD_PAYMENTS: "bachs",
+            BACHS_SECRET_KEY: "sk_sandbox_order_alerts_test_key",
+            BACHS_WEBHOOK_SECRET: "whsec_b3JkZXItYWxlcnRzLXRlc3Qtc2VjcmV0LTAwMQ==",
+            EMAIL_PROVIDER: "",
+          },
+          encoding: "utf8",
+          timeout: 240_000,
+          maxBuffer: 32 * 1024 * 1024,
+        })
+        const line = out.trim().split("\n").filter((l) => l.startsWith("{")).pop()
+        assert.ok(line, `child printed no result:\n${out.slice(-3000)}`)
+        r = JSON.parse(line) as ChildResult
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    it("a paid order: the buyer's confirmation (email and bell), and the shop's new-order email and bell", () => {
+      one(mail(r.paid, "order_confirmation"), "confirmation email")
+      one(bell(r.paid, "u_oa_paid", /^order-confirmation:/), "confirmation bell")
+      const shop = mail(r.paid, "brand_new_order")
+      assert.deepEqual(shop.map((m) => m.to).sort(), ["owner@shop-a.test", "packer@shop-a.test"], "the members who pack orders, except the one who switched it off")
+      const m = shop[0]
+      assert.equal(m.vars.reference, r.paid.refs[0])
+      assert.equal(m.vars.total, "₦25,000")
+      assert.equal(m.vars.customer, "Ada")
+      assert.equal(m.vars.city, "Lagos")
+      const all = JSON.stringify(m.vars)
+      for (const secret of ["0803 000 0000", "Admiralty", "Obi", "paid@buyer.test"]) assert.ok(!all.includes(secret), `the shop's email never carries the buyer's ${secret}`)
+      const b = one(bell(r.paid, "b_oa_a", /^new-order:/), "Studio bell")
+      assert.equal(b.category, "new_order")
+      assert.equal(b.href, `/studio/orders/${r.paid.orders[0]}`)
+      assert.equal(b.title, `New order ${r.paid.refs[0]}`)
+    })
+
+    it("a courier order: one email that also says to book the pickup, never a second one", () => {
+      const m = mail(r.courier, "brand_new_order")
+      assert.ok(m.length > 0)
+      assert.equal(m[0].vars.courier, 1)
+      assert.equal(m[0].vars.pickup, "missing")
+      assert.equal(mail(r.courier, "brand_courier_book").length, 0)
+    })
+
+    it("no webhook and the buyer never comes back: Yard asks Bachs from a minute after the page opened, and the order is confirmed", () => {
+      assert.equal(r.asked.early, "pending_payment", "not asked in the first minute")
+      assert.equal(r.asked.paid.checkout, "paid")
+      one(mail(r.asked.paid, "order_confirmation"), "confirmation email")
+      one(mail(r.asked.paid, "brand_new_order").filter((m) => m.to === "owner@shop-a.test"), "new-order email")
+      assert.deepEqual(r.asked.calls, [0, 1], "asked once, when it was due")
+      assert.equal(r.asked.again, 0, "a paid checkout is never asked about again")
+    })
+
+    it("money on its way when the hold runs out: the checkout and its pieces are kept up to 2 hours, then it ends as before", () => {
+      assert.equal(r.processing.atExpiry.checkout, "pending_payment")
+      assert.equal(r.processing.atExpiry.payment, "initialized")
+      assert.equal(r.processing.atExpiry.stock, "active")
+      assert.ok(r.processing.heldFor >= 119 && r.processing.heldFor <= 130, `held about 2 hours past the hold (got ${r.processing.heldFor} min)`)
+      assert.match(r.processing.webhook, /processing/, "Bachs' own expired event doesn't end it either")
+      assert.equal(r.processing.tooLate.checkout, "expired")
+      assert.equal(r.processing.tooLate.stock, "released")
+    })
+
+    it("a declined card while Bachs' page is still open: the order waits for the next try, and the next try confirms it", () => {
+      assert.equal(r.declined.still.checkout, "pending_payment")
+      assert.equal(r.declined.paid.checkout, "paid")
+      one(mail(r.declined.paid, "order_confirmation"), "confirmation email")
+    })
+
+    it("paid after the order closed: found by asking, the buyer is told by email and bell that it is being refunded", () => {
+      assert.ok(["expired", "failed"].includes(r.late.before.checkout))
+      assert.equal(mail(r.late.before, "payment_late").length, 0)
+      const m = one(mail(r.late.paid, "payment_late"), "late-payment email")
+      assert.equal(m.to, "late@buyer.test")
+      assert.equal(m.vars.amount, "₦25,000")
+      const b = one(bell(r.late.paid, "u_oa_late", /^payment-late:/), "late-payment bell")
+      assert.equal(b.category, "order_update")
+      assert.equal(b.href, `/you/orders/${r.late.paid.orders[0]}`)
+      assert.equal(mail(r.late.paid, "order_confirmation").length, 0, "never told it is confirmed")
+      assert.equal(mail(r.late.paid, "brand_new_order").length, 0, "and the shop isn't told to pack it")
+      assert.equal(r.late.refunded, "failed", "Bachs refused the refund (a Nigerian bank transfer)")
+      const a = one(r.late.adminAfterRefusals, "bell for the people who can send it back by hand")
+      assert.equal(a.category, "system_alert")
+      assert.equal(a.href, `/admin/orders?order=${r.late.paid.orders[0]}`)
+    })
+
+    it("a payment Bachs had already sent back is never taken as paid", () => {
+      assert.notEqual(r.returned.checkout, "paid")
+      assert.equal(mail(r.returned, "order_confirmation").length, 0)
+      assert.equal(mail(r.returned, "brand_new_order").length, 0)
+    })
+
+    it("held for review: the buyer hears it arrived and not to pay again, finance gets a bell, and the confirmation follows", () => {
+      assert.equal(r.review.held.checkout, "review")
+      const m = one(mail(r.review.held, "payment_review"), "review email")
+      assert.equal(m.to, "review@buyer.test")
+      one(bell(r.review.held, "u_oa_review", /^payment-review:/), "review bell")
+      const a = one(bell(r.review.held, "u_oa_finance", /^payment-review:/), "finance bell")
+      assert.equal(a.href, `/admin/orders?order=${r.review.held.orders[0]}`)
+      assert.equal(mail(r.review.held, "order_confirmation").length, 0)
+      assert.equal(r.review.settled.checkout, "paid")
+      one(mail(r.review.settled, "order_confirmation"), "confirmation once it is settled")
+      one(mail(r.review.settled, "payment_review"), "review email, still one")
+    })
+
+    it("a message that can't be written never stops the payment, nor the other messages; it is written later, once", () => {
+      assert.equal(r.broken.during.checkout, "paid", r.broken.charge)
+      assert.equal(mail(r.broken.during, "order_confirmation").length, 0, "the email is what failed")
+      one(bell(r.broken.during, "u_oa_broken", /^order-confirmation:/), "bell, written all the same")
+      assert.equal(mail(r.broken.during, "brand_new_order").length, 0)
+      one(mail(r.broken.repaired, "order_confirmation"), "confirmation from the safety job")
+      assert.equal(mail(r.broken.repaired, "brand_new_order").length, 2)
+      assert.equal(r.broken.again.mails.length, r.broken.repaired.mails.length, "running it again adds nothing")
+      assert.equal(r.broken.old.mails.length, 0, "an order paid before this shipped is left alone")
+      assert.equal(r.broken.old.bells.length, 0)
+    })
+
+    it("an account without a usable address: the bell still comes, and the order is paid", () => {
+      assert.equal(r.noAddress.checkout, "paid")
+      one(bell(r.noAddress, "u_oa_noaddr", /^order-confirmation:/), "bell")
+      assert.equal(mail(r.noAddress, "order_confirmation").every((m) => m.status === "failed"), true)
+    })
+  })
+} else {
+  async function run(): Promise<ChildResult> {
+    /* Bachs' API, answered here: checkout sessions by id, and refunds refused as for a Nigerian bank transfer. */
+    const sessions = new Map<string, unknown>()
+    const asked = new Map<string, number>()
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url instanceof Request ? url.url : url))
+      const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+      const id = /\/v1\/checkout-sessions\/([\w-]+)$/.exec(u.pathname)?.[1]
+      if (id && (init?.method ?? "GET") === "GET") {
+        asked.set(id, (asked.get(id) ?? 0) + 1)
+        return sessions.has(id) ? reply(200, sessions.get(id)) : reply(404, { error: "not found" })
+      }
+      if (u.pathname.includes("/refunds")) return reply(422, { error_code: "REFUND_NOT_SUPPORTED", detail: "Refunds are not supported for this charge." })
+      return reply(503, { error: `no answer for ${u.pathname}` })
+    }) as typeof fetch
+
+    const { and, eq, sql } = await import("drizzle-orm")
+    const { db, withTx } = await import("../db")
+    const { brandMembers, brands } = await import("../db/schema/brands")
+    const { adminMembers, appMeta, users } = await import("../db/schema/people")
+    const { checkouts, payments } = await import("../db/schema/payments")
+    const { orderRefs } = await import("../db/schema/orders")
+    const { orderRefunds, orderStates } = await import("../db/schema/orders-v3")
+    const { notifications } = await import("../db/schema/platform")
+    const { emailOutbox, studioPushPreferences } = await import("../db/schema/engagement")
+    const { catalogCategories, catalogProducts, catalogVariants, stockHolds } = await import("../db/schema/catalog")
+    const { applyCharge, processEvent, recordProviderEvent } = await import("../payments/events")
+    const { expireCheckouts, verifyPaymentReference } = await import("../payments/checkout")
+    const paymentJobs = (await import("../payments")).jobs as Record<string, ((opts?: { now?: Date }) => Promise<unknown>) | undefined>
+    const orderJobs = (await import("./index")).jobs as Record<string, (() => Promise<unknown>) | undefined>
+    const { createOrdersFromCheckout } = await import("./checkout")
+    const { completeDue, retryCancelledRefunds } = await import("./jobs")
+    const d = await db()
+
+    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr"]
+    await d.insert(users).values([
+      ...buyers.map((b) => ({ id: `u_oa_${b}`, kind: "shopper", name: "Ada Obi", email: b === "noaddr" ? "no address" : `${b}@buyer.test`, demo: false })),
+      { id: "u_oa_owner", kind: "brand_staff", name: "Tobi", email: "owner@shop-a.test", demo: false },
+      { id: "u_oa_packer", kind: "brand_staff", name: "Bola", email: "packer@shop-a.test", demo: false },
+      { id: "u_oa_quiet", kind: "brand_staff", name: "Kemi", email: "quiet@shop-a.test", demo: false },
+      { id: "u_oa_writer", kind: "brand_staff", name: "Sade", email: "writer@shop-a.test", demo: false },
+      { id: "u_oa_finance", kind: "admin", name: "Funmi", email: "finance@yard.test", demo: false },
+    ])
+    await d.insert(adminMembers).values({ userId: "u_oa_finance", role: "finance" })
+    await d.insert(brands).values({ id: "b_oa_a", handle: "b_oa_a", name: "Danfo Studio", city: "Lagos", citySlug: "lagos", country: "NG", currency: "NGN", categories: ["streetwear"], followersBase: 0, timeZone: "Africa/Lagos", reviewStatus: "verified", verified: true })
+    await d.insert(brandMembers).values([
+      { id: "bm_oa_1", brandId: "b_oa_a", userId: "u_oa_owner", role: "owner" },
+      { id: "bm_oa_2", brandId: "b_oa_a", userId: "u_oa_packer", role: "fulfilment" },
+      { id: "bm_oa_3", brandId: "b_oa_a", userId: "u_oa_quiet", role: "fulfilment" },
+      { id: "bm_oa_4", brandId: "b_oa_a", userId: "u_oa_writer", role: "designer" },
+    ])
+    // One member switched "New orders by email" off.
+    if ("ordersEmail" in studioPushPreferences) await d.insert(studioPushPreferences).values({ brandId: "b_oa_a", userId: "u_oa_quiet", ordersEmail: false } as never)
+    await d.insert(catalogCategories).values({ slug: "tees", name: "Tees" }).onConflictDoNothing()
+    await d.insert(catalogProducts).values({ id: "p_oa", brandId: "b_oa_a", slug: "boxy-tee", title: "Boxy Tee", categorySlug: "tees", status: "published", priceMinor: 2_500_000, currency: "NGN" })
+
+    const min = 60_000
+    const TOTAL = 2_500_000
+    let n = 0
+    type Placed = { key: string; checkoutId: string; ref: string; session: string; orders: string[] }
+
+    /** A checkout as CHECKOUT leaves it with Bachs' page open: the orders, the stock hold, the payment waiting. */
+    async function place(buyer: string, opts: { openedMinAgo?: number; holdEndsInMin?: number; courier?: boolean } = {}): Promise<Placed> {
+      const i = ++n
+      const key = `oa_${String(i).padStart(3, "0")}`
+      const customerId = `u_oa_${buyer}`
+      const checkoutId = `co_${key}`
+      const opened = new Date(Date.now() - (opts.openedMinAgo ?? 0) * min)
+      const variantId = `v_${key}`
+      const shipping = opts.courier ? 200_000 : 0
+      const courier = opts.courier ? { courier: { provider: "shipbubble", quoteId: `cq_${key}`, courierId: "gigl", serviceCode: "gigl", name: "GIG", amountMinor: shipping, currency: "NGN", eta: null } } : {}
+      const groups = [{ brandId: "b_oa_a", lines: [{ variantId, productId: "p_oa", title: "Boxy Tee — L", qty: 1, unitMinor: TOTAL - shipping }], shippingMinor: shipping, shippingService: "standard", subtotalMinor: TOTAL - shipping, totalMinor: TOTAL, ...courier }]
+      const shipTo = { country: "NG", city: "Lagos", name: "Ada Obi", line1: "12 Admiralty Way", phone: "0803 000 0000" }
+      await d.insert(catalogVariants).values({ id: variantId, productId: "p_oa", brandId: "b_oa_a", sku: `sku-${key}`, options: { Size: "L" }, onHand: 5, held: 1 })
+      const orders = await withTx(async (tx) => {
+        await tx.insert(checkouts).values({ id: checkoutId, customerId, idempotencyKey: key, requestHash: "h", status: "pending_payment", currency: "NGN", subtotalMinor: TOTAL - shipping, shippingMinor: shipping, totalMinor: TOTAL, holdKey: `hold_${key}`, groups, shipTo, createdAt: opened, updatedAt: opened, expiresAt: new Date(Date.now() + (opts.holdEndsInMin ?? 30) * min) })
+        const { orderIds } = await createOrdersFromCheckout(tx, { checkoutId, customerId, currency: "NGN", groups: groups as never, shipTo })
+        await tx.update(checkouts).set({ orderIds }).where(eq(checkouts.id, checkoutId))
+        await tx.insert(payments).values({ id: `pay_${key}`, checkoutId, customerId, provider: "bachs", reference: `ref_${key}`, status: "initialized", amountMinor: TOTAL, currency: "NGN", accessCode: `cs_${key}`, authorizationUrl: `https://checkout.bachs.test/${key}`, createdAt: opened, updatedAt: opened })
+        await tx.insert(stockHolds).values({ id: `sh_${key}`, holdKey: `hold_${key}`, variantId, qty: 1, status: "active", expiresAt: new Date(Date.now() + ((opts.holdEndsInMin ?? 30) + 5) * min) })
+        return orderIds
+      })
+      return { key, checkoutId, ref: `ref_${key}`, session: `cs_${key}`, orders }
+    }
+    /** What Bachs' API says about a checkout from now on. */
+    const bachsSays = (c: Placed, session: string, charge?: { status: string; substatus?: string; amount?: string }) =>
+      sessions.set(c.session, { checkout_id: c.session, status: session, payment_status: null, amount: "25000.00", currency: "NGN", reference: c.ref, charge: charge ? { id: `chg_${c.key}`, amount: "25000.00", currency: "NGN", payment_method: "bank_transfer", ...charge, succeeded_at: charge.status === "succeeded" ? new Date().toISOString() : null } : null })
+    const paidCharge = (c: Placed) => ({ reference: c.ref, status: "success" as const, providerStatus: "succeeded", amountMinor: TOTAL, currency: "NGN", providerTxnId: `chg_${c.key}`, paidAt: new Date(), channel: "card", reason: null, raw: {} })
+
+    async function shot(c: Placed, buyer: string): Promise<Shot> {
+      const [co] = await d.select().from(checkouts).where(eq(checkouts.id, c.checkoutId))
+      const [pay] = await d.select().from(payments).where(eq(payments.reference, c.ref))
+      const [hold] = await d.select().from(stockHolds).where(eq(stockHolds.holdKey, `hold_${c.key}`))
+      const refs = await d.select({ id: orderRefs.id, reference: orderRefs.reference }).from(orderRefs)
+      const mine = (key: string) => key.includes(c.checkoutId) || key.includes(`pay_${c.key}`) || c.orders.some((o) => key.includes(o))
+      const mails = (await d.select().from(emailOutbox)).filter((m) => mine(m.dedupeKey) || m.toEmail === `${buyer}@buyer.test`).map((m) => ({ key: m.dedupeKey, template: m.template, to: m.toEmail, status: m.status, vars: m.vars as Record<string, string | number> }))
+      const bells = (await d.select().from(notifications)).filter((b) => mine(b.eventKey) || b.recipientId === `u_oa_${buyer}`).map((b) => ({ key: b.eventKey, to: b.recipientId, category: b.category, title: b.title, body: b.body, href: b.href }))
+      return { checkout: co.status, payment: pay.status, orders: c.orders, refs: c.orders.map((o) => refs.find((x) => x.id === o)!.reference), stock: hold?.status ?? "none", mails, bells }
+    }
+    const settle = async (now = new Date()) => paymentJobs.settlePending?.({ now })
+    const statusOf = async (c: Placed) => (await d.select({ s: checkouts.status }).from(checkouts).where(eq(checkouts.id, c.checkoutId)))[0].s
+
+    // 1 and 2. Paid the ordinary way; and a courier order.
+    const c1 = await place("paid")
+    await withTx((tx) => applyCharge(tx, paidCharge(c1)))
+    const c2 = await place("courier", { courier: true })
+    await withTx((tx) => applyCharge(tx, paidCharge(c2)))
+
+    // 3. No webhook, and the buyer never comes back.
+    const c3 = await place("asked", { openedMinAgo: 0 })
+    bachsSays(c3, "completed", { status: "succeeded" })
+    const opened = Date.now()
+    await settle(new Date(opened + 0.5 * min))
+    const early = await statusOf(c3)
+    const calls = [asked.get(c3.session) ?? 0]
+    await settle(new Date(opened + 1.2 * min))
+    calls.push(asked.get(c3.session) ?? 0)
+    const askedPaid = await shot(c3, "asked")
+    const before3 = asked.get(c3.session) ?? 0
+    await settle(new Date(opened + 3 * min))
+    const again3 = (asked.get(c3.session) ?? 0) - before3
+
+    // 4. The transfer is being processed when the hold runs out: Bachs closes the page, the money is on its way.
+    const c4 = await place("processing", { openedMinAgo: 31, holdEndsInMin: -1 })
+    bachsSays(c4, "expired", { status: "processing" })
+    await expireCheckouts()
+    const atExpiry = await shot(c4, "processing")
+    const [hold4] = await d.select().from(stockHolds).where(eq(stockHolds.holdKey, `hold_${c4.key}`))
+    const [co4] = await d.select().from(checkouts).where(eq(checkouts.id, c4.checkoutId))
+    const heldFor = Math.round((hold4.expiresAt.getTime() - co4.expiresAt.getTime()) / min)
+    const payload = { id: `evt_${c4.key}`, type: "checkout.expired", data: { checkout_id: c4.session, reference: c4.ref } }
+    const ev = await recordProviderEvent({ provider: "bachs", source: "webhook", payload, rawBody: JSON.stringify(payload), signatureValid: true })
+    const webhook = JSON.stringify(await processEvent(ev.id))
+    await expireCheckouts(new Date(Date.now() + 125 * min))
+    const tooLate = await shot(c4, "processing")
+
+    // 5. A declined card with the page still open, then a card that works.
+    const c5 = await place("declined", { openedMinAgo: 3 })
+    bachsSays(c5, "open", { status: "failed" })
+    await verifyPaymentReference(c5.ref)
+    const still = await shot(c5, "declined")
+    bachsSays(c5, "completed", { status: "succeeded" })
+    await verifyPaymentReference(c5.ref).catch(() => null)
+    const declinedPaid = await shot(c5, "declined")
+
+    // 6. Expired unpaid, and the money lands an hour later with nobody telling Yard. Bachs can't refund it.
+    const c6 = await place("late", { openedMinAgo: 31, holdEndsInMin: -1 })
+    bachsSays(c6, "expired")
+    await expireCheckouts()
+    const lateBefore = await shot(c6, "late")
+    // The hourly job has closed the unpaid order by then: the late money has to open it again, or nobody would send it back.
+    await completeDue(Date.now(), c6.orders)
+    bachsSays(c6, "completed", { status: "succeeded" })
+    await settle(new Date(Date.now() + 70 * min))
+    const latePaid = await shot(c6, "late")
+    for (let i = 0; i < 6; i++) await retryCancelledRefunds(c6.orders)
+    const [refund6] = await d.select({ s: orderRefunds.status }).from(orderRefunds).where(eq(orderRefunds.orderRefId, c6.orders[0]))
+    const adminAfterRefusals = (await d.select().from(notifications).where(and(eq(notifications.recipientId, "u_oa_finance"), sql`${notifications.eventKey} like ${`%${c6.orders[0]}%`}`))).map((b) => ({ key: b.eventKey, to: b.recipientId, category: b.category, title: b.title, body: b.body, href: b.href }))
+
+    // 7. Bachs sent the money straight back.
+    const c7 = await place("returned", { openedMinAgo: 3 })
+    bachsSays(c7, "completed", { status: "auto_refunded" })
+    await verifyPaymentReference(c7.ref).catch(() => null)
+    const returned = await shot(c7, "returned")
+
+    // 8. Accepted on other terms: held for a person, then settled in full.
+    const c8 = await place("review", { openedMinAgo: 3 })
+    bachsSays(c8, "completed", { status: "accepted" })
+    await verifyPaymentReference(c8.ref)
+    const held = await shot(c8, "review")
+    await withTx((tx) => applyCharge(tx, paidCharge(c8)))
+    const settled = await shot(c8, "review")
+
+    // 9. The outbox refuses to be written while the payment is recorded.
+    await d.execute(sql.raw(`create function oa_no_mail() returns trigger language plpgsql as $$ begin raise exception 'outbox is down'; end $$`))
+    await d.execute(sql.raw(`create trigger oa_no_mail before insert on email_outbox for each row execute function oa_no_mail()`))
+    const c9 = await place("broken")
+    const charge = await withTx((tx) => applyCharge(tx, paidCharge(c9))).then(
+      (x) => x.status,
+      (e) => `threw: ${(e as Error).message}`,
+    )
+    const during = await shot(c9, "broken")
+    await d.execute(sql.raw(`drop trigger oa_no_mail on email_outbox`))
+    // An order paid before this shipped: its paid time is older than the marker the migration left.
+    const old = await place("old")
+    await withTx((tx) => applyCharge(tx, paidCharge(old)))
+    await d.delete(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`%${old.checkoutId}%`} or ${emailOutbox.dedupeKey} like ${`%${old.orders[0]}%`}`)
+    await d.delete(notifications).where(sql`${notifications.eventKey} like ${`%${old.checkoutId}%`} or ${notifications.eventKey} like ${`%${old.orders[0]}%`}`)
+    const [since] = await d.select().from(appMeta).where(eq(appMeta.key, "order_alerts_since"))
+    if (since) await d.update(orderStates).set({ paidAt: new Date(Date.parse(String(since.value)) - 10 * min) }).where(eq(orderStates.checkoutId, old.checkoutId))
+    await orderJobs.messages?.()
+    const repaired = await shot(c9, "broken")
+    await orderJobs.messages?.()
+    const again = await shot(c9, "broken")
+    const oldShot = await shot(old, "old")
+
+    // 10. An account whose address can't take mail.
+    const c10 = await place("noaddr")
+    await withTx((tx) => applyCharge(tx, paidCharge(c10)))
+
+    return {
+      paid: await shot(c1, "paid"),
+      courier: await shot(c2, "courier"),
+      asked: { early, paid: askedPaid, calls, again: again3 },
+      processing: { atExpiry, heldFor, tooLate, webhook },
+      declined: { still, paid: declinedPaid },
+      late: { before: lateBefore, paid: latePaid, refunded: refund6?.s ?? "none", adminAfterRefusals },
+      returned,
+      review: { held, settled },
+      broken: { charge, during, repaired, again, old: oldShot },
+      noAddress: await shot(c10, "noaddr"),
+    }
+  }
+  run().then(
+    (r) => {
+      process.stdout.write(`${JSON.stringify(r)}\n`)
+      process.exit(0)
+    },
+    (e) => {
+      process.stderr.write(`${String(e?.stack ?? e)}\n${e?.cause ? String(e.cause) : ""}`)
+      process.exit(1)
+    },
+  )
+}

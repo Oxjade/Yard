@@ -1,5 +1,5 @@
 import "server-only"
-import { and, eq, gt, inArray, ne, notInArray, or, sql } from "drizzle-orm"
+import { and, eq, gt, inArray, lt, ne, notInArray, or, sql } from "drizzle-orm"
 import { db, type Executor, type Tx } from "../db"
 import { shopperFollows } from "../db/schema"
 import { dropClaims, dropEntries, dropItems, drops } from "../db/schema/engagement"
@@ -151,6 +151,11 @@ export async function confirmDropClaims(tx: Tx | Executor, checkoutId: string): 
 /** CHECKOUT calls this when the checkout fails or is abandoned: its pending claims stop counting. */
 export async function releaseDropClaims(tx: Tx | Executor, checkoutId: string): Promise<void> {
   await tx.update(dropClaims).set({ status: "released" }).where(and(eq(dropClaims.checkoutId, checkoutId), eq(dropClaims.status, "pending")))
+}
+
+/** CHECKOUT calls this while the money is on its way: its pending claims count at least until `until`. */
+export async function extendDropClaims(tx: Tx | Executor, checkoutId: string, until: Date): Promise<void> {
+  await tx.update(dropClaims).set({ expiresAt: until }).where(and(eq(dropClaims.checkoutId, checkoutId), eq(dropClaims.status, "pending"), lt(dropClaims.expiresAt, until)))
 }
 
 /** Marks expired pending claims released (job). */

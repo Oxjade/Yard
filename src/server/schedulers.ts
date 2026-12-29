@@ -140,11 +140,16 @@ export function startSchedulers() {
   // Newsletter campaigns (Admin › Newsletter): starts due ones and feeds the email outbox a bounded
   // batch (YARD_NEWSLETTER_PER_MINUTE, default 100). One indexed query a minute when nothing is sending.
   every(2 * MIN, MIN, () => runFeatureJob("newsletter", "run"))
+  // Payments nobody has confirmed (docs/BACHS.md › When a payment is confirmed): asks the provider, at
+  // most 40 a run. One indexed query a minute when nobody is paying; the provider's API is free.
+  every(1 * MIN, MIN, () => runFeatureJob("payments", "settlePending"))
   every(4 * MIN, 5 * MIN, () => runFeatureJob("payments", "expireCheckouts"))
   every(6 * MIN, 15 * MIN, () => runFeatureJob("payments", "retryRefunds"))
   every(8 * MIN, 30 * MIN, () => runFeatureJob("payments", "reconcileTransfers"))
   every(untilUtcMidnight() + 10 * MIN, untilUtcMidnight, () => runFeatureJob("payments", "purgeStaleCarts"))
   every(13 * MIN, HOUR, () => runFeatureJob("orders", "hourly"))
+  // Paid orders whose email or notification couldn't be written get it (orders/order-alerts.ts). One indexed query a run when there are none.
+  every(3 * MIN, 5 * MIN, () => runFeatureJob("orders", "messages"))
   // iOS Live Activities: one boot line saying whether APNs is configured, then an hourly refresh of
   // running activities (progress, "Arriving soon", stale date). Nothing runs while it's off.
   void import("./push/live-activity").then((m) => m.logLiveActivityConfig()).catch((e) => log.error("[yard] Live Activity config check failed", e))

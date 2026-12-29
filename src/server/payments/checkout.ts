@@ -7,10 +7,10 @@ import { bothOrNeither, optionalCoords } from "@/lib/api/contracts/geo"
 import { noteCheckout } from "../activity/hooks"
 import type { ShopperActor } from "../auth/dal"
 import { chargesConfigForClient, legacyAppCheckoutRefusal, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
-import { checkDropLimit, releaseDropClaims } from "../drops"
+import { checkDropLimit, extendDropClaims, releaseDropClaims } from "../drops"
 import { cartLinesOf, SAMPLE_LINES_REMOVED } from "../cart"
 import { asCountry, asCurrency, groupByBrand, priceLines, quoteGroup } from "../cart/pricing"
-import { holdStock, releaseHold } from "../catalog"
+import { extendHold, holdStock, releaseHold } from "../catalog"
 import { notForSaleMessage } from "../catalog/sellable"
 import { db, withTx, type Executor, type Tx } from "../db"
 import { checkouts, payments } from "../db/schema/payments"
@@ -28,6 +28,7 @@ import { chargeCurrencies, chargesConfig, legacyAppCheckout, PAYMENTS_OFF_MESSAG
 import { recordProviderEvent, processEvent } from "./events"
 import { bachsCorridorsFor } from "./bachs-core"
 import { getProvider, ProviderError } from "./providers"
+import { MONEY_ON_THE_WAY_MS } from "./settle-core"
 import { assertDeliversTo } from "../shipping/delivery-area"
 import { checkoutOption, isCourierFallback } from "../shipping/courier-fallback"
 import { randomBytes } from "node:crypto"
@@ -616,7 +617,8 @@ export async function verifyPaymentReference(reference: string): Promise<"succes
   return (await verifyPayment(reference)).status
 }
 
-async function verifyPayment(reference: string): Promise<{ status: "success" | "failed" | "pending" | "unknown"; providerStatus: string | null }> {
+/** The same with the provider's own word, and whether the money is on its way (`processing`: only ever with "pending"). Throws busy (503) when the provider can't answer. */
+export async function verifyPayment(reference: string): Promise<{ status: "success" | "failed" | "pending" | "unknown"; providerStatus: string | null; processing?: boolean }> {
   const provider = getProvider()
   if (provider.kind === "stub") return { status: "unknown", providerStatus: null }
   const d = await db()
@@ -637,7 +639,7 @@ async function verifyPayment(reference: string): Promise<{ status: "success" | "
     throw e
   }
   if (!state) return { status: "unknown", providerStatus: null }
-  if (state.status === "pending") return { status: "pending", providerStatus: state.providerStatus }
+  if (state.status === "pending") return { status: "pending", providerStatus: state.providerStatus, processing: !!state.processing }
   if (provider.kind === "bachs") {
     // The API's own checkout object, stored and applied as a Bachs "checkout.verified" event.
     const payload = { id: `${lookup}:${state.providerStatus ?? state.status}`, type: "checkout.verified", data: state.raw as Record<string, unknown> }
@@ -685,9 +687,24 @@ export async function simulateStubExpiry(actor: ShopperActor, checkoutId: string
 /* ---------- Expiry job ---------- */
 
 /**
+ * The shopper has paid and the money is on its way: the pieces (and drop claims) stay theirs until
+ * the checkout gives up waiting, a little longer than expireCheckouts keeps it open.
+ */
+export async function keepForMoney(c: Pick<CheckoutRow, "id" | "holdKey" | "expiresAt">): Promise<void> {
+  const until = new Date(c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS + 5 * 60_000)
+  await withTx(async (tx) => {
+    const [cur] = await tx.select({ status: checkouts.status }).from(checkouts).where(eq(checkouts.id, c.id)).for("update").limit(1)
+    if (cur?.status !== "pending_payment") return
+    await extendHold(tx, c.holdKey, until)
+    await extendDropClaims(tx, c.id, until)
+  })
+}
+
+/**
  * Job (every 5 minutes): pending checkouts past their hold. Live payments are verified first (a
  * shopper who paid at the last second is never expired); anything not paid is expired, its stock
- * hold released and ORDERS told the payment failed.
+ * hold released and ORDERS told the payment failed. A payment the provider is still confirming (the
+ * money is on its way) keeps its checkout and its pieces for up to 2 hours more.
  */
 export async function expireCheckouts(now = new Date(), opts: { checkoutId?: string } = {}) {
   const d = await db()
@@ -695,6 +712,7 @@ export async function expireCheckouts(now = new Date(), opts: { checkoutId?: str
     .select()
     .from(checkouts)
     .where(and(eq(checkouts.status, "pending_payment"), lt(checkouts.expiresAt, now), opts.checkoutId ? eq(checkouts.id, opts.checkoutId) : undefined))
+    .orderBy(desc(checkouts.expiresAt)) // the ones being kept never crowd out the ones that just ran out
     .limit(100)
   let expired = 0
   let paid = 0
@@ -702,12 +720,16 @@ export async function expireCheckouts(now = new Date(), opts: { checkoutId?: str
     const p = await latestPayment(d, c.id)
     if (isLivePayment(p)) {
       try {
-        const r = await verifyPaymentReference(p.reference)
-        if (r === "success") {
+        const r = await verifyPayment(p.reference)
+        if (r.status === "success") {
           paid++
           continue
         }
-        if (r === "failed") continue // applied as a failure already
+        if (r.status === "failed") continue // applied as a failure already
+        if (r.processing && now.getTime() < c.expiresAt.getTime() + MONEY_ON_THE_WAY_MS) {
+          await keepForMoney(c)
+          continue
+        }
       } catch {
         continue // provider unreachable: try again next run rather than expire a maybe-paid checkout
       }

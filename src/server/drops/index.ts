@@ -12,7 +12,7 @@ import { tick } from "./jobs"
  */
 export const IMPL: string = "ENGAGEMENT-v3-2026-11-08"
 
-export { checkDropLimit, confirmDropClaims, releaseDropClaims, CLAIM_TTL_MIN, type DropLimitInput, type DropLimitResult, type DropViolation } from "./limits"
+export { checkDropLimit, confirmDropClaims, extendDropClaims, releaseDropClaims, CLAIM_TTL_MIN, type DropLimitInput, type DropLimitResult, type DropViolation } from "./limits"
 export { DRAW_ALGORITHM, entryKey } from "./draw"
 export { phaseOf, loadDrop, type DropRow, type DropPhase } from "./service"
 export { default as dropsSeed } from "./seed"
