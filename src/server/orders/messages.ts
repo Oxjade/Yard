@@ -10,7 +10,7 @@ import { orderRefunds, orderReturns, orderStates } from "../db/schema/orders-v3"
 import { payments } from "../db/schema/payments"
 import { users } from "../db/schema/people"
 import { enqueueEmail } from "../email"
-import { maskEmail, whyNotSent } from "../email/failure"
+import { maskEmail, NO_EMAIL_SERVICE, waitsForService, whyNotSent } from "../email/failure"
 import { conflict, notFound } from "../http/errors"
 import { customerEmail, lockOrder, type OrderActor, type OrderRefRow } from "./core"
 
@@ -83,8 +83,10 @@ async function rowsOf(ex: Executor, order: { id: string; checkoutId: string | nu
 
 const statusOf = (row: Row): OrderMessageDto["status"] => (row.status === "sent" ? "sent" : row.status === "pending" || row.status === "sending" ? "waiting" : "not_sent")
 
+const ONCE_SET_UP = `${NO_EMAIL_SERVICE} This email goes out by itself once there is one.`
+
 function toDtos(rows: Row[]): OrderMessageDto[] {
-  // "Send again" is on the latest of each email, and not while that one is on its way.
+  // "Send again" is on the latest of each email, and not while that one is on its way or will go by itself.
   const latest = new Map(rows.map((r) => [baseOf(r.dedupeKey), r.id]))
   return rows.map((r) => {
     const status = statusOf(r)
@@ -95,8 +97,8 @@ function toDtos(rows: Row[]): OrderMessageDto[] {
       what: whatOf(r),
       status,
       sentAt: r.sentAt?.toISOString() ?? null,
-      reason: whyNotSent(r),
-      canSend: status !== "waiting" && latest.get(baseOf(r.dedupeKey)) === r.id,
+      reason: waitsForService(r) ? ONCE_SET_UP : whyNotSent(r),
+      canSend: status !== "waiting" && !waitsForService(r) && latest.get(baseOf(r.dedupeKey)) === r.id,
     }
   })
 }
@@ -140,6 +142,7 @@ export async function sendMessageAgain(input: { orderRefId: string; messageId: s
     const base = baseOf(row.dedupeKey)
     const same = rows.filter((r) => baseOf(r.dedupeKey) === base)
     if (same.some((r) => statusOf(r) === "waiting")) throw conflict("This email is already on its way.")
+    if (same.some((r) => waitsForService(r))) throw conflict(ONCE_SET_UP)
     const to = await addressFor(tx, order, row)
     await enqueueEmail(tx, { template: row.template, to, vars: row.vars, dedupeKey: `${base}:again:${same.filter((r) => AGAIN.test(r.dedupeKey)).length + 1}` })
     await writeAudit({

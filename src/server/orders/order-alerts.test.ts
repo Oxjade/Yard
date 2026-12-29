@@ -48,7 +48,7 @@ type ChildResult = {
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
   noAddress: Shot
   promo: { paid: Shot; repaired: Shot; texts: string[]; use: string }
-  messages: { first: OrderMessageDto[]; twice: string; again: OrderMessageDto[]; leftTeam: string; otherOrder: string; row: Mail; audit: string; erased: string[][] }
+  messages: { first: OrderMessageDto[]; twice: string; again: OrderMessageDto[]; leftTeam: string; otherOrder: string; row: Mail; audit: string; erased: string[][]; noService: { shown: OrderMessageDto[]; refused: string; copies: number; old: boolean } }
 }
 
 const mail = (s: Shot, template: string) => s.mails.filter((m) => m.template === template)
@@ -324,6 +324,16 @@ if (!CHILD) {
       assert.equal(m.leftTeam, "That person is no longer in the shop's team.")
       assert.equal(m.otherOrder, "404")
       assert.ok(m.audit.includes("n•••@mail.test") && !m.audit.includes("new@mail.test"), m.audit)
+    })
+
+    it("no email service on the server: the email goes by itself later, so it isn't sent again before", () => {
+      const { shown, refused, copies, old } = r.messages.noService
+      const said = "No email service is set up on the server. This email goes out by itself once there is one."
+      const m = one(shown.filter((x) => x.what === "Order confirmed"), "confirmation")
+      assert.deepEqual([m.status, m.reason, m.canSend], ["not_sent", said, false])
+      assert.equal(refused, said)
+      assert.equal(copies, 1)
+      assert.equal(old, true, "one too old to go out by itself can be sent")
     })
 
     it("a deleted buyer's name and city leave the shop's new-order emails", () => {
@@ -789,13 +799,21 @@ if (!CHILD) {
     await d.delete(brandMembers).where(eq(brandMembers.id, "bm_oa_1"))
     const leftTeam = await send(id, find("New order", "o"))
     const otherOrder = await send(c2.orders[0], find("New order", "o"))
+    // The same on a server without an email service.
+    const confirmation3 = byKey(`order-confirmation:${c3.checkoutId}`)
+    await d.update(emailOutbox).set({ status: "stub", problem: null, lastError: null }).where(confirmation3)
+    const shown = await orderMessages(c3.orders[0])
+    const refusedStub = await send(c3.orders[0], shown.find((m) => m.what === "Order confirmed")!.id)
+    const copies = (await d.select().from(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`order-confirmation:${c3.checkoutId}%`}`)).length
+    await d.update(emailOutbox).set({ createdAt: new Date(Date.now() - 73 * 60 * min) }).where(confirmation3)
+    const noService = { shown, refused: refusedStub, copies, old: (await orderMessages(c3.orders[0])).find((m) => m.what === "Order confirmed")!.canSend }
     const [sentRow] = await d.select().from(emailOutbox).where(byKey(`order-confirmation:${c1.checkoutId}:again:1`))
     const audit = JSON.stringify(await d.select().from(auditLog).where(eq(auditLog.action, "order.message_resent")))
     await withTx((tx) => eraseCustomerData(tx, "u_oa_paid"))
     const erased = (await d.select({ vars: emailOutbox.vars }).from(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`brand_new_order:${id}:%`}`)).map((x) => Object.keys(x.vars))
 
     return {
-      messages: { first, twice, again: messagesAgain, leftTeam, otherOrder, row: { key: sentRow.dedupeKey, template: sentRow.template, to: sentRow.toEmail, status: sentRow.status, vars: sentRow.vars }, audit, erased },
+      messages: { first, twice, again: messagesAgain, leftTeam, otherOrder, row: { key: sentRow.dedupeKey, template: sentRow.template, to: sentRow.toEmail, status: sentRow.status, vars: sentRow.vars }, audit, erased, noService },
       paid: paidShot,
       courier: await shot(c2, "courier"),
       asked: { early, paid: askedPaid, calls, again: again3 },

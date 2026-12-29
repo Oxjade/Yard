@@ -85,6 +85,9 @@ export const problemReason: Record<SendProblem, string> = {
 }
 export const NO_EMAIL_SERVICE = "No email service is set up on the server."
 
+/** Written while no email service was set up, and not too old to go out once there is one (index.ts requeueStubbed). */
+export const waitsForService = (row: { status: string; createdAt: Date }, now = Date.now()) => row.status === "stub" && now - row.createdAt.getTime() < KEEP_MS
+
 /** Why an email didn't go out (or is waiting), in plain words. Rows from before `problem` was kept are read from the error text of that time ("resend 403: …"). */
 export function whyNotSent(row: { status: string; problem: string | null; lastError: string | null }): string | null {
   if (row.status === "sent") return null
