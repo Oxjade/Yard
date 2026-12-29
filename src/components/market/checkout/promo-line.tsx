@@ -44,7 +44,7 @@ export function PromoLine({ promo, currency, shops, className }: { promo: PromoC
           {rows.map((r) => (
             <li key={r.code} className="flex min-h-10 min-w-0 items-center gap-2.5">
               <span className="shrink-0 rounded-[5px] border border-line bg-surface px-1.5 text-[13px] font-medium tracking-wider text-ink">{r.code}</span>
-              {promo.pending ? <Bone className="h-3.5 w-24" /> : <span className="min-w-0 truncate text-xs text-ink-2 tabular">{saves(r)}</span>}
+              {promo.pending ? <Bone className="h-3.5 w-24" /> : <span className="min-w-0 py-1 text-xs text-ink-2 tabular">{saves(r)}</span>}
               <Button
                 type="button"
                 variant="ghost"
