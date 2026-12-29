@@ -245,7 +245,7 @@ struct StudioPromoCodeForm: Equatable, Sendable {
 enum StudioPromoDay {
     static let utc: TimeZone = StudioShippingTime.utc
 
-    private static func formatter(_ format: String, locale: String, zone: TimeZone = utc) -> DateFormatter {
+    private static func formatter(_ format: String, locale: String, zone: TimeZone = StudioPromoDay.utc) -> DateFormatter {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: locale)
