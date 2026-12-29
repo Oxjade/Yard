@@ -9,6 +9,7 @@ import { newId } from "../ids"
 import { restockLines } from "./cancel"
 import type { returnReceiveBody } from "./contracts"
 import { vatForPartialRefund } from "@/lib/charges"
+import { paidForPieces } from "@/lib/promos"
 import { addEvent, announce, committedRefunds, committedVatRefunds, emailCustomer, linesOf, orderUrl, lockOrder, setMerchantStatus, syncFulfilment, SYSTEM, updateState, type OrderActor } from "./core"
 import { DISPUTE_OPEN_REFUND, issueRefund, money } from "./refunds"
 import { emailBrandOwners } from "./brand-email"
@@ -187,7 +188,9 @@ export async function receiveReturn(tx: Tx, input: { orderRefId: string; returnI
     const qty = Math.min(rl.qty, l.qty - l.returnedQty)
     if (qty <= 0) continue
     qtyByLine.set(l.id, qty)
-    itemsMinor += qty * l.unitMinor
+    // What was paid for these pieces: their share of a promo code's discount is off (src/lib/promos.ts),
+    // so partial returns together give back exactly what the line cost.
+    itemsMinor += paidForPieces(l, qty)
     await tx
       .update(orderLines)
       .set({ returnedQty: sql`${orderLines.returnedQty} + ${qty}` })

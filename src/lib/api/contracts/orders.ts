@@ -11,7 +11,11 @@ export type OrderSummaryDto = {
   shipToPreview: { city: string | null; country: string }
   placedAt: string
   currency: string
+  /** The pieces after the promo code: show `subtotalMinor + discountMinor` as Subtotal, then the discount. */
   subtotalMinor: number
+  /** What the shop's promo code took off the pieces (already out of subtotalMinor; 0 = none), and the code. */
+  discountMinor: number
+  promoCode: string | null
   shippingMinor: number
   /**
    * The shopper's VAT and Yard's buyer service fee on this order (src/lib/charges.ts). Paid by the
@@ -37,7 +41,8 @@ export type OrdersPageDto = {
 }
 
 export type OrderDetailDto = OrderSummaryDto & {
-  lines: { id: string; variantId: string; productId: string; title: string; qty: number; unitMinor: number; returnedQty: number; restockedQty: number; variantLabel: string; image: { src: string; alt: string; width: number; height: number } }[]
+  /** `unitMinor`: the full price of one piece. `discountMinor`: what the promo code took off the whole line. */
+  lines: { id: string; variantId: string; productId: string; title: string; qty: number; unitMinor: number; discountMinor: number; returnedQty: number; restockedQty: number; variantLabel: string; image: { src: string; alt: string; width: number; height: number } }[]
   shipTo: Record<string, unknown> | null
   paidAt: string | null
   cancelledAt: string | null

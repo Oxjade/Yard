@@ -28,6 +28,7 @@ import { reconcileOrder } from "@/components/market/delivery/reconcile"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { getServerSessionState, useServerSession } from "@/lib/session/use-server-session"
 import { noonUtc } from "@/lib/shipping/calendar"
+import { promoRowLabel } from "@/lib/promos"
 import { DotsThreeIcon, ClockCountdownIcon } from "@phosphor-icons/react"
 import { DEMO_NOW, DAY_MS, countryName, formatDateYear, formatWeekday, itemCount, paymentView, payoutEstimate, plural, refundRequest, shipBy, shopperName } from "./model"
 import { Panel } from "@/components/studio/catalog/fields"
@@ -512,7 +513,8 @@ export function ItemsPanel({ order: o, cur }: { order: MerchantOrder; cur: Brand
         ))}
       </ul>
       <dl className="grid gap-2 border-t border-line-soft px-4 py-3 text-sm md:px-5">
-        <div className="flex justify-between gap-4"><dt className="text-ink-2">Subtotal</dt><dd className="text-ink tabular">{formatMoney(o.subtotal, cur)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink-2">Subtotal</dt><dd className="text-ink tabular">{formatMoney(o.subtotal + (o.discount ?? 0), cur)}</dd></div>
+        {o.discount ? <div className="flex justify-between gap-4"><dt className="text-ink-2">{promoRowLabel(o.promoCode)}</dt><dd className="text-ink tabular">−{formatMoney(o.discount, cur)}</dd></div> : null}
         <div className="flex justify-between gap-4"><dt className="text-ink-2">Shipping ({o.shippingMethod.toLowerCase().includes("international") ? "international" : "domestic"})</dt><dd className="text-ink tabular">{formatMoney(o.shipping, cur)}</dd></div>
         {o.tax ? <div className="flex justify-between gap-4"><dt className="text-ink-2">Tax</dt><dd className="text-ink tabular">{formatMoney(o.tax, cur)}</dd></div> : null}
         {o.serviceFee ? <div className="flex justify-between gap-4"><dt className="text-ink-2">Service fee</dt><dd className="text-ink-2 tabular">{formatMoney(o.serviceFee, cur)}</dd></div> : null}
@@ -586,7 +588,7 @@ function PayoutPanel({ order: o, cur }: { order: MerchantOrder; cur: Brand["curr
   return (
     <Panel title="Your payout" className="min-w-0" description={description}>
       <dl className="grid gap-2 text-sm">
-        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal</dt><dd className="text-ink tabular">{formatMoney(p.subtotal, cur)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal{o.discount ? " after promo" : ""}</dt><dd className="text-ink tabular">{formatMoney(p.subtotal, cur)}</dd></div>
         <div className="flex justify-between gap-4">
           <dt className="flex items-center gap-1 text-ink-2">
             Commission (5%)

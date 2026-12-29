@@ -136,8 +136,6 @@ async function emailNewOrder(tx: Tx, o: OrderRefRow, shipTo: OrderShipTo | null,
   if (!readers.length) return false
   const shipBy = await shipByOf(tx, o.id)
   const courier = isCourierOrder(o)
-  // A promo code's line (order_refs.discount_minor and promo_code, once orders carry them).
-  const promo = o as OrderRefRow & { discountMinor?: number; promoCode?: string | null }
   const vars = {
     reference: o.reference,
     total: money(o.totalMinor, o.currency),
@@ -146,7 +144,7 @@ async function emailNewOrder(tx: Tx, o: OrderRefRow, shipTo: OrderShipTo | null,
     delivery: DELIVERY[o.service] ?? "",
     ...(shipBy ? { shipBy: formatDay(shipBy) } : {}),
     ...(courier ? { courier: 1, pickup: await pickupOf(tx, o.brandId) } : {}),
-    ...(promo.discountMinor && promo.promoCode ? { discount: money(promo.discountMinor, o.currency), promoCode: promo.promoCode } : {}),
+    ...(o.discountMinor > 0 && o.promoCode ? { discount: money(o.discountMinor, o.currency), promoCode: o.promoCode } : {}),
     items: await receiptItemsJson(tx, [o], null),
   }
   for (const m of readers) await enqueueEmail(tx, { template: "brand_new_order", to: m.email, vars: { brand: m.brandName, ...vars }, dedupeKey: brandEmailKey(newOrderEmailKey(o.id), m.email) })

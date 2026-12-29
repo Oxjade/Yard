@@ -22,7 +22,8 @@ export const orderGroups = pgTable(
   ],
 )
 
-export type OrderRefItem = { productId: string; variantId: string; name: string; qty: number; unitMinor: number }
+/** `unitMinor` is the full price; `discountMinor` is what a promo code took off the whole line (absent = nothing). */
+export type OrderRefItem = { productId: string; variantId: string; name: string; qty: number; unitMinor: number; discountMinor?: number }
 
 /** The server mirror of an order (one brand's part of a checkout). Never chosen by a client. */
 export const orderRefs = pgTable(
@@ -44,7 +45,12 @@ export const orderRefs = pgTable(
     status: text("status").notNull(),
     paid: boolean("paid").notNull().default(false),
     currency: text("currency").notNull(),
+    /** The pieces AFTER any promo code: what the shopper pays for them, and the brand's sale. */
     subtotalMinor: integer("subtotal_minor").notNull(),
+    /** What the shop's promo code took off the pieces (0 = none). Never part of total's sum: subtotal is already lower. */
+    discountMinor: integer("discount_minor").notNull().default(0),
+    /** The promo code used on this order, or null. */
+    promoCode: text("promo_code"),
     shippingMinor: integer("shipping_minor").notNull(),
     /**
      * Shopper charges on top of items and delivery (src/lib/charges.ts): this order's share of the

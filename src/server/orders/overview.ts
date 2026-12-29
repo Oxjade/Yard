@@ -18,6 +18,9 @@ export const studioOverviewQuery = z.object({ days: z.coerce.number().pipe(z.uni
 const paymentSql = sql<string>`coalesce(${orderStates.paymentStatus}, case when ${orderRefs.status} = 'refunded' then 'refunded' when ${orderRefs.paid} then 'paid' else 'pending' end)`
 const captured = sql`${paymentSql} in ('paid', 'partially_refunded')`
 
+/** What was paid for the pieces of a line that weren't returned: the promo code's share of them is off (paidForPieces in src/lib/promos.ts). */
+const keptMinor = sql`(${orderLines.qty} - ${orderLines.returnedQty})::bigint * ${orderLines.unitMinor} - (${orderLines.discountMinor} - ${orderLines.discountMinor}::bigint * ${orderLines.returnedQty} / ${orderLines.qty})`
+
 /**
  * The Studio Overview for a real brand, from the database only (no sample data):
  * - `sales`: captured orders placed in the last `days` and the `days` before, per currency (orders
@@ -64,7 +67,7 @@ export async function studioOverview(brandId: string, currency: string, days: 7 
         title: sql<string>`max(${orderLines.title})`,
         currency: orderLines.currency,
         units: sql<number>`coalesce(sum(${orderLines.qty} - ${orderLines.returnedQty}), 0)::bigint`.mapWith(Number),
-        revenueMinor: sql<number>`coalesce(sum((${orderLines.qty} - ${orderLines.returnedQty})::bigint * ${orderLines.unitMinor}), 0)::bigint`.mapWith(Number),
+        revenueMinor: sql<number>`coalesce(sum(${keptMinor}), 0)::bigint`.mapWith(Number),
       })
       .from(orderLines)
       .innerJoin(orderRefs, eq(orderRefs.id, orderLines.orderRefId))
@@ -72,7 +75,7 @@ export async function studioOverview(brandId: string, currency: string, days: 7 
       .where(and(eq(orderRefs.brandId, brandId), gte(orderRefs.placedAt, from), captured))
       .groupBy(orderLines.productId, orderLines.currency)
       .having(sql`sum(${orderLines.qty} - ${orderLines.returnedQty}) > 0`)
-      .orderBy(desc(sql`sum(${orderLines.qty} - ${orderLines.returnedQty})`), desc(sql`sum((${orderLines.qty} - ${orderLines.returnedQty})::bigint * ${orderLines.unitMinor})`))
+      .orderBy(desc(sql`sum(${orderLines.qty} - ${orderLines.returnedQty})`), desc(sql`sum(${keptMinor})`))
       .limit(5),
   ])
 

@@ -17,6 +17,7 @@ import { useOrders } from "@/lib/stores/orders"
 import { cn } from "@/lib/utils"
 import { daysSince, formatDay, formatOrderMoney } from "./format"
 import { vatLabel } from "@/lib/charges"
+import { promoRowLabel } from "@/lib/promos"
 import { isSampleCheckout, OrderStatusBadge, OrderStepper, SampleChip, TrackingLink, orderStatusNote, returnOutcome, trackingUrl } from "./order-status"
 import { ReturnDialog } from "./return-dialog"
 import { OrderDelivery } from "@/components/market/delivery/order-delivery"
@@ -280,8 +281,14 @@ export function OrderDetail({ id }: { id: string }) {
             <dl className="grid gap-2 text-sm">
               <div className="flex justify-between gap-4 text-ink-2">
                 <dt>Subtotal</dt>
-                <dd className="text-ink tabular">{formatOrderMoney(order.subtotal, order.currency)}</dd>
+                <dd className="text-ink tabular">{formatOrderMoney(order.subtotal + (order.discount ?? 0), order.currency)}</dd>
               </div>
+              {order.discount ? (
+                <div className="flex justify-between gap-4 text-ink-2">
+                  <dt>{promoRowLabel(order.promoCode)}</dt>
+                  <dd className="text-ink tabular">−{formatOrderMoney(order.discount, order.currency)}</dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-4 text-ink-2">
                 <dt>Shipping</dt>
                 <dd className="text-ink tabular">{order.shipping === 0 ? "Free" : formatOrderMoney(order.shipping, order.currency)}</dd>

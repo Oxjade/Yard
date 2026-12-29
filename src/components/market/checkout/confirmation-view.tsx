@@ -23,6 +23,7 @@ import type { CheckoutGroup, MerchantOrder, MerchantOrderStatus } from "@/lib/da
 import { orderEstimate } from "@/components/market/delivery/browser-estimate"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { formatRange } from "@/lib/shipping/format"
+import { promoRowLabel } from "@/lib/promos"
 import { methodFromLabel, shippingMethodLabel } from "./shipping"
 import { ReceiptTicket } from "./receipt-ticket"
 import { useCheckoutOptions } from "./payment-options"
@@ -493,6 +494,18 @@ function BrandOrderCard({ order }: { order: MerchantOrder }) {
         ))}
       </ul>
       <dl className="mt-auto grid gap-2 border-t border-line-soft px-4 py-4 text-sm md:px-5">
+        {order.discount ? (
+          <>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-ink-2">Subtotal</dt>
+              <dd className="text-right text-ink tabular">{formatOrderMoney(order.subtotal + order.discount, order.currency)}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-ink-2">{promoRowLabel(order.promoCode)}</dt>
+              <dd className="text-right text-ink tabular">−{formatOrderMoney(order.discount, order.currency)}</dd>
+            </div>
+          </>
+        ) : null}
         <div className="flex items-baseline justify-between gap-4">
           <dt className="text-ink-2">Shipping</dt>
           <dd className="text-right text-ink tabular">

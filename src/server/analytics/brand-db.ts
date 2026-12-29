@@ -123,7 +123,7 @@ export async function brandAnalyticsDb(d: Db, brandId: string, currency: string,
       group by 1`),
     // Units and item revenue per product in the period (ordered, before refunds).
     d.execute(sql`
-      select l.product_id, max(l.title) as title, sum(l.qty)::int as units, coalesce(sum(l.qty::bigint * l.unit_minor), 0)::bigint as revenue
+      select l.product_id, max(l.title) as title, sum(l.qty)::int as units, coalesce(sum(l.qty::bigint * l.unit_minor - l.discount_minor), 0)::bigint as revenue
       from order_lines l join order_refs r on r.id = l.order_ref_id left join order_states s on s.order_ref_id = r.id
       where r.brand_id = ${brandId} and r.placed_at >= ${fromTs} and r.placed_at < ${endTs} and r.currency = ${currency} and ${cap} and ${buyer}
       group by 1`),
@@ -145,7 +145,7 @@ export async function brandAnalyticsDb(d: Db, brandId: string, currency: string,
       select dr.id, dr.name, dr.slug, dr.image, dr.status, dr.starts_at, dr.ends_at, dr.total_units,
         (select count(*)::int from shopper_reminders sr where sr.drop_id = dr.id) as reminders,
         (select coalesce(sum(c.qty), 0)::int from drop_claims c where c.drop_id = dr.id and c.status = 'confirmed') as sold,
-        (select coalesce(sum(c.qty::bigint * l.unit_minor), 0)::bigint from drop_claims c
+        (select coalesce(sum(c.qty::bigint * l.unit_minor - l.discount_minor::bigint * c.qty / l.qty), 0)::bigint from drop_claims c
            join order_states s on s.checkout_id = c.checkout_id and s.brand_id = dr.brand_id
            join order_lines l on l.order_ref_id = s.order_ref_id and l.variant_id = c.variant_id
            where c.drop_id = dr.id and c.status = 'confirmed') as revenue

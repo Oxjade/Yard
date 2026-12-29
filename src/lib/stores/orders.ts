@@ -54,6 +54,8 @@ export type CheckoutInput = {
   quotes: Record<string, QuoteGroupDto>
   /** The VAT rate and buyer service fee the server charges (GET /api/checkout/options), so the expected total matches. */
   charges?: ChargesConfig
+  /** The promo codes in use, and what they take off each line (variant → minor), as the summary shows them. */
+  promo?: { codes: string[]; discounts: Record<string, number> }
   paymentMethod: "card" | "bank_transfer" | "ussd" | "mobile_money"
   /** What the receipt says about payment: words only. Card details are typed on Paystack's page, never here. */
   payment: { label: string; holder?: string }
@@ -170,8 +172,10 @@ export async function loadServerCheckout(checkoutId: string, opts: { verify?: bo
       status: merchantStatus(d.states.merchant),
       paymentStatus: paymentStatus(d.states.payment),
       currency: d.currency as CurrencyCode,
-      lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor })),
+      lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor, discount: l.discountMinor || undefined })),
       subtotal: d.subtotalMinor,
+      discount: d.discountMinor || undefined,
+      promoCode: d.promoCode ?? undefined,
       shipping: d.shippingMinor,
       tax: 0,
       serviceFee: d.serviceFeeMinor ?? 0,
@@ -251,7 +255,7 @@ export const useOrders = create<OrdersState>()(
       placeCheckout: async (input) => {
         const existing = get().processedKeys[input.idempotencyKey]
         if (existing) return { groupId: existing, duplicate: true, authorizationUrl: null }
-        const bag = priceCart(input.lines, input.shipTo, input.currency, input.quotes, (b) => input.shipping[b], input.charges)
+        const bag = priceCart(input.lines, input.shipTo, input.currency, input.quotes, (b) => input.shipping[b], input.charges, input.promo?.discounts)
         const blocked = bag.groups.find((g) => !g.quote || !g.option)
         if (blocked) throw new CheckoutError("blocked", blocked.reason ? `${blocked.reason.replace(/\.$/, "")} for ${blocked.brand.name}. Nothing was placed.` : `Shipping for ${blocked.brand.name} isn't ready. Nothing was placed.`)
         const body: StartCheckoutRequest = {
@@ -270,6 +274,7 @@ export const useOrders = create<OrdersState>()(
           shipping: bag.groups.map((g) => ({ brandId: g.brand.id, service: g.option!.service, ...(g.option!.key && g.option!.key !== g.option!.service ? { option: g.option!.key } : {}) })),
           expectedTotalMinor: bag.total ?? undefined,
           paymentMethod: input.paymentMethod,
+          ...(input.promo?.codes.length ? { promoCodes: input.promo.codes } : {}),
         }
         let checkout: CheckoutStartResponse
         let orderPage: CheckoutOrdersPage
@@ -277,7 +282,7 @@ export const useOrders = create<OrdersState>()(
           checkout = await shopperRequest(() => api<CheckoutStartResponse>("/api/checkout", { body }))
         } catch (e) {
           if (e instanceof CheckoutError) throw e
-          if (e instanceof ApiError && e.status === 409) throw new CheckoutError("changed", e.message)
+          if (e instanceof ApiError && e.status === 409) throw new CheckoutError("changed", e.fields?.promoCodes ? `${e.message} Nothing was placed. Check the new total.` : e.message)
           // The server's cart has brands this bag doesn't show (another device, an account merge).
           if (e instanceof ApiError && e.status === 400 && Object.keys(e.fields ?? {}).some((k) => k.startsWith("shipping."))) {
             throw new CheckoutError("changed", "Your cart changed since you last looked. Check it and place your order again.")
@@ -328,8 +333,10 @@ export const useOrders = create<OrdersState>()(
             status: merchantStatus(summary.states.merchant),
             paymentStatus: paymentStatus(summary.states.payment),
             currency: summary.currency as CurrencyCode,
-            lines: g.lines.map((l) => ({ productId: l.product.id, variantId: l.variant.id, name: l.product.name, variantLabel: variantLabel(l.variant.options), image: l.product.images[0], quantity: l.line.quantity, unitPrice: l.unit })),
+            lines: g.lines.map((l) => ({ productId: l.product.id, variantId: l.variant.id, name: l.product.name, variantLabel: variantLabel(l.variant.options), image: l.product.images[0], quantity: l.line.quantity, unitPrice: l.unit, ...(l.discount ? { discount: l.discount } : {}) })),
             subtotal: summary.subtotalMinor,
+            discount: summary.discountMinor || undefined,
+            promoCode: summary.promoCode ?? undefined,
             shipping: summary.shippingMinor,
             tax: 0,
             serviceFee: summary.serviceFeeMinor ?? 0,
@@ -388,7 +395,7 @@ export const useOrders = create<OrdersState>()(
         const orders = current.orders.map((order) => {
           const summary = updates.get(order.id)
           if (!summary) return order
-          return { ...order, status: merchantStatus(summary.states.merchant), paymentStatus: paymentStatus(summary.states.payment), subtotal: summary.subtotalMinor, shipping: summary.shippingMinor, total: summary.totalMinor }
+          return { ...order, status: merchantStatus(summary.states.merchant), paymentStatus: paymentStatus(summary.states.payment), subtotal: summary.subtotalMinor, discount: summary.discountMinor || undefined, promoCode: summary.promoCode ?? undefined, shipping: summary.shippingMinor, total: summary.totalMinor }
         })
         const groups = current.groups.map((group) => group.id === checkout.id ? {
           ...group,

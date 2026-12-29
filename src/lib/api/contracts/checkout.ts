@@ -19,7 +19,10 @@ export type StartCheckoutRequest = {
   }
   /** `option`: the chosen option's key when it isn't the service itself (a live courier rate, "c:{courier}:{service}"). */
   shipping: { brandId: string; service: "standard" | "express" | "pickup"; option?: string }[]
+  /** Includes the promo codes' discount. */
   expectedTotalMinor?: number
+  /** At most 10; one per shop counts. A code that no longer works: 409 with field `promoCodes` and the sentence to show. */
+  promoCodes?: string[]
   /** How the shopper chose to pay; the provider's hosted page (Paystack or Bachs) offers that method. Card details are typed only there. */
   paymentMethod?: "card" | "bank_transfer" | "ussd" | "mobile_money"
 }
@@ -29,7 +32,11 @@ export type CheckoutStartResponse = {
   status: string
   reference: string | null
   currency: string
+  /** The pieces after any promo codes. */
   subtotalMinor: number
+  /** What the promo codes took off the pieces (already out of subtotalMinor), and the codes. Absent from an older server: none. */
+  discountMinor?: number
+  promoCodes?: string[]
   shippingMinor: number
   /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers). */
   vatMinor?: number
@@ -68,7 +75,11 @@ export type CheckoutOrderSummary = {
   brand: { id: string; name: string; handle: string; logoSrc?: string | null }
   placedAt: string
   currency: string
+  /** The pieces after the shop's promo code. */
   subtotalMinor: number
+  /** What the shop's promo code took off (already out of subtotalMinor), and the code. Absent from an older server: none. */
+  discountMinor?: number
+  promoCode?: string | null
   shippingMinor: number
   /** This order's share of the checkout's VAT and buyer service fee (Yard's, not the brand's). */
   vatMinor?: number

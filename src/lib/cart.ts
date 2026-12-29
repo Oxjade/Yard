@@ -19,6 +19,10 @@ import type { Brand, Product, Variant } from "@/lib/data/types"
  * server charges with, from the server's config (GET /api/checkout/options `charges`): the fee on
  * the items, VAT on items + fee for delivery in Nigeria in NGN (`shipTo` is the delivery country
  * the bag prices for; checkout's address decides in the end).
+ *
+ * Promo codes (src/lib/promos.ts, checkout only): `subtotal` stays the price before them, `discount`
+ * is what they take off, and the fee, VAT and total are worked out on the pieces after it. Delivery
+ * and the free-delivery limits are judged on the price before the code.
  */
 
 export type PricedLine = {
@@ -28,6 +32,8 @@ export type PricedLine = {
   /** Unit price in the shopper's currency. */
   unit: number
   total: number
+  /** What a promo code takes off this line (0 without one). */
+  discount: number
   maxQty: number
   /** Its brand isn't selling yet (a founding brand before it opens): checkout refuses the line. */
   notForSale: boolean
@@ -90,7 +96,7 @@ export function optionFor(options: QuoteOptionDto[] | null | undefined, choice?:
   return picked ?? available.find((o) => o.service === "standard") ?? available.find((o) => o.service !== "pickup") ?? null
 }
 
-export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: CurrencyCode, quotes?: Record<string, QuoteGroupDto> | null, chosen?: (brandId: string) => string | undefined, chargesConfig: ChargesConfig = DEFAULT_CHARGES) {
+export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: CurrencyCode, quotes?: Record<string, QuoteGroupDto> | null, chosen?: (brandId: string) => string | undefined, chargesConfig: ChargesConfig = DEFAULT_CHARGES, discounts?: Readonly<Record<string, number>>) {
   const groups = new Map<string, BrandGroup>()
   for (const line of lines) {
     const hit = variantById.get(line.variantId)
@@ -99,7 +105,7 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     const brand = brandById.get(product.brandId)!
     const unit = convert(product.price, product.currency, currency)
     const notForSale = brand.forSale === false || product.brandSummary?.forSale === false
-    const priced: PricedLine = { line, product, variant, unit, total: unit * line.quantity, maxQty: notForSale ? line.quantity : Math.max(1, Math.min(10, availableStock(variant))), notForSale }
+    const priced: PricedLine = { line, product, variant, unit, total: unit * line.quantity, discount: notForSale ? 0 : Math.min(unit * line.quantity, discounts?.[line.variantId] ?? 0), maxQty: notForSale ? line.quantity : Math.max(1, Math.min(10, availableStock(variant))), notForSale }
     const g =
       groups.get(brand.id) ??
       ({ brand, lines: [], subtotal: 0, notForSale: true, quote: null, options: null, unavailable: false, outsideDelivery: null, option: null, estimate: null, shipping: 0, freeShipping: false, toFreeShipping: 0, days: [0, 0], shippingKnown: false } satisfies BrandGroup)
@@ -141,15 +147,19 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
   // Totals and shipping count only what can be bought; lines not for sale block checkout instead.
   const selling = list.filter((g) => !g.notForSale)
   const subtotal = selling.reduce((s, g) => s + g.subtotal, 0)
+  const discount = selling.reduce((s, g) => s + g.lines.reduce((n, l) => n + l.discount, 0), 0)
   const known = selling.length > 0 && selling.every((g) => g.shippingKnown)
   const shipping = known ? selling.reduce((s, g) => s + (g.option?.price.amount ?? 0), 0) : null
   const notForSale = list.flatMap((g) => g.lines.filter((l) => l.notForSale))
   const count = lines.reduce((n, l) => n + l.quantity, 0)
   // Delivery is pass-through: it isn't in the VAT base, so VAT and the fee are known before shipping is.
-  const charges = computeCharges({ itemsMinor: subtotal, deliveryMinor: shipping ?? 0, currency, country: shipTo, config: chargesConfig })
+  const charges = computeCharges({ itemsMinor: subtotal - discount, deliveryMinor: shipping ?? 0, currency, country: shipTo, config: chargesConfig })
   return {
     groups: list,
+    /** The pieces before promo codes. */
     subtotal,
+    /** What promo codes take off them (0 without one). */
+    discount,
     /** Yard's buyer service fee on the items (0 when off or the bag is empty). */
     serviceFee: charges.serviceFeeMinor,
     /** VAT on items + service fee, for delivery in Nigeria in NGN (0 elsewhere or when off). */
@@ -162,8 +172,10 @@ export function priceCart(lines: CartLine[], shipTo: CountryCode, currency: Curr
     shipping,
     /** A brand's parcel is priced by its courier at checkout, once the address is in (shipping stays null). */
     shippingAtCheckout: selling.some((g) => !!g.quote?.courierPending && !g.unavailable),
-    /** Items + delivery + service fee + VAT: what checkout charges. Null until shipping is known. */
+    /** Items after promo codes + delivery + service fee + VAT: what checkout charges. Null until shipping is known. */
     total: shipping === null ? null : charges.totalMinor,
+    /** The same without delivery: known from the start. */
+    totalBeforeShipping: charges.totalMinor - (shipping ?? 0),
     count,
     /** Brands that don't ship to this destination (inside Yard's delivery area). */
     blocked: list.filter((g) => g.quote && g.unavailable),

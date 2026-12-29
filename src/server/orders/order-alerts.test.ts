@@ -35,6 +35,7 @@ type ChildResult = {
   review: { held: Shot; settled: Shot }
   broken: { charge: string; during: Shot; repaired: Shot; again: Shot; old: Shot }
   noAddress: Shot
+  promo: { paid: Shot; repaired: Shot; texts: string[]; use: string }
   messages: { first: OrderMessageDto[]; twice: string; again: OrderMessageDto[]; leftTeam: string; otherOrder: string; row: Mail; audit: string; erased: string[][] }
 }
 
@@ -176,6 +177,25 @@ if (!CHILD) {
       assert.equal(r.broken.old.bells.length, 0)
     })
 
+    it("a promo code: the buyer's and the shop's emails say what it took off, also when the safety job writes them, and no VAT", () => {
+      for (const s of [r.promo.paid, r.promo.repaired]) {
+        const buyer = one(mail(s, "order_confirmation"), "confirmation email")
+        const shop = mail(s, "brand_new_order")
+        assert.equal(shop.length, 2)
+        for (const m of [buyer, ...shop]) {
+          const items = JSON.parse(String(m.vars.items)) as { subtotal: string; discount?: string; discountLabel?: string; vat?: string; total: string }
+          assert.deepEqual([items.subtotal, items.discountLabel, items.discount, items.vat, items.total], ["₦27,500", "Promo WELCOME10", "₦2,500", undefined, "₦25,000"])
+        }
+        for (const m of shop) assert.deepEqual([m.vars.promoCode, m.vars.discount, m.vars.total], ["WELCOME10", "₦2,500", "₦25,000"])
+      }
+      assert.equal(r.promo.texts.length, 3)
+      for (const t of r.promo.texts) {
+        assert.match(t, /Promo WELCOME10: −₦2,500/)
+        assert.doesNotMatch(t, /VAT/)
+      }
+      assert.equal(r.promo.use, "confirmed")
+    })
+
     it("an account without a usable address: the bell still comes, and the order is paid", () => {
       assert.equal(r.noAddress.checkout, "paid")
       one(bell(r.noAddress, "u_oa_noaddr", /^order-confirmation:/), "bell")
@@ -239,13 +259,16 @@ if (!CHILD) {
     const paymentJobs = (await import("../payments")).jobs as Record<string, ((opts?: { now?: Date }) => Promise<unknown>) | undefined>
     const { eraseCustomerData, jobs: ownJobs, orderMessages, sendMessageAgain } = await import("./index")
     const { yard } = await import("../state")
+    const { promoCodes, promoUses } = await import("../db/schema/promo-codes")
+    const { takePromoUses } = await import("../promo-codes/uses")
+    const { renderEmail } = await import("../email/templates")
     const { auditLog, notifications } = await import("../db/schema/platform")
     const orderJobs = ownJobs as Record<string, (() => Promise<unknown>) | undefined>
     const { createOrdersFromCheckout } = await import("./checkout")
     const { completeDue, retryCancelledRefunds } = await import("./jobs")
     const d = await db()
 
-    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr"]
+    const buyers = ["paid", "courier", "asked", "processing", "declined", "late", "returned", "review", "broken", "old", "noaddr", "promo"]
     await d.insert(users).values([
       ...buyers.map((b) => ({ id: `u_oa_${b}`, kind: "shopper", name: "Ada Obi", email: b === "noaddr" ? "no address" : `${b}@buyer.test`, demo: false })),
       { id: "u_oa_owner", kind: "brand_staff", name: "Tobi", email: "owner@shop-a.test", demo: false },
@@ -273,7 +296,7 @@ if (!CHILD) {
     type Placed = { key: string; checkoutId: string; ref: string; session: string; orders: string[] }
 
     /** A checkout as CHECKOUT leaves it with Bachs' page open: the orders, the stock hold, the payment waiting. */
-    async function place(buyer: string, opts: { openedMinAgo?: number; holdEndsInMin?: number; courier?: boolean } = {}): Promise<Placed> {
+    async function place(buyer: string, opts: { openedMinAgo?: number; holdEndsInMin?: number; courier?: boolean; promoId?: string } = {}): Promise<Placed> {
       const i = ++n
       const key = `oa_${String(i).padStart(3, "0")}`
       const customerId = `u_oa_${buyer}`
@@ -282,12 +305,16 @@ if (!CHILD) {
       const variantId = `v_${key}`
       const shipping = opts.courier ? 200_000 : 0
       const courier = opts.courier ? { courier: { provider: "shipbubble", quoteId: `cq_${key}`, courierId: "gigl", serviceCode: "gigl", name: "GIG", amountMinor: shipping, currency: "NGN", eta: null } } : {}
-      const groups = [{ brandId: "b_oa_a", lines: [{ variantId, productId: "p_oa", title: "Boxy Tee — L", qty: 1, unitMinor: TOTAL - shipping }], shippingMinor: shipping, shippingService: "standard", subtotalMinor: TOTAL - shipping, totalMinor: TOTAL, ...courier }]
+      // With a code the full price is ₦2,500 more and the code takes it off, so the total stays the same.
+      const off = opts.promoId ? 250_000 : 0
+      const promo = off ? { discountMinor: off, promoCode: "WELCOME10" } : {}
+      const groups = [{ brandId: "b_oa_a", lines: [{ variantId, productId: "p_oa", title: "Boxy Tee — L", qty: 1, unitMinor: TOTAL - shipping + off, ...(off ? { discountMinor: off } : {}) }], shippingMinor: shipping, shippingService: "standard", subtotalMinor: TOTAL - shipping, totalMinor: TOTAL, ...promo, ...courier }]
       const shipTo = { country: "NG", city: "Lagos", name: "Ada Obi", line1: "12 Admiralty Way", phone: "0803 000 0000" }
       await d.insert(catalogVariants).values({ id: variantId, productId: "p_oa", brandId: "b_oa_a", sku: `sku-${key}`, options: { Size: "L" }, onHand: 5, held: 1 })
       const orders = await withTx(async (tx) => {
         await tx.insert(checkouts).values({ id: checkoutId, customerId, idempotencyKey: key, requestHash: "h", status: "pending_payment", currency: "NGN", subtotalMinor: TOTAL - shipping, shippingMinor: shipping, totalMinor: TOTAL, holdKey: `hold_${key}`, groups, shipTo, createdAt: opened, updatedAt: opened, expiresAt: new Date(Date.now() + (opts.holdEndsInMin ?? 30) * min) })
         const { orderIds } = await createOrdersFromCheckout(tx, { checkoutId, customerId, currency: "NGN", groups: groups as never, shipTo })
+        if (opts.promoId) await takePromoUses(tx, { customerId, checkoutId, currency: "NGN", applied: [{ promoId: opts.promoId, brandId: "b_oa_a", code: "WELCOME10", label: "₦2,500 off", discountMinor: off, lines: [{ variantId, discountMinor: off }] }], orderIdByBrand: new Map([["b_oa_a", orderIds[0]]]) })
         await tx.update(checkouts).set({ orderIds }).where(eq(checkouts.id, checkoutId))
         await tx.insert(payments).values({ id: `pay_${key}`, checkoutId, customerId, provider: "bachs", reference: `ref_${key}`, status: "initialized", amountMinor: TOTAL, currency: "NGN", accessCode: `cs_${key}`, authorizationUrl: `https://checkout.bachs.test/${key}`, createdAt: opened, updatedAt: opened })
         await tx.insert(stockHolds).values({ id: `sh_${key}`, holdKey: `hold_${key}`, variantId, qty: 1, status: "active", expiresAt: new Date(Date.now() + ((opts.holdEndsInMin ?? 30) + 5) * min) })
@@ -411,6 +438,17 @@ if (!CHILD) {
     const c10 = await place("noaddr")
     await withTx((tx) => applyCharge(tx, paidCharge(c10)))
 
+    // 10b. An order with a promo code: paid, then its emails lost and written again by the safety job.
+    await d.insert(promoCodes).values({ id: "pc_oa", brandId: "b_oa_a", code: "WELCOME10", discountType: "fixed", value: 250_000, currency: "NGN", startsOn: "2026-01-01" })
+    const c12 = await place("promo", { promoId: "pc_oa" })
+    await withTx((tx) => applyCharge(tx, paidCharge(c12)))
+    const promoPaid = await shot(c12, "promo")
+    await d.delete(emailOutbox).where(sql`${emailOutbox.dedupeKey} like ${`%${c12.checkoutId}%`} or ${emailOutbox.dedupeKey} like ${`%${c12.orders[0]}%`}`)
+    await orderJobs.messages?.()
+    const promoRepaired = await shot(c12, "promo")
+    const promoTexts = promoRepaired.mails.map((m) => renderEmail(m.template as never, m.vars).text)
+    const [promoUse] = await d.select({ s: promoUses.status }).from(promoUses).where(eq(promoUses.checkoutId, c12.checkoutId))
+
     // 11. The first order in Control Center: one email refused as on a server whose sender isn't
     // verified (a row from before the reason was kept), one sent, one waiting. No delivery run meanwhile.
     const paidShot = await shot(c1, "paid")
@@ -447,6 +485,7 @@ if (!CHILD) {
       review: { held, settled },
       broken: { charge, during, repaired, again, old: oldShot },
       noAddress: await shot(c10, "noaddr"),
+      promo: { paid: promoPaid, repaired: promoRepaired, texts: promoTexts, use: promoUse.s },
     }
   }
   run().then(

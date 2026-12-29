@@ -111,8 +111,10 @@ function toMerchantOrder(d: StudioOrderDto, origin: CountryCode | null): Merchan
     status: statusOf(d.states.merchant),
     paymentStatus: PAYMENT[d.states.payment] ?? "pending",
     currency: d.currency as CurrencyCode,
-    lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor })),
+    lines: d.lines.map((l) => ({ productId: l.productId, variantId: l.variantId, name: l.title, variantLabel: l.variantLabel, image: l.image, quantity: l.qty, unitPrice: l.unitMinor, discount: l.discountMinor || undefined })),
     subtotal: d.subtotalMinor,
+    discount: d.discountMinor || undefined,
+    promoCode: d.promoCode ?? undefined,
     shipping: d.shippingMinor,
     tax: 0,
     // Paid by the customer to Yard (src/lib/charges.ts), never the brand's earnings: shown as such.
@@ -507,7 +509,7 @@ function PayoutPanel({ order: d }: { order: StudioOrderDto }) {
   return (
     <Panel title="Your payout" className="min-w-0" description={description}>
       <dl className="grid gap-2 text-sm">
-        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal</dt><dd className="text-ink tabular">{formatMoney(d.subtotalMinor, c)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal{d.discountMinor ? " after promo" : ""}</dt><dd className="text-ink tabular">{formatMoney(d.subtotalMinor, c)}</dd></div>
         <div className="flex justify-between gap-4">
           <dt className="flex items-center gap-1 text-ink-2">
             Commission (5%)

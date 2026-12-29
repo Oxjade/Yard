@@ -16,7 +16,7 @@ describe("Studio gate (proxy)", () => {
     assert.equal(studioGateRedirect({ path: "/studio/settings", search: "", seedDemo: production, hasBrandCookie: false }), "/studio/sign-in?next=%2Fstudio%2Fsettings")
     assert.equal(studioGateRedirect({ path: "/studio/payouts", search: "?tab=history", seedDemo: production, hasBrandCookie: false }), "/studio/sign-in?next=%2Fstudio%2Fpayouts%3Ftab%3Dhistory")
     assert.equal(studioGateRedirect({ path: "/studio", search: "", seedDemo: production, hasBrandCookie: false }), "/studio/sign-in")
-    for (const path of ["/studio/orders", "/studio/orders/or_1", "/studio/products/new", "/studio/storefront", "/studio/analytics", "/studio/customers", "/studio/coming-soon/promotions"])
+    for (const path of ["/studio/orders", "/studio/orders/or_1", "/studio/products/new", "/studio/storefront", "/studio/analytics", "/studio/customers", "/studio/campaigns", "/studio/coming-soon/advertising"])
       assert.match(studioGateRedirect({ path, search: "", seedDemo: production, hasBrandCookie: false }) ?? "", /^\/studio\/sign-in\?next=/, path)
   })
 

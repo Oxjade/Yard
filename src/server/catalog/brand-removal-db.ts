@@ -26,6 +26,7 @@ import { brandPayoutAccounts, ledgerAccounts, ledgerBrandSettings, ledgerEntries
 import { mediaAssets } from "../db/schema/media"
 import { newsletterCampaigns } from "../db/schema/newsletter"
 import { deliveryComplaints, orderRefs } from "../db/schema/orders"
+import { promoCodes, promoUses } from "../db/schema/promo-codes"
 import { orderDisputes, orderRefunds, orderReturns } from "../db/schema/orders-v3"
 import { cartLines, transfers } from "../db/schema/payments"
 import { oauthStates, sessions } from "../db/schema/people"
@@ -298,6 +299,8 @@ export const BRAND_FK_COLUMNS = [
   "order_states.brand_id",
   "payouts.brand_id",
   "product_proposals.brand_id",
+  "promo_codes.brand_id",
+  "promo_uses.brand_id",
   "quick_replies.brand_id",
   "reports.brand_id",
   "search_brands.brand_id",
@@ -405,6 +408,10 @@ export async function eraseBrandRows(d: Db, brandId: string): Promise<EraseResul
   r("watches", await gone(d.delete(catalogWatches).where(eq(catalogWatches.brandId, brandId)).returning({ id: catalogWatches.brandId })))
   r("suggestions", await gone(d.delete(productProposals).where(eq(productProposals.brandId, brandId)).returning({ id: productProposals.id })))
 
+  // Promo codes. A use belongs to an order, and a brand with orders is closed, never erased: there are none here.
+  await d.delete(promoUses).where(eq(promoUses.brandId, brandId))
+  r("promoCodes", await gone(d.delete(promoCodes).where(eq(promoCodes.brandId, brandId)).returning({ id: promoCodes.id })))
+
   // Catalogue: collections, then products (options, variants, stock, holds and photos cascade; spelled out for clarity).
   await d.delete(catalogCollectionProducts).where(inArray(catalogCollectionProducts.collectionId, d.select({ id: catalogCollections.id }).from(catalogCollections).where(eq(catalogCollections.brandId, brandId))))
   r("collections", await gone(d.delete(catalogCollections).where(eq(catalogCollections.brandId, brandId)).returning({ id: catalogCollections.id })))
@@ -476,6 +483,8 @@ export async function closeBrandRows(d: Db, brandId: string, by: { userId: strin
   await d.update(brands).set({ reviewStatus: "suspended", verified: false, closedAt: now, closedBy: by.userId, nudgeEmails: false }).where(eq(brands.id, brandId))
   r("productsUnpublished", await gone(d.update(catalogProducts).set({ status: "archived", publishAt: null, updatedAt: now, version: sql`${catalogProducts.version} + 1` }).where(and(eq(catalogProducts.brandId, brandId), ne(catalogProducts.status, "archived"))).returning({ id: catalogProducts.id })))
   await d.update(catalogCollections).set({ status: "draft", updatedAt: now }).where(eq(catalogCollections.brandId, brandId))
+  // Its promo codes stop working; their uses stay with the orders.
+  r("promoCodesPaused", await gone(d.update(promoCodes).set({ paused: true, updatedAt: now }).where(and(eq(promoCodes.brandId, brandId), eq(promoCodes.paused, false))).returning({ id: promoCodes.id })))
   r("dropsCancelled", await gone(d.update(drops).set({ status: "cancelled" }).where(and(eq(drops.brandId, brandId), notInArray(drops.status, ["ended", "cancelled"]))).returning({ id: drops.id })))
   await d.update(searchProducts).set({ visible: false }).where(eq(searchProducts.brandId, brandId))
   await d.update(searchBrands).set({ visible: false }).where(eq(searchBrands.brandId, brandId))

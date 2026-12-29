@@ -4,6 +4,8 @@ import { z } from "zod"
 import { safeId, safeLine } from "@/lib/api/contracts/common"
 import { SHIPPING_SERVICES } from "@/lib/api/contracts/enums"
 import { bothOrNeither, optionalCoords } from "@/lib/api/contracts/geo"
+import { promoCodesInput } from "@/lib/api/contracts/promotions"
+import { normalizePromoCodes } from "@/lib/promos"
 import { noteCheckout } from "../activity/hooks"
 import type { ShopperActor } from "../auth/dal"
 import { chargesConfigForClient, legacyAppCheckoutRefusal, legacyCourierRefusal, type ClientProtocol } from "../http/client-protocol"
@@ -22,6 +24,8 @@ import { notifyAdminRoles } from "../notify"
 import { ADMIN_FINANCE_ROLES } from "@/lib/permissions"
 import { accountRefusalReason, PAUSED_PREFIX } from "./refusal"
 import { createOrdersFromCheckout, markCheckoutPaymentFailed } from "../orders"
+import { promoBag } from "../promo-codes/preview"
+import { pricePromoCodes, takePromoUses, type PromoPricing } from "../promo-codes/uses"
 import { sha256hex } from "../security/crypto"
 import { computeCharges, splitProRata } from "@/lib/charges"
 import { chargeCurrencies, chargesConfig, legacyAppCheckout, PAYMENTS_OFF_MESSAGE, PAYMENTS_PAUSED_MESSAGE, paymentsConfig } from "./config"
@@ -131,6 +135,8 @@ export const startCheckoutBody = z
      * after choosing another method picks up the same checkout.
      */
     paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+    /** Promo codes, one per shop at most counts (src/lib/promos.ts). Left out by the apps that don't know them. */
+    promoCodes: promoCodesInput.optional(),
   })
   .strict()
 export type StartCheckoutBody = z.infer<typeof startCheckoutBody>
@@ -147,7 +153,11 @@ export type CheckoutView = {
   status: CheckoutRow["status"]
   reference: string | null
   currency: string
+  /** The pieces after any promo codes. */
   subtotalMinor: number
+  /** What the promo codes took off the pieces (already out of subtotalMinor), and the codes. */
+  discountMinor: number
+  promoCodes: string[]
   shippingMinor: number
   /** VAT (Nigeria-delivered NGN orders) and Yard's buyer service fee, for the whole checkout. */
   vatMinor: number
@@ -182,6 +192,9 @@ export type CheckoutView = {
   } | null
 }
 
+/** The codes a checkout used, each once, in its shops' order (its groups carry them). */
+const promoCodesOf = (groups: unknown): string[] => (Array.isArray(groups) ? [...new Set(groups.map((g) => (g as { promoCode?: unknown } | null)?.promoCode).filter((c): c is string => typeof c === "string"))] : [])
+
 function toView(c: CheckoutRow, p: PaymentRow | null): CheckoutView {
   const cfg = paymentsConfig()
   const stub = p?.provider === "stub"
@@ -191,6 +204,8 @@ function toView(c: CheckoutRow, p: PaymentRow | null): CheckoutView {
     reference: c.reference,
     currency: c.currency,
     subtotalMinor: c.subtotalMinor,
+    discountMinor: c.discountMinor,
+    promoCodes: promoCodesOf(c.groups),
     shippingMinor: c.shippingMinor,
     vatMinor: c.vatMinor,
     vatRateBps: c.vatRateBps,
@@ -253,8 +268,16 @@ export function assertPaymentsOpen() {
 const paymentReference = () => `yp-${Date.now().toString(36)}-${randomBytes(8).toString("hex")}`
 
 function requestHash(body: StartCheckoutBody) {
-  const norm = { ...body, expectedTotalMinor: undefined, paymentMethod: undefined, shipping: [...body.shipping].sort((a, b) => a.brandId.localeCompare(b.brandId)) }
+  // No codes (an app that doesn't send them, or none typed) hashes as it did before codes existed.
+  const codes = normalizePromoCodes(body.promoCodes).sort()
+  const norm = { ...body, promoCodes: codes.length ? codes : undefined, expectedTotalMinor: undefined, paymentMethod: undefined, shipping: [...body.shipping].sort((a, b) => a.brandId.localeCompare(b.brandId)) }
   return sha256hex(JSON.stringify(norm))
+}
+
+/** A code that can't be used any more stops the checkout with its own words (one that a stronger code beats is only left out). */
+function assertPromoCodesWork(p: PromoPricing) {
+  const refused = p.refused.find((r) => r.reason !== "weaker")
+  if (refused) throw new HttpError(409, "conflict", refused.message, { promoCodes: refused.message })
 }
 
 /**
@@ -323,6 +346,11 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
   if (Object.keys(fields).length) throw badRequest(fields)
 
   const now = Date.now()
+  // Promo codes: each shop's own discount off its pieces. Delivery is still quoted on the full price
+  // below, so a free-delivery limit is judged on the price before the code.
+  const promoInput = { customerId: actor.userId, codes: normalizePromoCodes(body.promoCodes), currency, lines: promoBag(groups), at: now }
+  const promos = await pricePromoCodes(await db(), promoInput)
+  assertPromoCodesWork(promos)
   // The address as checkout's delivery step quoted it, so a live courier price held for this
   // shopper is found again (docs/SHIPPING.md). No phone: no courier rates.
   const t = body.shipTo
@@ -348,14 +376,18 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       const picked = checkoutOption(q, { service, option: chosen.option })
       if (!picked || (picked.substituted && body.expectedTotalMinor === undefined)) throw new HttpError(409, "conflict", "A delivery option changed. Choose again.", { [`shipping.${g.brandId}`]: q.reason ?? "This delivery option isn't available to your address." })
       const { option, courier } = picked
-      const subtotalMinor = g.subtotalMinor
+      // THE MONEY RULE (src/lib/promos.ts): subtotal is the pieces after the code; unitMinor stays the full price.
+      const promo = promos.applied.find((a) => a.brandId === g.brandId)
+      const off = new Map(promo?.lines.map((l) => [l.variantId, l.discountMinor]))
+      const subtotalMinor = g.subtotalMinor - (promo?.discountMinor ?? 0)
       return {
         brandId: g.brandId,
         brandName: q.brandName,
-        lines: g.lines.map((l) => ({ variantId: l.variantId, productId: l.productId!, title: l.variantLabel ? `${l.title ?? ""} — ${l.variantLabel}` : (l.title ?? ""), qty: l.qty, unitMinor: l.unitMinor })),
+        lines: g.lines.map((l) => ({ variantId: l.variantId, productId: l.productId!, title: l.variantLabel ? `${l.title ?? ""} — ${l.variantLabel}` : (l.title ?? ""), qty: l.qty, unitMinor: l.unitMinor, ...(off.has(l.variantId) ? { discountMinor: off.get(l.variantId) } : {}) })),
         shippingMinor: option.priceMinor,
         shippingService: option.service,
         subtotalMinor,
+        ...(promo ? { discountMinor: promo.discountMinor, promoCode: promo.code } : {}),
         totalMinor: subtotalMinor + option.priceMinor,
         // Yard's pick ("Standard" / "Express") and the courier it books: the order remembers both.
         // Yard's own courier price names no courier yet: "Standard courier".
@@ -406,6 +438,7 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
         requestHash: hash,
         currency,
         subtotalMinor,
+        discountMinor: promos.discountMinor,
         shippingMinor,
         vatMinor: charges.vatMinor,
         vatRateBps: charges.vatRateBps,
@@ -424,6 +457,15 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
     // Replace the shopper's other unpaid checkouts before holding stock: their holds and drop claims
     // are released, so the shopper's holds never add up across checkouts.
     await replacePendingCheckouts(tx, actor.userId, checkoutId)
+
+    // The codes again, now with their rows locked: a limit someone else just reached, or a code the
+    // shop just paused or changed, stops the checkout here, before anything is held.
+    const locked = await pricePromoCodes(tx, { ...promoInput, lock: true })
+    assertPromoCodesWork(locked)
+    if (JSON.stringify(locked.applied) !== JSON.stringify(promos.applied)) {
+      const changed = "A promo code changed since you last looked. Check the new total and try again."
+      throw new HttpError(409, "conflict", changed, { promoCodes: changed })
+    }
 
     // Drop rules (ENGAGEMENT): checks access and per-customer limits, and claims the units for this checkout.
     const drop = await checkDropLimit(tx, { customerId: actor.userId, variantIds: lines.map((l) => l.variantId), lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty })), checkoutId })
@@ -447,6 +489,8 @@ export async function startCheckout(actor: ShopperActor, body: StartCheckoutBody
       groups: groupsWithCharges.map(({ brandName: _n, ...g }) => g),
       shipTo,
     })
+    // One use per code, for its shop's order (created in the groups' order).
+    await takePromoUses(tx, { customerId: actor.userId, checkoutId, currency, applied: locked.applied, orderIdByBrand: new Map(groupsWithCharges.map((g, i) => [g.brandId, orders.orderIds[i]])) })
     const [c] = await tx.update(checkouts).set({ orderIds: orders.orderIds, reference: orders.reference, updatedAt: new Date() }).where(eq(checkouts.id, checkoutId)).returning()
     await tx.insert(payments).values({
       id: newId("pay"),

@@ -414,6 +414,13 @@
       "when": 1798553351295,
       "tag": "0058_order_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798556540137,
+      "tag": "0059_promo_codes",
+      "breakpoints": true
     }
   ]
 }

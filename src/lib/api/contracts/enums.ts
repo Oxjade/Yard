@@ -168,3 +168,13 @@ export const PROMO_CAMPAIGN_AUDIENCES = ["opted_in", "city"] as const
  * (hidden for anyone signed in who owns or runs a brand).
  */
 export const ANNOUNCEMENT_AUDIENCES = ["everyone", "non_sellers"] as const
+/**
+ * Promo codes: what a shop makes in Studio and a shopper types at checkout (src/lib/promos.ts,
+ * src/server/promo-codes). Not the promo pushes above.
+ */
+export const PROMO_CODE_TYPES = ["percentage", "fixed"] as const
+/** What a code is for: everything the shop sells, one collection, or chosen products. */
+export const PROMO_CODE_SCOPES = ["all", "collection", "products"] as const
+export const PROMO_CODE_STATUSES = ["scheduled", "active", "ended", "used_up", "paused"] as const
+/** One order's use of a code: taken with the checkout, confirmed when paid, released when it falls through or the order is cancelled. */
+export const PROMO_USE_STATUSES = ["pending", "confirmed", "released"] as const

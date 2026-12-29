@@ -102,7 +102,10 @@ export const orderLines = pgTable(
     productId: text("product_id").notNull(),
     title: text("title").notNull(),
     qty: integer("qty").notNull(),
+    /** The full price of one piece, before any promo code. */
     unitMinor: integer("unit_minor").notNull(),
+    /** What the order's promo code took off this whole line (all `qty` pieces): qty × unit − discount is what was paid. */
+    discountMinor: integer("discount_minor").notNull().default(0),
     currency: text("currency").notNull(),
     /** Units that came back on a received return. */
     returnedQty: integer("returned_qty").notNull().default(0),
@@ -114,6 +117,7 @@ export const orderLines = pgTable(
     uniqueIndex("order_lines_order_variant_ux").on(t.orderRefId, t.variantId),
     check("order_lines_qty_ck", raw("qty > 0")),
     check("order_lines_unit_ck", raw("unit_minor >= 0")),
+    check("order_lines_discount_ck", raw("discount_minor >= 0 and discount_minor <= qty::bigint * unit_minor")),
     check("order_lines_returned_ck", raw("returned_qty >= 0 and returned_qty <= qty")),
     check("order_lines_restocked_ck", raw("restocked_qty >= 0 and restocked_qty <= qty")),
   ],

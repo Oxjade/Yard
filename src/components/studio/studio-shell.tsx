@@ -493,20 +493,16 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
         { href: "/studio/drops", label: "Drops", icon: CalendarDotsIcon },
       ],
     },
-    // Promotions and Advertising have only sample data so far: they show in demo and development
-    // only (production serves them as "coming soon", src/proxy.ts). Until the session says which,
-    // they stay hidden, so production never flashes them. Customers and Analytics read real data.
-    ...(sampleData
-      ? [
-          {
-            label: "Growth",
-            items: [
-              { href: "/studio/campaigns", label: "Promotions", icon: TagIcon },
-              { href: "/studio/advertising", label: "Advertising", icon: MegaphoneIcon },
-            ],
-          },
-        ]
-      : []),
+    {
+      label: "Growth",
+      items: [
+        { href: "/studio/campaigns", label: "Promotions", icon: TagIcon },
+        // Advertising has only sample data so far: it shows in demo and development only
+        // (production serves it as "coming soon", src/proxy.ts). Until the session says which, it
+        // stays hidden, so production never flashes it.
+        ...(sampleData ? [{ href: "/studio/advertising", label: "Advertising", icon: MegaphoneIcon }] : []),
+      ],
+    },
     {
       label: "Business",
       items: [

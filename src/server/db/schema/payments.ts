@@ -71,7 +71,10 @@ export const checkouts = pgTable(
     requestHash: text("request_hash").notNull(),
     status: text("status").notNull().default("pending_payment"),
     currency: text("currency").notNull(),
+    /** The pieces AFTER any promo codes (src/lib/promos.ts). */
     subtotalMinor: bigint("subtotal_minor", { mode: "number" }).notNull(),
+    /** What the promo codes took off the pieces (0 = none); already out of subtotal, so not part of total's sum. */
+    discountMinor: bigint("discount_minor", { mode: "number" }).notNull().default(0),
     shippingMinor: bigint("shipping_minor", { mode: "number" }).notNull(),
     /** VAT and Yard's buyer service fee for the whole checkout (src/lib/charges.ts); 0 on older checkouts. */
     vatMinor: bigint("vat_minor", { mode: "number" }).notNull().default(0),

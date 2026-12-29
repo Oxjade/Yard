@@ -144,7 +144,7 @@ blank = the default; a bad value is listed by the checker and stops a production
 | `YARD_BUYER_FEE_MIN_MINOR` | `10000` | Smallest fee, NGN kobo (₦100). |
 | `YARD_BUYER_FEE_MAX_MINOR` | `250000` | Largest fee, NGN kobo (₦2,500). |
 
-- **Service fee**: one per checkout (not per brand), the bps of the items subtotal after discounts,
+- **Service fee**: one per checkout (not per brand), the bps of the items subtotal after promo codes,
   clamped to the min/max. A checkout in another currency converts the min/max from NGN with the
   site's exchange rates.
 - **VAT** (only with `YARD_VAT_BPS` set): only when the delivery country is Nigeria (NG) **and** the
@@ -159,6 +159,10 @@ blank = the default; a bad value is listed by the checker and stops a production
   asked for exactly items + delivery + service fee (+ VAT when on); the server re-prices at checkout and
   refuses a total the browser didn't show. The fee and VAT are split across the checkout's brand
   orders by items subtotal (largest remainder, so the parts add up to the kobo).
+- **Promo codes** (docs/APP.md › Promo codes) are the shop's own and the shop pays for them: a code
+  comes off its pieces before the fee and VAT above are worked out, and never off delivery. The
+  brand's part of the order is smaller, so the ledger, commission and payouts need nothing extra: there
+  is no posting for a discount and no cost to Yard. Nothing to set in `/etc/yard.env`.
 - **Not brand earnings.** The ledger books VAT to `vat_payable` (a liability Yard remits) and the
   fee to `platform_service_fees` (Yard's revenue). Commission and the brand's share are worked out
   on the brand's part of the order only, as before. Admin › Finance shows both balances.

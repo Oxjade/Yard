@@ -23,6 +23,7 @@ import { orderGroups, orderRefs } from "../db/schema/orders"
 import { cartLines, carts } from "../db/schema/payments"
 import { sessions, users } from "../db/schema/people"
 import { auditLog, notifications } from "../db/schema/platform"
+import { promoCodes } from "../db/schema/promo-codes"
 import { reports } from "../db/schema/safety"
 import { shippingMethods, shippingZones } from "../db/schema/shipping"
 import { socialAccounts, socialPosts } from "../db/schema/social"
@@ -83,6 +84,7 @@ async function seedBrand(key: string, opts: { file?: boolean } = {}) {
   await d.insert(catalogImports).values({ id: `imp_${key}`, brandId: id, sourceUrl: `https://${key}.example`, platform: "shopify", status: "done", consentAt: T0, createdBy: owner })
   await d.insert(catalogWatches).values({ brandId: id, sourceUrl: `https://${key}.example`, platform: "shopify", nextScanAt: T0 })
   await d.insert(catalogSitePieces).values({ id: `sp_${key}`, brandId: id, urlKey: `x/${key}`, sourceUrl: `https://${key}.example/p`, title: "Tee", status: "waiting", origin: "watch", product: {}, firstSeenAt: T0, lastSeenAt: T0, updatedAt: T0, productId: p })
+  await d.insert(promoCodes).values({ id: `prm_${key}`, brandId: id, code: "WELCOME10", discountType: "percentage", value: 10, currency: "NGN", startsOn: "2026-11-20", createdBy: owner })
   await d.insert(brandInvites).values({ id: `inv_${key}`, brandId: id, email: `new-${key}@example.test`, role: "designer", tokenHash: `tok_${key}`, invitedBy: owner, expiresAt: LATER })
   // Shoppers' state.
   await d.insert(shopperFollows).values({ userId: shopper, brandId: id })
@@ -181,6 +183,7 @@ describe("delete: a brand with no orders", () => {
     assert.deepEqual(await brandRows(a.id), {})
     assert.equal(r.removed.products, 1)
     assert.equal(r.removed.members, 1)
+    assert.equal(r.removed.promoCodes, 1)
     assert.equal(r.removed.mediaFiles, 3)
     assert.equal(r.removed.notifications, 3)
     assert.deepEqual(r.endedSessions, ["s_del_brand"])
@@ -247,6 +250,8 @@ describe("close: a brand with orders", () => {
     assert.deepEqual(r.endedSessions, ["s_race_brand"])
     assert.equal((await d.select().from(brandMembers).where(eq(brandMembers.brandId, "b_race"))).length, 0)
     assert.equal((await d.select().from(users).where(eq(users.id, "u_race_owner"))).length, 1)
+    // Its promo codes stop working but stay on record (orders name them).
+    assert.deepEqual((await d.select({ p: promoCodes.paused }).from(promoCodes).where(eq(promoCodes.brandId, "b_race"))).map((x) => x.p), [true])
     const [invite] = await d.select().from(brandInvites).where(eq(brandInvites.brandId, "b_race"))
     assert.equal(invite.status, "revoked")
     // Hidden from search; drops cancelled; follows, wishlist and carts cleared; social tokens gone.
