@@ -54,7 +54,7 @@ function whatOf(row: Row): string {
   return WHAT[row.template] ?? "Email"
 }
 
-/** Every email about the order, oldest first. */
+/** Every email about the order, oldest first; of those written together, the buyer's before the shop's. */
 async function rowsOf(ex: Executor, order: { id: string; checkoutId: string | null }): Promise<Row[]> {
   const [refunds, returns, pays] = [
     await ex.select({ id: orderRefunds.id }).from(orderRefunds).where(eq(orderRefunds.orderRefId, order.id)),
@@ -73,11 +73,12 @@ async function rowsOf(ex: Executor, order: { id: string; checkoutId: string | nu
   // The shop's have one row per person: the key goes on with their address.
   const starts = [`brand_new_order:${order.id}:`, `brand_courier_book:paid:${order.id}:`, `brand_courier_book:due:${order.id}:`, ...returns.map((r) => `return-requested-brand:${r.id}:`), ...keys.map((k) => `${k}:again:`)]
   const any: SQL[] = starts.map((s) => sql`starts_with(${emailOutbox.dedupeKey}, ${s})`)
-  return ex
+  const rows = await ex
     .select()
     .from(emailOutbox)
     .where(and(eq(emailOutbox.category, "orders"), or(inArray(emailOutbox.dedupeKey, keys), ...any)))
-    .orderBy(asc(emailOutbox.createdAt), asc(emailOutbox.id))
+    .orderBy(asc(emailOutbox.createdAt), asc(emailOutbox.toEmail))
+  return rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || Number(toShop(a.template)) - Number(toShop(b.template)))
 }
 
 const statusOf = (row: Row): OrderMessageDto["status"] => (row.status === "sent" ? "sent" : row.status === "pending" || row.status === "sending" ? "waiting" : "not_sent")

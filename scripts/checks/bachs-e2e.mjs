@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // BACHS end-to-end kit: Yard checkout → Bachs hosted checkout → signed webhook → order paid; refund
 // once (ok), a second refund on the same charge (refused, 422); duplicate webhooks ignored; bad
-// signatures refused. Runs the local Bachs mock (bachs-mock.mjs) in-process: NOTHING here talks to
+// signatures refused; a payment nobody reports is found by asking (a minute or two). Runs the local Bachs mock (bachs-mock.mjs) in-process: NOTHING here talks to
 // the real Bachs API and no money moves. Plain Node 22, no deps.
 //
 //   node scripts/checks/bachs-e2e.mjs
@@ -274,6 +274,24 @@ async function main(mock) {
   check("second: checkout.expired → checkout failed, payment failed, hold released", exp.status === 200 && after2.body?.status === "failed" && after2.body?.payment?.status === "failed", `${brief(exp)} → ${after2.body?.status}/${after2.body?.payment?.status}`)
   const m1 = await variant("M")
   check("second: the expired checkout's stock hold is released", m1?.held === m0.held - 1 && m1?.onHand === m0.onHand, `${m0?.onHand}/${m0?.held} → ${m1?.onHand}/${m1?.held}`)
+
+  /* ===== Paid, but no webhook ever comes and the shopper never returns: Yard asks (payments.settlePending) ===== */
+  await post("/api/cart/lines", { variantId: V.M, qty: 1 }, { jar: ADA })
+  const r3 = await post("/api/checkout", coBody("third", { paymentMethod: "card" }), { jar: ADA })
+  check("silent: a third checkout", r3.status === 201, brief(r3))
+  const co3 = r3.body
+  const chk3 = [...mock.state.sessions.values()].find((x) => x.reference === co3?.payment?.reference)
+  mock.pay(chk3.checkout_id)
+  const order3 = async () => (await get(`/api/orders/admin/${co3.orders?.[0]?.id ?? co3.orderIds?.[0]}`, { jar: ADM })).body?.order
+  let silent = await order3()
+  check("silent: nobody told Yard, so the order still waits", silent?.states?.payment === "pending", silent?.states)
+  for (let i = 0; i < 40 && silent?.states?.payment !== "paid"; i++) {
+    await sleep(5000)
+    silent = await order3()
+  }
+  check("silent: within minutes Yard asked Bachs and confirmed it", silent?.states?.payment === "paid", silent?.states)
+  const said = (await get(`/api/orders/admin/${silent.id}/messages`, { jar: ADM })).body?.messages ?? []
+  check("silent: the buyer's confirmation and the shop's new-order email were written, addresses masked", said.some((x) => x.to === "buyer" && x.what === "Order confirmed") && said.some((x) => x.to === "shop" && x.what === "New order") && said.every((x) => x.address.includes("•••")), said)
 
   // Cleanup: archive the product.
   const p = (await get(`/api/studio/catalog/products/${P.id}`, { jar: OWNER })).body?.product

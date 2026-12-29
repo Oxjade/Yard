@@ -214,13 +214,13 @@ function OrderMessages({ id }: { id: string }) {
     } catch (cause) { toast.error(errorMessage(cause, "Couldn't send that email again.")); void messages.revalidate() } finally { setSending(null) }
   }
   return <div className="min-w-0"><h3 className="text-sm font-medium text-ink">Messages</h3>
-    {messages.error && !messages.data ? <PanelError message={errorMessage(messages.error, "Couldn't load the messages.")} onRetry={() => void messages.revalidate()} /> : messages.isLoading ? <div className="skeleton mt-2 h-10 rounded-md" /> : rows.length ? <ul className="mt-2 grid gap-3">{rows.map((message) => <li key={message.id} className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 text-xs text-ink-2">
+    {messages.error && !messages.data ? <PanelError message={errorMessage(messages.error, "Couldn't load the messages.")} onRetry={() => void messages.revalidate()} /> : messages.isLoading ? <div className="skeleton mt-2 h-10 rounded-md" /> : rows.length ? <ul className="mt-2 grid gap-3">{rows.map((message) => <li key={message.id} className="flex min-w-0 items-start justify-between gap-3 text-xs text-ink-2">
       <span className="grid min-w-0 gap-1">
         <span className="flex flex-wrap items-center gap-2"><span className="text-ink">{message.what}</span><StatusBadge tone={messageStatus[message.status].tone}>{messageStatus[message.status].label}</StatusBadge></span>
         <span className="break-words">{message.to === "buyer" ? "Buyer" : "The shop"} · {message.address}{message.sentAt ? ` · ${time.format(new Date(message.sentAt))}` : ""}</span>
         {message.reason ? <span className="text-ink-3">{message.reason}</span> : null}
       </span>
-      {message.canSend && rights.resolve ? <Button size="xs" type="button" variant="secondary" loading={sending === message.id} disabled={!!sending} onClick={() => void sendAgain(message)}>Send again</Button> : null}
+      {message.canSend && rights.resolve ? <Button size="xs" type="button" variant="secondary" className="shrink-0" loading={sending === message.id} disabled={!!sending} onClick={() => void sendAgain(message)}>Send again</Button> : null}
     </li>)}</ul> : <p className="mt-1 text-xs text-ink-3">No messages yet.</p>}
   </div>
 }
