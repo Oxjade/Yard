@@ -4,6 +4,7 @@
 package space.yardstore.app.features.orders
 
 import space.yardstore.app.core.models.Charges
+import space.yardstore.app.core.models.PromoCodes
 import space.yardstore.app.designsystem.components.YardCrossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -617,7 +618,10 @@ private fun OrderDetailsTab(order: OrderDetail, isCancelling: Boolean, onCancel:
         // Summary + payment
         OrderDetailSection("Summary") {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                OrderSummaryLine("Subtotal", Formatters.price(order.summary.subtotalMinor, currency))
+                OrderSummaryLine("Subtotal", Formatters.price(PromoCodes.beforeDiscount(order.summary.subtotalMinor, order.summary.discountMinor), currency))
+                if (order.summary.discountMinor > 0) {
+                    OrderSummaryLine(PromoCodes.label(order.summary.promoCode), PromoCodes.amount(order.summary.discountMinor, currency))
+                }
                 OrderSummaryLine(
                     "Shipping",
                     if (order.summary.shippingMinor > 0) Formatters.price(order.summary.shippingMinor, currency) else "Free",

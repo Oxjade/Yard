@@ -7,7 +7,7 @@ References: `06-order-confirmed-ticket.jpg`, `07-order-status-timeline.jpg`.
 
 - **OrderConfirmationView(checkoutId)**: glowing seal badge (acid / violet pending / danger failed,
   sunburst + breathing glow), heading from the real state, the checkout as a ticket
-  (`OrderTicketShape` notches + dashed perforation), details grid, one section per brand order
+  (`OrderTicketShape` notches + dashed perforation), details grid (with "Promo CODE −₦x" when `discountMinor` > 0), one section per brand order
   (→ order), copy order ID. Track order / Keep shopping; abandoned → Pay now (Custom Tab) / Check
   again; failed → Return to bag / See your orders. Polls every 2.5 s for 60 s while pending (every
   4th read is `POST …/verify`), then "Still confirming…" + Retry. × and system back pop the tab to
@@ -22,7 +22,7 @@ References: `06-order-confirmed-ticket.jpg`, `07-order-status-timeline.jpg`.
   shipped, Status / Details `SegmentedPill`. Status: timeline (`OrderTimelineBuilder`), estimate,
   the distance notice (`OrderDistanceNotice`: `order.delivery.tracking.message` + the website's "As the crow
   flies…" note; hidden when tracking is null/missing and once delivered, cancelled or refunded; refreshed with
-  the order on load and pull to refresh; tests in `OrderTrackingDistanceTest`), carrier updates, collapsible order history. Details: items, summary, ship-to, tracking (copy +
+  the order on load and pull to refresh; tests in `OrderTrackingDistanceTest`), carrier updates, collapsible order history. Details: items, summary (Subtotal before any discount, "Promo CODE −₦x" when `discountMinor` > 0, shipping, fee, any VAT, total), ship-to, tracking (copy +
   "Track with …"), returns (request-a-return sheet), help (message brand, refunds policy), cancel.
 - **TrackingCard** + `OrderTrackingSnapshot.from(order, brandCity)`: acid card, big ETA, route arc
   (dashed, solid travelled part via `PathMeasure`, marker at progress), Details / Track.

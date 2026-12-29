@@ -11,10 +11,10 @@ import kotlin.math.roundToLong
  *  - Service fee: Yard's buyer fee, [ChargesConfig.buyerFeeBps] of the items subtotal (after
  *    discounts), clamped to [buyerFeeMinMinor, buyerFeeMaxMinor]. The min/max are NGN minor units,
  *    converted to the checkout currency when it isn't NGN. One fee per checkout.
- *  - VAT: Nigeria's standard rate ([ChargesConfig.vatRateBps], 7.5% = 750), only when the order is
- *    delivered in Nigeria (NG) and charged in NGN. The VAT base is the items subtotal plus the
- *    service fee. Delivery (a brand's rates or a courier's price, store pickup = 0) is a
- *    pass-through charge and is NOT in the VAT base.
+ *  - VAT: off. [ChargesConfig.vatRateBps] is 0 until the server sends a rate (it can be turned on
+ *    without a new app); with one it applies only when the order is delivered in Nigeria (NG) and
+ *    charged in NGN, on the items subtotal plus the service fee. Delivery (a brand's rates or a
+ *    courier's price, store pickup = 0) is a pass-through charge and is NOT in the VAT base.
  *
  * The server charges with the same numbers (GET /api/checkout/options `charges`), so the total the
  * bag and checkout show is the `expectedTotalMinor` the server checks. Integer minor units; each
@@ -22,8 +22,8 @@ import kotlin.math.roundToLong
  */
 @Serializable
 data class ChargesConfig(
-    /** VAT rate in basis points (750 = 7.5%). 0 turns VAT off. */
-    val vatRateBps: Int = 750,
+    /** VAT rate in basis points (750 = 7.5%). 0: no VAT, and no VAT row or words anywhere. */
+    val vatRateBps: Int = 0,
     /** Buyer service fee in basis points of the items subtotal (200 = 2%). 0 turns the fee off. */
     val buyerFeeBps: Int = 200,
     /** Smallest fee, NGN minor units (10000 = ₦100). */
@@ -32,7 +32,7 @@ data class ChargesConfig(
     val buyerFeeMaxMinor: Int = 250_000,
 ) {
     companion object {
-        /** The server's DEFAULT_CHARGES (used when an older server sends no `charges`). */
+        /** The server's DEFAULT_CHARGES (used until its `charges` load, or when it sends none): no VAT. */
         val DEFAULTS = ChargesConfig()
     }
 }

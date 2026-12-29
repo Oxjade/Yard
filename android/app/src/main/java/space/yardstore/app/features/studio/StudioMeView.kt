@@ -82,16 +82,19 @@ import space.yardstore.app.features.inbox.InboxMessage
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
-class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayouts? = null, previewUnread: Int = 0, previewSettings: StudioPushChoices? = null) : ViewModel() {
+class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayouts? = null, previewUnread: Int = 0, previewSettings: StudioNotificationSettings? = null, previewPromoCodes: Boolean? = null) : ViewModel() {
     var payouts by mutableStateOf(previewPayouts)
         private set
     var payoutsHidden by mutableStateOf(false)
         private set
     var unread by mutableStateOf(previewUnread)
         private set
-    var push by mutableStateOf(previewSettings)
+    var settings by mutableStateOf(previewSettings)
         private set
     var testing by mutableStateOf(false)
+        private set
+    /** Whether the server has promo codes: null until it has said so (an older one answers 404). */
+    var hasPromoCodes by mutableStateOf(previewPromoCodes)
         private set
     /** The courier pickup address's state, for the Shipping group's status. */
     var courier by mutableStateOf<StudioCourierSettings?>(null)
@@ -104,6 +107,21 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
             courier = store.courierSettings()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Asks once; a failure that says nothing about it (offline) is asked again next time. */
+    private suspend fun loadPromoCodes() {
+        val store = store ?: return
+        if (hasPromoCodes != null) return
+        try {
+            store.promoCodes()
+            hasPromoCodes = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: APIError) {
+            if (e.isNotFound) hasPromoCodes = false
         } catch (_: Exception) {
         }
     }
@@ -126,8 +144,9 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
             payoutsHidden = true
         }
         if (store.can("inbox.read")) runCatching { unread = store.inboxUnread() }
-        runCatching { push = store.notificationSettings().push }
+        runCatching { settings = store.notificationSettings() }
         loadCourier()
+        loadPromoCodes()
     }
 
     /** Only the payouts (after the payout account changed in the app). */
@@ -157,17 +176,17 @@ class StudioMeModel(private val store: StudioStore?, previewPayouts: StudioPayou
         reloadPayouts()
     }
 
-    suspend fun set(choices: StudioPushChoices): String? {
+    suspend fun set(choices: StudioNotificationSettings): String? {
         val store = store ?: return null
-        val before = push
-        push = choices
+        val before = settings
+        settings = choices
         return try {
-            push = store.saveNotificationSettings(choices).push
+            settings = store.saveNotificationSettings(choices)
             null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            push = before
+            settings = before
             APIError.messageFor(if (e is APIError) e else APIError.network(e))
         }
     }
@@ -282,23 +301,28 @@ internal fun StudioMeScreen(model: StudioMeModel) {
             if (studio.profile?.can("content.publish") == true) {
                 StudioRow("Shop colours", "The page and buttons shoppers see", YardIcons.Palette) { nav.push(StudioRoute.ShopColours) }
             }
+            if (model.hasPromoCodes == true) {
+                StudioRow("Promo codes", "Discounts shoppers type at checkout", YardIcons.Tag) { nav.push(StudioRoute.PromoCodes) }
+            }
             StudioRow("Share shop", null, YardIcons.Export) { shareShop(context, handle, brand?.name.orEmpty()) }
             if (studio.studioBrands.size > 1) StudioRow("Switch brand", "${studio.studioBrands.size} brands", YardIcons.ArrowsLeftRight) { studio.showsBrandPicker = true }
         }
 
         StudioGroup("Notifications") {
-            val p = model.push
-            if (p == null) {
+            val s = model.settings
+            if (s == null) {
                 Box(Modifier.fillMaxWidth().padding(Spacing.l)) { Skeleton(Modifier.fillMaxWidth().height(20.dp)) }
             } else {
-                fun toggle(next: StudioPushChoices) {
+                val p = s.push
+                fun toggle(next: StudioNotificationSettings) {
                     haptics.tick()
                     scope.launch { model.set(next)?.let { haptics.reject(); toast.show(it, Toast.Style.Error) } }
                 }
-                PushRow("New orders", p.orders) { toggle(p.copy(orders = it)) }
-                PushRow("Messages", p.messages) { toggle(p.copy(messages = it)) }
-                PushRow("Low stock", p.lowStock) { toggle(p.copy(lowStock = it)) }
-                PushRow("Payouts", p.payouts) { toggle(p.copy(payouts = it)) }
+                StudioSwitchRow("New orders", p.orders) { toggle(s.copy(push = p.copy(orders = it))) }
+                s.newOrderEmails?.let { on -> StudioSwitchRow("New orders by email", on) { toggle(s.withNewOrderEmails(it)) } }
+                StudioSwitchRow("Messages", p.messages) { toggle(s.copy(push = p.copy(messages = it))) }
+                StudioSwitchRow("Low stock", p.lowStock) { toggle(s.copy(push = p.copy(lowStock = it))) }
+                StudioSwitchRow("Payouts", p.payouts) { toggle(s.copy(push = p.copy(payouts = it))) }
             }
             StudioRow(
                 "Send a test notification",
@@ -338,11 +362,15 @@ internal fun StudioMeScreen(model: StudioMeModel) {
     }
 }
 
+/** A switch on a [StudioGroup]. */
 @Composable
-private fun PushRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun StudioSwitchRow(title: String, on: Boolean, detail: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = YardFonts.body, color = Color.yard.ink, modifier = Modifier.weight(1f))
-        YardSwitch(on, onChange)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = YardFonts.body, color = Color.yard.ink)
+            if (detail != null) Text(detail, style = YardFonts.caption, color = Color.yard.ink3)
+        }
+        YardSwitch(on, onChange, enabled = enabled)
     }
 }
 

@@ -109,7 +109,11 @@ data class OrderSummary(
     val shipToPreview: OrderShipToPreview = OrderShipToPreview(),
     val placedAt: String = "",
     val currency: String = "USD",
+    /** The pieces after any discount. */
     val subtotalMinor: Int = 0,
+    /** What a promo code took off the pieces (0 on older orders), and the code. */
+    val discountMinor: Int = 0,
+    val promoCode: String? = null,
     val shippingMinor: Int = 0,
     /**
      * The shopper's VAT and Yard's buyer service fee on this order (0 on older orders). Paid by the
@@ -165,6 +169,7 @@ data class OrderLine(
     val productId: String = "",
     val title: String = "",
     val qty: Int = 1,
+    /** The full price of one, before any promo code. */
     val unitMinor: Int = 0,
     val returnedQty: Int = 0,
     val variantLabel: String = "",
@@ -519,7 +524,11 @@ data class OrderCheckout(
     val status: String = "pending_payment",
     val reference: String? = null,
     val currency: String = "USD",
+    /** The pieces after any discount. */
     val subtotalMinor: Int = 0,
+    /** What promo codes took off the pieces, and which (none on older checkouts). */
+    val discountMinor: Int = 0,
+    val promoCodes: List<String> = emptyList(),
     val shippingMinor: Int = 0,
     /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts). */
     val vatMinor: Int = 0,

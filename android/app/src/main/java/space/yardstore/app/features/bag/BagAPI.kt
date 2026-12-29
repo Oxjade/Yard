@@ -328,7 +328,7 @@ data class BagCheckoutOptions(
     /** "paystack" | "bachs" | "stub" | "off". */
     val provider: String = "paystack",
     val currencies: List<String> = listOf("NGN"),
-    /** The VAT rate and buyer service fee the server charges (src/lib/charges.ts); an older server sends none: the defaults. */
+    /** The buyer service fee (and any VAT rate) the server charges (src/lib/charges.ts); an older server sends none: the defaults. */
     val charges: ChargesConfig = ChargesConfig.DEFAULTS,
     /** Where Yard delivers (DeliveryArea.kt); an older server sends none: Nigeria. Read through [area]. */
     val deliveryCountries: List<String>? = null,
@@ -373,7 +373,11 @@ data class BagCheckout(
     /** "pending_payment" | "paid" | "failed" | "expired" | "review". */
     val status: String = "pending_payment",
     val currency: String = "USD",
+    /** The pieces after any discount. */
     val subtotalMinor: Int = 0,
+    /** What promo codes took off the pieces, and which (none on older servers). */
+    val discountMinor: Int = 0,
+    val promoCodes: List<String> = emptyList(),
     val shippingMinor: Int = 0,
     /** VAT and Yard's buyer service fee for the whole checkout (0 on older checkouts or servers). */
     val vatMinor: Int = 0,
@@ -411,6 +415,8 @@ data class BagStartCheckoutBody(
     val currency: String,
     val shipTo: ShipTo,
     val shipping: List<Choice>,
+    /** The promo codes in use; left out when there are none (older servers don't know the field). */
+    val promoCodes: List<String>? = null,
     val expectedTotalMinor: Int? = null,
     val paymentMethod: String? = null,
 ) {
@@ -435,6 +441,73 @@ data class BagStartCheckoutBody(
             fun of(brandId: String, o: BagQuoteOption): Choice =
                 Choice(brandId = brandId, service = o.service, option = o.optionKey.takeIf { it != o.service })
         }
+    }
+}
+
+// endregion
+
+// region Promo codes
+
+/** POST /api/checkout/promo body: the codes in use and the one just typed, asked for together. */
+@Serializable
+data class BagPromoBody(val currency: String, val codes: List<String>)
+
+/** POST /api/checkout/promo answer for the shopper's cart: which codes count, what they save, and why others don't. */
+@Serializable
+data class BagPromoCheck(
+    val applied: List<Applied> = emptyList(),
+    val refused: List<Refused> = emptyList(),
+    /** What all of [applied] take off the pieces together. */
+    val discountMinor: Int = 0,
+) {
+    @Serializable
+    data class Applied(
+        val brandId: String = "",
+        val brandName: String = "",
+        val code: String = "",
+        /** "10% off", "₦5,000 off". */
+        val label: String = "",
+        val discountMinor: Int = 0,
+    )
+
+    @Serializable
+    data class Refused(val code: String = "", val message: String = "")
+
+    /** A code's row under the subtotal. [discountMinor] is null until the server has priced it. */
+    data class Row(val code: String, val discountMinor: Int?)
+
+    companion object {
+        /**
+         * One row per code: a word two brands both use is one code to the shopper, with what it takes
+         * off at both added up (website: `promosByCode`). [applied] null: not priced yet.
+         */
+        fun rows(codes: List<String>, applied: List<Applied>?): List<Row> = codes.map { code ->
+            Row(code, applied?.filter { it.code == code }?.sumOf { it.discountMinor })
+        }
+
+        /** The server said it takes promo codes in this run of the app, so checkouts show the line at once. */
+        @Volatile var isKnown: Boolean = false
+
+        /**
+         * The codes in use, kept while the shopper goes back to the bag and returns. They are asked
+         * about again before they count, and let go once the order is placed.
+         */
+        @Volatile var kept: List<String> = emptyList()
+
+        /**
+         * Whether this server takes promo codes, from GET /api/checkout/promo: reading is no try, so
+         * it doesn't count towards the limit on guesses. A server that has the route only takes POST
+         * there: 405. An older one looks for a checkout called "promo": 404. Null: it can't be told
+         * (offline, signed out, a fault), so the line stays hidden and the next checkout asks again.
+         */
+        fun isThere(getStatus: Int): Boolean? = when (getStatus) {
+            in 200..299, 405 -> true
+            404 -> false
+            else -> null
+        }
+
+        /** POST on an older server: 405 (it only reads a checkout by its id there), or 404. */
+        fun isMissing(postStatus: Int): Boolean = postStatus == 404 || postStatus == 405
     }
 }
 

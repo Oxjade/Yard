@@ -188,7 +188,8 @@ Tabs New (`fulfilment=unfulfilled`), To ship (`processing`), Shipped (`shipped`)
 + `cancelled`, two queries merged newest first) with badges from the dashboard's `toShip.paid` /
 `toShip.processing`; paging by `before`. Detail: black card with reference, status, total and a
 received → preparing → shipped → delivered progress line (times from `paidAt`, the timeline,
-`deliveredAt`); items with their option values (`variantLabel`); the customer and address (the
+`deliveredAt`); items with their option values (`variantLabel`), then "Promo CODE −₦x" when a code took something off
+(`discountMinor` > 0) and shipping; the customer and address (the
 free-form `shipTo`). Actions by permission: Start preparing (`/processing`), carrier + tracking then
 **Slide to mark shipped** (`/shipment { status: "shipped" }`, a tracking number needs a carrier),
 Cancel (reason, restock switch, new idempotency key per tap, only when `actions.canCancel`), Refund
@@ -239,8 +240,9 @@ open the list with Accept all in focus; the dashboard has no count, so both call
 Balance card (available with the eye button, pending, on its way, hold reason), then the **Payout account** group (also on
 Payouts, under the balance, above History). Inbox
 (unread badge, list, thread with text replies, read receipts, light polling) and Yard Support
-(`/api/studio/support/…`), then Send feedback (a sheet, `POST /api/feedback?as=brand`, [activity.md](activity.md)). View shop (Custom Tab), **Shop colours** (only with `content.publish`) and Share shop. Notification switches
-(`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error) and "Send a test
+(`/api/studio/support/…`), then Send feedback (a sheet, `POST /api/feedback?as=brand`, [activity.md](activity.md)). View shop (Custom Tab), **Shop colours** (only with `content.publish`), **Promo codes** (once the server has answered that it has them) and Share shop. Notification switches
+(`GET/PUT /api/studio/settings/notifications`, optimistic, undone on error; "New orders by email" (`ordersEmail`)
+under New orders only when the server sends the field, read inside `push` or beside it and sent back in the same place) and "Send a test
 notification" (`POST /api/studio/push/test`, with the devices/delivered explanation). Switch brand,
 Switch to shopping, Sign out.
 
@@ -296,6 +298,32 @@ the same "Confirm it's you" sheet as refunds (`POST /api/auth/reauth?as=brand` o
 the same body is sent again on its own. 400 `fields.accountNumber` → back under the field, and that
 pair is not checked again. Success: success haptic, toast, close; `StudioStore.payoutAccountSaved`
 shows the new account at once on Me and Payouts and both reload `GET /api/studio/payouts`.
+
+### Promo codes (`StudioPromoCodesView`, `StudioPromoCodeEditorView`, `StudioPromoCodeRules`)
+
+Website reference: Studio › Promotions, contract `src/lib/api/contracts/promotions.ts`. The shopper's side
+is in [bag.md](bag.md) (Promo codes). **Me › Your shop › Promo codes**; Me asks `GET /api/studio/promotions`
+once per brand and shows the row when it answers; a 404 (an older server) keeps it hidden.
+
+- **List** (`GET /api/studio/promotions` → `{ promotions, canEdit }`): active, scheduled, paused, then the ones
+  that are over. Each says the discount and what it is for, its days, its uses with what they sold, the note and
+  its status (`used_up` reads "Limit reached"). Tap to change, hold for Copy code, Pause / Resume and Delete.
+  `canEdit` decides who writes (without it: owner and admin); everyone else reads, and is told so.
+  A row with a discount or scope this app doesn't know is left out rather than shown wrong.
+- **Form**, a page of its own: code (capitals and digits as you type), internal note, percentage (1–90) or
+  amount in the shop's currency, all products / one collection / chosen products (searched and paged), first and
+  last day or no end, total uses, one use per customer, and Paused and Delete on one that exists. Leaving drops
+  what wasn't saved; a save already sent finishes and shows its toast (`StudioStore.saveScope`).
+- **Days** are the shop's (`timeZone` and `currency` from the dashboard, read once): "today" for a new code is
+  the day it is there, and the calendar works in UTC so no zone moves a day.
+- **What is sent**: everything for a new code (`POST`); only what changed for one that exists (`PATCH`), with
+  `endsOn` / `usageLimit` as an explicit `null` when taken away. The server's bodies are strict.
+- **Used codes** (`used > 0`): code, discount and products are shown and never sent. If it was used while the
+  form was open the server refuses the change (409, an error on every fixed field): the form reads the code again,
+  puts those fields back, locks, and keeps the rest as typed.
+- Server `fields` land on their fields (`productIds.3` → products); others show on top.
+- Tests: `StudioPromoCodesTest` (rules, and the list and form against MockWebServer); `StudioPromoCodesUiTest`
+  (from Me to a code, readers, an older server); screenshots `StudioPromoCodesScreenshotTest` (`studio-promos*`).
 
 ### Shipping (`StudioShippingView`, `StudioCourierPickupView`, `StudioShippingModels.kt`)
 
