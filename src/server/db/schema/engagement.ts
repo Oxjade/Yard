@@ -4,6 +4,7 @@ import { brands } from "./brands"
 import { orderRefs } from "./orders"
 import { oneOf, raw, tsvector, tz } from "./columns"
 import { users } from "./people"
+import { SEND_PROBLEMS } from "../../email/failure"
 
 /**
  * ENGAGEMENT (v3): email outbox, notification preferences, drops and draws, back-in-stock and
@@ -44,6 +45,10 @@ export const emailOutbox = pgTable(
     nextAttemptAt: tz("next_attempt_at").notNull().defaultNow(),
     lockedUntil: tz("locked_until"),
     lastError: text("last_error"),
+    /** Why the last try didn't go out (src/server/email/failure.ts); null once it's sent, or when Yard itself stopped it. */
+    problem: text("problem"),
+    /** How many times the provider clearly refused it: the next try is a new request to the provider, while one that got no answer is repeated as the same one, so it can't arrive twice. */
+    refusals: integer("refusals").notNull().default(0),
     provider: text("provider"),
     providerMessageId: text("provider_message_id"),
     createdAt: tz("created_at").notNull().defaultNow(),
@@ -55,6 +60,7 @@ export const emailOutbox = pgTable(
     index("email_outbox_to_ix").on(raw("lower(to_email)"), t.createdAt.desc()),
     oneOf("email_outbox_status_ck", "status", EMAIL_STATUSES),
     oneOf("email_outbox_category_ck", "category", EMAIL_CATEGORIES),
+    check("email_outbox_problem_ck", raw(`problem is null or problem in (${SEND_PROBLEMS.map((p) => `'${p}'`).join(", ")})`)),
     check("email_outbox_last_error_len_ck", raw("last_error is null or length(last_error) <= 500")),
   ],
 )
@@ -313,6 +319,8 @@ export const studioPushPreferences = pgTable(
     messages: boolean("messages").notNull().default(true),
     lowStock: boolean("low_stock").notNull().default(true),
     payouts: boolean("payouts").notNull().default(true),
+    /** "New orders by email" (brand_new_order): not a push, but the same switches per member and brand. */
+    ordersEmail: boolean("orders_email").notNull().default(true),
     updatedAt: tz("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.brandId] }), index("studio_push_preferences_brand_ix").on(t.brandId)],

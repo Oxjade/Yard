@@ -77,6 +77,8 @@ export const orderStates = pgTable(
     index("order_states_payment_ix").on(t.paymentId),
     index("order_states_brand_ix").on(t.brandId, t.createdAt.desc()),
     index("order_states_customer_ix").on(t.customerId, t.createdAt.desc()),
+    /** Orders paid lately: the job that checks their messages were written (orders/order-alerts.ts). */
+    index("order_states_paid_ix").on(t.paidAt).where(raw("paid_at is not null")),
     index("order_states_completion_ix").on(t.returnWindowEndsAt).where(raw("completed_at is null")),
     oneOf("order_states_payment_ck", "payment_status", PAYMENT_STATES),
     oneOf("order_states_fulfilment_ck", "fulfilment_status", FULFILMENT_STATES),

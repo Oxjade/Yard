@@ -157,6 +157,8 @@ export const templates = {
   "founding.claimed": { category: "account_status", build: (v) => ({ title: `${s(v.brand, "A founding brand")} was claimed`, body: `${s(v.owner, "Its owner")} is now the owner. The shop can take orders now; they add a payout account so Yard can pay them.` }) },
   // The payment provider refused checkouts for an account reason (not activated, suspended, bad key).
   "payments.refused": { category: "system_alert", build: (v) => ({ title: `${s(v.provider, "The payment provider")} is refusing payments`, body: `Shoppers can't pay right now. ${s(v.provider, "The provider")} said: ${s(v.reason, "account problem")}. Nothing was charged.` }) },
+  // The email provider refuses Yard, or none is set up (src/server/email/outage.ts), at most once a day. `reason`: failure.ts problemReason.
+  "email.outage": { category: "system_alert", build: (v) => ({ title: "Emails aren't going out", body: `${s(v.reason, "The email service isn't taking email.")} Order emails are kept for 3 days and go out once it works again.` }) },
   // Faults noticed by themselves (src/server/quality): `title` is Yard's own words for the problem, never a program's text.
   "quality.problem": {
     category: "system_alert",

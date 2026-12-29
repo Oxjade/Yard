@@ -97,6 +97,22 @@ async function attemptTx<T>(root: Root, fn: (tx: Tx) => Promise<T>, hook: Before
   return out
 }
 
+/**
+ * Runs `fn` so that its failure undoes only itself: in a savepoint of the ambient transaction (a
+ * transaction of its own outside one). Postgres refuses every later statement of a transaction once
+ * one has failed, even when the error was caught, so a step that may fail beside a write that must
+ * stand (a message beside a captured payment) has to run in here. db() and withTx() inside use the
+ * savepoint, and its after-commit work is kept only when it succeeded.
+ */
+export async function inSavepoint<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const cur = als.getStore()
+  if (!cur) return withTx(fn)
+  const after: Scope["after"] = []
+  const out = await cur.tx.transaction((sp) => als.run({ tx: sp as unknown as Tx, after }, () => fn(sp as unknown as Tx)))
+  cur.after.push(...after)
+  return out
+}
+
 /** Runs `f` after the ambient transaction commits (at once, asynchronously, outside one). */
 export function afterCommit(f: () => void | Promise<void>) {
   const s = als.getStore()

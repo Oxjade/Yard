@@ -1,12 +1,18 @@
 import "server-only"
+import { maskAddresses, postmarkProblem, resendProblem, type SendProblem } from "./failure"
 
 /**
  * Email providers behind one interface. EMAIL_PROVIDER = resend | postmark with EMAIL_API_KEY and
  * EMAIL_FROM selects a live provider; without all three the STUB is used, which sends nothing and
  * says so (outbox rows end as status 'stub', never 'sent').
+ *
+ * The same email is never delivered twice, even when an answer got lost (a timeout, a restart):
+ * `sendKey` names the request. Resend keeps it for 24 hours (Idempotency-Key) and answers a repeat
+ * with the first email. Postmark has no such key, so a repeat (`repeat`) first asks Postmark whether
+ * it already has the email under that name.
  */
-export type OutgoingEmail = { to: string; from: string; subject: string; text: string; html: string; headers: Record<string, string> }
-export type SendResult = { ok: true; messageId: string } | { ok: false; permanent: boolean; error: string }
+export type OutgoingEmail = { to: string; from: string; subject: string; text: string; html: string; headers: Record<string, string>; sendKey?: string; repeat?: boolean }
+export type SendResult = { ok: true; messageId: string | null } | { ok: false; problem: SendProblem; error: string }
 
 export interface EmailProvider {
   name: "resend" | "postmark" | "stub"
@@ -23,11 +29,11 @@ function emailEnv() {
   return { provider, apiKey, from }
 }
 
-/** Short, secret-free error text for the outbox row. */
-const clip = (s: string) => s.replace(/[\r\n]+/g, " ").slice(0, 300)
+/** Short error text for the outbox row: no secrets, no address in full. */
+const clip = (s: string) => maskAddresses(s.replace(/[\r\n]+/g, " ")).slice(0, 300)
 
-async function post(url: string, headers: Record<string, string>, body: unknown): Promise<{ status: number; json: Record<string, unknown> | null }> {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) })
+async function call(method: "GET" | "POST", url: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; json: Record<string, unknown> | null }> {
+  const res = await fetch(url, { method, headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS) })
   let json: Record<string, unknown> | null = null
   try {
     json = (await res.json()) as Record<string, unknown>
@@ -37,8 +43,8 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   return { status: res.status, json }
 }
 
-/** 4xx other than 408/429 won't succeed on retry. */
-const permanentStatus = (s: number) => s >= 400 && s < 500 && s !== 408 && s !== 429
+const ok = (status: number) => status >= 200 && status < 300
+const noAnswer = (name: string, e: unknown): SendResult => ({ ok: false, problem: "busy", error: clip(`${name}: ${e instanceof Error ? e.name : "network error"}`) })
 
 function resend(apiKey: string): EmailProvider {
   return {
@@ -46,32 +52,45 @@ function resend(apiKey: string): EmailProvider {
     live: true,
     async send(m) {
       try {
-        const r = await post("https://api.resend.com/emails", { authorization: `Bearer ${apiKey}` }, { from: m.from, to: [m.to], subject: m.subject, text: m.text, html: m.html, headers: m.headers })
-        if (r.status >= 200 && r.status < 300 && typeof r.json?.id === "string") return { ok: true, messageId: r.json.id }
-        return { ok: false, permanent: permanentStatus(r.status), error: clip(`resend ${r.status}: ${String(r.json?.message ?? r.json?.name ?? "error")}`) }
+        const r = await call("POST", "https://api.resend.com/emails", { authorization: `Bearer ${apiKey}`, ...(m.sendKey ? { "idempotency-key": m.sendKey } : {}) }, { from: m.from, to: [m.to], subject: m.subject, text: m.text, html: m.html, headers: m.headers })
+        if (ok(r.status) && typeof r.json?.id === "string") return { ok: true, messageId: r.json.id }
+        // This request was already taken, and what we'd say now reads a little differently (a new
+        // release in between): the first email went out, so this one is done too.
+        if (r.status === 409 && r.json?.name === "invalid_idempotent_request") return { ok: true, messageId: null }
+        return { ok: false, problem: resendProblem(r.status, r.json), error: clip(`resend ${r.status}: ${String(r.json?.message ?? r.json?.name ?? "error")}`) }
       } catch (e) {
-        return { ok: false, permanent: false, error: clip(`resend: ${e instanceof Error ? e.name : "network error"}`) }
+        return noAnswer("resend", e)
       }
     },
   }
 }
 
 function postmark(apiKey: string): EmailProvider {
+  const auth = { "x-postmark-server-token": apiKey }
   return {
     name: "postmark",
     live: true,
     async send(m) {
       try {
-        const r = await post(
-          "https://api.postmarkapp.com/email",
-          { "x-postmark-server-token": apiKey },
-          { From: m.from, To: m.to, Subject: m.subject, TextBody: m.text, HtmlBody: m.html, MessageStream: "outbound", Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })) },
-        )
-        if (r.status >= 200 && r.status < 300 && r.json?.ErrorCode === 0 && typeof r.json?.MessageID === "string") return { ok: true, messageId: r.json.MessageID }
-        // Postmark: 406 = inactive (bounced/complained) recipient; 422 = invalid request.
-        return { ok: false, permanent: permanentStatus(r.status), error: clip(`postmark ${r.status}: ${String(r.json?.Message ?? "error")}`) }
+        if (m.repeat && m.sendKey) {
+          const had = await call("GET", `https://api.postmarkapp.com/messages/outbound?count=1&offset=0&metadata_yard=${encodeURIComponent(m.sendKey)}`, auth)
+          const first = (had.json?.Messages as { MessageID?: unknown }[] | undefined)?.[0]
+          if (ok(had.status) && typeof first?.MessageID === "string") return { ok: true, messageId: first.MessageID }
+        }
+        const r = await call("POST", "https://api.postmarkapp.com/email", auth, {
+          From: m.from,
+          To: m.to,
+          Subject: m.subject,
+          TextBody: m.text,
+          HtmlBody: m.html,
+          MessageStream: "outbound",
+          Headers: Object.entries(m.headers).map(([Name, Value]) => ({ Name, Value })),
+          ...(m.sendKey ? { Metadata: { yard: m.sendKey } } : {}),
+        })
+        if (ok(r.status) && r.json?.ErrorCode === 0 && typeof r.json?.MessageID === "string") return { ok: true, messageId: r.json.MessageID }
+        return { ok: false, problem: postmarkProblem(r.status, r.json), error: clip(`postmark ${r.status}: ${String(r.json?.Message ?? "error")}`) }
       } catch (e) {
-        return { ok: false, permanent: false, error: clip(`postmark: ${e instanceof Error ? e.name : "network error"}`) }
+        return noAnswer("postmark", e)
       }
     },
   }
@@ -85,7 +104,7 @@ const stub: EmailProvider = {
     if (process.env.NODE_ENV !== "production") {
       process.stdout.write(`\n[yard] EMAIL STUB (not sent — set EMAIL_PROVIDER, EMAIL_API_KEY, EMAIL_FROM)\n  to: ${m.to}\n  subject: ${m.subject}\n${m.text.replace(/^/gm, "  | ")}\n\n`)
     }
-    return { ok: false, permanent: true, error: "No email provider is configured (EMAIL_PROVIDER, EMAIL_API_KEY, EMAIL_FROM): not sent." }
+    return { ok: false, problem: "account", error: "No email provider is configured (EMAIL_PROVIDER, EMAIL_API_KEY, EMAIL_FROM): not sent." }
   },
 }
 
