@@ -251,6 +251,7 @@ Switch to shopping, Sign out.
 
 Sellers don't look for a setting: the system popup comes by itself (also while shopping), and in Studio
 someone who said no before gets "Notifications are off" at most once in 7 days (notifications.md › Sellers).
+**Turn on** goes to the system settings only when Android no longer shows its popup.
 
 - **Banner** on Home (the courier banner's slot and card, `StudioBannerCard`) and Orders (under the
   title): "Turn on notifications so you never miss an order." with **Turn on**; × hides it until the app

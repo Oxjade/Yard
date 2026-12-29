@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,6 +34,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,8 +112,38 @@ enum class NotificationsStanding {
     NeverAsked,
     /** Off: said no once. Android shows its popup one more time. */
     CanAskAgain,
-    /** Off, and only the system settings turn them on (said no twice, or Android 12 and lower). */
+    /**
+     * Off, and as far as Yard can read only the system settings turn them on: said no twice, or Android
+     * 12 and lower. A popup closed without an answer can read the same, so "Turn on" still tries it first.
+     */
     SettingsOnly,
+}
+
+/** How the system popup (Android 13+) ended. */
+internal enum class NotificationsPopupAnswer {
+    Allowed,
+    /** "Don't allow". */
+    Refused,
+    /** Closed without an answer (Back, a swipe, a tap outside it): nothing has changed, Android shows it again. */
+    Closed,
+    /** Nobody saw it: Android said no by itself, because it no longer shows its popup (said no twice). */
+    NotShown;
+
+    companion object {
+        /**
+         * Android's own "no" is back almost at once; a person has to see the popup first. Nothing but
+         * the time tells the two apart.
+         */
+        const val AT_ONCE_MS = 1_000L
+
+        /** [refusedBefore], [refusedNow]: [NotificationsPermission.deniedOnce] before and after, true between the first "no" and the second. */
+        fun of(allowed: Boolean, refusedBefore: Boolean, refusedNow: Boolean, tookMs: Long): NotificationsPopupAnswer = when {
+            allowed -> Allowed
+            refusedBefore != refusedNow -> Refused
+            !refusedBefore && tookMs in 0 until AT_ONCE_MS -> NotShown
+            else -> Closed
+        }
+    }
 }
 
 /**
@@ -141,8 +173,7 @@ object NotificationsPermission {
                 return NotificationsAuthorization.Authorized
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+        if (lacksPermission(context) &&
             !YardPushCenter.prefs(context).getBoolean(YardPushCenter.REQUESTED_KEY, false) &&
             !deniedOnce(context)
         ) {
@@ -150,6 +181,11 @@ object NotificationsPermission {
         }
         return NotificationsAuthorization.Denied
     }
+
+    /** Android 13+, and the permission isn't given: there is a system popup to ask for. Android 12 and lower: never. */
+    internal fun lacksPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
 
     /**
      * Android 13+: true after the shopper said no to the system prompt once (the system then offers
@@ -235,24 +271,31 @@ fun rememberNotificationsPermissionRequest(onResult: (Boolean) -> Unit = {}): ()
 
 /**
  * Shows the system popup (Android 13+), whether it is the first time or the second one Android
- * allows. [onAnswer] gets whether notifications are allowed now, and whether the system said "no" by
- * itself: it no longer shows its popup (two refusals on screens that don't record them), so nobody saw one.
+ * allows, and says how it ended. Closed without an answer, it counts as never asked.
  */
 @Composable
-internal fun rememberNotificationsPopup(onAnswer: (allowed: Boolean, silent: Boolean) -> Unit): () -> Unit {
+internal fun rememberNotificationsPopup(onAnswer: (NotificationsPopupAnswer) -> Unit): () -> Unit {
     val context = LocalContext.current
     val currentOnAnswer by rememberUpdatedState(onAnswer)
     // Kept while the popup is up, also when the activity is made again under it.
-    var saidNoBefore by rememberSaveable { mutableStateOf(false) }
+    var refusedBefore by rememberSaveable { mutableStateOf(false) }
+    var shownAt by rememberSaveable { mutableLongStateOf(0L) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) YardNotificationChannels.create(context)
-        currentOnAnswer(granted, !granted && !saidNoBefore && !NotificationsPermission.deniedOnce(context))
+        val answer = NotificationsPopupAnswer.of(
+            granted, refusedBefore, NotificationsPermission.deniedOnce(context), SystemClock.elapsedRealtime() - shownAt,
+        )
+        // Only now, not when it comes up: the app may be closed under the popup, with nothing answered.
+        YardPushCenter.prefs(context).edit {
+            putBoolean(YardPushCenter.REQUESTED_KEY, refusedBefore || answer != NotificationsPopupAnswer.Closed)
+        }
+        currentOnAnswer(answer)
     }
     return remember(launcher, context) {
         {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                saidNoBefore = NotificationsPermission.deniedOnce(context)
-                YardPushCenter.prefs(context).edit { putBoolean(YardPushCenter.REQUESTED_KEY, true) }
+                refusedBefore = NotificationsPermission.deniedOnce(context)
+                shownAt = SystemClock.elapsedRealtime()
                 launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -261,23 +304,24 @@ internal fun rememberNotificationsPopup(onAnswer: (allowed: Boolean, silent: Boo
 
 /**
  * "Turn on": the system popup while Android can still show it, else Yard's notification page in the
- * system settings (also when the system answered the popup by itself, so the button always does
- * something). [onAnswer] runs after the popup; back from the settings, read [NotificationsPermission.standing] again.
+ * system settings. Android 13+ always tries the popup, because a popup that was only closed can't be
+ * told from two refusals beforehand; the settings open when Android answers it by itself. [onAnswer]
+ * runs after the popup; back from the settings, read [NotificationsPermission.standing] again.
  */
 @Composable
 fun rememberNotificationsTurnOn(onAnswer: (allowed: Boolean) -> Unit): () -> Unit {
     val context = LocalContext.current
     val currentOnAnswer by rememberUpdatedState(onAnswer)
-    val popup = rememberNotificationsPopup { allowed, silent ->
-        currentOnAnswer(allowed)
-        if (silent) NotificationsPermission.openSystemSettings(context)
+    val popup = rememberNotificationsPopup { answer ->
+        currentOnAnswer(answer == NotificationsPopupAnswer.Allowed)
+        if (answer == NotificationsPopupAnswer.NotShown) NotificationsPermission.openSystemSettings(context)
     }
     return remember(popup, context) {
         {
-            when (NotificationsPermission.standing(context)) {
-                NotificationsStanding.Allowed -> currentOnAnswer(true)
-                NotificationsStanding.NeverAsked, NotificationsStanding.CanAskAgain -> popup()
-                NotificationsStanding.SettingsOnly -> NotificationsPermission.openSystemSettings(context)
+            when {
+                NotificationsPermission.standing(context) == NotificationsStanding.Allowed -> currentOnAnswer(true)
+                NotificationsPermission.lacksPermission(context) -> popup()
+                else -> NotificationsPermission.openSystemSettings(context)
             }
         }
     }
@@ -375,7 +419,10 @@ object YardPushCenter {
     internal const val DECLINED_AT_KEY = "yard.push.softPromptDeclinedAt"
     /** How long "Not now" keeps the soft prompt away: 7 days, in seconds. */
     const val NOT_NOW_COOLDOWN_SECONDS: Long = 7 * 86_400
-    /** Whether Yard has shown the Android 13+ system prompt (Android can't tell "never asked" from "denied"). */
+    /**
+     * Whether Yard has shown the Android 13+ system prompt (Android can't tell "never asked" from
+     * "denied"). Sellers' popup leaves it off when it is closed without an answer.
+     */
     internal const val REQUESTED_KEY = "yard.push.permissionRequested"
     /** When the one-time Offers & picks prompt was shown (epoch seconds). It is never shown again. */
     internal const val OFFERS_ASKED_KEY = "yard.push.offersPromptAskedAt"

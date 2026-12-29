@@ -40,6 +40,7 @@ import space.yardstore.app.designsystem.components.YardButtonSize
 import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.yard
 import space.yardstore.app.features.notifications.NotificationsPermission
+import space.yardstore.app.features.notifications.NotificationsPopupAnswer
 import space.yardstore.app.features.notifications.NotificationsStanding
 import space.yardstore.app.features.notifications.YardPushCenter
 import space.yardstore.app.features.notifications.rememberNotificationsPopup
@@ -279,9 +280,9 @@ fun StudioNotificationsHost(covered: () -> Boolean, place: () -> Any?) {
     val inTheWay = isCovered || typing || !focused || center.primingReason != null
 
     var showsAlert by rememberSaveable { mutableStateOf(false) }
-    val popup = rememberNotificationsPopup { allowed, _ ->
+    val popup = rememberNotificationsPopup { answer ->
         state.read(context)
-        if (!allowed) state.asked(context)
+        if (answer != NotificationsPopupAnswer.Allowed) state.asked(context)
     }
     val turnOn = rememberStudioTurnOn()
 

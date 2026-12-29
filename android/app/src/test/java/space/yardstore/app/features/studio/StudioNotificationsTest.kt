@@ -50,6 +50,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 import space.yardstore.app.app.AppContainer
 import space.yardstore.app.app.RootView
@@ -61,6 +62,7 @@ import space.yardstore.app.designsystem.YardPreview
 import space.yardstore.app.designsystem.YardTheme
 import space.yardstore.app.features.home.HomeSeenStore
 import space.yardstore.app.features.notifications.NotificationsPermission
+import space.yardstore.app.features.notifications.NotificationsPopupAnswer
 import space.yardstore.app.features.notifications.NotificationsStanding
 import space.yardstore.app.features.notifications.PushDevicesAPI
 import space.yardstore.app.features.notifications.YardPushCenter
@@ -74,6 +76,7 @@ import space.yardstore.app.features.studio.StudioPushTopic.Payouts
 import space.yardstore.app.screenshots.FakeImages
 import space.yardstore.app.screenshots.FakeYardBackend
 import space.yardstore.app.screenshots.StudioFixtures
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val DAY = 86_400L
@@ -127,6 +130,21 @@ class StudioNotificationsRuleTest {
         assertEquals(Step.Nothing, step(NotificationsStanding.NeverAsked, askedAt = NOW - DAY))
         // The clock was set back: a time still to come holds nothing up.
         assertEquals(Step.Alert, step(off, askedAt = NOW + DAY))
+    }
+
+    /** How the system popup ended, from what Android tells: allowed or not, its rationale before and after, and the time. */
+    @Test fun aClosedPopupIsNotARefusal() {
+        fun answer(allowed: Boolean, before: Boolean, now: Boolean, tookMs: Long) = NotificationsPopupAnswer.of(allowed, before, now, tookMs)
+        for (tookMs in listOf(20L, 5_000L)) {
+            assertEquals(NotificationsPopupAnswer.Allowed, answer(true, before = false, now = false, tookMs))
+            assertEquals(NotificationsPopupAnswer.Refused, answer(false, before = false, now = true, tookMs))
+            assertEquals(NotificationsPopupAnswer.Refused, answer(false, before = true, now = false, tookMs))
+            assertEquals(NotificationsPopupAnswer.Closed, answer(false, before = true, now = true, tookMs))
+        }
+        assertEquals(NotificationsPopupAnswer.NotShown, answer(false, before = false, now = false, NotificationsPopupAnswer.AT_ONCE_MS - 1))
+        assertEquals(NotificationsPopupAnswer.Closed, answer(false, before = false, now = false, NotificationsPopupAnswer.AT_ONCE_MS))
+        // The phone was started again under it: no time to go by, so nothing opens by itself.
+        assertEquals(NotificationsPopupAnswer.Closed, answer(false, before = false, now = false, -1))
     }
 
     private fun banner(standing: NotificationsStanding?, getsPushes: Boolean = true, closed: Boolean = false, askedAt: Long = 0) =
@@ -203,6 +221,8 @@ class StudioNotificationsHostTest {
     /** POST /api/devices, as sent. */
     private val registered = CopyOnWriteArrayList<String>()
     @Volatile private var devicesStatus = 204
+    /** GET /api/session. */
+    @Volatile private var sessionBody = ""
 
     private var covered by mutableStateOf(false)
     private var place by mutableStateOf("home")
@@ -222,6 +242,9 @@ class StudioNotificationsHostTest {
         server = MockWebServer()
         server.start()
         YardPushCenter.acceptPriming()
+        // A registration cut off by the end of an earlier test would be sent again in this one.
+        YardPushCenter.deviceToken = null
+        runBlocking { YardPushCenter.unregisterBeforeSignOut() }
     }
 
     @After fun tearDown() {
@@ -235,12 +258,18 @@ class StudioNotificationsHostTest {
     private fun json(body: String, code: Int = 200) =
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
 
-    /** The app as [role] in one brand (null: a shopper without one), in Studio or shopping. */
-    private fun open(role: String?, inStudio: Boolean = true) {
+    /** Signed in as [role] in one brand (null: a shopper without one). */
+    private fun signedIn(role: String?, id: String = "u_1"): String {
         val brands = if (role == null) "[]" else """[{"id":"b_1","handle":"kachi","name":"Kachi Studio","role":"$role","status":"approved","canOpenStudio":true}]"""
+        return """{"shopper":{"id":"$id","name":"Ada","brands":$brands}}"""
+    }
+
+    /** The app as [role] (null: a shopper without a brand), in Studio or shopping. */
+    private fun open(role: String?, inStudio: Boolean = true) {
+        sessionBody = signedIn(role)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.requestUrl!!.encodedPath) {
-                "/api/session" -> json("""{"shopper":{"id":"u_1","name":"Ada","brands":$brands}}""")
+                "/api/session" -> json(sessionBody)
                 "/api/devices" -> {
                     val answer = MockResponse().setResponseCode(devicesStatus)
                     registered += request.body.readUtf8()
@@ -296,20 +325,38 @@ class StudioNotificationsHostTest {
     private val askedAt: Long get() = prefs().getLong(YardPushCenter.STUDIO_ASKED_KEY, 0L)
 
     private fun allow() = shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-    /** Said no [times]: Android offers a rationale after the first, and none after the second. */
+    /** Android offers a rationale after the first no, and none after the second. */
+    private fun rationale(on: Boolean) = shadowOf(app.packageManager).setShouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS, on)
+    /** Said no [times] before. */
     private fun refuse(times: Int) {
         prefs().edit { putBoolean(YardPushCenter.REQUESTED_KEY, true) }
-        shadowOf(app.packageManager).setShouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS, times == 1)
+        rationale(times == 1)
     }
 
-    /** The popup's answer: the activity was paused under it. */
-    private fun answer(allowed: Boolean, times: Int = 1) {
+    /** The popup's answer [afterMs] after it was asked for: the activity was paused under it. */
+    private fun popupEnds(allowed: Boolean, afterMs: Long, answer: () -> Unit) {
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        if (allowed) allow() else refuse(times)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(afterMs))
+        answer()
         compose.runOnUiThread { registry.dispatchResult(popups.last(), allowed) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.waitForIdle()
     }
+
+    /** "Allow", or "Don't allow" for the first or second time. */
+    private fun answer(allowed: Boolean, times: Int = 1) = popupEnds(allowed, 3_000) { if (allowed) allow() else rationale(times == 1) }
+    /** Back, a swipe or a tap outside: Android reports a no, and keeps everything as it was. */
+    private fun closePopup() = popupEnds(allowed = false, 3_000) {}
+    /** Android no longer shows its popup: the no is back before anybody saw one. */
+    private fun systemSaysNoByItself() = popupEnds(allowed = false, 150) {}
+
+    /** "Turn on" in the banner, or in Me's card where there is no banner. */
+    private fun tapTurnOn() {
+        compose.onAllNodes(hasText("Turn on"))[0].performClick()
+        compose.waitForIdle()
+    }
+
+    private val standing get() = NotificationsPermission.standing(compose.activity)
 
     private fun change(what: () -> Unit) {
         compose.runOnIdle(what)
@@ -450,13 +497,117 @@ class StudioNotificationsHostTest {
         compose.onNodeWithText("Turn on notifications so you never miss an order.").assertExists()
 
         // "Turn on": Android shows its popup a second time. No again: the system settings from then on.
-        compose.onAllNodes(hasText("Turn on"))[0].performClick()
+        tapTurnOn()
         assertEquals(2, popups.size)
         assertFalse(openedSettings())
         answer(allowed = false, times = 2)
         assertFalse(openedSettings())
-        compose.onAllNodes(hasText("Turn on"))[0].performClick()
+        assertEquals(NotificationsStanding.SettingsOnly, standing)
+        tapTurnOn()
+        systemSaysNoByItself()
+        assertTrue(openedSettings())
+        assertEquals(NotificationsStanding.SettingsOnly, standing)
+    }
+
+    @Test fun aPopupClosedWithoutAnAnswerComesUpAgainFromTheButton() {
+        open("owner")
+        settle()
+        closePopup()
+        settle()
+        // Not answered, so still never asked: 7 days of quiet, and the banner meanwhile.
+        assertEquals(NotificationsStanding.NeverAsked, standing)
+        assertEquals(1, popups.size)
+        assertAlert(false)
+        assertBanner(true)
+
+        // However often it is closed, and never on to the settings.
+        for (count in 2..3) {
+            tapTurnOn()
+            assertEquals(count, popups.size)
+            closePopup()
+            assertFalse(openedSettings())
+            assertBanner(true)
+        }
+        tapTurnOn()
+        answer(allowed = true)
+        assertFalse(openedSettings())
+        assertBanner(false)
+    }
+
+    @Test fun aPopupClosedWithoutAnAnswerComesByItselfAgainAWeekLater() {
+        open("owner", inStudio = false)
+        settle()
+        closePopup()
+        settle()
+        assertEquals(1, popups.size)
+        prefs().edit { putLong(YardPushCenter.STUDIO_ASKED_KEY, StudioNotificationsState.nowSeconds() - 8 * DAY) }
+        awayAndBack {}
+        settle()
         assertEquals(2, popups.size)
+    }
+
+    /** The app was closed with the popup up, so no answer ever came: it wasn't one. */
+    @Test fun anAppClosedUnderThePopupHasStillNeverAsked() {
+        open("owner")
+        settle()
+        assertEquals(1, popups.size)
+        assertTrue(askedAt > 0)
+        assertEquals(NotificationsStanding.NeverAsked, standing)
+    }
+
+    /** The sheet for shoppers counts a closed popup as asked, so it reads like two refusals. */
+    @Test fun aPopupClosedWhileAShopperComesUpFromTheButton() {
+        refuse(times = 2)
+        prefs().edit { putLong(YardPushCenter.STUDIO_ASKED_KEY, StudioNotificationsState.nowSeconds()) }
+        open("owner")
+        assertEquals(NotificationsStanding.SettingsOnly, standing)
+        tapTurnOn()
+        assertEquals(1, popups.size)
+        closePopup()
+        assertFalse(openedSettings())
+        assertEquals(NotificationsStanding.NeverAsked, standing)
+        assertBanner(true)
+    }
+
+    @Test fun closingTheSecondPopupKeepsItForNextTime() {
+        refuse(times = 1)
+        prefs().edit { putLong(YardPushCenter.STUDIO_ASKED_KEY, StudioNotificationsState.nowSeconds()) }
+        open("owner")
+        tapTurnOn()
+        closePopup()
+        assertFalse(openedSettings())
+        assertEquals(NotificationsStanding.CanAskAgain, standing)
+        tapTurnOn()
+        assertEquals(2, popups.size)
+    }
+
+    /** Nobody asks a viewer, but Me has the button. */
+    @Test fun aViewerWhoClosesThePopupFromMeStaysInTheApp() {
+        open("viewer")
+        settle()
+        assertEquals(0, popups.size)
+        for (count in 1..2) {
+            tapTurnOn()
+            assertEquals(count, popups.size)
+            closePopup()
+            assertFalse(openedSettings())
+        }
+        compose.onNodeWithText("Notifications are off for Yard on this phone.").assertExists()
+    }
+
+    @Test fun android12GoesStraightToTheSettings() {
+        refuse(times = 2)
+        prefs().edit { putLong(YardPushCenter.STUDIO_ASKED_KEY, StudioNotificationsState.nowSeconds()) }
+        shadowOf(app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).setNotificationsEnabled(false)
+        open("owner")
+        val sdk = Build.VERSION.SDK_INT
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 32)
+        try {
+            tapTurnOn()
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+        assertEquals(0, popups.size)
         assertTrue(openedSettings())
     }
 
@@ -464,7 +615,7 @@ class StudioNotificationsHostTest {
         // A drop reminder asked first (its own launcher, so nothing here hears the answer).
         covered = true
         open("owner")
-        awayAndBack { shadowOf(app.packageManager).setShouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS, true) }
+        awayAndBack { rationale(true) }
         change { covered = false }
         settle()
         assertAlert(false)
@@ -511,7 +662,7 @@ class StudioNotificationsHostTest {
         compose.onNode(hasText("Turn on") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertAlert(false)
-        assertEquals(0, popups.size)
+        systemSaysNoByItself()
         assertTrue(openedSettings())
     }
 
@@ -530,10 +681,9 @@ class StudioNotificationsHostTest {
         prefs().edit { putLong(YardPushCenter.STUDIO_ASKED_KEY, StudioNotificationsState.nowSeconds()) }
         open("owner")
         assertBanner(true)
-        compose.onAllNodes(hasText("Turn on"))[0].performClick()
+        tapTurnOn()
         assertEquals(1, popups.size)
-        compose.runOnUiThread { registry.dispatchResult(popups.last(), false) }
-        compose.waitForIdle()
+        systemSaysNoByItself()
         assertTrue(openedSettings())
     }
 
