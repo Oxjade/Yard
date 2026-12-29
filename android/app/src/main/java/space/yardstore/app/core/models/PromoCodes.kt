@@ -10,6 +10,9 @@ object PromoCodes {
     const val MAX_LENGTH = 20
     /** Codes of several brands can be used in one checkout, one each, up to this many. */
     const val MAX_PER_CHECKOUT = 10
+    /** The codes on a checkout have no price for its bag yet: the order waits (the website's words). */
+    const val UNCHECKED = "Your promo code couldn't be checked. Try again, or remove it."
+    const val CHECKING = "Your promo code is being checked."
 
     /** A code as typed or pasted → as it is kept: A–Z and 0–9 in capitals, at most 20 of them. */
     fun clean(raw: String): String = buildString {

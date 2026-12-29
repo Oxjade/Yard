@@ -770,17 +770,19 @@ internal fun CheckoutSummarySection(model: CheckoutModel, cart: Cart) {
 
 /**
  * Promo codes under the subtotal: each code in use as a row of its own with what it saves and a
- * remove button, then "Add promo code", which opens a field in its place. Nothing on a server
- * without promo codes.
+ * remove button, then "Add promo code" ("Add another promo code" with one on), which opens a field in
+ * its place. A code that isn't priced for this bag yet has no amount, as Shipping until delivery is.
+ * Nothing on a server without promo codes.
  */
 @Composable
 private fun CheckoutPromoLine(model: CheckoutModel, currency: String) {
-    if (model.promos.isEmpty() && !model.showsPromoEntry) return
+    val rows = model.promoRows
+    if (rows.isEmpty() && !model.showsPromoEntry) return
     val haptics = rememberYardHaptics()
     val locked = model.isBusy
     Column {
-        model.promos.forEach { promo ->
-            androidx.compose.runtime.key(promo.brandId, promo.code) {
+        rows.forEach { promo ->
+            androidx.compose.runtime.key(promo.code) {
                 Row(Modifier.heightIn(min = PromoLineHeight), verticalAlignment = Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(PromoCodes.label(promo.code), style = YardFonts.callout, color = Color.yard.ink2, modifier = Modifier.weight(1f, fill = false))
@@ -797,7 +799,20 @@ private fun CheckoutPromoLine(model: CheckoutModel, currency: String) {
                             Icon(Icons.Filled.Close, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(16.dp))
                         }
                     }
-                    Text(PromoCodes.amount(promo.discountMinor, currency), style = YardFonts.bodyEmphasis.monospacedDigits(), color = Color.yard.ink)
+                    val saved = promo.discountMinor
+                    when {
+                        saved != null -> Text(PromoCodes.amount(saved, currency), style = YardFonts.bodyEmphasis.monospacedDigits(), color = Color.yard.ink)
+                        model.promoChecking -> Skeleton(Modifier.size(width = 56.dp, height = 14.dp), shape = SkeletonShape.Capsule)
+                        else -> Text("—", style = YardFonts.bodyEmphasis, color = Color.yard.ink3)
+                    }
+                }
+            }
+        }
+        if (model.promosUnchecked) {
+            Column(Modifier.padding(bottom = Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                CheckoutFieldMessage(PromoCodes.UNCHECKED, null)
+                YardButton("Retry", style = YardButtonStyle.Secondary, size = YardButtonSize.Small, fullWidth = false, enabled = !locked) {
+                    model.checkPromosAgain()
                 }
             }
         }
@@ -815,7 +830,7 @@ private fun CheckoutPromoLine(model: CheckoutModel, currency: String) {
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Add promo code", style = YardFonts.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.yard.ink)
+                Text(if (rows.isEmpty()) "Add promo code" else "Add another promo code", style = YardFonts.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.yard.ink)
             }
         }
     }
@@ -925,7 +940,7 @@ private fun ColumnScope.CheckoutPayStatus(model: CheckoutModel, onViewStatus: (S
     } else if (note != null && phase == CheckoutModel.Phase.Idle) {
         Text(note, style = YardFonts.caption, color = Color.yard.ink2)
     }
-    model.pendingCheckoutId?.let { pending ->
+    model.pendingCheckoutId?.takeUnless { model.isBusy }?.let { pending ->
         YardButton("View order status", style = YardButtonStyle.Secondary, size = YardButtonSize.Small, fullWidth = false) {
             onViewStatus(pending)
         }

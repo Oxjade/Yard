@@ -554,8 +554,16 @@ class CheckoutModel(
 
     // region Promo codes
 
-    /** The codes in use, one per brand at most, with what each saves (the server's last answer). */
-    var promos by mutableStateOf<List<BagPromoCheck.Applied>>(emptyList())
+    /** The codes on this checkout, each once. What each one saves is in [promos]. */
+    var promoCodes by mutableStateOf(BagPromoCheck.kept)
+        private set
+    /** What the codes take off, as the server last said, and the bag ([promoKey]) it said it about. */
+    private var promoAnswer by mutableStateOf<List<BagPromoCheck.Applied>>(emptyList())
+    private var promoPricedFor by mutableStateOf<String?>(null)
+    /** Why the codes couldn't be priced the last time they were asked about. */
+    private var promoFailure by mutableStateOf<APIError?>(null)
+    /** The codes are being asked about. */
+    var promoChecking by mutableStateOf(false)
         private set
     /** This server has promo codes: false hides the line, null until it is known. */
     var promoSupported by mutableStateOf(if (BagPromoCheck.isKnown) true else null)
@@ -572,25 +580,35 @@ class CheckoutModel(
     /** The code just typed is being checked. */
     var promoApplying by mutableStateOf(false)
         private set
-    private var promoCurrency: String? = null
-    private var promoLoadedKey: String? = null
     /** The newest request wins: an older answer, or one for a code since removed, is dropped. */
     private var promoRun = 0
 
-    /** What the codes take off the pieces: never more than the pieces, and only in the currency they were priced in. */
+    /** What the codes take off this bag, one entry per brand at most. Empty until they are priced for it. */
+    val promos: List<BagPromoCheck.Applied> get() = if (promoPricedFor == promoKey) promoAnswer else emptyList()
+
+    /**
+     * There are codes, but not what they take off this bag: no answer yet, or none could be had. The
+     * order isn't placed like this (website: `pending` in use-promo-codes.ts).
+     */
+    val promosPending: Boolean get() = promoCodes.isNotEmpty() && promoPricedFor != promoKey
+
+    /** The codes couldn't be priced: said under their rows, with Retry. Not when signed out: Pay asks them to sign in. */
+    val promosUnchecked: Boolean
+        get() = promosPending && !promoChecking && promoFailure?.isUnauthorized == false
+
+    /** A row per code under the subtotal; without an amount until it is priced for this bag. */
+    val promoRows: List<BagPromoCheck.Row> get() = BagPromoCheck.rows(promoCodes, if (promosPending) null else promos)
+
+    /** What the codes take off the pieces: never more than the pieces. */
     val discountMinor: Int
-        get() {
-            val cart = cart ?: return 0
-            if (promoCurrency != cart.currency) return 0
-            return promos.sumOf { it.discountMinor }.coerceIn(0, maxOf(0, cart.subtotalMinor))
-        }
+        get() = promos.sumOf { it.discountMinor }.coerceIn(0, maxOf(0, cart?.subtotalMinor ?: 0))
 
     /** "Add promo code" (or the field) shows while a brand in the bag has no code yet. */
     val showsPromoEntry: Boolean
-        get() = promoSupported == true && promos.size < minOf(PromoCodes.MAX_PER_CHECKOUT, cart?.groups?.size ?: 0)
-
-    /** The codes in use, each once (two brands can have the same word). */
-    private val promoCodes: List<String> get() = promos.map { it.code }.distinct()
+        get() {
+            val used = if (promosPending) promoCodes.size else promos.size
+            return promoSupported == true && used < minOf(PromoCodes.MAX_PER_CHECKOUT, cart?.groups?.size ?: 0)
+        }
 
     /** A code typed but never applied, that hasn't been refused either. */
     private val waitingPromo: String?
@@ -629,15 +647,31 @@ class CheckoutModel(
         }
         promoApplying = true
         try {
-            checkPromos(promoCodes + code, typed = code)
+            checkPromos(typed = code)
         } finally {
             promoApplying = false
         }
     }
 
     fun removePromo(code: String) {
+        // An answer still on its way would put it back.
         promoRun += 1
-        promos = promos.filterNot { it.code == code }
+        promoChecking = false
+        promoFailure = null
+        promoAnswer = promoAnswer.filterNot { it.code == code }
+        keepPromos(promoCodes - code)
+        // The answer let go above may have been about the ones that stay.
+        if (promosPending) checkPromosAgain()
+    }
+
+    /** Retry, when the codes couldn't be checked. */
+    fun checkPromosAgain() {
+        viewModelScope.launch { checkPromos() }
+    }
+
+    /** Each once and in a fixed order: they are part of what the attempt key stands for. */
+    private fun keepPromos(codes: List<String>) {
+        promoCodes = codes.distinct().sorted()
         BagPromoCheck.kept = promoCodes
     }
 
@@ -652,11 +686,9 @@ class CheckoutModel(
      * prices the codes in use again (a code that no longer counts goes, with its reason under the field).
      */
     suspend fun refreshPromos() {
-        val key = promoKey ?: return
+        if (promoKey == null) return
         if (promoSupported == null) lookForPromos()
-        if (promoSupported != true) return
-        val codes = promoCodes.ifEmpty { if (promoLoadedKey == null) BagPromoCheck.kept else emptyList() }
-        if (codes.isNotEmpty() && key != promoLoadedKey) checkPromos(codes)
+        if (promoSupported == true && promosPending) checkPromos()
     }
 
     private suspend fun lookForPromos() {
@@ -673,31 +705,34 @@ class CheckoutModel(
     }
 
     /** Previews and screenshots: the line as it looks with these answers, without a server. */
-    internal fun previewPromos(applied: List<BagPromoCheck.Applied> = emptyList(), typed: String? = null, error: String? = null) {
+    internal fun previewPromos(applied: List<BagPromoCheck.Applied> = emptyList(), typed: String? = null, error: String? = null, unchecked: List<String> = emptyList()) {
         promoSupported = true
-        promos = applied
-        promoCurrency = cart?.currency
-        promoLoadedKey = promoKey
+        promoAnswer = applied
+        promoCodes = (applied.map { it.code } + unchecked).distinct().sorted()
+        promoPricedFor = if (unchecked.isEmpty()) promoKey else null
+        promoFailure = if (unchecked.isEmpty()) null else APIError.network(java.io.IOException())
         promoOpen = typed != null
         promoInput = typed.orEmpty()
         promoError = error
     }
 
-    /** POST /api/checkout/promo. [typed] is the code just entered; the others were in use already. */
-    private suspend fun checkPromos(codes: List<String>, typed: String? = null) {
+    /** POST /api/checkout/promo: the codes in use, with the one just entered ([typed]). */
+    private suspend fun checkPromos(typed: String? = null) {
+        val codes = (promoCodes + listOfNotNull(typed)).distinct()
+        if (codes.isEmpty()) return
         promoRun += 1
         val run = promoRun
         val key = promoKey
-        val currency = chargeCurrency
+        promoChecking = true
+        promoFailure = null
         try {
-            val answer = api.post<BagPromoCheck>("/api/checkout/promo", body = BagPromoBody(currency, codes))
+            val answer = api.post<BagPromoCheck>("/api/checkout/promo", body = BagPromoBody(chargeCurrency, codes))
             if (run != promoRun) return
             BagPromoCheck.isKnown = true
             promoSupported = true
-            promos = answer.applied
-            promoCurrency = currency
-            promoLoadedKey = key
-            BagPromoCheck.kept = promoCodes
+            promoAnswer = answer.applied
+            promoPricedFor = key
+            keepPromos(answer.applied.map { it.code })
             // A better code for the same brand takes the place of the one in use: nothing to explain.
             if (typed != null && answer.applied.any { it.code.equals(typed, ignoreCase = true) }) {
                 closePromo()
@@ -716,30 +751,41 @@ class CheckoutModel(
         } catch (e: Exception) {
             val error = if (e is APIError) e else APIError.network(e)
             if (error.isCancelled || run != promoRun) return
+            // The codes in use stay on. Priced for this bag, the server checks them again when the order
+            // is placed; not priced yet, Pay asks again first ([promosPending]).
+            promoFailure = error
             if (BagPromoCheck.isMissing(error.status)) {
                 promoSupported = false
-                promos = emptyList()
-                BagPromoCheck.kept = emptyList()
+                promoAnswer = emptyList()
+                keepPromos(emptyList())
                 closePromo()
             } else if (typed != null) {
-                // Only the person who typed a code is told; the codes in use stay and are checked again at Pay.
                 promoError = error.message
             }
+        } finally {
+            if (run == promoRun) promoChecking = false
         }
     }
 
     /**
-     * Right before paying, the codes are priced once more, with one typed but never applied. True
-     * when the total is still the one the shopper slid for; else the reason shows and nothing is
-     * placed. A check of the codes in use that can't be made is no reason to stop: the server checks
-     * them and the total itself.
+     * Right before paying, the codes are priced once more, with one typed but never applied. Null
+     * when the order can go ahead, at the total the shopper slid for; else what to say instead.
      */
-    private suspend fun promosHold(total: Int, typed: String?): Boolean {
-        checkPromos(if (typed == null) promoCodes else promoCodes + typed, typed)
-        val refused = promoError
-        if (totalMinor == total && (typed == null || refused == null)) return true
-        placeError = refused ?: "The total changed. Check it and slide to pay again."
-        return false
+    private suspend fun promoProblem(total: Int, typed: String?): String? {
+        val before = promoCodes
+        val wasPending = promosPending
+        checkPromos(typed)
+        if (typed != null) promoError?.let { return it }
+        if (promosPending) {
+            val failure = promoFailure ?: return PromoCodes.CHECKING
+            if (!failure.isUnauthorized) return PromoCodes.UNCHECKED
+            needsSignIn = true
+            return SIGN_IN_AGAIN
+        }
+        val reason = if (promoCodes.containsAll(before)) null else promoError
+        // One that had no price yet and doesn't work leaves the total as it was: it is still said first.
+        if (totalMinor == total && !(wasPending && reason != null)) return null
+        return reason ?: "The total changed. Check it and slide to pay again."
     }
 
     // endregion
@@ -894,7 +940,6 @@ class CheckoutModel(
         if (isBusy) return
         placeError = null
         notice = null
-        pendingCheckoutId = null
         attempted = true
         serverFieldErrors = emptyMap()
         payProblem?.let {
@@ -917,16 +962,18 @@ class CheckoutModel(
         fun isNewAttempt() = idempotencyKey == null || signature(body) != keySignature || keyMethod != chosen
 
         phase = Phase.Starting
-        // A retry of the same checkout has its promo codes taken already: only a new one asks again.
+        // A retry of the same checkout has its promo codes taken already: only a new one asks again,
+        // or codes that have no price yet.
         val typedCode = waitingPromo
-        if (typedCode != null || (promos.isNotEmpty() && isNewAttempt())) {
-            val holds = try {
-                promosHold(total, typedCode)
+        if (typedCode != null || promosPending || (promoCodes.isNotEmpty() && isNewAttempt())) {
+            val problem = try {
+                promoProblem(total, typedCode)
             } catch (e: CancellationException) {
                 phase = Phase.Idle
                 throw e
             }
-            if (!holds) {
+            if (problem != null) {
+                placeError = problem
                 phase = Phase.Idle
                 return
             }
@@ -974,7 +1021,7 @@ class CheckoutModel(
         if (e.isCancelled) return
         CheckoutFunnel.orderFailed(funnel, FunnelCodes.of(e))
         if (e.isUnauthorized) {
-            placeError = "Sign in again to continue with your order."
+            placeError = SIGN_IN_AGAIN
             needsSignIn = true
             return
         }
@@ -983,7 +1030,7 @@ class CheckoutModel(
             placeError = e.message
             viewModelScope.launch {
                 reloadAllQuotes()
-                if (promos.isNotEmpty()) checkPromos(promoCodes)
+                checkPromos()
             }
             return
         }
@@ -1013,6 +1060,8 @@ class CheckoutModel(
     }
 
     private fun handleStarted(checkout: BagCheckout) {
+        // An earlier checkout's status stays on offer until the server answers about this one.
+        pendingCheckoutId = null
         if (checkout.isSettled) {
             finish(checkout.id)
             return
@@ -1156,6 +1205,7 @@ class CheckoutModel(
     private companion object {
         /** The server's words for a code no brand in the bag has. */
         const val PROMO_UNKNOWN = "That code doesn't work for the shops in your cart."
+        private const val SIGN_IN_AGAIN = "Sign in again to continue with your order."
     }
 }
 

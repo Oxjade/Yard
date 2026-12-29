@@ -90,16 +90,30 @@ class CheckoutPromoScreenshotTest(private val dark: Boolean) {
         compose.onNodeWithText("Add promo code").assertIsDisplayed()
     }
 
-    /** Three brands, two with a code: the third can still have one. The same word at two brands is two rows. */
+    /** Three brands, two with a code: the third can still have one. The same word at two brands is one row, added up. */
     @Test fun severalBrands() {
         show(
             checkoutThreeBrandsPreviewModel().also {
                 it.previewPromos(applied = listOf(welcome, BagPromoCheck.Applied("b2", "Lagos Static", "WELCOME10", "₦5,000 off", 500_000)))
             },
         )
-        compose.onAllNodesWithText("Promo WELCOME10").assertCountEquals(2)
-        compose.onNodeWithText("Add promo code").assertIsDisplayed()
+        compose.onAllNodesWithText("Promo WELCOME10").assertCountEquals(1)
+        compose.onNodeWithText("−₦11,840").assertIsDisplayed()
+        compose.onNodeWithText("Add another promo code").assertIsDisplayed()
         capture("two")
+    }
+
+    /** The code couldn't be priced for this bag: its row has no amount, and why with Retry under it. */
+    @Test fun unchecked() {
+        show(checkoutPreviewModel().also { it.previewPromos(unchecked = listOf("WELCOME10")) })
+        compose.onNodeWithText("Promo WELCOME10").assertIsDisplayed()
+        compose.onNodeWithText("Your promo code couldn't be checked. Try again, or remove it.").assertIsDisplayed()
+        compose.onNodeWithText("Retry").assertIsDisplayed()
+        capture("unchecked")
+        compose.onNodeWithContentDescription("Remove WELCOME10").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
+        compose.onNodeWithText("Add promo code").assertIsDisplayed()
     }
 
     /** A server from before promo codes: the summary is as it was. */

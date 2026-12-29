@@ -578,6 +578,122 @@ class CheckoutModelTest {
         assertTrue(BagPromoCheck.kept.isEmpty())
     }
 
+    private val uncheckedCode = "Your promo code couldn't be checked. Try again, or remove it."
+    private val tooMany = MockResponse().setResponseCode(429).setBody("""{"error":{"code":"rate_limited","message":"Too many tries. Wait a moment and try again."}}""")
+
+    @Test fun aKeptCodeThatCannotBeCheckedStopsTheOrder() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val first = ready()
+        first.refreshPromos()
+        first.type("WELCOME10")
+
+        // Back from the bag: a new checkout, and the server can't answer about the code.
+        promoAnswer = { tooMany }
+        val m = ready()
+        m.refreshPromos()
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertEquals(uncheckedCode, m.placeError)
+        assertTrue("never placed at the full price without a word", bodiesFor("/api/checkout").isEmpty())
+        assertTrue(m.promosUnchecked)
+        assertEquals(listOf(BagPromoCheck.Row("WELCOME10", null)), m.promoRows) // there to be seen, and to be taken off
+        assertFalse(m.showsPromoEntry) // the only shop in the bag has its code
+
+        // It answers again: the lower total shows before anything is paid.
+        promoServer("WELCOME10" to 228_000)
+        m.pay()
+        waitFor { m.placeError != uncheckedCode && !m.isBusy }
+        assertEquals("The total changed. Check it and slide to pay again.", m.placeError)
+        assertEquals(228_000, m.discountMinor)
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        val body = bodiesFor("/api/checkout").single()
+        assertTrue(body, body.contains("\"promoCodes\":[\"WELCOME10\"]"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":2543040"))
+    }
+
+    @Test fun aCodeThatCannotBeCheckedCanBeTakenOff() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        BagPromoCheck.kept = listOf("WELCOME10")
+        promoAnswer = { tooMany }
+        val m = ready()
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertEquals(uncheckedCode, m.placeError)
+        m.removePromo("WELCOME10")
+        assertFalse(m.promosUnchecked)
+        assertTrue(BagPromoCheck.kept.isEmpty())
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        val body = bodiesFor("/api/checkout").single()
+        assertFalse(body, body.contains("promoCodes"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":2775600"))
+    }
+
+    @Test fun aKeptCodeThatNoLongerWorksIsSaidBeforePaying() = runTest(dispatcher) {
+        promoServer(refusal = "This code has ended.")
+        BagPromoCheck.kept = listOf("WELCOME10")
+        val m = ready()
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        // The total is the same, but they count on the code.
+        assertEquals("This code has ended.", m.placeError)
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying } // said once
+        assertEquals(1, bodiesFor("/api/checkout").size)
+    }
+
+    @Test fun aPricedCodeIsNotHeldUpByAFailedCheck() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        promoAnswer = { tooMany }
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        val body = bodiesFor("/api/checkout").single()
+        assertTrue(body, body.contains("\"promoCodes\":[\"WELCOME10\"]")) // the server checks it and the total itself
+    }
+
+    @Test fun signedOutWithAKeptCodeAsksToSignIn() = runTest(dispatcher) {
+        promoServer()
+        BagPromoCheck.kept = listOf("WELCOME10")
+        promoAnswer = { MockResponse().setResponseCode(401).setBody("""{"error":{"code":"unauthorized","message":"Sign in to continue."}}""") }
+        val m = ready()
+        m.refreshPromos()
+        assertFalse(m.needsSignIn) // asked in the background it says nothing
+        assertFalse(m.promosUnchecked)
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertTrue(m.needsSignIn)
+        assertEquals("Sign in again to continue with your order.", m.placeError)
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+    }
+
+    @Test fun aWordTwoShopsBothUseIsOneRow() {
+        fun at(brand: String, code: String, minor: Int) = BagPromoCheck.Applied(brandId = brand, code = code, discountMinor = minor)
+        val applied = listOf(at("b1", "SAVE10", 350_000), at("b2", "SAVE10", 100_000), at("b3", "TEE", 50_000))
+        assertEquals(listOf(BagPromoCheck.Row("SAVE10", 450_000), BagPromoCheck.Row("TEE", 50_000)), BagPromoCheck.rows(listOf("SAVE10", "TEE"), applied))
+        assertEquals(listOf(BagPromoCheck.Row("SAVE10", null)), BagPromoCheck.rows(listOf("SAVE10"), null))
+    }
+
+    /** "View order status" stays while a retry can't reach the server, and goes once it answers. */
+    @Test fun anEarlierCheckoutStaysOnOfferUntilTheServerAnswers() = runTest(dispatcher) {
+        val m = ready()
+        m.pay(); waitFor { m.phase == CheckoutModel.Phase.Paying }
+        m.paymentPageClosed()
+        waitFor(20_000) { m.pendingCheckoutId != null && !m.isBusy }
+        val pending = m.pendingCheckoutId
+        start = MockResponse().setResponseCode(503).setBody("""{"error":{"code":"unavailable","message":"Try again.","fields":{}}}""")
+        m.pay(); waitFor { m.placeError != null && !m.isBusy }
+        assertEquals(pending, m.pendingCheckoutId)
+        start = MockResponse().setResponseCode(201).setBody(BagFixtures.checkout("paid", null))
+        m.pay(); waitFor { m.completedCheckoutId != null }
+        assertNull(m.pendingCheckoutId)
+    }
+
     @Test fun aDiscountNeverTakesMoreThanThePieces() = runTest(dispatcher) {
         promoServer("HUGE" to 9_000_000)
         val m = ready()

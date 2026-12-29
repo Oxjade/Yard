@@ -66,16 +66,20 @@ written: `core/models/PromoCodes.kt`; the wire: `BagPromoBody` / `BagPromoCheck`
   (`CheckoutModel.charges`), as the server works it out; so the slider's amount and `expectedTotalMinor` are the server's
   total. Subtotal shows the pieces before the discount, then "Promo WELCOME10  −₦6,840". From the server
   `subtotalMinor` is always the pieces after the discount (`PromoCodes.beforeDiscount` puts it back for the Subtotal row).
-- "Add promo code" opens the field with Apply (`CheckoutTextField`'s `trailing`). A code that counts closes it and gets a
+- "Add promo code" ("Add another promo code" with one on) opens the field with Apply (`CheckoutTextField`'s `trailing`). A code that counts closes it and gets a
   row with a remove button, as tall as the line it replaces; one that doesn't keeps the field open with the server's
   sentence under it. One code per shop (the server keeps the one that saves more), at most 10 in a checkout: the line
-  goes once every shop in the bag has one.
+  goes once every shop in the bag has one. The same word at two shops is one row with both added up (`BagPromoCheck.rows`).
 - A code is cleaned as it is typed (`PromoCodes.clean`: A–Z, 0–9, capitals, at most 20). Fewer than 3 characters get "That code
   doesn't work for the shops in your cart." without asking: guesses are limited (20 a minute, 100 a day).
 - The codes in use are asked about again when the pieces, quantities or currency change (`promoKey`), after a 409, and right
   before a new checkout is placed; if the total is then not the one on the slider, nothing is sent and the reason
   shows. A code typed but never applied is tried then too. A retry of the same checkout doesn't ask: that checkout holds the code's use already.
 - The codes are kept in memory (`BagPromoCheck.kept`) while the shopper goes back to the bag, and let go once the order is placed.
+- A code with no price for this bag yet (`promosPending`: just back in checkout, or the check failed) keeps its row
+  without an amount. If the check failed, "Your promo code couldn't be checked. Try again, or remove it." shows under it
+  with Retry. Pay asks again first, and doesn't place the order until the code is priced or removed. A code that is
+  priced isn't held up by a failed check: the server checks it, and the total, when the order is placed.
 - Which servers have it: `GET /api/checkout/promo`, once per app start. 405 = it is there (only POST is taken); 404 = an older
   server: no line. POST on an older server is 405 too, and hides it.
 - Tests: `CheckoutModelTest` (Promo codes), `core/PromoCodesTest`; screenshots `CheckoutPromoScreenshotTest` →

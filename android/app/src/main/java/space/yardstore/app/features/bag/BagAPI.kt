@@ -473,7 +473,18 @@ data class BagPromoCheck(
     @Serializable
     data class Refused(val code: String = "", val message: String = "")
 
+    /** A code's row under the subtotal. [discountMinor] is null until the server has priced it. */
+    data class Row(val code: String, val discountMinor: Int?)
+
     companion object {
+        /**
+         * One row per code: a word two brands both use is one code to the shopper, with what it takes
+         * off at both added up (website: `promosByCode`). [applied] null: not priced yet.
+         */
+        fun rows(codes: List<String>, applied: List<Applied>?): List<Row> = codes.map { code ->
+            Row(code, applied?.filter { it.code == code }?.sumOf { it.discountMinor })
+        }
+
         /** The server said it takes promo codes in this run of the app, so checkouts show the line at once. */
         @Volatile var isKnown: Boolean = false
 
