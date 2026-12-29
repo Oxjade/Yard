@@ -2,21 +2,23 @@ import Observation
 import SwiftUI
 
 /// The form for a promo code (website: Studio › Promotions › Create / Edit), as a sheet. Once a code has
-/// been used, its code, discount and products are shown and can't change. Closing drops what wasn't saved.
+/// been used, its code, discount and products are shown and can't change: also when someone uses it while
+/// the form is open. Closing drops what wasn't saved.
 @MainActor
 struct StudioPromoCodeEditor: View {
     let model: StudioPromoCodesModel
-    /// Nil: a new one.
-    let code: StudioPromoCode?
 
     private let currency: String
     private let today: String
-    private let initial: StudioPromoCodeForm
 
     @Environment(StudioStore.self) private var studio
     @Environment(ToastCenter.self) private var toast
     @Environment(\.dismiss) private var dismiss
 
+    /// Nil: a new one.
+    @State private var code: StudioPromoCode?
+    /// The form as it was opened, to tell what changed.
+    @State private var initial: StudioPromoCodeForm
     @State private var form: StudioPromoCodeForm
     @State private var submitted: Bool = false
     @State private var serverErrors: [String: String] = [:]
@@ -28,13 +30,13 @@ struct StudioPromoCodeEditor: View {
 
     init(model: StudioPromoCodesModel, code: StudioPromoCode?, shop: StudioPromoShop) {
         self.model = model
-        self.code = code
+        _code = State(initialValue: code)
         let own = code?.currency ?? ""
         self.currency = own.isEmpty ? shop.currency : own
         let day = StudioPromoDay.today(in: shop.zone)
         self.today = day
         let start = code.map { StudioPromoCodeRules.form(from: $0) } ?? StudioPromoCodeRules.newForm(today: day)
-        self.initial = start
+        _initial = State(initialValue: start)
         _form = State(initialValue: start)
     }
 
@@ -63,7 +65,7 @@ struct StudioPromoCodeEditor: View {
                     }
                     if let code, isLocked {
                         StudioPromoCodeRow(code: code, collections: model.collections ?? [])
-                        StudioPromoNote("This code has been used, so its code, discount and products can't change.")
+                        StudioPromoNote("Shoppers have used this code, so the code, its discount and what it applies to stay as they are.")
                     } else {
                         codeField(errors)
                     }
@@ -138,6 +140,7 @@ struct StudioPromoCodeEditor: View {
                 label: form.discount == .percentage ? "Percentage off" : "Amount off (\(currency))",
                 text: Binding(get: { form.value }, set: { text in update { $0.value = String(text.prefix(14)) } }),
                 error: errors["value"],
+                hint: form.discount == .fixed ? "Never more than 90% of the pieces it covers." : nil,
                 keyboard: form.discount == .percentage ? .numberPad : .decimalPad,
                 capitalization: .never
             )
@@ -333,13 +336,28 @@ struct StudioPromoCodeEditor: View {
             toast.show(code == nil ? "Promo code created" : "Promo code saved", style: .success)
             dismiss()
         } catch {
-            guard (error as? APIError)?.isCancelled != true else { return }
-            let mapped = StudioPromoCodeRules.fieldErrors((error as? APIError)?.fields ?? [:])
+            let api = error as? APIError
+            guard api?.isCancelled != true else { return }
+            var fields = api?.fields ?? [:]
+            if api?.isConflict == true, await usedMeanwhile() {
+                fields = StudioPromoCodeRules.withoutFixed(fields)
+            }
+            let mapped = StudioPromoCodeRules.fieldErrors(fields)
             serverErrors = mapped.fields
             otherErrors = mapped.other
             Haptics.error()
             toast.show(APIError.message(for: error), style: .error)
         }
+    }
+
+    /// The server refused a change: someone may have used the code while the form was open. Then what is
+    /// fixed goes back to what the code has, and the rest stays as it was typed.
+    private func usedMeanwhile() async -> Bool {
+        guard let code, !isLocked, let now = await model.latest(code, studio: studio), StudioPromoCodeRules.isLocked(now) else { return false }
+        self.code = now
+        initial = StudioPromoCodeRules.form(from: now)
+        form = StudioPromoCodeRules.fixed(form, to: now)
+        return true
     }
 
     private func remove(_ code: StudioPromoCode) {

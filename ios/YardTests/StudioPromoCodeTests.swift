@@ -266,6 +266,31 @@ final class StudioPromoCodeBodyTests: XCTestCase {
         XCTAssertEqual(StudioPromoCodeRules.body(form, changing: used, currency: "NGN"), StudioPromoCodeBody(paused: true))
     }
 
+    /// Used while the form was open: the server refuses the change with an error on every fixed field.
+    func testACodeUsedMeanwhileKeepsWhatIsFixedAndTheRestAsTyped() {
+        let open = StudioPromoCode(id: "pc_1", code: "SAVE5000", discount: .fixed, value: 500_000, startsOn: "2026-12-01", currency: "NGN")
+        var form = StudioPromoCodeRules.form(from: open)
+        form.discount = .percentage
+        form.value = "30"
+        form.scope = .products
+        form.productIds = ["prd_1"]
+        form.note = "Last call"
+        XCTAssertFalse(StudioPromoCodeRules.isLocked(open))
+
+        let used = StudioPromoCode(id: "pc_1", code: "SAVE5000", discount: .fixed, value: 500_000, startsOn: "2026-12-01", used: 1, currency: "NGN")
+        form = StudioPromoCodeRules.fixed(form, to: used)
+        XCTAssertEqual(form.discount, .fixed)
+        XCTAssertEqual(form.value, StudioPromoCodeRules.form(from: used).value)
+        XCTAssertEqual(form.scope, .all)
+        XCTAssertEqual(form.productIds, [])
+        XCTAssertEqual(form.note, "Last call")
+        XCTAssertEqual(StudioPromoCodeRules.body(form, changing: used, currency: "NGN"), StudioPromoCodeBody(note: "Last call"))
+
+        let message = "This code has been used."
+        let errors = ["discountType": message, "value": message, "scope": message, "productIds.0": message, "usageLimit": "Allow at least 1 use."]
+        XCTAssertEqual(StudioPromoCodeRules.withoutFixed(errors), ["usageLimit": "Allow at least 1 use."])
+    }
+
     func testPausing() throws {
         let sent = try json(StudioPromoCodeBody(paused: true))
         XCTAssertEqual(Set(sent.keys), ["paused"])

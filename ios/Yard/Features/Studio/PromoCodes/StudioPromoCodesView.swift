@@ -99,6 +99,12 @@ final class StudioPromoCodesModel {
         }
     }
 
+    /// The code as the server has it now; as it was when the list can't be read.
+    func latest(_ code: StudioPromoCode, studio: StudioStore) async -> StudioPromoCode? {
+        await load(studio: studio)
+        return codes?.first { $0.id == code.id }
+    }
+
     func setPaused(_ code: StudioPromoCode, _ paused: Bool, studio: StudioStore) async throws {
         let body = StudioPromoCodeBody(paused: paused)
         let saved = try await studio.call { try await StudioAPI.updatePromoCode(code.id, body) }
@@ -206,19 +212,21 @@ struct StudioPromoCodesView: View {
         .studioPromoDeleteDialog($deleting) { delete($0) }
     }
 
+    private static let readOnly = "Your Studio role can view promo codes but cannot manage them."
+
     @ViewBuilder
     private var empty: some View {
         if model.canEdit {
             EmptyState(
                 title: "Create your first promo code",
-                message: "A discount code for your followers. You fund the discount; it comes off the item price.",
+                message: "A discount code shoppers type at checkout. You fund the discount; it comes off the item price.",
                 icon: .tag,
                 actionTitle: "Create promo code"
             ) {
                 open(.new)
             }
         } else {
-            EmptyState(title: "No promo codes yet", message: "The shop's owner and admins can make them.", icon: .tag)
+            EmptyState(title: "No promo codes yet", message: Self.readOnly, icon: .tag)
         }
     }
 
@@ -229,7 +237,7 @@ struct StudioPromoCodesView: View {
             .foregroundStyle(Color.yard.ink2)
             .fixedSize(horizontal: false, vertical: true)
         if !model.canEdit {
-            StudioPromoNote("Your role can't change promo codes. You can read them.")
+            StudioPromoNote(Self.readOnly)
         }
         LazyVStack(spacing: Spacing.s) {
             ForEach(StudioPromoCodeRules.sorted(codes)) { code in

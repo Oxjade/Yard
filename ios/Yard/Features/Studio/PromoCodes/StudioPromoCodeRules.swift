@@ -325,6 +325,20 @@ enum StudioPromoCodeRules {
         )
     }
 
+    /// The form of a code that turned out to be used: what is fixed now is the code's own again, the
+    /// rest stays as it was typed.
+    static func fixed(_ f: StudioPromoCodeForm, to code: StudioPromoCode) -> StudioPromoCodeForm {
+        let own = form(from: code)
+        var next = f
+        next.code = own.code
+        next.discount = own.discount
+        next.value = own.value
+        next.scope = own.scope
+        next.collectionId = own.collectionId
+        next.productIds = own.productIds
+        return next
+    }
+
     /// The code as it is typed: capitals, no spaces, 20 letters at most.
     static func typedCode(_ raw: String) -> String {
         String(PromoCodes.clean(raw).prefix(PromoCodes.maxLength))
@@ -441,6 +455,15 @@ enum StudioPromoCodeRules {
     }
 
     private static let fields: Set<String> = ["code", "note", "value", "collectionIds", "productIds", "startsOn", "endsOn", "usageLimit"]
+
+    /// What a used code keeps (the server's `FIXED_ONCE_USED`).
+    private static let fixedOnceUsed: Set<String> = ["code", "discountType", "value", "scope", "collectionIds", "productIds"]
+
+    /// The server's field errors without the ones about what a used code keeps: the form no longer has
+    /// those fields.
+    static func withoutFixed(_ errors: [String: String]) -> [String: String] {
+        errors.filter { !fixedOnceUsed.contains(String($0.key.prefix(while: { $0 != "." }))) }
+    }
 
     /// The server's field errors: on their fields, and the ones the form has no field for.
     static func fieldErrors(_ errors: [String: String]) -> (fields: [String: String], other: [String]) {

@@ -130,7 +130,9 @@ Contract: `docs/APP.md` › "Studio in the app" (server f235247). Code: `Yard/Fe
   - `StudioPromoCodeEditor` (a sheet): code, internal note, percentage or fixed amount in the shop's currency, all
     products / one collection (`GET /api/studio/catalog/collections`) / chosen products
     (`StudioPromoProductsSheet`), first and last day, total uses, once per customer; for a code that exists also
-    Paused and Delete. A used code shows its code, discount and products without letting them change.
+    Paused and Delete. A used code shows its code, discount and products without letting them change. Used while
+    the form was open, the server refuses the change (409): the form reads the code again, puts those fields back
+    and keeps the rest as typed.
   - `StudioPromoCodeRules` holds the rules, in the website's words. `body`: POST sends everything, PATCH only what
     changed (`null` empties the end date or the limit). Days are the shop's (its dashboard's time zone), kept as
     "yyyy-MM-dd". Tests: `YardTests/StudioPromoCodeTests.swift`.
