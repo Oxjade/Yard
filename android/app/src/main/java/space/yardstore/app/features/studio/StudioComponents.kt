@@ -29,7 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +56,9 @@ import space.yardstore.app.designsystem.rememberReducedMotion
 import space.yardstore.app.designsystem.rememberYardHaptics
 import space.yardstore.app.designsystem.components.BrandLogo
 import space.yardstore.app.designsystem.components.RemoteImage
+import space.yardstore.app.designsystem.components.YardButton
+import space.yardstore.app.designsystem.components.YardButtonSize
+import space.yardstore.app.designsystem.components.YardButtonStyle
 import space.yardstore.app.designsystem.components.pressableClick
 import space.yardstore.app.designsystem.yard
 
@@ -255,6 +260,60 @@ fun StudioSectionTitle(title: String, modifier: Modifier = Modifier, trailing: S
                 color = Color.yard.ink2,
                 modifier = Modifier.pressableClick(onClickLabel = trailing) { haptics.click(); onTrailing() }.padding(Spacing.xs),
             )
+        }
+    }
+}
+
+/**
+ * The banner at the top of a Studio screen (courier pickup, notifications): an icon, a line, one
+ * button, and an × that closes it. [quiet]: no violet, for a softer ask.
+ */
+@Composable
+fun StudioBannerCard(
+    icon: ImageVector,
+    title: String,
+    action: String,
+    modifier: Modifier = Modifier,
+    detail: String = "",
+    quiet: Boolean = false,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val haptics = rememberYardHaptics()
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(Color.yard.surface, YardShapes.card)
+            .border(1.dp, if (quiet) Color.yard.line else Color.yard.purple, YardShapes.card)
+            .semantics(mergeDescendants = false) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Column(Modifier.padding(Spacing.l).padding(end = 28.dp), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier.size(40.dp).background(if (quiet) Color.yard.surface2 else Color.yard.purple.copy(alpha = 0.2f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = if (quiet) Color.yard.ink2 else Color.yard.violet, modifier = Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = YardFonts.bodyEmphasis, color = Color.yard.ink)
+                    if (detail.isNotBlank()) Text(detail, style = YardFonts.caption, color = Color.yard.ink2)
+                }
+            }
+            YardButton(action, style = YardButtonStyle.Secondary, size = YardButtonSize.Small, fullWidth = false) {
+                haptics.click()
+                onOpen()
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(Spacing.xs)
+                .size(40.dp)
+                .pressableClick(onClickLabel = "Dismiss for now") { haptics.tick(); onDismiss() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(YardIcons.XBold, contentDescription = "Dismiss for now", tint = Color.yard.ink3, modifier = Modifier.size(18.dp))
         }
     }
 }
