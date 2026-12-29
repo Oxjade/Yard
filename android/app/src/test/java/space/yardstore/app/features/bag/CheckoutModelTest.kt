@@ -22,6 +22,7 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import space.yardstore.app.core.Formatters
+import space.yardstore.app.core.models.YardJson
 import space.yardstore.app.core.networking.APIClient
 import space.yardstore.app.core.networking.PersistentCookieJar
 import java.util.Collections
@@ -40,11 +41,16 @@ class CheckoutModelTest {
     @Volatile private var get = MockResponse().setBody(BagFixtures.checkout("pending_payment", null))
     @Volatile private var verify = MockResponse().setBody(BagFixtures.checkout("pending_payment", null))
     @Volatile private var shippingQuote = MockResponse().setBody(BagFixtures.COURIER_QUOTE)
+    /** GET /api/checkout/promo. 404: a server from before promo codes. */
+    @Volatile private var promoThere = 404
+    /** POST /api/checkout/promo: the codes asked about → the answer. */
+    @Volatile private var promoAnswer: (codes: List<String>) -> MockResponse = { MockResponse().setResponseCode(405) }
 
     private val models = mutableListOf<CheckoutModel>()
 
     @Before fun setUp() {
         BagCheckoutOptions.cached = null
+        forgetPromos()
         Dispatchers.setMain(dispatcher)
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -57,6 +63,11 @@ class CheckoutModelTest {
                     path == "/api/shipping/quote" -> shippingQuote
                     path == "/api/cart" -> cart
                     path == "/api/checkout" -> start
+                    path == "/api/checkout/promo" -> if (request.method == "GET") {
+                        MockResponse().setResponseCode(promoThere)
+                    } else {
+                        promoAnswer(YardJson.decodeFromString(BagPromoBody.serializer(), body).codes)
+                    }
                     path.endsWith("/verify") -> verify
                     path.startsWith("/api/checkout/") -> get
                     else -> MockResponse().setResponseCode(404)
@@ -76,9 +87,15 @@ class CheckoutModelTest {
 
     @After fun tearDown() {
         BagCheckoutOptions.cached = null
+        forgetPromos()
         models.forEach { it.cancelPolling() }
         server.shutdown()
         Dispatchers.resetMain()
+    }
+
+    private fun forgetPromos() {
+        BagPromoCheck.isKnown = false
+        BagPromoCheck.kept = emptyList()
     }
 
     private fun newModel(): CheckoutModel = CheckoutModel(quotes = BagQuoteLoader(api), api = api).also {
@@ -328,6 +345,249 @@ class CheckoutModelTest {
         assertEquals(BagCheckoutOptions.OFF_MESSAGE, m.placeError)
         assertTrue(bodiesFor("/api/checkout").isEmpty())
     }
+
+    @Test fun aServerWithVatStillChargesIt() = runTest(dispatcher) {
+        options = MockResponse().setBody("""{"mode":"live","provider":"paystack","currencies":["NGN"],"charges":{"vatRateBps":750,"buyerFeeBps":200,"buyerFeeMinMinor":10000,"buyerFeeMaxMinor":250000}}""")
+        val m = ready()
+        assertEquals(174_420L, m.charges?.vatMinor) // 7.5% of the pieces and the fee
+        assertEquals(2_280_000 + 450_000 + 45_600 + 174_420, m.totalMinor)
+    }
+
+    // region Promo codes
+
+    private val unknownCode = "That code doesn't work for the shops in your cart."
+
+    /** A server with codes that take [off] off Acme's pieces; any other word is refused. */
+    private fun promoServer(vararg off: Pair<String, Int>, refusal: String = unknownCode) {
+        promoThere = 405
+        promoAnswer = { codes ->
+            // One code per shop: the one that saves more.
+            val best = codes.mapNotNull { c -> off.firstOrNull { it.first == c } }.maxByOrNull { it.second }
+            val applied = best?.let { """{"brandId":"brd_acme","brandName":"Acme Studio","code":"${it.first}","label":"10% off","discountMinor":${it.second},"lines":[{"variantId":"var_tee_m","discountMinor":${it.second}}]}""" }.orEmpty()
+            val refused = codes.filter { it != best?.first }.joinToString(",") { """{"code":"$it","message":"$refusal"}""" }
+            MockResponse().setBody("""{"applied":[$applied],"refused":[$refused],"discountMinor":${best?.second ?: 0}}""")
+        }
+    }
+
+    private fun promoAsks() = synchronized(requests) { requests.filter { it.first.path == "/api/checkout/promo" }.map { it.first.method to it.second } }
+
+    private suspend fun CheckoutModel.type(code: String) {
+        openPromo()
+        typePromo(code)
+        applyPromoNow()
+    }
+
+    @Test fun aServerWithoutPromoCodesShowsNoLine() = runTest(dispatcher) {
+        val m = ready()
+        m.refreshPromos()
+        assertEquals(false, m.promoSupported)
+        assertFalse(m.showsPromoEntry)
+        m.refreshPromos()
+        assertEquals(listOf("GET"), promoAsks().map { it.first }) // asked once
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        val body = bodiesFor("/api/checkout").single()
+        assertFalse(body, body.contains("promoCodes")) // an older server doesn't know the field
+    }
+
+    @Test fun aFaultIsNoAnswerSoTheNextCheckoutAsksAgain() = runTest(dispatcher) {
+        promoThere = 503
+        val m = ready()
+        m.refreshPromos()
+        assertNull(m.promoSupported)
+        assertFalse(m.showsPromoEntry)
+        promoServer("WELCOME10" to 228_000)
+        m.refreshPromos()
+        assertTrue(m.showsPromoEntry)
+        assertEquals(true, newModel().promoSupported) // known from now on: the line is there at once
+    }
+
+    @Test fun aCodeComesOffThePiecesBeforeTheServiceFee() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        assertTrue(m.showsPromoEntry)
+        m.type("welcome 10")
+        assertEquals("""{"currency":"NGN","codes":["WELCOME10"]}""", promoAsks().last().second)
+        assertEquals(listOf("WELCOME10"), m.promos.map { it.code })
+        assertEquals(228_000, m.discountMinor)
+        assertFalse(m.promoOpen)
+        assertFalse(m.showsPromoEntry) // the only shop in the bag has its code
+        // 2% of ₦20,520, not of ₦22,800; delivery is never discounted.
+        assertEquals(41_040L, m.charges?.serviceFeeMinor)
+        assertEquals(2_052_000 + 450_000 + 41_040, m.totalMinor)
+        assertEquals("Slide to pay · " + Formatters.price(2_543_040, "NGN"), m.payBarState.title)
+
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        val body = bodiesFor("/api/checkout").single()
+        assertTrue(body, body.contains("\"promoCodes\":[\"WELCOME10\"]"))
+        assertTrue(body, body.contains("\"expectedTotalMinor\":2543040"))
+        // Looked for, applied, and asked about once more right before paying.
+        assertEquals(listOf("GET", "POST", "POST"), promoAsks().map { it.first })
+    }
+
+    @Test fun aRefusedCodeSaysWhyAndChangesNothing() = runTest(dispatcher) {
+        promoServer(refusal = "This code has ended.")
+        val m = ready()
+        m.refreshPromos()
+        val total = m.totalMinor
+        m.type("SUMMER")
+        assertEquals("This code has ended.", m.promoError)
+        assertTrue(m.promoOpen)
+        assertEquals("SUMMER", m.promoInput)
+        assertEquals(0, m.discountMinor)
+        assertEquals(total, m.totalMinor)
+        // Typing again clears the reason; what can't be a code gets the server's words without asking.
+        m.typePromo("AB")
+        assertNull(m.promoError)
+        val asked = promoAsks().size
+        m.applyPromoNow()
+        assertEquals(unknownCode, m.promoError)
+        assertEquals(asked, promoAsks().size)
+    }
+
+    @Test fun aBetterCodeTakesThePlaceOfTheOneInUse() = runTest(dispatcher) {
+        promoServer("TEN" to 228_000, "TWENTY" to 456_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("TEN")
+        // One shop, so the line is gone; a second code still goes through the same request.
+        m.type("TWENTY")
+        assertEquals("""{"currency":"NGN","codes":["TEN","TWENTY"]}""", promoAsks().last().second)
+        assertEquals(listOf("TWENTY"), m.promos.map { it.code })
+        assertNull(m.promoError)
+        assertFalse(m.promoOpen)
+        m.removePromo("TWENTY")
+        assertEquals(0, m.discountMinor)
+        assertEquals(2_775_600, m.totalMinor)
+        assertTrue(m.showsPromoEntry)
+    }
+
+    @Test fun aCodeIsAskedAboutAgainWhenTheBagChanges() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        val asked = promoAsks().size
+        m.refreshPromos()
+        assertEquals(asked, promoAsks().size) // the same bag: nothing to ask
+
+        cart = MockResponse().setBody(BagFixtures.CART_OK.replace("\"qty\":2", "\"qty\":1").replace("2280000", "1140000"))
+        m.loadQuotes()
+        promoServer("WELCOME10" to 114_000)
+        m.refreshPromos()
+        assertEquals(asked + 1, promoAsks().size)
+        assertEquals(1_140_000, m.cart?.subtotalMinor)
+        assertEquals(114_000, m.discountMinor)
+        assertEquals(20_520L, m.charges?.serviceFeeMinor)
+    }
+
+    @Test fun payStopsWhenTheCodeNoLongerWorks() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        promoServer(refusal = "This code has been used up.")
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertEquals("This code has been used up.", m.placeError)
+        assertEquals("This code has been used up.", m.promoError)
+        assertTrue(m.promoOpen)
+        assertEquals("WELCOME10", m.promoInput)
+        assertEquals(2_775_600, m.totalMinor) // the full total shows; sliding again pays it
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+        m.pay()
+        waitFor { m.phase == CheckoutModel.Phase.Paying }
+        assertFalse(bodiesFor("/api/checkout").single().contains("promoCodes"))
+    }
+
+    @Test fun payStopsWhenTheCodeSavesSomethingElse() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        promoServer("WELCOME10" to 100_000)
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertEquals("The total changed. Check it and slide to pay again.", m.placeError)
+        assertEquals(100_000, m.discountMinor)
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+    }
+
+    @Test fun aCodeTypedButNotAppliedIsTriedBeforePaying() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val m = ready()
+        m.refreshPromos()
+        m.openPromo()
+        m.typePromo("WELCOME10")
+        m.pay()
+        waitFor { m.placeError != null && !m.isBusy }
+        assertEquals("The total changed. Check it and slide to pay again.", m.placeError)
+        assertEquals(228_000, m.discountMinor)
+        assertTrue(bodiesFor("/api/checkout").isEmpty())
+    }
+
+    @Test fun aRetryOfTheSameCheckoutKeepsItsCodeAndKey() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        start = MockResponse().setResponseCode(503).setBody("""{"error":{"code":"unavailable","message":"Try again.","fields":{}}}""")
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        m.pay(); waitFor { bodiesFor("/api/checkout").size == 1 && !m.isBusy }
+        // The code's only use may be taken by that checkout by now: asking again would refuse it.
+        promoServer(refusal = "This code has been used up.")
+        m.pay(); waitFor { bodiesFor("/api/checkout").size == 2 && !m.isBusy }
+        val bodies = bodiesFor("/api/checkout")
+        assertEquals(bodies[0], bodies[1])
+        // Without the code it is another checkout.
+        m.removePromo("WELCOME10")
+        m.pay(); waitFor { bodiesFor("/api/checkout").size == 3 && !m.isBusy }
+        val keys = bodiesFor("/api/checkout").map { Regex("\"idempotencyKey\":\"([^\"]+)\"").find(it)!!.groupValues[1] }
+        assertNotEquals(keys[1], keys[2])
+    }
+
+    @Test fun aConflictShowsTheServersWordsAndAsksAgain() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val message = "This code has been used up."
+        start = MockResponse().setResponseCode(409).setBody("""{"error":{"code":"conflict","message":"$message","fields":{"promoCodes":"$message"}}}""")
+        val m = ready()
+        m.refreshPromos()
+        m.type("WELCOME10")
+        val asked = promoAsks().size
+        m.pay()
+        // Once before paying (still fine), once after the refusal.
+        waitFor { m.placeError != null && promoAsks().size == asked + 2 && !m.quotes.isLoading }
+        assertEquals(message, m.placeError)
+    }
+
+    @Test fun codesStayWhileTheShopperGoesBackToTheBag() = runTest(dispatcher) {
+        promoServer("WELCOME10" to 228_000)
+        val first = ready()
+        first.refreshPromos()
+        first.type("WELCOME10")
+
+        val second = ready()
+        second.refreshPromos()
+        assertEquals(228_000, second.discountMinor)
+
+        // An order placed lets them go.
+        start = MockResponse().setResponseCode(201).setBody(BagFixtures.checkout("paid", null))
+        second.pay()
+        waitFor { second.completedCheckoutId != null }
+        assertTrue(BagPromoCheck.kept.isEmpty())
+    }
+
+    @Test fun aDiscountNeverTakesMoreThanThePieces() = runTest(dispatcher) {
+        promoServer("HUGE" to 9_000_000)
+        val m = ready()
+        m.refreshPromos()
+        m.type("HUGE")
+        assertEquals(2_280_000, m.discountMinor)
+        assertEquals(450_000, m.totalMinor) // nothing left to charge a fee on
+    }
+
+    // endregion
 
     // region Live courier delivery
 

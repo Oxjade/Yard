@@ -4,6 +4,7 @@
 package space.yardstore.app.features.orders
 
 import space.yardstore.app.core.models.Charges
+import space.yardstore.app.core.models.PromoCodes
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -400,7 +401,8 @@ private fun OrderConfirmationTicket(checkout: OrderCheckout, orders: List<OrderS
                 Formatters.price(checkout.totalMinor, checkout.currency),
             ),
         )
-        // Yard's service fee and VAT inside the total, when the checkout carries them.
+        // What a promo code took off, then Yard's service fee and VAT inside the total, when the checkout carries them.
+        if (checkout.discountMinor > 0) add(OrderDetailsGridItem(PromoCodes.label(checkout.promoCodes), PromoCodes.amount(checkout.discountMinor, checkout.currency)))
         if (checkout.serviceFeeMinor > 0) add(OrderDetailsGridItem("Service fee", Formatters.price(checkout.serviceFeeMinor, checkout.currency)))
         if (checkout.vatMinor > 0) add(OrderDetailsGridItem(Charges.vatLabel(checkout.vatRateBps), Formatters.price(checkout.vatMinor, checkout.currency)))
         if (deliveryTo != null) add(OrderDetailsGridItem("Delivery to", deliveryTo))

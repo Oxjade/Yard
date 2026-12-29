@@ -188,7 +188,8 @@ Tabs New (`fulfilment=unfulfilled`), To ship (`processing`), Shipped (`shipped`)
 + `cancelled`, two queries merged newest first) with badges from the dashboard's `toShip.paid` /
 `toShip.processing`; paging by `before`. Detail: black card with reference, status, total and a
 received → preparing → shipped → delivered progress line (times from `paidAt`, the timeline,
-`deliveredAt`); items with their option values (`variantLabel`); the customer and address (the
+`deliveredAt`); items with their option values (`variantLabel`), then "Promo CODE −₦x" when a code took something off
+(`discountMinor` > 0) and shipping; the customer and address (the
 free-form `shipTo`). Actions by permission: Start preparing (`/processing`), carrier + tracking then
 **Slide to mark shipped** (`/shipment { status: "shipped" }`, a tracking number needs a carrier),
 Cancel (reason, restock switch, new idempotency key per tap, only when `actions.canCancel`), Refund

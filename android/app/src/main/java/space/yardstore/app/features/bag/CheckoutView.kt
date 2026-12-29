@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.AttachMoney
@@ -68,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -98,6 +101,7 @@ import space.yardstore.app.core.models.Charges
 import space.yardstore.app.core.models.Cart
 import space.yardstore.app.core.models.CartGroup
 import space.yardstore.app.core.models.CartLine
+import space.yardstore.app.core.models.PromoCodes
 import space.yardstore.app.core.stores.LocalCartStore
 import space.yardstore.app.core.stores.LocalSessionStore
 import space.yardstore.app.designsystem.LocalYardWindow
@@ -179,6 +183,11 @@ fun CheckoutView(model: CheckoutModel) {
     LaunchedEffect(quoteKey) {
         delay(400)
         model.loadQuotes()
+    }
+
+    // The promo codes in use are priced for this bag: asked again whenever it changes.
+    LaunchedEffect(model.promoKey, session.isSignedIn) {
+        if (session.isSignedIn) model.refreshPromos()
     }
 
     // Live courier prices once the address is complete (debounced like the city), and again every
@@ -719,8 +728,9 @@ private fun CheckoutPaymentSection(model: CheckoutModel) {
     }
 }
 
+/** Internal for the screenshot tests. */
 @Composable
-private fun CheckoutSummarySection(model: CheckoutModel, cart: Cart) {
+internal fun CheckoutSummarySection(model: CheckoutModel, cart: Cart) {
     CheckoutSection(title = "Order summary", subtitle = null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
             cart.lines.forEach { line ->
@@ -729,6 +739,7 @@ private fun CheckoutSummarySection(model: CheckoutModel, cart: Cart) {
         }
         YardDivider()
         CheckoutSummaryRow("Subtotal") { PriceText(minor = cart.subtotalMinor, currency = cart.currency, style = YardFonts.bodyEmphasis) }
+        CheckoutPromoLine(model, cart.currency)
         CheckoutSummaryRow(if (cart.groups.size == 1) "Shipping" else "Shipping, ${cart.groups.size} brands") {
             val s = model.shippingMinor
             when {
@@ -752,10 +763,89 @@ private fun CheckoutSummarySection(model: CheckoutModel, cart: Cart) {
         }
         YardDivider()
         CheckoutSummaryRow(if (model.totalMinor == null) "Subtotal" else "Total", emphasized = true) {
-            PriceText(minor = model.totalMinor ?: cart.subtotalMinor, currency = cart.currency, style = YardFonts.number(22.sp))
+            PriceText(minor = model.totalMinor ?: (cart.subtotalMinor - model.discountMinor), currency = cart.currency, style = YardFonts.number(22.sp))
         }
     }
 }
+
+/**
+ * Promo codes under the subtotal: each code in use as a row of its own with what it saves and a
+ * remove button, then "Add promo code", which opens a field in its place. Nothing on a server
+ * without promo codes.
+ */
+@Composable
+private fun CheckoutPromoLine(model: CheckoutModel, currency: String) {
+    if (model.promos.isEmpty() && !model.showsPromoEntry) return
+    val haptics = rememberYardHaptics()
+    val locked = model.isBusy
+    Column {
+        model.promos.forEach { promo ->
+            androidx.compose.runtime.key(promo.brandId, promo.code) {
+                Row(Modifier.heightIn(min = PromoLineHeight), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(PromoCodes.label(promo.code), style = YardFonts.callout, color = Color.yard.ink2, modifier = Modifier.weight(1f, fill = false))
+                        Box(
+                            Modifier
+                                .size(PromoLineHeight)
+                                .pressableClick(enabled = !locked, onClickLabel = "Remove") {
+                                    haptics.tick()
+                                    model.removePromo(promo.code)
+                                }
+                                .semantics { contentDescription = "Remove ${promo.code}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = null, tint = Color.yard.ink3, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Text(PromoCodes.amount(promo.discountMinor, currency), style = YardFonts.bodyEmphasis.monospacedDigits(), color = Color.yard.ink)
+                }
+            }
+        }
+        when {
+            !model.showsPromoEntry -> Unit
+            model.promoOpen -> CheckoutPromoField(model)
+            else -> Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = PromoLineHeight)
+                    .clip(RoundedCornerShape(Radius.small))
+                    .pressableClick(enabled = !locked) {
+                        haptics.tick()
+                        model.openPromo()
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Add promo code", style = YardFonts.callout.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.yard.ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckoutPromoField(model: CheckoutModel) {
+    val focus = remember { FocusRequester() }
+    // Tapped open: the keyboard comes up. Opened to say why a code no longer counts: it doesn't.
+    LaunchedEffect(Unit) { if (model.promoError == null) focus.requestFocus() }
+    CheckoutTextField(
+        label = "Promo code",
+        value = model.promoInput,
+        onValueChange = model::typePromo,
+        error = model.promoError,
+        keyboardType = KeyboardType.Ascii,
+        capitalization = KeyboardCapitalization.Characters,
+        imeAction = ImeAction.Done,
+        onNext = model::applyPromo,
+        fieldModifier = Modifier.focusRequester(focus),
+        trailing = {
+            YardButton("Apply", style = YardButtonStyle.Secondary, size = YardButtonSize.Medium, isLoading = model.promoApplying, fullWidth = false, enabled = model.promoInput.isNotEmpty() && !model.isBusy) {
+                model.applyPromo()
+            }
+        },
+    )
+}
+
+/** "Add promo code" and a code in use are as tall, so applying one moves nothing below it. */
+private val PromoLineHeight = 44.dp
 
 @Composable
 private fun CheckoutSummaryLine(line: CartLine, currency: String) {
@@ -963,38 +1053,44 @@ fun CheckoutTextField(
     capitalization: KeyboardCapitalization = KeyboardCapitalization.Sentences,
     imeAction: ImeAction = ImeAction.Next,
     onNext: () -> Unit = {},
+    fieldModifier: Modifier = Modifier,
+    /** A button beside the field ("Apply"). */
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(Radius.small)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         CheckoutFieldLabel(label, optional)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = YardFonts.body.copy(color = Color.yard.ink),
-            cursorBrush = SolidColor(Color.yard.ink),
-            keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = false, keyboardType = keyboardType, imeAction = imeAction),
-            keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onNext() }),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = label },
-            decorationBox = { inner ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .background(Color.yard.surface2, shape)
-                        .border(1.dp, if (error == null) Color.Transparent else Color.yard.danger, shape)
-                        .padding(horizontal = Spacing.m),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
-                        Text(placeholder, style = YardFonts.body, color = Color.yard.ink3)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = YardFonts.body.copy(color = Color.yard.ink),
+                cursorBrush = SolidColor(Color.yard.ink),
+                keyboardOptions = KeyboardOptions(capitalization = capitalization, autoCorrectEnabled = false, keyboardType = keyboardType, imeAction = imeAction),
+                keyboardActions = KeyboardActions(onNext = { onNext() }, onDone = { onNext() }),
+                modifier = fieldModifier
+                    .weight(1f)
+                    .semantics { contentDescription = label },
+                decorationBox = { inner ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .background(Color.yard.surface2, shape)
+                            .border(1.dp, if (error == null) Color.Transparent else Color.yard.danger, shape)
+                            .padding(horizontal = Spacing.m),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
+                            Text(placeholder, style = YardFonts.body, color = Color.yard.ink3)
+                        }
+                        inner()
                     }
-                    inner()
-                }
-            },
-        )
+                },
+            )
+            trailing?.invoke()
+        }
         CheckoutFieldMessage(error, hint)
     }
 }
@@ -1337,7 +1433,7 @@ fun CheckoutSkeleton() {
 
 // region Previews (fixtures are preview-only)
 
-private fun checkoutPreviewModel(): CheckoutModel {
+internal fun checkoutPreviewModel(): CheckoutModel {
     val cart = Cart(
         id = "cart_preview",
         currency = "NGN",
@@ -1418,6 +1514,18 @@ private fun CheckoutThreeBrandsDark() = YardPreview(darkTheme = true) { Checkout
 @Preview(name = "Checkout, 3 brands — light", heightDp = 1800)
 @Composable
 private fun CheckoutThreeBrandsLight() = YardPreview(darkTheme = false) { CheckoutView(remember { checkoutThreeBrandsPreviewModel() }) }
+
+@Preview(name = "Checkout, promo code — dark", heightDp = 1800)
+@Composable
+private fun CheckoutPromoDark() = YardPreview(darkTheme = true) {
+    CheckoutView(remember { checkoutPreviewModel().also { it.previewPromos(applied = listOf(BagPromoCheck.Applied("b1", "Acme Studio", "WELCOME10", "10% off", 684_000))) } })
+}
+
+@Preview(name = "Checkout, promo code refused — light", heightDp = 1800)
+@Composable
+private fun CheckoutPromoRefusedLight() = YardPreview(darkTheme = false) {
+    CheckoutView(remember { checkoutPreviewModel().also { it.previewPromos(typed = "SAVE20", error = "This code has ended.") } })
+}
 
 @Preview(name = "CheckoutView — dark", heightDp = 1800)
 @Composable

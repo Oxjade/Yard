@@ -18,7 +18,7 @@ Tests: `app/src/test/java/space/yardstore/app/features/bag/` — `BagMarketsTest
 charge currency, methods, arrival ranges), `BagAPITest` (DTO decoding from realistic route JSON, option fallback,
 body encoding), `CheckoutModelTest` (MockWebServer: validation, quotes/totals, pay → hosted page → verify → paid,
 poll settles while open, abandoned, still pending, stub, failed, 409, 400 field mapping, 401, idempotency key reuse,
-payments off, the pay bar's state and the locked slider's reveal), `PayBarStateTest` (ready / locked / working / done,
+payments off, promo codes, the pay bar's state and the locked slider's reveal), `PayBarStateTest` (ready / locked / working / done,
 lock labels, unchanged messages), `BagQuoteLoaderTest` (MockWebServer: GET /api/cart query + decoding, city cap, keeps last answer on
 error; shipping total across brands; tablet column widths).
 
@@ -26,7 +26,8 @@ error; shipping total across brands; tablet column widths).
 
 Same as iOS: `GET /api/cart?currency=&to=&city=` (CartStore + `BagQuoteLoader`), `PATCH`/`DELETE /api/cart/lines/{variantId}`
 (CartStore), `GET /api/checkout/options` (incl. `charges` and `deliveryCountries`, `["NG"]` when absent), `POST /api/shipping/quote` (courier brands, with the
-address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`), `GET /api/checkout/{id}`,
+address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`, `promoCodes?`), `GET /api/checkout/promo` (is it
+there?) and `POST /api/checkout/promo` (promo codes, below), `GET /api/checkout/{id}`,
 `POST /api/checkout/{id}/verify`.
 
 ## Funnel steps
@@ -54,6 +55,31 @@ address), `POST /api/checkout` (`shipping[]` = `{ brandId, service, option? }`),
 - Tests: `CheckoutModelTest` courier cases (waiting for address, the request body, courier options and keys sent at
   Pay, address change, no price → pickup, blocked, request failure → retry, no courier brand never asks, delivery
   option changed → re-quote), `CourierOptionMappingTest` (titles, via line, ETA fallback, the placed choice).
+
+## Promo codes (as iOS, see `ios/Docs/bag.md`)
+
+A shop's own codes; the shop pays for the discount. Checkout only, never in the bag. How a code and its row are
+written: `core/models/PromoCodes.kt`; the wire: `BagPromoBody` / `BagPromoCheck` in `BagAPI.kt`; the state:
+`CheckoutModel` › Promo codes; the screen: `CheckoutPromoLine` in the order summary, under Subtotal.
+
+- **Money**: `discountMinor` comes off the pieces, never off delivery, and the service fee is on the pieces **after** it
+  (`CheckoutModel.charges`), as the server works it out; so the slider's amount and `expectedTotalMinor` are the server's
+  total. Subtotal shows the pieces before the discount, then "Promo WELCOME10  −₦6,840". From the server
+  `subtotalMinor` is always the pieces after the discount (`PromoCodes.beforeDiscount` puts it back for the Subtotal row).
+- "Add promo code" opens the field with Apply (`CheckoutTextField`'s `trailing`). A code that counts closes it and gets a
+  row with a remove button, as tall as the line it replaces; one that doesn't keeps the field open with the server's
+  sentence under it. One code per shop (the server keeps the one that saves more), at most 10 in a checkout: the line
+  goes once every shop in the bag has one.
+- A code is cleaned as it is typed (`PromoCodes.clean`: A–Z, 0–9, capitals, at most 20). Fewer than 3 characters get "That code
+  doesn't work for the shops in your cart." without asking: guesses are limited (20 a minute, 100 a day).
+- The codes in use are asked about again when the pieces, quantities or currency change (`promoKey`), after a 409, and right
+  before a new checkout is placed; if the total is then not the one on the slider, nothing is sent and the reason
+  shows. A code typed but never applied is tried then too. A retry of the same checkout doesn't ask: that checkout holds the code's use already.
+- The codes are kept in memory (`BagPromoCheck.kept`) while the shopper goes back to the bag, and let go once the order is placed.
+- Which servers have it: `GET /api/checkout/promo`, once per app start. 405 = it is there (only POST is taken); 404 = an older
+  server: no line. POST on an older server is 405 too, and hides it.
+- Tests: `CheckoutModelTest` (Promo codes), `core/PromoCodesTest`; screenshots `CheckoutPromoScreenshotTest` →
+  `build/outputs/roborazzi/checkout-promo-*.png`.
 
 ## Multi-brand delivery (as iOS, see `ios/Docs/bag.md`)
 

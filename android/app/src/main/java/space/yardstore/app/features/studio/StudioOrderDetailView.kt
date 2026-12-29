@@ -50,6 +50,7 @@ import kotlinx.coroutines.launch
 import space.yardstore.app.core.Config
 import space.yardstore.app.core.WebPages
 import space.yardstore.app.core.models.MoneyFormatter
+import space.yardstore.app.core.models.PromoCodes
 import space.yardstore.app.core.models.YardDate
 import space.yardstore.app.core.networking.APIError
 import space.yardstore.app.core.networking.HTTPMethod
@@ -354,6 +355,12 @@ private fun ItemsCard(order: StudioOrderDetail) {
                     if (line.returnedQty > 0) Text("${line.returnedQty} returned", style = YardFonts.caption, color = Color.yard.danger)
                 }
                 Text(studioMoney(line.unitMinor * line.qty, order.currency), style = YardFonts.bodyEmphasis.monospacedDigits(), color = Color.yard.ink)
+            }
+        }
+        if (order.discountMinor > 0) {
+            Row {
+                Text(PromoCodes.label(order.promoCode), style = YardFonts.callout, color = Color.yard.ink2, modifier = Modifier.weight(1f))
+                Text(PromoCodes.amount(order.discountMinor, order.currency), style = YardFonts.callout.monospacedDigits(), color = Color.yard.ink2)
             }
         }
         Row {

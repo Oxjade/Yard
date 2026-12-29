@@ -228,7 +228,11 @@ data class StudioOrderDetail(
     val shipToPreview: OrderShipToPreview = OrderShipToPreview(),
     val placedAt: String = "",
     val currency: String = "USD",
+    /** The pieces after any discount. */
     val subtotalMinor: Long = 0,
+    /** What the brand's promo code took off the pieces (0 without one), and the code. */
+    val discountMinor: Long = 0,
+    val promoCode: String? = null,
     val shippingMinor: Long = 0,
     val totalMinor: Long = 0,
     val refundedMinor: Long = 0,
