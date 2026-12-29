@@ -26,6 +26,8 @@ type ChildResult = {
   timeout: { mid: Row; calls: Call[]; end: Row }
   refusedKeys: string[]
   crashed: Call[]
+  lost: { arrived: string[]; keys: string[]; row: Row }
+  lostPostmark: { arrived: string[]; row: Row }
   seenBefore: Row
   tooOld: Row
   deadLink: Row
@@ -92,6 +94,15 @@ if (!CHILD) {
       assert.equal(r.seenBefore.status, "sent", "Resend already has it")
     })
 
+    it("no answer, then refused for our own reasons, then taken: still one email, with Resend and with Postmark", () => {
+      assert.deepEqual(r.lost.arrived, ["lost@buyer.test"], "the first try had gone out")
+      assert.equal(r.lost.keys.length, 4)
+      assert.equal(new Set(r.lost.keys).size, 1, "the same request until it is taken, also after a while with no email service set up")
+      assert.equal(r.lost.row.status, "sent")
+      assert.deepEqual(r.lostPostmark.arrived, ["lost-pm@buyer.test"])
+      assert.equal(r.lostPostmark.row.status, "sent")
+    })
+
     it("after 72 hours it is given up, and a dead sign-in link isn't sent", () => {
       assert.equal(r.tooOld.status, "failed")
       assert.equal(r.tooOld.problem, "sender")
@@ -116,7 +127,21 @@ if (!CHILD) {
     let answer: (to: string) => { status: number; body: unknown } | "timeout" = () => ({ status: 200, body: { id: "msg_1" } })
     let hook: ((to: string) => Promise<void>) | null = null
     let calls: Call[] = []
+    /** What really went out, by the name of the request: a name that was taken before isn't sent again. */
+    const taken = new Set<string>()
+    let arrived: string[] = []
+    const take = (key: string, to: string) => {
+      if (!taken.has(key)) arrived.push(to)
+      taken.add(key)
+    }
+    let postmark: (method: string, key: string, to: string) => Response = () => {
+      throw new Error("Postmark isn't on")
+    }
     globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(url)).host === "api.postmarkapp.com") {
+        const sent = init?.body ? (JSON.parse(String(init.body)) as { To: string; Metadata: { yard: string } }) : null
+        return postmark(init?.method ?? "GET", sent?.Metadata.yard ?? new URL(String(url)).searchParams.get("metadata_yard") ?? "", sent?.To ?? "")
+      }
       if (String(url) !== "https://api.resend.com/emails") throw new Error(`unexpected ${String(url)}`)
       const body = String(init?.body)
       const to = (JSON.parse(body) as { to: string[] }).to[0]
@@ -220,6 +245,58 @@ if (!CHILD) {
     const seenBefore = await row("seen")
     took()
 
+    // 3b. Resend took it and the answer got lost; then our sender is refused, then there is no provider for a while, then the limit is used up, then it answers.
+    const takeLast = () => {
+      const c = calls[calls.length - 1]
+      take(c.key, c.to)
+    }
+    const again3 = async (key: string) => {
+      await due(key)
+      await deliver()
+    }
+    answer = () => {
+      takeLast()
+      return "timeout"
+    }
+    await queue("lost", "lost@buyer.test")
+    await deliver()
+    answer = () => unverified
+    await again3("lost")
+    process.env.EMAIL_PROVIDER = ""
+    await again3("lost")
+    process.env.EMAIL_PROVIDER = "resend"
+    answer = () => usedUp
+    await again3("lost")
+    slots.emailQuotaAt = undefined
+    answer = () => {
+      takeLast()
+      return accepted
+    }
+    await again3("lost")
+    const lost = { arrived, keys: took().map((c) => c.key), row: await row("lost") }
+    // The same with Postmark, which has no such key: Yard asks it for the email by name, once Yard's own key works again.
+    process.env.EMAIL_PROVIDER = "postmark"
+    arrived = []
+    const says = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+    const works = (_: string, key: string, to: string) => {
+      if (!to) return says(200, { TotalCount: taken.has(key) ? 1 : 0, Messages: taken.has(key) ? [{ MessageID: "pm_1" }] : [] })
+      arrived.push(to)
+      taken.add(key)
+      return says(200, { ErrorCode: 0, MessageID: "pm_2" })
+    }
+    postmark = (method, key, to) => {
+      works(method, key, to)
+      throw new DOMException("timed out", "TimeoutError")
+    }
+    await queue("lost-pm", "lost-pm@buyer.test")
+    await deliver()
+    postmark = () => says(401, { ErrorCode: 10, Message: "The Server Token you provided was not valid." })
+    await again3("lost-pm")
+    postmark = works
+    await again3("lost-pm")
+    const lostPostmark = { arrived, row: await row("lost-pm") }
+    process.env.EMAIL_PROVIDER = "resend"
+
     // 4. Too old, and a dead link.
     answer = () => unverified
     await queue("old", "old@buyer.test")
@@ -267,6 +344,8 @@ if (!CHILD) {
       timeout,
       refusedKeys,
       crashed,
+      lost,
+      lostPostmark,
       seenBefore,
       tooOld,
       deadLink,

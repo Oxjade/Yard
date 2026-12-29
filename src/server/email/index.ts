@@ -330,9 +330,9 @@ export async function deliverDue(): Promise<{ sent: number; failed: number; stub
           headers["List-Unsubscribe"] = `<${unsubscribeApiUrl(row.toEmail, row.category as OptionalCategory, ref)}>`
           headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
         }
-        // The try before this one got no answer (or Yard stopped in the middle of it): it may have
-        // gone out, so this is the same request again, not a new one.
-        const repeat = row.status === "sending" || row.problem === "busy"
+        // A try before this one got no answer (or Yard stopped in the middle of it): it may have gone
+        // out, whatever later tries were told, so this stays the same request until it is taken.
+        const repeat = row.status === "sending" || row.problem === "busy" || row.attempts > row.refusals
         const result = await provider.send({ to: row.toEmail, from, subject: rendered.subject, text: rendered.text, html: rendered.html, headers, sendKey: `yard-email/${row.id}/${row.refusals}`, repeat })
         const attempts = row.attempts + 1
         if (result.ok) {
@@ -353,7 +353,7 @@ export async function deliverDue(): Promise<{ sent: number; failed: number; stub
         }
         const { problem } = result
         const next = afterFailure({ problem, transactional: must, attempts, ageMs })
-        const refusals = row.refusals + (problem === "busy" ? 0 : 1)
+        const refusals = row.refusals + (repeat || problem === "busy" ? 0 : 1)
         if (next.fail) {
           await finish({ status: "failed", attempts, refusals, problem, provider: provider.name, lastError: result.error })
           counts.failed++
@@ -393,7 +393,8 @@ export async function requeueStubbed(): Promise<number> {
   const d = await db()
   const rows = await d
     .update(emailOutbox)
-    .set({ status: "pending", nextAttemptAt: new Date(), attempts: 0, lastError: null })
+    // The try that ended as 'stub' was no try: without it, attempts > refusals still says an earlier one went unanswered (deliverDue).
+    .set({ status: "pending", nextAttemptAt: new Date(), attempts: sql`greatest(${emailOutbox.attempts} - 1, 0)`, lastError: null })
     // Campaign emails are never re-queued: a campaign that ran without a provider doesn't go out days later.
     // Mail that has to arrive waits as long as it does for any other trouble of ours (failure.ts KEEP_MS).
     .where(and(eq(emailOutbox.status, "stub"), notInArray(emailOutbox.template, [...SECRET_TEMPLATES, ...BULK_TEMPLATES]), sql`${emailOutbox.createdAt} > now() - case when ${inArray(emailOutbox.category, [...TRANSACTIONAL])} then interval '3 days' else interval '2 days' end`))

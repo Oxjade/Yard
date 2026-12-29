@@ -254,7 +254,8 @@ What happens when an email isn't taken (`src/server/email/failure.ts`):
   email wait so orders get what is left.
 - Everyone in Control Center who can read the audit log gets one notification a day, "Emails aren't
   going out", with the reason.
-- An email that got no answer is repeated as the same request, so an outage doesn't send it twice.
+- An email that got no answer is repeated as the same request until it is taken, whatever comes in
+  between, so an outage doesn't send it twice (with Resend for 24 hours, as long as it remembers one).
 
 **One order's emails**: Control Center › Orders › the order › **Messages** shows each one, to the
 buyer and the shop (addresses masked): Sent, Waiting or Not sent, with the reason. **Send again**

@@ -47,7 +47,7 @@ export const emailOutbox = pgTable(
     lastError: text("last_error"),
     /** Why the last try didn't go out (src/server/email/failure.ts); null once it's sent, or when Yard itself stopped it. */
     problem: text("problem"),
-    /** How many times the provider clearly refused it: the next try is a new request to the provider, while one that got no answer is repeated as the same one, so it can't arrive twice. */
+    /** How many times the provider clearly refused it: the next try is a new request to the provider. After a try that got no answer it stops counting (so attempts > refusals from then on) and every next try is the same request, so it can't arrive twice. */
     refusals: integer("refusals").notNull().default(0),
     provider: text("provider"),
     providerMessageId: text("provider_message_id"),
