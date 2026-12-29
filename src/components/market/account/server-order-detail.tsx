@@ -13,6 +13,7 @@ import type { OrderDetailDto } from "@/lib/api/contracts/orders"
 import type { MerchantOrderStatus } from "@/lib/data/types"
 import { formatDay, formatOrderMoney } from "./format"
 import { vatLabel } from "@/lib/charges"
+import { promoRowLabel } from "@/lib/promos"
 import { OrderFeedback } from "./order-feedback"
 import { OrderStatusBadge } from "./order-status"
 import { OrderDistance } from "@/components/market/delivery/order-delivery"
@@ -180,7 +181,8 @@ export function ServerOrderDetail({ id }: { id: string }) {
           <section className="rounded-lg border border-line-soft bg-card p-4 md:p-6" aria-label="Order summary">
             <h2 className="text-base font-medium text-ink">Summary</h2>
             <dl className="mt-4 grid gap-2 text-sm">
-              <div className="flex justify-between gap-4 text-ink-2"><dt>Subtotal</dt><dd className="text-ink tabular">{formatOrderMoney(order.subtotalMinor, order.currency as CurrencyCode)}</dd></div>
+              <div className="flex justify-between gap-4 text-ink-2"><dt>Subtotal</dt><dd className="text-ink tabular">{formatOrderMoney(order.subtotalMinor + (order.discountMinor ?? 0), order.currency as CurrencyCode)}</dd></div>
+              {order.discountMinor ? <div className="flex justify-between gap-4 text-ink-2"><dt>{promoRowLabel(order.promoCode)}</dt><dd className="text-ink tabular">−{formatOrderMoney(order.discountMinor, order.currency as CurrencyCode)}</dd></div> : null}
               <div className="flex justify-between gap-4 text-ink-2"><dt>Shipping</dt><dd className="text-ink tabular">{order.shippingMinor ? formatOrderMoney(order.shippingMinor, order.currency as CurrencyCode) : "Free"}</dd></div>
               {order.serviceFeeMinor ? <div className="flex justify-between gap-4 text-ink-2"><dt>Service fee</dt><dd className="text-ink tabular">{formatOrderMoney(order.serviceFeeMinor, order.currency as CurrencyCode)}</dd></div> : null}
               {order.vatMinor ? <div className="flex justify-between gap-4 text-ink-2"><dt>{vatLabel(order.vatRateBps)}</dt><dd className="text-ink tabular">{formatOrderMoney(order.vatMinor, order.currency as CurrencyCode)}</dd></div> : null}

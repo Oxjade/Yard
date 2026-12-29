@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/dashboard/status-badge"
 import { BrandMark } from "@/components/market/brand-mark"
 import { countries, type CountryCode } from "@/config/markets"
 import type { AuditEntry } from "@/lib/data/admin"
+import { promoRowLabel } from "@/lib/promos"
 import { useAdmin } from "@/lib/stores/admin"
 import { cn } from "@/lib/utils"
 import { CopyValue } from "../marketplace/bits"
@@ -127,7 +128,8 @@ function OrderBody({ row, rows, audit, open, onOpenChange, onSelect }: { row: Or
         <DetailSection title="Amounts" aside={<span className="text-[11px] text-ink-3">{o.currency === "USD" ? "In USD" : `${o.currency}, with USD at the demo rate`}</span>}>
           <Facts
             items={[
-              { label: "Items", value: num(money(o.subtotal)) },
+              { label: "Items", value: num(money(o.subtotal + (o.discount ?? 0))) },
+              ...(o.discount ? [{ label: promoRowLabel(o.promoCode), value: num(`−${money(o.discount)}`) }] : []),
               { label: "Shipping", value: num(money(o.shipping)) },
               { label: "Order total", value: num(money(o.total)) },
               { label: "Order total in USD", value: num(usd(row.totalUsd)) },

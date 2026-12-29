@@ -11,6 +11,7 @@ import { useHydrated } from "@/hooks/use-hydrated"
 import { barcodeBars, canEncode128B } from "@/lib/barcode128"
 import { orderBrand } from "@/lib/order-brand"
 import { spring } from "@/lib/motion"
+import { promoRowLabel } from "@/lib/promos"
 import { formatRange } from "@/lib/shipping/format"
 import { cn } from "@/lib/utils"
 import type { CheckoutGroup, MerchantOrder, MerchantOrderStatus, PaymentSnapshot } from "@/lib/data/types"
@@ -81,6 +82,9 @@ export function ReceiptTicket({
   // Yard's service fee and VAT inside the total (src/lib/charges.ts), when the orders carry them.
   const fee = orders.reduce((s, o) => s + (o.serviceFee ?? 0), 0)
   const vat = orders.reduce((s, o) => s + (o.vat ?? 0), 0)
+  // What promo codes took off, one row per code, under the pieces' price before them.
+  const discount = orders.reduce((s, o) => s + (o.discount ?? 0), 0)
+  const codes = [...new Set(orders.filter((o) => o.discount).map((o) => o.promoCode))]
   return (
     <motion.section
       aria-labelledby="receipt-title"
@@ -123,6 +127,14 @@ export function ReceiptTicket({
               </dd>
             ) : null}
           </div>
+          {discount ? (
+            <>
+              <ReceiptRow name="Subtotal" value={formatOrderMoney(orders.reduce((s, o) => s + o.subtotal, 0) + discount, group.currency)} />
+              {codes.map((code) => (
+                <ReceiptRow key={code ?? ""} name={promoRowLabel(code)} value={`−${formatOrderMoney(orders.reduce((s, o) => s + (o.promoCode === code ? (o.discount ?? 0) : 0), 0), group.currency)}`} className="-mt-3.5" />
+              ))}
+            </>
+          ) : null}
           <div className="col-span-2">
             <dt className={label}>Date &amp; time</dt>
             <dd className="mt-1 text-[15px] font-medium tabular">{hydrated ? formatWhen(group.placedAt) : <span className="inline-block h-4 w-40 rounded-md bg-obsidian/10 align-middle" aria-hidden />}</dd>
@@ -162,6 +174,15 @@ export function ReceiptTicket({
       </div>
       <div aria-hidden className={cn("h-3.5 rounded-b-[10px] bg-ink print:bg-white", scallop)} />
     </motion.section>
+  )
+}
+
+function ReceiptRow({ name, value, className }: { name: string; value: string; className?: string }) {
+  return (
+    <div className={cn("col-span-2 flex items-baseline justify-between gap-4 text-[13px]", className)}>
+      <dt className="text-[#4a4a4a]">{name}</dt>
+      <dd className="font-medium tabular">{value}</dd>
+    </div>
   )
 }
 

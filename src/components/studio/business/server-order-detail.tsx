@@ -509,7 +509,7 @@ function PayoutPanel({ order: d }: { order: StudioOrderDto }) {
   return (
     <Panel title="Your payout" className="min-w-0" description={description}>
       <dl className="grid gap-2 text-sm">
-        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal</dt><dd className="text-ink tabular">{formatMoney(d.subtotalMinor, c)}</dd></div>
+        <div className="flex justify-between gap-4"><dt className="text-ink-2">Item subtotal{d.discountMinor ? " after promo" : ""}</dt><dd className="text-ink tabular">{formatMoney(d.subtotalMinor, c)}</dd></div>
         <div className="flex justify-between gap-4">
           <dt className="flex items-center gap-1 text-ink-2">
             Commission (5%)
