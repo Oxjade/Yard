@@ -7,6 +7,7 @@ import { api } from "@/lib/api/client"
 import { reportSignal } from "@/components/signals/report-signal"
 import { isSampleBrand, isSampleDrop, isSampleProduct } from "@/lib/data/sample-ids"
 import { sampleDataOff } from "@/lib/sample-switch"
+import { createFollowSync } from "./follow-sync"
 
 type SavedState = {
   wishlist: string[]
@@ -41,6 +42,14 @@ function toggle(list: string[], id: string) {
   return list.includes(id) ? list.filter((x) => x !== id) : [id, ...list]
 }
 
+/** Follower counts the server answered a Follow tap with, by brand (this visit only). */
+export const useFollowerCounts = create<Record<string, number>>(() => ({}))
+
+const follows = createFollowSync(async (brandId, on) => {
+  const r = await api<{ followers: number }>(on ? "/api/follows" : `/api/follows/${encodeURIComponent(brandId)}`, on ? { body: { brandId } } : { method: "DELETE" })
+  useFollowerCounts.setState({ [brandId]: r.followers })
+})
+
 export const useSaved = create<SavedState>()(
   persist(
     (set, get) => ({
@@ -65,9 +74,9 @@ export const useSaved = create<SavedState>()(
         const next = toggle(get().following, id)
         set({ following: next })
         const on = next.includes(id)
-        void api(on ? "/api/follows" : `/api/follows/${encodeURIComponent(id)}`, on ? { body: { brandId: id } } : { method: "DELETE" }).catch(() => {
+        void follows.change(id, on, (saved) => {
           const current = get().following
-          if (current.includes(id) === on) set({ following: toggle(current, id) })
+          if (current.includes(id) !== saved) set({ following: toggle(current, id) })
           toast.error("Your follow change couldn’t be saved. Try again.")
         })
         return on
@@ -126,14 +135,16 @@ export async function syncSavedWithServer(shopperId: string) {
     }
     useSaved.setState({ unmerged: false })
   }
-  const [saved, follows] = await Promise.all([
+  const since = follows.now()
+  const [saved, followed] = await Promise.all([
     api<{ items: { productId: string }[] }>("/api/wishlist"),
     api<{ items: { brandId: string }[] }>("/api/follows"),
   ])
-  useSaved.setState({ wishlist: saved.items.map((item) => item.productId), following: follows.items.map((item) => item.brandId), owner: shopperId, unmerged: false })
+  useSaved.setState({ wishlist: saved.items.map((item) => item.productId), following: follows.merge(followed.items.map((item) => item.brandId), useSaved.getState().following, since), owner: shopperId, unmerged: false })
 }
 
 /** Signed out: the account's wishlist and follows leave with it (they stay on the server for the next sign-in). */
 export function clearAccountSaves() {
+  follows.clear()
   if (useSaved.getState().owner) useSaved.setState({ wishlist: [], following: [], recentlyViewed: [], owner: null, unmerged: false })
 }
