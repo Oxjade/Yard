@@ -42,7 +42,7 @@ function toggle(list: string[], id: string) {
   return list.includes(id) ? list.filter((x) => x !== id) : [id, ...list]
 }
 
-/** Follower counts the server answered a Follow tap with, by brand (this visit only; see useFollowers). */
+/** Follower counts the server answered a Follow tap with, by brand (this visit only). */
 export const useFollowerCounts = create<Record<string, number>>(() => ({}))
 
 const follows = createFollowSync(async (brandId, on) => {

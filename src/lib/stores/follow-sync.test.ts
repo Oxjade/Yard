@@ -90,4 +90,16 @@ describe("follow taps", () => {
     await a.settle()
     assert.deepEqual(a.sent, ["follow b_x"])
   })
+
+  it("keeps the next account's tap apart from a save the last account left running", async () => {
+    const a = account()
+    const follows = createFollowSync(a.save)
+    void follows.change("b_x", false, never) // signs out while this is on its way
+    follows.clear()
+    void follows.change("b_x", true, never)
+    await a.settle()
+    const since = follows.now()
+    assert.deepEqual(a.sent, ["unfollow b_x", "follow b_x"], "the old save sends nothing for the new account")
+    assert.deepEqual(follows.merge([], ["b_x"], since), ["b_x"], "the new tap is still being saved")
+  })
 })

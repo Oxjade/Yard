@@ -6,27 +6,30 @@
  */
 export function createFollowSync(save: (brandId: string, on: boolean) => Promise<unknown>) {
   /** What the shopper last asked for, by brand, until it is saved. */
-  const wanted = new Map<string, boolean>()
+  let wanted = new Map<string, boolean>()
   /** When each brand's last change finished, on this tab's own clock. */
-  const finished = new Map<string, number>()
+  let finished = new Map<string, number>()
   let clock = 0
 
   return {
     /** Saves a tap. `onFail` gets what the account still has, unless the list was cleared meanwhile. */
     async change(brandId: string, on: boolean, onFail: (saved: boolean) => void) {
-      const busy = wanted.has(brandId)
-      wanted.set(brandId, on)
+      // This account's maps: clear() swaps them, so a save still running never touches the next account's.
+      const [mine, done] = [wanted, finished]
+      const busy = mine.has(brandId)
+      mine.set(brandId, on)
       if (busy) return
       let saved = !on
       try {
-        for (let next = wanted.get(brandId); next !== undefined && next !== saved; next = wanted.get(brandId)) {
+        for (let next = mine.get(brandId)!; next !== saved && mine === wanted; next = mine.get(brandId)!) {
           await save(brandId, next)
           saved = next
         }
       } catch {
-        if (wanted.has(brandId)) onFail(saved)
+        if (mine === wanted) onFail(saved)
       }
-      if (wanted.delete(brandId)) finished.set(brandId, ++clock)
+      mine.delete(brandId)
+      done.set(brandId, ++clock)
     },
     /** Call just before reading the account's list, and pass the answer to `merge`. */
     now: () => clock,
@@ -36,8 +39,8 @@ export function createFollowSync(save: (brandId: string, on: boolean) => Promise
     },
     /** Signed out: nothing more is sent for the account that left. */
     clear() {
-      wanted.clear()
-      finished.clear()
+      wanted = new Map()
+      finished = new Map()
     },
   }
 }
