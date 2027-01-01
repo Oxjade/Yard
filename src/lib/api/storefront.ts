@@ -54,6 +54,8 @@ export type PublicStorefrontDto = {
     reviewStatus: string
     joinedAt: string | null
     followersBase: number
+    /** The public count: the baseline plus real follows. */
+    followers?: number
     timeZone: string
     foundingBadge?: boolean
     forSale?: boolean
@@ -272,7 +274,7 @@ export function storefrontBrandFromApi(
     aesthetics: ["contemporary"],
     founded: 0,
     founder: { name: "", role: "" },
-    followers: profile.followersBase,
+    followers: profile.followers ?? profile.followersBase,
     followerGrowth30d: 0,
     verified: profile.verified,
     joinedAt,

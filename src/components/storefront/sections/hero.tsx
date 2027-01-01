@@ -22,6 +22,7 @@ import { FoundingBadge } from "@/components/market/founding-badge"
 import { Button } from "@/components/ui/button"
 import { getBrandPlaces } from "@/lib/api/around"
 import { useApi } from "@/lib/api/use-api"
+import { useFollowers } from "@/hooks/use-followers"
 import { useHydrated } from "@/hooks/use-hydrated"
 import { categoryBySlug } from "@/lib/data/catalog"
 import { cn } from "@/lib/utils"
@@ -324,7 +325,8 @@ const statIcons: Record<BrandFact, Icon> = { followers: UsersThree, pieces: Squa
  * its divider is cut away, however the row wraps.
  */
 function ProfileStats({ ctx, pieces, onPlate }: { ctx: StorefrontContext; pieces: number; onPlate: boolean }) {
-  const facts = brandFacts(ctx.brand, statFacts, { pieces })
+  const followers = useFollowers(ctx.brand.id, ctx.brand.followers)
+  const facts = brandFacts({ ...ctx.brand, followers }, statFacts, { pieces })
   return (
     <div className={cn("w-full overflow-hidden", onPlate ? "@xl:w-auto @xl:max-w-full" : "@min-[24rem]:w-auto @min-[24rem]:max-w-full")}>
       <dl

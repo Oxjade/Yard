@@ -23,6 +23,9 @@ import { hasLiveCatalog, sampleProductDoc, sellableVariants } from "../search/ca
 import { hmacHex } from "../security/crypto"
 import { keys } from "../security/keys"
 import { accountAgeDays, ingestSignal, type SignalActor, type SignalVerdict } from "../signals"
+import { dropFollowerCount, followerCount, followerCounts } from "./counts"
+
+export { followerCount, followerCounts }
 
 /**
  * Follows, wishlist and back-in-stock (ENGAGEMENT v3). State lives in the existing
@@ -41,23 +44,6 @@ export function signalActorFor(shopper: ShopperActor, meta: RequestMeta): Signal
 }
 
 /* ---------- Follows ---------- */
-
-/** Public follower counts: the brand's baseline plus real follows. */
-export async function followerCounts(brandIds: string[]): Promise<Record<string, number>> {
-  const ids = [...new Set(brandIds)].filter((id) => !refusedSampleBrand(id)).slice(0, 100)
-  if (!ids.length) return {}
-  const d = await db()
-  const [base, real] = await Promise.all([
-    d.select({ id: brands.id, base: brands.followersBase }).from(brands).where(inArray(brands.id, ids)),
-    d.select({ id: shopperFollows.brandId, n: count() }).from(shopperFollows).where(inArray(shopperFollows.brandId, ids)).groupBy(shopperFollows.brandId),
-  ])
-  const realBy = new Map(real.map((r) => [r.id, r.n]))
-  return Object.fromEntries(base.map((b) => [b.id, b.base + (realBy.get(b.id) ?? 0)]))
-}
-
-export async function followerCount(brandId: string) {
-  return (await followerCounts([brandId]))[brandId] ?? 0
-}
 
 /** When the user started following the brand, or null. */
 export async function followedSince(userId: string, brandId: string): Promise<Date | null> {
@@ -91,12 +77,14 @@ async function assertBrand(brandId: string) {
 export async function followBrand(shopper: ShopperActor, brandId: string, meta: RequestMeta) {
   await assertBrand(brandId)
   const verdict = await ingestSignal({ kind: "follow", brandId }, signalActorFor(shopper, meta))
+  dropFollowerCount(brandId)
   return { brandId, following: true, followers: await followerCount(brandId), verdict }
 }
 
 export async function unfollowBrand(shopper: ShopperActor, brandId: string, meta: RequestMeta) {
   await assertBrand(brandId)
   const verdict = await ingestSignal({ kind: "unfollow", brandId }, signalActorFor(shopper, meta))
+  dropFollowerCount(brandId)
   return { brandId, following: false, followers: await followerCount(brandId), verdict }
 }
 

@@ -8,6 +8,7 @@ import { memo } from "../cache"
 import { db } from "../db"
 import { brands, shopperFollows } from "../db/schema"
 import { catalogCategories, catalogCollectionProducts, catalogCollections, catalogProducts, storefrontVersions } from "../db/schema/catalog"
+import { followerCount, publicFollowerCount } from "../follows/counts"
 import { notFound } from "../http/errors"
 import { loadChildren, toPublicProduct } from "./dto"
 import { mediaSrc } from "../media/dto"
@@ -460,10 +461,10 @@ export async function publicShopPalette(brandId: string): Promise<ShopPalette | 
   })
 }
 
-/** The live storefront: the latest published version, its brand and published collections. */
+/** The live storefront: the latest published version, its brand (with its follower count) and published collections. */
 export async function publicStorefront(handle: string) {
   await requestScope()
-  return memo(`catalog:storefront:${handle}`, TTL, async () => {
+  const page = await memo(`catalog:storefront:${handle}`, TTL, async () => {
     const b = await listedBrandByHandle(handle)
     if (!b) throw notFound("That brand isn't on Yard.")
     return {
@@ -472,6 +473,7 @@ export async function publicStorefront(handle: string) {
       collections: await publicCollectionsOf(b.id),
     }
   })
+  return { ...page, brand: { ...page.brand, followers: await publicFollowerCount(page.brand.id) } }
 }
 
 /** Live price and availability for a cart or PDP (not memoised: availability must be current). */
@@ -579,7 +581,7 @@ export async function ownStorefrontContext(brandId: string) {
   )
   return {
     published: {
-      brand: { ...brand, joinedAt: brand.joinedAt },
+      brand: { ...brand, joinedAt: brand.joinedAt, followers: await followerCount(b.id) },
       storefront: v ? { version: v.version, publishedAt: v.publishedAt.toISOString(), config: { ...v.config } } : null,
       collections: await publicCollectionsOf(b.id, ownProductWhere()),
     },
